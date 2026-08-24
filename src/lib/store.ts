@@ -1,0 +1,189 @@
+// Estado central de la app — sin framework, pub/sub a mano (mismo patrón
+// que store.ts en Sonora): un objeto mutable + listeners que se llaman
+// entero en cada cambio. Simple porque la app entera cabe en una sola
+// pantalla, no hace falta nada más fino.
+
+import { env } from "./env";
+
+export const SIMPLE_VIEW_PATH = "explorador://vista-simple";
+export const TRASH_VIEW_PATH = "explorador://papelera";
+
+export type ViewMode = "grid" | "list";
+
+export interface Tab {
+  id: string;
+  path: string;
+  history: string[];
+  historyIndex: number;
+  selection: string[]; // paths seleccionados en esta pestaña
+  viewMode: ViewMode;
+}
+
+export interface ClipboardState {
+  mode: "copy" | "cut";
+  paths: string[];
+}
+
+interface AppState {
+  tabs: Tab[];
+  activeTabId: string;
+  showHidden: boolean;
+  clipboard: ClipboardState | null;
+}
+
+const LS_SHOW_HIDDEN = "explorador:showHidden";
+
+function makeTab(path: string): Tab {
+  return {
+    id: crypto.randomUUID(),
+    path,
+    history: [path],
+    historyIndex: 0,
+    selection: [],
+    viewMode: "grid",
+  };
+}
+
+const state: AppState = {
+  tabs: [makeTab("/")],
+  activeTabId: "",
+  showHidden: localStorage.getItem(LS_SHOW_HIDDEN) === "1",
+  clipboard: null,
+};
+state.activeTabId = state.tabs[0].id;
+
+/** Llamado una vez desde main.ts apenas se resuelve el home real del
+ * usuario — reemplaza el "/" inicial de la primera pestaña. */
+export function initHome(path: string) {
+  const tab = state.tabs[0];
+  if (tab.path === "/" && tab.history.length === 1) {
+    tab.path = path;
+    tab.history = [path];
+  }
+  notify();
+}
+
+type Listener = () => void;
+const listeners = new Set<Listener>();
+
+export function subscribe(fn: Listener): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function notify() {
+  for (const l of listeners) l();
+}
+
+export function getState(): Readonly<AppState> {
+  return state;
+}
+
+export function activeTab(): Tab {
+  return state.tabs.find((t) => t.id === state.activeTabId) ?? state.tabs[0];
+}
+
+export function newTab(path?: string) {
+  const tab = makeTab(path ?? activeTab().path);
+  state.tabs.push(tab);
+  state.activeTabId = tab.id;
+  notify();
+}
+
+export function closeTab(id: string) {
+  const idx = state.tabs.findIndex((t) => t.id === id);
+  if (idx === -1) return;
+  state.tabs.splice(idx, 1);
+  if (state.tabs.length === 0) {
+    state.tabs.push(makeTab(env.home));
+  }
+  if (state.activeTabId === id) {
+    const next = state.tabs[Math.min(idx, state.tabs.length - 1)];
+    state.activeTabId = next.id;
+  }
+  notify();
+}
+
+export function setActiveTab(id: string) {
+  if (state.tabs.some((t) => t.id === id)) {
+    state.activeTabId = id;
+    notify();
+  }
+}
+
+export function navigateTo(path: string, opts: { pushHistory?: boolean } = {}) {
+  const tab = activeTab();
+  const push = opts.pushHistory ?? true;
+  tab.path = path;
+  tab.selection = [];
+  if (push) {
+    tab.history = tab.history.slice(0, tab.historyIndex + 1);
+    tab.history.push(path);
+    tab.historyIndex = tab.history.length - 1;
+  }
+  notify();
+}
+
+export function goBack() {
+  const tab = activeTab();
+  if (tab.historyIndex > 0) {
+    tab.historyIndex--;
+    tab.path = tab.history[tab.historyIndex];
+    tab.selection = [];
+    notify();
+  }
+}
+
+export function goForward() {
+  const tab = activeTab();
+  if (tab.historyIndex < tab.history.length - 1) {
+    tab.historyIndex++;
+    tab.path = tab.history[tab.historyIndex];
+    tab.selection = [];
+    notify();
+  }
+}
+
+export function canGoBack(): boolean {
+  return activeTab().historyIndex > 0;
+}
+
+export function canGoForward(): boolean {
+  const tab = activeTab();
+  return tab.historyIndex < tab.history.length - 1;
+}
+
+export function goUp() {
+  const tab = activeTab();
+  if (tab.path === SIMPLE_VIEW_PATH || tab.path === TRASH_VIEW_PATH) return;
+  const trimmed = tab.path.replace(/\/+$/, "");
+  const idx = trimmed.lastIndexOf("/");
+  const parent = idx > 0 ? trimmed.slice(0, idx) : "/";
+  navigateTo(parent);
+}
+
+export function setSelection(paths: string[]) {
+  activeTab().selection = paths;
+  notify();
+}
+
+export function setViewMode(mode: ViewMode) {
+  activeTab().viewMode = mode;
+  notify();
+}
+
+export function toggleShowHidden() {
+  state.showHidden = !state.showHidden;
+  localStorage.setItem(LS_SHOW_HIDDEN, state.showHidden ? "1" : "0");
+  notify();
+}
+
+export function setClipboard(clip: ClipboardState | null) {
+  state.clipboard = clip;
+  notify();
+}
+
+/** Fuerza un re-render sin cambiar nada (ej. después de refrescar disco). */
+export function touch() {
+  notify();
+}

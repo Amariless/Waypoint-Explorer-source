@@ -1,0 +1,105 @@
+// Tipos espejo de las structs serde en src-tauri/src/*.rs — si cambia algún
+// campo de un lado, hay que cambiarlo del otro (no hay generación automática).
+
+export interface EntryMeta {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  is_symlink: boolean;
+  symlink_target: string | null;
+  size: number;
+  modified: number; // unix ms
+  extension: string | null;
+  mime: string | null;
+  dotfile_hidden: boolean;
+  app_hidden: boolean;
+  note: string | null;
+}
+
+export interface Properties {
+  path: string;
+  name: string;
+  is_dir: boolean;
+  size: number;
+  size_on_disk_note: string;
+  owner: string;
+  group: string;
+  mode_octal: string;
+  readable: boolean;
+  writable: boolean;
+  executable: boolean;
+  modified: number;
+  accessed: number;
+  mime: string | null;
+  item_count: number | null;
+}
+
+export interface TrashEntry {
+  id: string;
+  name: string;
+  original_path: string;
+  deleted_at: number;
+}
+
+export interface DriveInfo {
+  mount_point: string;
+  label: string;
+  total_bytes: number;
+  free_bytes: number;
+}
+
+export interface Bookmark {
+  id: string;
+  name: string;
+  path: string;
+}
+
+export type RuleKind =
+  | { kind: "SameStem"; extensions: string[] }
+  | { kind: "SuffixGroup"; strip_suffixes: string[] };
+
+export interface RelationRule {
+  id: string;
+  name: string;
+  kind: RuleKind;
+  cascade_delete: boolean;
+  cascade_move: boolean;
+  enabled: boolean;
+}
+
+export interface AppEntry {
+  id: string;
+  name: string;
+  original_name: string;
+  exec: string;
+  icon: string | null;
+  categories: string[];
+  no_display: boolean;
+  path: string;
+  is_user_override: boolean;
+}
+
+export interface InstalledItem {
+  name: string;
+  path: string;
+}
+
+export interface AppGroup {
+  source: string;
+  items: InstalledItem[];
+}
+
+export interface SimpleView {
+  downloads_dir: string | null;
+  downloads: EntryMeta[];
+  installed: AppGroup[];
+}
+
+/** Grupo calculado en el frontend a partir de EntryMeta[] + RelationRule[]. */
+export interface FileGroup {
+  primary: EntryMeta;
+  secondary: EntryMeta[];
+  ruleId: string | null;
+  ruleCascadeDelete: boolean;
+  ruleCascadeMove: boolean;
+}

@@ -1,0 +1,73 @@
+// Wrapper tipado sobre @tauri-apps/api — un método por comando de Rust,
+// mismo patrón que src/lib/invoke.ts en Sonora.
+
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type {
+  AppEntry,
+  Bookmark,
+  DriveInfo,
+  EntryMeta,
+  Properties,
+  RelationRule,
+  SimpleView,
+  TrashEntry,
+} from "./types";
+
+export const api = {
+  listDir: (path: string) => invoke<EntryMeta[]>("list_dir", { path }),
+  getProperties: (path: string) => invoke<Properties>("get_properties", { path }),
+  setPermissions: (path: string, modeOctal: string) =>
+    invoke<void>("set_permissions", { path, modeOctal }),
+  renamePath: (path: string, newName: string) =>
+    invoke<string>("rename_path", { path, newName }),
+  changeExtension: (path: string, newExtension: string) =>
+    invoke<string>("change_extension", { path, newExtension }),
+  createDir: (parent: string, name: string) => invoke<string>("create_dir", { parent, name }),
+  createFile: (parent: string, name: string) => invoke<string>("create_file", { parent, name }),
+  copyPaths: (paths: string[], destDir: string) => invoke<void>("copy_paths", { paths, destDir }),
+  movePaths: (paths: string[], destDir: string) => invoke<void>("move_paths", { paths, destDir }),
+  deleteToTrash: (paths: string[]) => invoke<void>("delete_to_trash", { paths }),
+  listTrash: () => invoke<TrashEntry[]>("list_trash"),
+  restoreTrashItem: (name: string, originalPath: string) =>
+    invoke<void>("restore_trash_item", { name, originalPath }),
+  openPath: (path: string) => invoke<void>("open_path", { path }),
+  searchDir: (root: string, query: string, recursive: boolean) =>
+    invoke<EntryMeta[]>("search_dir", { root, query, recursive }),
+  listDrives: () => invoke<DriveInfo[]>("list_drives"),
+
+  getNote: (path: string) => invoke<string | null>("get_note", { path }),
+  setNote: (path: string, text: string) => invoke<void>("set_note", { path, text }),
+  deleteNote: (path: string) => invoke<void>("delete_note", { path }),
+
+  setAppHidden: (path: string, hidden: boolean) => invoke<void>("set_app_hidden", { path, hidden }),
+
+  listBookmarks: () => invoke<Bookmark[]>("list_bookmarks"),
+  addBookmark: (name: string, path: string) => invoke<Bookmark>("add_bookmark", { name, path }),
+  removeBookmark: (id: string) => invoke<void>("remove_bookmark", { id }),
+
+  listRelationRules: () => invoke<RelationRule[]>("list_relation_rules"),
+  saveRelationRule: (rule: RelationRule) => invoke<void>("save_relation_rule", { rule }),
+  deleteRelationRule: (id: string) => invoke<void>("delete_relation_rule", { id }),
+
+  listApps: () => invoke<AppEntry[]>("list_apps"),
+  renameApp: (id: string, newName: string) => invoke<void>("rename_app", { id, newName }),
+  resetAppName: (id: string) => invoke<void>("reset_app_name", { id }),
+  createShortcut: (targetPath: string, name: string, saveDir: string) =>
+    invoke<string>("create_shortcut", { targetPath, name, saveDir }),
+  setFolderIcon: (path: string, iconPath: string) => invoke<void>("set_folder_icon", { path, iconPath }),
+  clearFolderIcon: (path: string) => invoke<void>("clear_folder_icon", { path }),
+
+  getSimpleView: () => invoke<SimpleView>("get_simple_view"),
+
+  watchDir: (path: string) => invoke<void>("watch_dir", { path }),
+  unwatchDir: () => invoke<void>("unwatch_dir"),
+};
+
+export function onDirChanged(cb: (path: string) => void) {
+  return listen<string>("dir-changed", (e) => cb(e.payload));
+}
+
+export function onOpenPathRequested(cb: (path: string) => void) {
+  return listen<string>("open-path-requested", (e) => cb(e.payload));
+}

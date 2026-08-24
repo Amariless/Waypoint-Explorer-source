@@ -1,0 +1,51 @@
+[package]
+name = "explorador"
+version = "0.1.0"
+description = "Explorador de archivos de escritorio (Linux)"
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "explorador_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset", "tray-icon", "image-png", "image-ico", "devtools"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-shell = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-global-shortcut = "2"
+# Evita instancias duplicadas: si el usuario abre otra carpeta desde el
+# escritorio mientras la app ya está corriendo, la segunda instancia le
+# pasa los argumentos (la ruta) a la primera vía este plugin y se cierra
+# sola — ver `enter_or_open_path` en lib.rs.
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# --- Filesystem ---
+walkdir = "2"                          # búsqueda recursiva
+# Papelera real (spec XDG en Linux): borrar, listar y restaurar sin tocar
+# el archivo hasta que el usuario vacíe la papelera del sistema.
+trash = "5"
+mime_guess = "2"                       # tipo mime a partir de la extensión
+notify = "6"                           # watcher de directorio (auto-refresh)
+open = "5"                             # abrir con la app default del sistema (xdg-open)
+libc = "0.2"                           # statvfs (espacio libre por unidad montada)
+uuid = { version = "1", features = ["v4"] }
+chrono = "0.4"
+anyhow = "1"
+thiserror = "1"
+log = "0.4"
+env_logger = "0.11"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Resolución de nombre de usuario/grupo dueño de un archivo (propiedades).
+users = "0.11"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
