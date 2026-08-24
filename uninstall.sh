@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Deshace exactamente lo que hizo install.sh — borra el binario, el
+# .desktop y los íconos que se copiaron, nada más.
+set -euo pipefail
+
+rm -f "$HOME/.local/bin/explorador"
+rm -f "$HOME/.local/share/applications/com.explorador.app.desktop"
+for size in 32x32 128x128 256x256 512x512; do
+  rm -f "$HOME/.local/share/icons/hicolor/$size/apps/explorador.png"
+done
+
+update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+gtk-update-icon-cache "$HOME/.local/share/icons/hicolor" 2>/dev/null || true
+kbuildsycoca6 2>/dev/null || true
+
+echo "Desinstalado."

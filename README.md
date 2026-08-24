@@ -28,20 +28,31 @@ webview de Tauri no crashee (bug conocido WebKitGTK + NVIDIA + Wayland):
 WEBKIT_DISABLE_DMABUF_RENDERER=1 npm run tauri dev
 ```
 
-## Build
+## Build e instalación
 
 ```bash
-npm run build
-cd src-tauri && cargo build --release
+./build.sh                     # tipos + build completa (bundles .deb/AppImage)
+./build.sh --no-bundle         # ídem pero solo el binario, sin empaquetar (más rápido)
+./install.sh                   # registra la app instalada: menú de aplicaciones, ícono, .desktop
+./build.sh --install           # las dos cosas de una
+./uninstall.sh                 # deshace exactamente lo que hizo install.sh
 ```
 
-o el bundle completo (`.deb` + AppImage, definidos en `tauri.conf.json`):
+`install.sh` es una instalación "per-user" (sin sudo, todo adentro de
+`~/.local/`) — copia el binario a `~/.local/bin/explorador`, un ícono a
+cada tamaño del tema de íconos, y un `.desktop` a
+`~/.local/share/applications/`. CachyOS es Arch y Tauri no genera paquetes
+pacman (solo .deb/.rpm/AppImage), así que este es el camino real para que
+"Explorador" aparezca en el menú de aplicaciones de KDE con su ícono,
+buscable por nombre — no depende de ningún gestor de paquetes que esta
+distro no tenga.
 
-```bash
-npm run tauri build
-```
+Una vez instalada, la propia app tiene un botón para actualizarse sin
+pasar por la terminal: barra de título → ⚙ Preferencias → "Actualizar
+desde desarrollo…" (compila esta carpeta y se reinicia sola con el
+binario nuevo — ver `src-tauri/src/dev_updater.rs`).
 
-## Verificar tipos sin compilar
+Verificar tipos sin compilar nada:
 
 ```bash
 npx tsc --noEmit
@@ -64,10 +75,13 @@ cd src-tauri && cargo check
 - `src-tauri/src/apps.rs` — apps instaladas vía `.desktop` (listar,
   renombrar con un override local en `~/.local/share/applications`, crear
   accesos directos, ícono custom de carpeta).
-- `src-tauri/src/downloads_view.rs` — "vista simple": Descargas +
-  detección de juegos/apps de Steam/Heroic/Flatpak/AppImage.
-- `src/lib/store.ts` — estado central (pestañas, selección, portapapeles),
-  pub/sub a mano, sin framework.
+- `src-tauri/src/downloads_view.rs` — detección de juegos/apps de
+  Steam/Heroic/Flatpak/AppImage para la sección que aparece debajo de
+  Descargas cuando el toggle "vista simple" está prendido.
+- `src-tauri/src/dev_updater.rs` — "Actualizar desde desarrollo": hash del
+  código fuente + build + relanzar, para el botón de Preferencias.
+- `src/lib/store.ts` — estado central (pestañas, selección, portapapeles,
+  `showHidden`, `simpleMode`), pub/sub a mano, sin framework.
 - `src/components/` — UI armada a mano (`createXxx(): HTMLElement`).
 
 ## Roadmap
