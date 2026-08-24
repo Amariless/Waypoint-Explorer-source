@@ -11,6 +11,7 @@ import { showContextMenu } from "./context-menu";
 import { showRulesManager } from "./rules-manager";
 import { showAppsManager } from "./apps-manager";
 import { showDevUpdaterDialog } from "./dev-updater-dialog";
+import { showDuplicatesDialog } from "./duplicates-dialog";
 
 export function createTitleBar(): HTMLElement {
   const win = getCurrentWindow();
@@ -62,6 +63,7 @@ export function createTitleBar(): HTMLElement {
     showContextMenu(rect.left, rect.bottom + 4, [
       { type: "item", label: "Reglas de relación entre archivos", iconName: "link2", onClick: () => showRulesManager() },
       { type: "item", label: "Aplicaciones instaladas (renombrar)", iconName: "appWindow", onClick: () => showAppsManager() },
+      { type: "item", label: "Buscar archivos duplicados…", iconName: "layoutTable", onClick: () => showDuplicatesDialog() },
       { type: "sep" },
       { type: "item", label: "Actualizar desde desarrollo…", iconName: "refreshCw", onClick: () => showDevUpdaterDialog() },
     ]);

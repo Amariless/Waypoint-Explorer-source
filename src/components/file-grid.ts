@@ -26,6 +26,14 @@ export interface FileView {
 // parte del toggle que no depende de estar mirando Descargas.
 const NOISE_EXTENSIONS = ["part", "crdownload", "download"];
 
+// Formatos que se pueden mostrar tal cual como miniatura (el motor de
+// renderizado del webview ya sabe decodificarlos) — más visual que el
+// ícono genérico de "archivo de imagen" para todo. No es la spec de
+// thumbnails de freedesktop (sin caché en disco, se recalcula cada vez que
+// se lista la carpeta) — para carpetas con cientas de fotos eso sería el
+// paso siguiente si hace falta, ver ROADMAP.md.
+const THUMBNAIL_EXTENSIONS = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif", "svg"];
+
 export function createFileView(onSidebarChange: () => void): FileView {
   const el = document.createElement("div");
   el.className = "content";
@@ -200,11 +208,14 @@ export function createFileView(onSidebarChange: () => void): FileView {
     tooltipEl = null;
   }
 
-  /** Ícono personalizado de carpeta (imagen elegida a mano) si existe;
-   * si no, el glifo genérico/especial de siempre. */
+  /** Orden: ícono de carpeta elegido a mano > miniatura real (imágenes) >
+   * glifo genérico/especial. */
   function iconMarkup(entry: EntryMeta, size: number): string {
     if (entry.is_dir && entry.custom_icon) {
       return `<img src="${convertFileSrc(entry.custom_icon)}" alt="" width="${size}" height="${size}" />`;
+    }
+    if (!entry.is_dir && entry.extension && THUMBNAIL_EXTENSIONS.includes(entry.extension.toLowerCase())) {
+      return `<img class="thumb" src="${convertFileSrc(entry.path)}" alt="" loading="lazy" />`;
     }
     return icon(iconForEntry(entry), size);
   }
@@ -404,6 +415,12 @@ export function createFileView(onSidebarChange: () => void): FileView {
           },
         });
       }
+      menuEntries.push({
+        type: "item",
+        label: "Abrir terminal acá",
+        iconName: "squareTerminal",
+        onClick: () => api.openTerminal(primary.path).catch((e) => alert(String(e))),
+      });
     }
     menuEntries.push({
       type: "item",
@@ -566,6 +583,12 @@ export function createFileView(onSidebarChange: () => void): FileView {
     menuEntries.push({ type: "sep" });
     menuEntries.push({ type: "item", label: "Agregar plantilla personalizada…", iconName: "plus", onClick: () => addTemplate() });
     menuEntries.push({ type: "sep" });
+    menuEntries.push({
+      type: "item",
+      label: "Abrir terminal acá",
+      iconName: "squareTerminal",
+      onClick: () => api.openTerminal(currentPath).catch((e) => alert(String(e))),
+    });
     menuEntries.push({ type: "item", label: "Actualizar", iconName: "refreshCw", onClick: () => load() });
     showContextMenu(x, y, menuEntries);
   }

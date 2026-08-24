@@ -96,6 +96,11 @@ export interface SimpleView {
   installed: AppGroup[];
 }
 
+export interface DuplicateGroup {
+  size: number;
+  paths: string[];
+}
+
 export interface DevUpdaterConfig {
   dev_folder: string | null;
 }

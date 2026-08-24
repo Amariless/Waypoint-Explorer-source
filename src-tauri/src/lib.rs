@@ -2,12 +2,14 @@ mod apps;
 mod bookmarks;
 mod dev_updater;
 mod downloads_view;
+mod duplicates;
 mod fs_ops;
 mod hidden;
 mod metadata_migrate;
 mod notes;
 mod relations;
 mod sidecar;
+mod terminal;
 mod user_dirs;
 mod watch;
 
@@ -102,6 +104,8 @@ pub fn run() {
             dev_updater::set_dev_folder,
             dev_updater::check_for_dev_changes,
             dev_updater::run_dev_build_and_relaunch,
+            terminal::open_terminal,
+            duplicates::find_duplicates,
             watch::watch_dir,
             watch::unwatch_dir,
         ])

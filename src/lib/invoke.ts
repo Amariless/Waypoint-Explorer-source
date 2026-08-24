@@ -8,6 +8,7 @@ import type {
   Bookmark,
   DevUpdaterConfig,
   DriveInfo,
+  DuplicateGroup,
   EntryMeta,
   Properties,
   RelationRule,
@@ -70,6 +71,10 @@ export const api = {
   setDevFolder: (path: string) => invoke<void>("set_dev_folder", { path }),
   checkForDevChanges: (devFolder: string) => invoke<boolean>("check_for_dev_changes", { devFolder }),
   runDevBuildAndRelaunch: (devFolder: string) => invoke<void>("run_dev_build_and_relaunch", { devFolder }),
+
+  openTerminal: (path: string) => invoke<void>("open_terminal", { path }),
+
+  findDuplicates: (root: string) => invoke<DuplicateGroup[]>("find_duplicates", { root }),
 
   watchDir: (path: string) => invoke<void>("watch_dir", { path }),
   unwatchDir: () => invoke<void>("unwatch_dir"),

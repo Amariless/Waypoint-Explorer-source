@@ -274,6 +274,13 @@ input, select {
   flex-shrink: 0;
 }
 .list-row .name-cell img { width: 18px; height: 18px; }
+/* Miniaturas de imagen real (a diferencia del ícono de carpeta custom,
+   que se ve mejor completo/sin recortar): llenan el cuadrado entero y se
+   recortan si hace falta, como cualquier explorador de archivos. */
+.item .item-icon img.thumb, .list-row .name-cell img.thumb {
+  object-fit: cover;
+  border: 1px solid var(--border);
+}
 .item .item-name {
   font-size: 12px;
   word-break: break-word;
