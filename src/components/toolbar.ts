@@ -1,21 +1,5 @@
 import { icon } from "../lib/icons";
-import { api } from "../lib/invoke";
-import {
-  activeTab,
-  canGoBack,
-  canGoForward,
-  goBack,
-  goForward,
-  goUp,
-  navigateTo,
-  SIMPLE_VIEW_PATH,
-  setViewMode,
-  subscribe,
-  toggleShowHidden,
-  TRASH_VIEW_PATH,
-  getState,
-} from "../lib/store";
-import { promptDialog } from "./dialogs";
+import { activeTab, canGoBack, canGoForward, goBack, goForward, goUp, navigateTo, subscribe, TRASH_VIEW_PATH } from "../lib/store";
 
 export function createToolbar(opts: { onSearch: (query: string | null) => void; onRefresh: () => void }): HTMLElement {
   const el = document.createElement("div");
@@ -28,6 +12,7 @@ export function createToolbar(opts: { onSearch: (query: string | null) => void; 
 
   const breadcrumb = document.createElement("div");
   breadcrumb.className = "breadcrumb";
+  let editingPath = false;
 
   const searchBox = document.createElement("div");
   searchBox.className = "search-box";
@@ -49,32 +34,6 @@ export function createToolbar(opts: { onSearch: (query: string | null) => void; 
     }
   });
 
-  const newFolderBtn = mkIconBtn("folderPlus", "Nueva carpeta", async () => {
-    const name = await promptDialog({ title: "Nueva carpeta", label: "Nombre", initialValue: "Nueva carpeta" });
-    if (!name) return;
-    try {
-      await api.createDir(activeTab().path, name);
-      opts.onRefresh();
-    } catch (e) {
-      alert(`No se pudo crear la carpeta: ${e}`);
-    }
-  });
-
-  const newFileBtn = mkIconBtn("filePlus", "Nuevo archivo", async () => {
-    const name = await promptDialog({ title: "Nuevo archivo", label: "Nombre", initialValue: "nuevo.txt" });
-    if (!name) return;
-    try {
-      await api.createFile(activeTab().path, name);
-      opts.onRefresh();
-    } catch (e) {
-      alert(`No se pudo crear el archivo: ${e}`);
-    }
-  });
-
-  const hiddenBtn = mkIconBtn("eye", "Mostrar ocultos (Ctrl+H)", () => toggleShowHidden());
-  const gridBtn = mkIconBtn("grid2x2", "Vista en cuadrícula", () => setViewMode("grid"));
-  const listBtn = mkIconBtn("list", "Vista en lista", () => setViewMode("list"));
-
   el.appendChild(backBtn);
   el.appendChild(fwdBtn);
   el.appendChild(upBtn);
@@ -84,14 +43,6 @@ export function createToolbar(opts: { onSearch: (query: string | null) => void; 
   el.appendChild(sep1);
   el.appendChild(breadcrumb);
   el.appendChild(searchBox);
-  const sep2 = document.createElement("div");
-  sep2.className = "toolbar-sep";
-  el.appendChild(sep2);
-  el.appendChild(newFolderBtn);
-  el.appendChild(newFileBtn);
-  el.appendChild(hiddenBtn);
-  el.appendChild(gridBtn);
-  el.appendChild(listBtn);
 
   function mkIconBtn(name: Parameters<typeof icon>[0], title: string, onClick: () => void): HTMLButtonElement {
     const btn = document.createElement("button");
@@ -102,13 +53,40 @@ export function createToolbar(opts: { onSearch: (query: string | null) => void; 
     return btn;
   }
 
+  // --- Barra de ubicación: clic para seleccionar/editar la ruta a mano
+  // (pegar una ruta, copiarla, o borrar todo + Enter para volver a la
+  // vista de "migas de pan" sin navegar a ningún lado). ---
+  function enterEditMode() {
+    if (editingPath || activeTab().path === TRASH_VIEW_PATH) return;
+    editingPath = true;
+    breadcrumb.innerHTML = "";
+    const input = document.createElement("input");
+    input.className = "breadcrumb-input";
+    input.value = activeTab().path;
+    breadcrumb.appendChild(input);
+    input.focus();
+    input.select();
+
+    function exit() {
+      editingPath = false;
+      renderBreadcrumb();
+    }
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") {
+        const value = input.value.trim();
+        if (value) navigateTo(value);
+        exit();
+      } else if (e.key === "Escape") {
+        exit();
+      }
+    });
+    input.addEventListener("blur", exit);
+  }
+
   function renderBreadcrumb() {
     breadcrumb.innerHTML = "";
     const path = activeTab().path;
-    if (path === SIMPLE_VIEW_PATH) {
-      breadcrumb.innerHTML = `<span class="crumb">Vista simple</span>`;
-      return;
-    }
     if (path === TRASH_VIEW_PATH) {
       breadcrumb.innerHTML = `<span class="crumb">Papelera</span>`;
       return;
@@ -118,7 +96,10 @@ export function createToolbar(opts: { onSearch: (query: string | null) => void; 
     const rootCrumb = document.createElement("button");
     rootCrumb.className = "crumb";
     rootCrumb.textContent = "/";
-    rootCrumb.addEventListener("click", () => navigateTo("/"));
+    rootCrumb.addEventListener("click", (e) => {
+      e.stopPropagation();
+      navigateTo("/");
+    });
     breadcrumb.appendChild(rootCrumb);
     for (const part of parts) {
       acc += "/" + part;
@@ -130,26 +111,28 @@ export function createToolbar(opts: { onSearch: (query: string | null) => void; 
       crumb.className = "crumb";
       crumb.textContent = part;
       const target = acc;
-      crumb.addEventListener("click", () => navigateTo(target));
+      crumb.addEventListener("click", (e) => {
+        e.stopPropagation();
+        navigateTo(target);
+      });
       breadcrumb.appendChild(crumb);
     }
     breadcrumb.scrollLeft = breadcrumb.scrollWidth;
   }
 
+  // Clic en el fondo de la barra (no en una miga puntual) entra en modo
+  // edición — las migas individuales cortan la propagación, así que solo
+  // llega acá un clic en el espacio "vacío" de la barra.
+  breadcrumb.addEventListener("click", () => enterEditMode());
+
   function render() {
     const path = activeTab().path;
-    const isVirtual = path === SIMPLE_VIEW_PATH || path === TRASH_VIEW_PATH;
+    const isVirtual = path === TRASH_VIEW_PATH;
     backBtn.disabled = !canGoBack();
     fwdBtn.disabled = !canGoForward();
     upBtn.disabled = isVirtual;
-    newFolderBtn.style.display = isVirtual ? "none" : "flex";
-    newFileBtn.style.display = isVirtual ? "none" : "flex";
     searchBox.style.display = isVirtual ? "none" : "flex";
-    hiddenBtn.classList.toggle("active", getState().showHidden);
-    const mode = activeTab().viewMode;
-    gridBtn.classList.toggle("active", mode === "grid");
-    listBtn.classList.toggle("active", mode === "list");
-    renderBreadcrumb();
+    if (!editingPath) renderBreadcrumb();
   }
 
   subscribe(render);

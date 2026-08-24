@@ -4,8 +4,8 @@
 // pantalla, no hace falta nada más fino.
 
 import { env } from "./env";
+import { baseName } from "./format";
 
-export const SIMPLE_VIEW_PATH = "explorador://vista-simple";
 export const TRASH_VIEW_PATH = "explorador://papelera";
 
 export type ViewMode = "grid" | "list";
@@ -28,10 +28,12 @@ interface AppState {
   tabs: Tab[];
   activeTabId: string;
   showHidden: boolean;
+  simpleMode: boolean;
   clipboard: ClipboardState | null;
 }
 
 const LS_SHOW_HIDDEN = "explorador:showHidden";
+const LS_SIMPLE_MODE = "explorador:simpleMode";
 
 function makeTab(path: string): Tab {
   return {
@@ -48,6 +50,7 @@ const state: AppState = {
   tabs: [makeTab("/")],
   activeTabId: "",
   showHidden: localStorage.getItem(LS_SHOW_HIDDEN) === "1",
+  simpleMode: localStorage.getItem(LS_SIMPLE_MODE) === "1",
   clipboard: null,
 };
 state.activeTabId = state.tabs[0].id;
@@ -155,7 +158,7 @@ export function canGoForward(): boolean {
 
 export function goUp() {
   const tab = activeTab();
-  if (tab.path === SIMPLE_VIEW_PATH || tab.path === TRASH_VIEW_PATH) return;
+  if (tab.path === TRASH_VIEW_PATH) return;
   const trimmed = tab.path.replace(/\/+$/, "");
   const idx = trimmed.lastIndexOf("/");
   const parent = idx > 0 ? trimmed.slice(0, idx) : "/";
@@ -178,6 +181,15 @@ export function toggleShowHidden() {
   notify();
 }
 
+/** Toggle global (no por pestaña): afecta cómo se ve CUALQUIER carpeta que
+ * se abra en la app — filtra ruido y agrega la sección de apps/juegos
+ * instalados cuando corresponde. Ver file-grid.ts. */
+export function toggleSimpleMode() {
+  state.simpleMode = !state.simpleMode;
+  localStorage.setItem(LS_SIMPLE_MODE, state.simpleMode ? "1" : "0");
+  notify();
+}
+
 export function setClipboard(clip: ClipboardState | null) {
   state.clipboard = clip;
   notify();
@@ -186,4 +198,11 @@ export function setClipboard(clip: ClipboardState | null) {
 /** Fuerza un re-render sin cambiar nada (ej. después de refrescar disco). */
 export function touch() {
   notify();
+}
+
+/** Nombre corto para mostrar una ruta (pestaña, barra de título). */
+export function pathLabel(path: string): string {
+  if (path === TRASH_VIEW_PATH) return "Papelera";
+  if (path === env.home) return "Inicio";
+  return baseName(path) || path;
 }

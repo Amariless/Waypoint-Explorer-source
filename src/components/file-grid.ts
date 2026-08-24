@@ -1,27 +1,18 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { icon } from "../lib/icons";
-import { iconForEntry } from "../lib/icons";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { icon, iconForEntry, iconForExtension } from "../lib/icons";
 import { api } from "../lib/invoke";
 import { formatBytes, formatRelative, joinPath } from "../lib/format";
 import { env } from "../lib/env";
-import {
-  activeTab,
-  getState,
-  navigateTo,
-  setClipboard,
-  setSelection,
-  subscribe,
-  SIMPLE_VIEW_PATH,
-  TRASH_VIEW_PATH,
-} from "../lib/store";
-import type { EntryMeta, FileGroup } from "../lib/types";
+import { activeTab, getState, navigateTo, setClipboard, setSelection, subscribe, TRASH_VIEW_PATH } from "../lib/store";
+import type { EntryMeta, FileGroup, RelationRule } from "../lib/types";
 import { computeGroups, loadRules } from "../lib/relations-store";
 import { showContextMenu, type MenuEntry } from "./context-menu";
 import { promptDialog, confirmDialog, textAreaDialog } from "./dialogs";
 import { showPropertiesDialog } from "./properties-dialog";
 import { showPreview } from "./preview-modal";
 import { createTrashView } from "./trash-view";
-import { createSimpleView } from "./simple-view";
+import { renderInstalledAppsSection } from "./installed-apps-section";
 
 export interface FileView {
   el: HTMLElement;
@@ -30,61 +21,79 @@ export interface FileView {
   pasteHere: () => void;
 }
 
+// Cuando "vista simple" está activo, estas extensiones (restos de
+// descargas a medio bajar) se esconden en CUALQUIER carpeta — es la única
+// parte del toggle que no depende de estar mirando Descargas.
+const NOISE_EXTENSIONS = ["part", "crdownload", "download"];
+
 export function createFileView(onSidebarChange: () => void): FileView {
   const el = document.createElement("div");
   el.className = "content";
 
   let entries: EntryMeta[] = [];
+  let currentNote: string | null = null;
+  let currentRules: RelationRule[] = [];
   let searchQuery: string | null = null;
   let lastClickedIndex = -1;
   let currentPath = "";
   let hoverTimer: number | undefined;
   let tooltipEl: HTMLElement | null = null;
+  // Se incrementa en cada load(): si al volver de un await ya no es el más
+  // reciente, la respuesta es vieja (el usuario navegó a otro lado
+  // mientras tanto) y se descarta en vez de pisar lo que se ve ahora.
+  let requestId = 0;
 
   async function load() {
+    const myId = ++requestId;
     const path = activeTab().path;
     currentPath = path;
 
-    if (path === SIMPLE_VIEW_PATH) {
-      el.innerHTML = "";
-      el.appendChild(createSimpleView());
-      return;
-    }
     if (path === TRASH_VIEW_PATH) {
       el.innerHTML = "";
       el.appendChild(createTrashView(() => load()));
       return;
     }
 
+    let fetched: EntryMeta[];
     try {
-      entries = searchQuery
-        ? await api.searchDir(path, searchQuery, true)
-        : await api.listDir(path);
+      fetched = searchQuery ? await api.searchDir(path, searchQuery, true) : await api.listDir(path);
     } catch (e) {
+      if (myId !== requestId) return;
       el.innerHTML = `<div class="empty-state"><span>No se pudo abrir esta carpeta</span><span class="dim">${e}</span></div>`;
       return;
     }
-    render();
+    if (myId !== requestId) return;
+    entries = fetched;
+
+    currentNote = searchQuery ? null : await api.getNote(path).catch(() => null);
+    if (myId !== requestId) return;
+
+    currentRules = searchQuery ? [] : await loadRules();
+    if (myId !== requestId) return;
+
+    renderSync();
   }
 
-  async function render() {
+  // Todo lo de acá para abajo es SÍNCRONO a propósito — nada de awaits.
+  // Antes `render()` era async y se podía disparar de nuevo (por un simple
+  // cambio de selección) mientras una llamada anterior seguía esperando una
+  // respuesta del backend; como las dos limpiaban el contenedor pero cada
+  // una agregaba SU PROPIO contenido al terminar, un par de clics rápidos
+  // en el fondo de la carpeta dejaban ítems duplicados apilados uno tras
+  // otro (bug real reportado: "clic en espacio vacío muestra copias de las
+  // carpetas"). Separar la carga (async, una sola vez por carpeta) del
+  // dibujado (sync, se puede llamar todas las veces que haga falta) elimina
+  // la carrera de raíz.
+  function renderSync() {
     el.innerHTML = "";
-    const showHidden = getState().showHidden;
-    const visible = entries.filter((e) => showHidden || (!e.dotfile_hidden && !e.app_hidden));
+    const { showHidden, simpleMode } = getState();
+    let visible = entries.filter((e) => showHidden || (!e.dotfile_hidden && !e.app_hidden));
+    if (simpleMode) {
+      visible = visible.filter((e) => !e.extension || !NOISE_EXTENSIONS.includes(e.extension.toLowerCase()));
+    }
 
-    if (!searchQuery && currentPath !== SIMPLE_VIEW_PATH && currentPath !== TRASH_VIEW_PATH) {
-      const note = await api.getNote(currentPath).catch(() => null);
-      if (note) {
-        const banner = document.createElement("div");
-        banner.className = "folder-note-banner";
-        banner.innerHTML = `${icon("info", 16)}<span>${escapeHtml(note)}</span>`;
-        const editBtn = document.createElement("button");
-        editBtn.className = "icon-btn edit-note-btn";
-        editBtn.innerHTML = icon("pencil", 14);
-        editBtn.addEventListener("click", () => editNote(currentPath, note));
-        banner.appendChild(editBtn);
-        el.appendChild(banner);
-      }
+    if (!searchQuery && currentPath !== TRASH_VIEW_PATH && currentNote) {
+      el.appendChild(buildNoteBanner(currentPath, currentNote));
     }
 
     if (visible.length === 0) {
@@ -92,41 +101,47 @@ export function createFileView(onSidebarChange: () => void): FileView {
       empty.className = "empty-state";
       empty.innerHTML = `${icon("folder", 40)}<span>${searchQuery ? "Sin resultados" : "Carpeta vacía"}</span>`;
       el.appendChild(empty);
-      return;
-    }
+    } else {
+      const groups = searchQuery
+        ? visible.map((e): FileGroup => ({ primary: e, secondary: [], ruleId: null, ruleCascadeDelete: false, ruleCascadeMove: false }))
+        : computeGroups(visible, currentRules);
 
-    const rules = searchQuery ? [] : await loadRules();
-    const groups = searchQuery
-      ? visible.map((e) => ({ primary: e, secondary: [], ruleId: null, ruleCascadeDelete: false, ruleCascadeMove: false } as FileGroup))
-      : computeGroups(visible, rules);
+      const mode = activeTab().viewMode;
+      const container = document.createElement("div");
+      container.className = mode === "grid" ? "grid-view" : "list-view";
 
-    const mode = activeTab().viewMode;
-    const container = document.createElement("div");
-    container.className = mode === "grid" ? "grid-view" : "list-view";
-
-    if (mode === "list") {
-      const header = document.createElement("div");
-      header.className = "list-header";
-      header.innerHTML = `<span>Nombre</span><span>Tamaño</span><span>Modificado</span><span></span>`;
-      container.appendChild(header);
-    }
-
-    groups.forEach((group, idx) => {
-      container.appendChild(mode === "grid" ? renderGridItem(group, idx) : renderListRow(group, idx));
-    });
-
-    el.appendChild(container);
-
-    el.addEventListener("contextmenu", (e) => {
-      if (e.target !== el && e.target !== container) return;
-      e.preventDefault();
-      showEmptyAreaMenu(e.clientX, e.clientY);
-    });
-    el.addEventListener("mousedown", (e) => {
-      if (e.target === el || e.target === container) {
-        setSelection([]);
+      if (mode === "list") {
+        const header = document.createElement("div");
+        header.className = "list-header";
+        header.innerHTML = `<span>Nombre</span><span>Tamaño</span><span>Modificado</span><span></span>`;
+        container.appendChild(header);
       }
-    });
+
+      groups.forEach((group, idx) => {
+        container.appendChild(mode === "grid" ? renderGridItem(group, idx) : renderListRow(group, idx));
+      });
+      el.appendChild(container);
+    }
+
+    // "Vista simple": no es una pestaña aparte, es este agregado que
+    // aparece debajo de la carpeta de Descargas real cuando el toggle está
+    // prendido — los datos ya están resueltos desde el arranque de la app
+    // (env.installedGroups), no dispara ningún escaneo nuevo acá.
+    if (simpleMode && !searchQuery && env.userDirs?.download && currentPath === env.userDirs.download) {
+      el.appendChild(renderInstalledAppsSection(env.installedGroups));
+    }
+  }
+
+  function buildNoteBanner(path: string, note: string): HTMLElement {
+    const banner = document.createElement("div");
+    banner.className = "folder-note-banner";
+    banner.innerHTML = `${icon("info", 16)}<span>${escapeHtml(note)}</span>`;
+    const editBtn = document.createElement("button");
+    editBtn.className = "icon-btn edit-note-btn";
+    editBtn.innerHTML = icon("pencil", 14);
+    editBtn.addEventListener("click", () => editNote(path, note));
+    banner.appendChild(editBtn);
+    return banner;
   }
 
   function isSelected(path: string): boolean {
@@ -185,16 +200,24 @@ export function createFileView(onSidebarChange: () => void): FileView {
     tooltipEl = null;
   }
 
+  /** Ícono personalizado de carpeta (imagen elegida a mano) si existe;
+   * si no, el glifo genérico/especial de siempre. */
+  function iconMarkup(entry: EntryMeta, size: number): string {
+    if (entry.is_dir && entry.custom_icon) {
+      return `<img src="${convertFileSrc(entry.custom_icon)}" alt="" width="${size}" height="${size}" />`;
+    }
+    return icon(iconForEntry(entry), size);
+  }
+
   function renderGridItem(group: FileGroup, idx: number): HTMLElement {
     const { primary, secondary } = group;
     const node = document.createElement("div");
     node.className = "item" + (isSelected(primary.path) ? " selected" : "") + (primary.app_hidden ? " app-hidden" : "");
     node.dataset.path = primary.path;
-    const iconName = iconForEntry(primary);
     node.innerHTML = `
       ${primary.note ? `<span class="note-dot"></span>` : ""}
       ${secondary.length > 0 ? `<span class="ghost-badge">${icon("ghost", 10)}${secondary.length}</span>` : ""}
-      <span class="item-icon ${primary.is_dir ? "is-dir" : ""}">${icon(iconName, 32)}</span>
+      <span class="item-icon ${primary.is_dir ? "is-dir" : ""}">${iconMarkup(primary, 32)}</span>
       <span class="item-name">${escapeHtml(primary.name)}</span>
     `;
     if (secondary.length > 0) {
@@ -218,9 +241,8 @@ export function createFileView(onSidebarChange: () => void): FileView {
     const node = document.createElement("div");
     node.className = "list-row" + (isSelected(primary.path) ? " selected" : "") + (primary.app_hidden ? " app-hidden" : "");
     node.dataset.path = primary.path;
-    const iconName = iconForEntry(primary);
     node.innerHTML = `
-      <span class="name-cell">${icon(iconName, 18)}<span>${escapeHtml(primary.name)}</span>${
+      <span class="name-cell">${iconMarkup(primary, 18)}<span>${escapeHtml(primary.name)}</span>${
         secondary.length > 0 ? `<span class="dim">+${secondary.length}</span>` : ""
       }${primary.note ? `<span class="note-dot" style="position:static"></span>` : ""}</span>
       <span class="dim">${primary.is_dir ? "—" : formatBytes(primary.size)}</span>
@@ -273,31 +295,31 @@ export function createFileView(onSidebarChange: () => void): FileView {
       return;
     }
     const { primary } = group;
-    const entries: MenuEntry[] = [];
+    const menuEntries: MenuEntry[] = [];
     if (!primary.is_dir) {
-      entries.push({ type: "item", label: "Vista previa", iconName: "eye", onClick: () => showPreview(primary) });
+      menuEntries.push({ type: "item", label: "Vista previa", iconName: "eye", onClick: () => showPreview(primary) });
     }
-    entries.push({
+    menuEntries.push({
       type: "item",
       label: primary.is_dir ? "Abrir" : "Abrir con la app predeterminada",
       iconName: primary.is_dir ? "folderOpen" : "externalLink",
       onClick: () => openEntry(primary),
     });
-    entries.push({ type: "sep" });
-    entries.push({
+    menuEntries.push({ type: "sep" });
+    menuEntries.push({
       type: "item",
       label: "Cortar",
       iconName: "scissors",
       onClick: () => setClipboard({ mode: "cut", paths: collectForCascade(group, group.ruleCascadeMove) }),
     });
-    entries.push({
+    menuEntries.push({
       type: "item",
       label: "Copiar",
       iconName: "copy",
       onClick: () => setClipboard({ mode: "copy", paths: collectForCascade(group, group.ruleCascadeMove) }),
     });
-    entries.push({ type: "sep" });
-    entries.push({
+    menuEntries.push({ type: "sep" });
+    menuEntries.push({
       type: "item",
       label: "Cambiar nombre",
       iconName: "pencil",
@@ -313,7 +335,7 @@ export function createFileView(onSidebarChange: () => void): FileView {
       },
     });
     if (!primary.is_dir) {
-      entries.push({
+      menuEntries.push({
         type: "item",
         label: "Cambiar extensión",
         iconName: "type",
@@ -329,13 +351,13 @@ export function createFileView(onSidebarChange: () => void): FileView {
         },
       });
     }
-    entries.push({
+    menuEntries.push({
       type: "item",
       label: primary.note ? "Editar nota…" : "Agregar nota…",
       iconName: "tag",
       onClick: () => editNote(primary.path, primary.note),
     });
-    entries.push({
+    menuEntries.push({
       type: "item",
       label: primary.app_hidden ? "Dejar de ocultar" : "Ocultar",
       iconName: primary.app_hidden ? "eye" : "eyeOff",
@@ -345,7 +367,7 @@ export function createFileView(onSidebarChange: () => void): FileView {
       },
     });
     if (primary.is_dir) {
-      entries.push({
+      menuEntries.push({
         type: "item",
         label: "Agregar a marcadores",
         iconName: "pin",
@@ -356,7 +378,7 @@ export function createFileView(onSidebarChange: () => void): FileView {
           onSidebarChange();
         },
       });
-      entries.push({
+      menuEntries.push({
         type: "item",
         label: "Cambiar ícono de la carpeta…",
         iconName: "image",
@@ -365,13 +387,25 @@ export function createFileView(onSidebarChange: () => void): FileView {
           if (!chosen || Array.isArray(chosen)) return;
           try {
             await api.setFolderIcon(primary.path, chosen);
+            load();
           } catch (e) {
             alert(`No se pudo cambiar el ícono (¿está 'gio' instalado?): ${e}`);
           }
         },
       });
+      if (primary.custom_icon) {
+        menuEntries.push({
+          type: "item",
+          label: "Quitar ícono personalizado",
+          iconName: "xCircle",
+          onClick: async () => {
+            await api.clearFolderIcon(primary.path).catch((e) => alert(String(e)));
+            load();
+          },
+        });
+      }
     }
-    entries.push({
+    menuEntries.push({
       type: "item",
       label: "Crear acceso directo en el escritorio",
       iconName: "externalLink",
@@ -385,15 +419,15 @@ export function createFileView(onSidebarChange: () => void): FileView {
         }
       },
     });
-    entries.push({ type: "sep" });
-    entries.push({
+    menuEntries.push({ type: "sep" });
+    menuEntries.push({
       type: "item",
       label: "Propiedades",
       iconName: "info",
       onClick: () => showPropertiesDialog(primary.path),
     });
-    entries.push({ type: "sep" });
-    entries.push({
+    menuEntries.push({ type: "sep" });
+    menuEntries.push({
       type: "item",
       label: "Eliminar",
       iconName: "trash2",
@@ -418,11 +452,11 @@ export function createFileView(onSidebarChange: () => void): FileView {
         }
       },
     });
-    showContextMenu(x, y, entries);
+    showContextMenu(x, y, menuEntries);
   }
 
   function showMultiMenu(x: number, y: number, paths: string[]) {
-    const entries: MenuEntry[] = [
+    const menuEntries: MenuEntry[] = [
       { type: "item", label: `Copiar (${paths.length})`, iconName: "copy", onClick: () => setClipboard({ mode: "copy", paths }) },
       { type: "item", label: `Cortar (${paths.length})`, iconName: "scissors", onClick: () => setClipboard({ mode: "cut", paths }) },
       { type: "sep" },
@@ -439,17 +473,64 @@ export function createFileView(onSidebarChange: () => void): FileView {
         },
       },
     ];
-    showContextMenu(x, y, entries);
+    showContextMenu(x, y, menuEntries);
   }
 
-  function showEmptyAreaMenu(x: number, y: number) {
-    const clip = getState().clipboard;
-    const entries: MenuEntry[] = [];
-    if (clip) {
-      entries.push({ type: "item", label: `Pegar (${clip.paths.length})`, iconName: "clipboardPaste", onClick: () => pasteHere() });
-      entries.push({ type: "sep" });
+  function templatesDir(): string {
+    return env.userDirs?.templates ?? joinPath(env.home, "Plantillas");
+  }
+
+  async function createFromTemplate(template: EntryMeta) {
+    const name = await promptDialog({ title: `Nuevo: ${template.name}`, label: "Nombre del archivo", initialValue: template.name, selectStem: true });
+    if (!name) return;
+    try {
+      await api.newFromTemplate(template.path, currentPath, name);
+      load();
+    } catch (e) {
+      alert(`No se pudo crear el archivo: ${e}`);
     }
-    entries.push({
+  }
+
+  async function addTemplate() {
+    const chosen = await openDialog({ multiple: false });
+    if (!chosen || Array.isArray(chosen)) return;
+    const suggested = chosen.split("/").pop() ?? chosen;
+    const name = await promptDialog({
+      title: "Agregar plantilla",
+      label: "Nombre con el que va a aparecer en \"Nuevo\"",
+      initialValue: suggested,
+    });
+    if (!name) return;
+    try {
+      await api.addTemplate(chosen, name);
+    } catch (e) {
+      alert(`No se pudo agregar la plantilla: ${e}`);
+    }
+  }
+
+  // No hay carpeta "Nueva carpeta"/"Nuevo archivo" fija en la barra de
+  // herramientas a propósito — vive acá, junto con las plantillas, que es
+  // donde un explorador de archivos de verdad la pone. Las plantillas son
+  // la convención real de Nautilus/freedesktop: cualquier archivo que el
+  // usuario tenga en ~/Plantillas aparece como opción de "Nuevo: <nombre>"
+  // — así "un .blend vacío" es simplemente un .blend vacío GUARDADO DE
+  // VERDAD desde Blender una vez y agregado acá, no un archivo de 0 bytes
+  // inventado por esta app (que Blender no podría abrir).
+  async function showEmptyAreaMenu(x: number, y: number) {
+    let templates: EntryMeta[] = [];
+    try {
+      templates = (await api.listDir(templatesDir())).filter((t) => !t.is_dir);
+    } catch {
+      templates = [];
+    }
+
+    const clip = getState().clipboard;
+    const menuEntries: MenuEntry[] = [];
+    if (clip) {
+      menuEntries.push({ type: "item", label: `Pegar (${clip.paths.length})`, iconName: "clipboardPaste", onClick: () => pasteHere() });
+      menuEntries.push({ type: "sep" });
+    }
+    menuEntries.push({
       type: "item",
       label: "Nueva carpeta",
       iconName: "folderPlus",
@@ -460,13 +541,38 @@ export function createFileView(onSidebarChange: () => void): FileView {
         load();
       },
     });
-    entries.push({ type: "item", label: "Actualizar", iconName: "refreshCw", onClick: () => load() });
-    showContextMenu(x, y, entries);
+    menuEntries.push({
+      type: "item",
+      label: "Nuevo archivo en blanco",
+      iconName: "filePlus",
+      onClick: async () => {
+        const name = await promptDialog({ title: "Nuevo archivo", label: "Nombre", initialValue: "nuevo.txt" });
+        if (!name) return;
+        await api.createFile(currentPath, name).catch((e) => alert(String(e)));
+        load();
+      },
+    });
+    if (templates.length > 0) {
+      menuEntries.push({ type: "sep" });
+      for (const t of templates) {
+        menuEntries.push({
+          type: "item",
+          label: `Nuevo: ${t.name}`,
+          iconName: iconForExtension(t.extension),
+          onClick: () => createFromTemplate(t),
+        });
+      }
+    }
+    menuEntries.push({ type: "sep" });
+    menuEntries.push({ type: "item", label: "Agregar plantilla personalizada…", iconName: "plus", onClick: () => addTemplate() });
+    menuEntries.push({ type: "sep" });
+    menuEntries.push({ type: "item", label: "Actualizar", iconName: "refreshCw", onClick: () => load() });
+    showContextMenu(x, y, menuEntries);
   }
 
   async function pasteHere() {
     const clip = getState().clipboard;
-    if (!clip || currentPath === SIMPLE_VIEW_PATH || currentPath === TRASH_VIEW_PATH) return;
+    if (!clip || currentPath === TRASH_VIEW_PATH) return;
     try {
       if (clip.mode === "copy") {
         await api.copyPaths(clip.paths, currentPath);
@@ -480,6 +586,22 @@ export function createFileView(onSidebarChange: () => void): FileView {
     }
   }
 
+  // Se atan UNA sola vez (no en cada render): antes vivían adentro de
+  // render() y se re-agregaban en cada llamada sin sacar las anteriores,
+  // acumulando decenas de listeners duplicados con el uso normal — la otra
+  // mitad del bug de "clic en espacio vacío" de arriba. `closest` filtra
+  // los clics que ya maneja un ítem puntual (que corta la propagación
+  // solo, esto es una red de seguridad).
+  el.addEventListener("contextmenu", (e) => {
+    if ((e.target as HTMLElement).closest("[data-path]")) return;
+    e.preventDefault();
+    showEmptyAreaMenu(e.clientX, e.clientY);
+  });
+  el.addEventListener("mousedown", (e) => {
+    if ((e.target as HTMLElement).closest("[data-path]")) return;
+    setSelection([]);
+  });
+
   subscribe(() => {
     if (activeTab().path !== currentPath) {
       // Cambió de carpeta o de pestaña activa: recarga completa (limpia
@@ -487,8 +609,9 @@ export function createFileView(onSidebarChange: () => void): FileView {
       searchQuery = null;
       load();
     } else {
-      // Misma carpeta: solo cambió selección/showHidden/vista/portapapeles.
-      render();
+      // Misma carpeta: solo cambió selección/showHidden/simpleMode/vista/
+      // portapapeles — no hace falta volver a pedirle nada al backend.
+      renderSync();
     }
   });
 

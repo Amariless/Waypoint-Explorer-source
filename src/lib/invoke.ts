@@ -6,12 +6,14 @@ import { listen } from "@tauri-apps/api/event";
 import type {
   AppEntry,
   Bookmark,
+  DevUpdaterConfig,
   DriveInfo,
   EntryMeta,
   Properties,
   RelationRule,
   SimpleView,
   TrashEntry,
+  UserDirs,
 } from "./types";
 
 export const api = {
@@ -25,6 +27,8 @@ export const api = {
     invoke<string>("change_extension", { path, newExtension }),
   createDir: (parent: string, name: string) => invoke<string>("create_dir", { parent, name }),
   createFile: (parent: string, name: string) => invoke<string>("create_file", { parent, name }),
+  newFromTemplate: (templatePath: string, destDir: string, name: string) =>
+    invoke<string>("new_from_template", { templatePath, destDir, name }),
   copyPaths: (paths: string[], destDir: string) => invoke<void>("copy_paths", { paths, destDir }),
   movePaths: (paths: string[], destDir: string) => invoke<void>("move_paths", { paths, destDir }),
   deleteToTrash: (paths: string[]) => invoke<void>("delete_to_trash", { paths }),
@@ -59,6 +63,13 @@ export const api = {
   clearFolderIcon: (path: string) => invoke<void>("clear_folder_icon", { path }),
 
   getSimpleView: () => invoke<SimpleView>("get_simple_view"),
+  getUserDirs: () => invoke<UserDirs>("get_user_dirs"),
+  addTemplate: (sourcePath: string, name: string) => invoke<string>("add_template", { sourcePath, name }),
+
+  getDevUpdaterConfig: () => invoke<DevUpdaterConfig>("get_dev_updater_config"),
+  setDevFolder: (path: string) => invoke<void>("set_dev_folder", { path }),
+  checkForDevChanges: (devFolder: string) => invoke<boolean>("check_for_dev_changes", { devFolder }),
+  runDevBuildAndRelaunch: (devFolder: string) => invoke<void>("run_dev_build_and_relaunch", { devFolder }),
 
   watchDir: (path: string) => invoke<void>("watch_dir", { path }),
   unwatchDir: () => invoke<void>("unwatch_dir"),

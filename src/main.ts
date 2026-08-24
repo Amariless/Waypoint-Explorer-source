@@ -1,6 +1,5 @@
 import { homeDir } from "@tauri-apps/api/path";
-import { icon } from "./lib/icons";
-import { setHome } from "./lib/env";
+import { setHome, setInstalledGroups, setUserDirs } from "./lib/env";
 import { api, onDirChanged, onOpenPathRequested } from "./lib/invoke";
 import {
   activeTab,
@@ -13,24 +12,28 @@ import {
   newTab,
   setClipboard,
   setSelection,
-  SIMPLE_VIEW_PATH,
   subscribe,
   toggleShowHidden,
   TRASH_VIEW_PATH,
 } from "./lib/store";
 import { createSidebar } from "./components/sidebar";
 import { createTabBar } from "./components/tab-bar";
+import { createTitleBar } from "./components/title-bar";
 import { createToolbar } from "./components/toolbar";
 import { createFileView } from "./components/file-grid";
-import { showContextMenu } from "./components/context-menu";
 import { confirmDialog } from "./components/dialogs";
-import { showRulesManager } from "./components/rules-manager";
-import { showAppsManager } from "./components/apps-manager";
 import { showPreview } from "./components/preview-modal";
 
 async function main() {
-  const home = await homeDir();
+  // Todo esto se resuelve ANTES de armar la UI: home real, carpetas
+  // especiales (para los íconos de Descargas/Imágenes/etc y el acceso
+  // rápido de la barra lateral) y las apps/juegos detectados para la
+  // sección de "vista simple" — así ningún componente arranca con datos a
+  // medias ni tiene que re-pintarse solo cuando llegan.
+  const [home, userDirs, simple] = await Promise.all([homeDir(), api.getUserDirs(), api.getSimpleView().catch(() => null)]);
   setHome(home);
+  setUserDirs(userDirs);
+  if (simple) setInstalledGroups(simple.installed);
   initHome(home);
 
   const app = document.getElementById("app")!;
@@ -44,25 +47,12 @@ async function main() {
   const mainPanel = document.createElement("div");
   mainPanel.className = "main-panel";
 
+  const titleBar = createTitleBar();
   const tabBar = createTabBar();
   const toolbar = createToolbar({
     onSearch: (q) => fileView.search(q),
     onRefresh: () => fileView.refresh(),
   });
-
-  const settingsBtn = document.createElement("button");
-  settingsBtn.className = "icon-btn";
-  settingsBtn.title = "Configuración de la app";
-  settingsBtn.innerHTML = icon("settings", 16);
-  settingsBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const rect = settingsBtn.getBoundingClientRect();
-    showContextMenu(rect.left, rect.bottom + 4, [
-      { type: "item", label: "Reglas de relación entre archivos", iconName: "link2", onClick: () => showRulesManager() },
-      { type: "item", label: "Aplicaciones instaladas (renombrar)", iconName: "appWindow", onClick: () => showAppsManager() },
-    ]);
-  });
-  toolbar.appendChild(settingsBtn);
 
   mainPanel.appendChild(tabBar);
   mainPanel.appendChild(toolbar);
@@ -70,14 +60,18 @@ async function main() {
 
   layout.appendChild(sidebar);
   layout.appendChild(mainPanel);
+
+  app.appendChild(titleBar);
   app.appendChild(layout);
+
+  fileView.refresh();
 
   // --- Auto-refresh: observa la carpeta actual y recarga cuando algo
   // cambia desde afuera de la app (una descarga que termina, etc). ---
   let watchedPath: string | null = null;
   async function syncWatch() {
     const path = activeTab().path;
-    const isReal = path !== SIMPLE_VIEW_PATH && path !== TRASH_VIEW_PATH;
+    const isReal = path !== TRASH_VIEW_PATH;
     if (!isReal) {
       if (watchedPath) {
         await api.unwatchDir();
@@ -133,7 +127,7 @@ async function main() {
       fileView.pasteHere();
     } else if (mod && e.key === "a") {
       const path = activeTab().path;
-      if (path !== SIMPLE_VIEW_PATH && path !== TRASH_VIEW_PATH) {
+      if (path !== TRASH_VIEW_PATH) {
         e.preventDefault();
         const all = Array.from(fileView.el.querySelectorAll<HTMLElement>("[data-path]")).map((n) => n.dataset.path!);
         setSelection(all);

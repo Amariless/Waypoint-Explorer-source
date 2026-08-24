@@ -1,12 +1,5 @@
 import { icon } from "../lib/icons";
-import { baseName } from "../lib/format";
-import { closeTab, getState, newTab, setActiveTab, SIMPLE_VIEW_PATH, TRASH_VIEW_PATH } from "../lib/store";
-
-function labelFor(path: string): string {
-  if (path === SIMPLE_VIEW_PATH) return "Vista simple";
-  if (path === TRASH_VIEW_PATH) return "Papelera";
-  return baseName(path) || path;
-}
+import { closeTab, getState, newTab, pathLabel, setActiveTab, subscribe } from "../lib/store";
 
 export function createTabBar(): HTMLElement {
   const el = document.createElement("div");
@@ -19,7 +12,7 @@ export function createTabBar(): HTMLElement {
       const tabEl = document.createElement("div");
       tabEl.className = "tab" + (tab.id === activeTabId ? " active" : "");
       tabEl.title = tab.path;
-      tabEl.innerHTML = `<span class="name">${labelFor(tab.path)}</span>`;
+      tabEl.innerHTML = `<span class="name">${pathLabel(tab.path)}</span>`;
       const closeBtn = document.createElement("span");
       closeBtn.className = "icon-btn close-tab";
       closeBtn.style.width = "18px";
@@ -47,6 +40,11 @@ export function createTabBar(): HTMLElement {
     el.appendChild(newBtn);
   }
 
+  // Bug real (reporte del usuario: "no puedo crear varias pestañas"): esta
+  // función nunca estaba suscripta a los cambios de estado — newTab()
+  // modificaba el store, pero nada le avisaba a esta barra que tenía que
+  // volver a dibujarse, así que la pestaña nueva existía pero no se veía.
+  subscribe(render);
   render();
-  return Object.assign(el, { render });
+  return el;
 }

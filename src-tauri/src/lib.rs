@@ -1,5 +1,6 @@
 mod apps;
 mod bookmarks;
+mod dev_updater;
 mod downloads_view;
 mod fs_ops;
 mod hidden;
@@ -7,6 +8,7 @@ mod metadata_migrate;
 mod notes;
 mod relations;
 mod sidecar;
+mod user_dirs;
 mod watch;
 
 use tauri::{Emitter, Manager};
@@ -68,6 +70,7 @@ pub fn run() {
             fs_ops::change_extension,
             fs_ops::create_dir,
             fs_ops::create_file,
+            fs_ops::new_from_template,
             fs_ops::copy_paths,
             fs_ops::move_paths,
             fs_ops::delete_to_trash,
@@ -93,6 +96,12 @@ pub fn run() {
             apps::set_folder_icon,
             apps::clear_folder_icon,
             downloads_view::get_simple_view,
+            user_dirs::get_user_dirs,
+            user_dirs::add_template,
+            dev_updater::get_dev_updater_config,
+            dev_updater::set_dev_folder,
+            dev_updater::check_for_dev_changes,
+            dev_updater::run_dev_build_and_relaunch,
             watch::watch_dir,
             watch::unwatch_dir,
         ])

@@ -23,6 +23,26 @@ pub struct EntryMeta {
     pub dotfile_hidden: bool, // convención unix: empieza con "."
     pub app_hidden: bool,     // ocultado a mano desde esta app
     pub note: Option<String>,
+    pub custom_icon: Option<String>, // ruta a la imagen elegida a mano (solo carpetas)
+}
+
+/// Lee la línea `Icon=` de un `.directory` (spec freedesktop, lo que
+/// escribe `apps::set_folder_icon`) si existe. Devuelve la ruta tal cual
+/// quedó guardada — puede ser absoluta (lo normal, como la escribimos
+/// nosotros) o un nombre de tema de ícono, en cuyo caso no hay imagen para
+/// mostrar y el frontend cae al ícono genérico.
+fn read_directory_icon(dir: &Path) -> Option<String> {
+    let content = fs::read_to_string(dir.join(".directory")).ok()?;
+    for line in content.lines() {
+        if let Some(rest) = line.strip_prefix("Icon=") {
+            let v = rest.trim();
+            if v.starts_with('/') {
+                return Some(v.to_string());
+            }
+            return None;
+        }
+    }
+    None
 }
 
 fn to_unix_ms(t: std::io::Result<std::time::SystemTime>) -> i64 {
@@ -51,10 +71,11 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>) -> O
         None
     };
     let key = sidecar::canon_key_path(path);
+    let is_dir = real_meta.is_dir();
     Some(EntryMeta {
         name: name.clone(),
         path: path.to_string_lossy().to_string(),
-        is_dir: real_meta.is_dir(),
+        is_dir,
         is_symlink,
         symlink_target,
         size: real_meta.len(),
@@ -64,6 +85,7 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>) -> O
         dotfile_hidden: name.starts_with('.'),
         app_hidden: hidden_set.contains(&key),
         note: crate::notes::get_note_sync(&key),
+        custom_icon: if is_dir { read_directory_icon(path) } else { None },
     })
 }
 
@@ -198,6 +220,20 @@ pub fn create_file(parent: String, name: String) -> Result<String, String> {
     let p = PathBuf::from(&parent).join(&name);
     fs::File::create(&p).map_err(|e| e.to_string())?;
     Ok(p.to_string_lossy().to_string())
+}
+
+/// Crea un archivo nuevo a partir de una plantilla (copia el contenido tal
+/// cual — así un .blend/.xcf/.odt vacío-pero-válido guardado a mano por su
+/// programa sigue siendo válido, a diferencia de crear un archivo vacío de
+/// 0 bytes con esa extensión, que la mayoría de esos formatos no abre).
+#[tauri::command]
+pub fn new_from_template(template_path: String, dest_dir: String, name: String) -> Result<String, String> {
+    let dest = PathBuf::from(&dest_dir).join(&name);
+    if dest.exists() {
+        return Err(format!("Ya existe '{name}' en esta carpeta"));
+    }
+    fs::copy(&template_path, &dest).map_err(|e| e.to_string())?;
+    Ok(dest.to_string_lossy().to_string())
 }
 
 fn copy_recursive(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -352,29 +388,44 @@ pub struct DriveInfo {
 
 #[tauri::command]
 pub fn list_drives() -> Result<Vec<DriveInfo>, String> {
-    // Lee /proc/mounts a mano y filtra filesystems "reales" (evita
-    // proc/sys/tmpfs/cgroup/etc que no le interesan a un usuario navegando).
+    // Lee /proc/mounts a mano. Dos filtros, no uno:
+    //
+    // 1) ALLOWLIST de filesystems de disco de verdad (antes era blocklist de
+    //    pseudo-fs — más frágil, se comía cosas que no había pensado). Esto
+    //    solo es lo que un usuario reconocería como "un disco".
+    // 2) Dedup por dispositivo de origen (primera columna de /proc/mounts,
+    //    ej. "/dev/nvme0n1p2"). Bug real reportado: en CachyOS (y cualquier
+    //    instalación con Btrfs y subvolúmenes, el layout por defecto acá)
+    //    la MISMA partición aparece una vez por cada subvolumen montado
+    //    (/, /home, /var/log, /.snapshots, /var/cache, etc.) — son la
+    //    misma "unidad" físicamente, solo montada en puntos distintos. Sin
+    //    este dedup se veían ~10 "discos" que en realidad eran 1 SSD.
     let content = fs::read_to_string("/proc/mounts").map_err(|e| e.to_string())?;
-    let ignore_fs = [
-        "proc", "sysfs", "devpts", "tmpfs", "cgroup", "cgroup2", "devtmpfs", "securityfs",
-        "pstore", "bpf", "autofs", "mqueue", "hugetlbfs", "debugfs", "tracefs", "configfs",
-        "fusectl", "overlay", "squashfs", "binfmt_misc", "efivarfs", "ramfs",
+    let allowed_fs = [
+        "ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "jfs", "reiserfs",
+        "ntfs", "ntfs3", "fuseblk", "vfat", "exfat", "iso9660", "udf", "zfs",
     ];
+    let mut seen_devices = std::collections::HashSet::new();
     let mut out = Vec::new();
     for line in content.lines() {
         let parts: Vec<&str> = line.split_whitespace().collect();
         if parts.len() < 3 {
             continue;
         }
+        let source = parts[0];
         let mount_point = parts[1].replace("\\040", " ");
         let fstype = parts[2];
-        if ignore_fs.contains(&fstype) {
-            continue;
-        }
-        if !mount_point.starts_with('/') || mount_point.starts_with("/proc") || mount_point.starts_with("/sys") {
+        if !allowed_fs.contains(&fstype) {
             continue;
         }
         if mount_point != "/" && (mount_point.starts_with("/boot") || mount_point.starts_with("/snap")) {
+            continue;
+        }
+        // Dispositivos "virtuales" (loop de una imagen .iso montada,
+        // /dev/root que es un alias duplicado del real) no aportan nada
+        // como para dedup por sí solos, pero igual respetan el dedup por
+        // nombre exacto de todos modos.
+        if !seen_devices.insert(source.to_string()) {
             continue;
         }
         let (total, free) = disk_space(&mount_point);

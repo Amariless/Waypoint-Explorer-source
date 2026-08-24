@@ -2,9 +2,12 @@
 // 24x24 y stroke-width 2 en todos), igual que en Sonora. `stroke="currentColor"`
 // viene de fábrica, así que se tiñen solos con el `color` CSS del contenedor.
 
+import { env } from "./env";
+
 import folder from "lucide-static/icons/folder.svg?raw";
 import folderOpen from "lucide-static/icons/folder-open.svg?raw";
 import folderSymlink from "lucide-static/icons/folder-symlink.svg?raw";
+import folderDown from "lucide-static/icons/folder-down.svg?raw";
 import file from "lucide-static/icons/file.svg?raw";
 import fileText from "lucide-static/icons/file-text.svg?raw";
 import fileImage from "lucide-static/icons/file-image.svg?raw";
@@ -74,9 +77,11 @@ import squareTerminal from "lucide-static/icons/square-terminal.svg?raw";
 import bookmark from "lucide-static/icons/folder-bookmark.svg?raw";
 import editSquare from "lucide-static/icons/square-pen.svg?raw";
 import layoutTable from "lucide-static/icons/table.svg?raw";
+import minus from "lucide-static/icons/minus.svg?raw";
+import square from "lucide-static/icons/square.svg?raw";
 
 export const ICONS = {
-  folder, folderOpen, folderSymlink,
+  folder, folderOpen, folderSymlink, folderDown,
   file, fileText, fileImage, fileAudio, fileVideo, fileCode, fileArchive,
   fileSpreadsheet, fileJson, fileCog,
   terminal, home, hardDrive, download,
@@ -87,7 +92,7 @@ export const ICONS = {
   slidersHorizontal, check, alertTriangle, monitor, appWindow, externalLink,
   gamepad2, box, packageIcon, package2, refreshCw, moreVertical, gripVertical,
   panelLeft, layers, filterIcon, image, music, video, archive, type,
-  squareTerminal, bookmark, editSquare, layoutTable,
+  squareTerminal, bookmark, editSquare, layoutTable, minus, square,
 } as const;
 
 export type IconName = keyof typeof ICONS;
@@ -129,8 +134,32 @@ const EXT_ICON: Record<string, IconName> = {
   conf: "fileCog", ini: "fileCog", cfg: "fileCog",
 };
 
-export function iconForEntry(entry: { is_dir: boolean; is_symlink: boolean; extension: string | null }): IconName {
-  if (entry.is_dir) return entry.is_symlink ? "folderSymlink" : "folder";
-  const ext = entry.extension?.toLowerCase() ?? "";
+/** Ícono de las carpetas especiales del usuario (Descargas, Imágenes...),
+ * reconocidas por ruta exacta contra lo que resolvió `get_user_dirs` en el
+ * backend (respeta si están en otro idioma o se movieron). No se aplica si
+ * la carpeta tiene ícono personalizado — ese lo maneja el caller viendo
+ * `entry.custom_icon` antes de llegar acá. */
+function specialFolderIcon(path: string): IconName | null {
+  const dirs = env.userDirs;
+  if (!dirs) return null;
+  if (path === dirs.home) return "home";
+  if (dirs.download && path === dirs.download) return "folderDown";
+  if (dirs.desktop && path === dirs.desktop) return "monitor";
+  if (dirs.pictures && path === dirs.pictures) return "image";
+  if (dirs.music && path === dirs.music) return "music";
+  if (dirs.videos && path === dirs.videos) return "video";
+  return null;
+}
+
+export function iconForExtension(extension: string | null): IconName {
+  const ext = extension?.toLowerCase() ?? "";
   return EXT_ICON[ext] ?? "file";
+}
+
+export function iconForEntry(entry: { is_dir: boolean; is_symlink: boolean; extension: string | null; path: string }): IconName {
+  if (entry.is_dir) {
+    if (entry.is_symlink) return "folderSymlink";
+    return specialFolderIcon(entry.path) ?? "folder";
+  }
+  return iconForExtension(entry.extension);
 }

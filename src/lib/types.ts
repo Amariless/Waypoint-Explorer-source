@@ -14,6 +14,7 @@ export interface EntryMeta {
   dotfile_hidden: boolean;
   app_hidden: boolean;
   note: string | null;
+  custom_icon: string | null;
 }
 
 export interface Properties {
@@ -93,6 +94,22 @@ export interface SimpleView {
   downloads_dir: string | null;
   downloads: EntryMeta[];
   installed: AppGroup[];
+}
+
+export interface DevUpdaterConfig {
+  dev_folder: string | null;
+}
+
+export interface UserDirs {
+  home: string;
+  desktop: string | null;
+  download: string | null;
+  documents: string | null;
+  music: string | null;
+  pictures: string | null;
+  videos: string | null;
+  public: string | null;
+  templates: string | null;
 }
 
 /** Grupo calculado en el frontend a partir de EntryMeta[] + RelationRule[]. */

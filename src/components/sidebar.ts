@@ -1,6 +1,6 @@
 import { icon } from "../lib/icons";
 import { api } from "../lib/invoke";
-import { activeTab, navigateTo, SIMPLE_VIEW_PATH, TRASH_VIEW_PATH } from "../lib/store";
+import { activeTab, navigateTo, subscribe, TRASH_VIEW_PATH } from "../lib/store";
 import { env } from "../lib/env";
 import { showContextMenu } from "./context-menu";
 import type { Bookmark, DriveInfo } from "../lib/types";
@@ -48,7 +48,9 @@ export function createSidebar(): HTMLElement {
     const quick = document.createElement("div");
     quick.className = "sidebar-section";
     quick.appendChild(item("Inicio", "home", env.home));
-    quick.appendChild(item("Vista simple", "layers", SIMPLE_VIEW_PATH));
+    if (env.userDirs?.download) {
+      quick.appendChild(item("Descargas", "folderDown", env.userDirs.download));
+    }
     quick.appendChild(item("Papelera", "trash2", TRASH_VIEW_PATH));
     el.appendChild(quick);
 
@@ -100,6 +102,9 @@ export function createSidebar(): HTMLElement {
     }
   }
 
+  // Re-dibuja al navegar (para que el ítem activo se resalte) y cuando
+  // cambia el estado global — antes esta barra solo se pintaba una vez.
+  subscribe(render);
   loadData();
   return Object.assign(el, { refreshSidebar: loadData });
 }

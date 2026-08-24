@@ -77,6 +77,42 @@ input, select {
 .icon-btn:disabled { opacity: 0.35; cursor: default; }
 .icon-btn.active { background: var(--bg-active); color: var(--accent); }
 
+/* --- Barra de título personalizada (decorations:false — reemplaza la del
+   sistema entera: arrastre, minimizar/maximizar/cerrar los armamos nosotros) --- */
+.title-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  flex-shrink: 0;
+  padding: 0 8px 0 12px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+}
+.title-bar-app-icon { flex-shrink: 0; display: flex; }
+.title-bar-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.title-bar-drag { flex: 1; align-self: stretch; }
+.title-bar-actions { display: flex; align-items: center; gap: 2px; }
+.window-controls { display: flex; align-items: center; gap: 0; margin-left: 6px; }
+.window-btn {
+  width: 42px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  border-radius: 0;
+}
+.window-btn:hover { background: var(--bg-hover); color: var(--text); }
+.window-btn.close-btn:hover { background: var(--danger); color: #fff; }
+
 /* --- Tabs --- */
 .tab-bar {
   display: flex;
@@ -85,10 +121,8 @@ input, select {
   padding: 4px 6px 0;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
-  -webkit-app-region: drag;
 }
 .tab {
-  -webkit-app-region: no-drag;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -96,15 +130,17 @@ input, select {
   border-radius: 8px 8px 0 0;
   background: transparent;
   color: var(--text-dim);
-  max-width: 200px;
+  flex: 1 1 auto;
+  min-width: 140px;
+  max-width: 280px;
   cursor: pointer;
 }
 .tab.active { background: var(--bg-elevated); color: var(--text); }
-.tab span.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tab .close-tab { opacity: 0; border-radius: 4px; padding: 1px; }
+.tab span.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.tab .close-tab { opacity: 0; border-radius: 4px; padding: 1px; flex-shrink: 0; }
 .tab:hover .close-tab { opacity: 1; }
 .tab .close-tab:hover { background: var(--bg-hover); }
-.new-tab-btn { -webkit-app-region: no-drag; margin-left: 2px; }
+.new-tab-btn { margin-left: 2px; flex-shrink: 0; }
 
 /* --- Layout --- */
 .layout { flex: 1; display: flex; min-height: 0; }
@@ -173,6 +209,15 @@ input, select {
 .crumb:hover { background: var(--bg-hover); color: var(--text); }
 .crumb:last-child { color: var(--text); font-weight: 600; }
 .crumb-sep { color: var(--text-dim); opacity: 0.5; flex-shrink: 0; }
+.breadcrumb-input {
+  flex: 1;
+  border: none;
+  background: none;
+  padding: 3px 6px;
+  color: var(--text);
+  min-width: 0;
+}
+.breadcrumb-input:focus { outline: none; }
 .search-box {
   display: flex;
   align-items: center;
@@ -221,6 +266,14 @@ input, select {
 .item.app-hidden { opacity: var(--hidden-opacity); }
 .item .item-icon { color: var(--accent); }
 .item .item-icon.is-dir { color: #e0a83c; }
+.item .item-icon img, .list-row .name-cell img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.list-row .name-cell img { width: 18px; height: 18px; }
 .item .item-name {
   font-size: 12px;
   word-break: break-word;
@@ -388,6 +441,7 @@ input, select {
 .simple-view h2 { font-size: 14px; margin: 4px 0 8px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; }
 .simple-section { margin-bottom: 22px; }
 .app-group-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; margin: 12px 0 6px; }
+.installed-apps-section { margin-top: 18px; padding-top: 16px; border-top: 1px dashed var(--border); }
 
 /* --- Reglas de relación --- */
 .rule-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; }

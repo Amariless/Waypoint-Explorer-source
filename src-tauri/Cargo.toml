@@ -37,6 +37,7 @@ notify = "6"                           # watcher de directorio (auto-refresh)
 open = "5"                             # abrir con la app default del sistema (xdg-open)
 libc = "0.2"                           # statvfs (espacio libre por unidad montada)
 uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"                          # hash del código fuente para "actualizar desde desarrollo"
 chrono = "0.4"
 anyhow = "1"
 thiserror = "1"
