@@ -23,7 +23,7 @@ pub struct EntryMeta {
     pub dotfile_hidden: bool, // convención unix: empieza con "."
     pub app_hidden: bool,     // ocultado a mano desde esta app
     pub note: Option<String>,
-    pub custom_icon: Option<String>, // ruta a la imagen elegida a mano (solo carpetas)
+    pub custom_icon: Option<String>, // ruta a la imagen elegida a mano
 }
 
 /// Lee la línea `Icon=` de un `.directory` (spec freedesktop, lo que
@@ -85,7 +85,15 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>) -> O
         dotfile_hidden: name.starts_with('.'),
         app_hidden: hidden_set.contains(&key),
         note: crate::notes::get_note_sync(&key),
-        custom_icon: if is_dir { read_directory_icon(path) } else { None },
+        // Carpetas: primero el mecanismo cross-explorador (.directory);
+        // si no hay, el sidecar de esta app sirve igual como fallback.
+        // Archivos: no existe ningún mecanismo estándar, siempre sidecar
+        // (ver el comentario grande en file_icons.rs).
+        custom_icon: if is_dir {
+            read_directory_icon(path).or_else(|| crate::file_icons::get_icon_sync(&key))
+        } else {
+            crate::file_icons::get_icon_sync(&key)
+        },
     })
 }
 

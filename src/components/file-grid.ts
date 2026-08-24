@@ -208,10 +208,10 @@ export function createFileView(onSidebarChange: () => void): FileView {
     tooltipEl = null;
   }
 
-  /** Orden: ícono de carpeta elegido a mano > miniatura real (imágenes) >
-   * glifo genérico/especial. */
+  /** Orden: ícono elegido a mano (carpeta o archivo) > miniatura real
+   * (imágenes) > glifo genérico/especial. */
   function iconMarkup(entry: EntryMeta, size: number): string {
-    if (entry.is_dir && entry.custom_icon) {
+    if (entry.custom_icon) {
       return `<img src="${convertFileSrc(entry.custom_icon)}" alt="" width="${size}" height="${size}" />`;
     }
     if (!entry.is_dir && entry.extension && THUMBNAIL_EXTENSIONS.includes(entry.extension.toLowerCase())) {
@@ -421,6 +421,29 @@ export function createFileView(onSidebarChange: () => void): FileView {
         iconName: "squareTerminal",
         onClick: () => api.openTerminal(primary.path).catch((e) => alert(String(e))),
       });
+    } else {
+      menuEntries.push({
+        type: "item",
+        label: "Cambiar ícono del archivo…",
+        iconName: "image",
+        onClick: async () => {
+          const chosen = await openDialog({ multiple: false, filters: [{ name: "Íconos", extensions: ["png", "ico", "svg", "jpg", "jpeg"] }] });
+          if (!chosen || Array.isArray(chosen)) return;
+          await api.setFileIcon(primary.path, chosen).catch((e) => alert(String(e)));
+          load();
+        },
+      });
+      if (primary.custom_icon) {
+        menuEntries.push({
+          type: "item",
+          label: "Quitar ícono personalizado",
+          iconName: "xCircle",
+          onClick: async () => {
+            await api.clearFileIcon(primary.path).catch((e) => alert(String(e)));
+            load();
+          },
+        });
+      }
     }
     menuEntries.push({
       type: "item",

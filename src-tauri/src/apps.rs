@@ -117,13 +117,14 @@ pub fn list_apps() -> Vec<AppEntry> {
     list
 }
 
-/// Reescribe el .desktop completo con un Name= nuevo, guardado como override
-/// local (spec XDG: un archivo con el mismo nombre en ~/.local/share/
-/// applications tapa al del sistema sin tocar el original).
-#[tauri::command]
-pub fn rename_app(id: String, new_name: String) -> Result<(), String> {
-    let source = find_source_desktop(&id).ok_or("No se encontró la app")?;
+/// Reescribe el .desktop completo cambiando UNA clave (Name= o Icon=),
+/// guardado como override local (spec XDG: un archivo con el mismo nombre
+/// en ~/.local/share/applications tapa al del sistema sin tocar el
+/// original). Compartido por rename_app y set_app_icon.
+fn write_desktop_override(id: &str, key: &str, value: &str) -> Result<(), String> {
+    let source = find_source_desktop(id).ok_or("No se encontró la app")?;
     let content = fs::read_to_string(&source).map_err(|e| e.to_string())?;
+    let prefix = format!("{key}=");
     let mut out = String::new();
     let mut replaced = false;
     let mut in_entry = false;
@@ -134,8 +135,8 @@ pub fn rename_app(id: String, new_name: String) -> Result<(), String> {
             out.push('\n');
             continue;
         }
-        if in_entry && line.starts_with("Name=") {
-            out.push_str(&format!("Name={new_name}\n"));
+        if in_entry && line.starts_with(&prefix) {
+            out.push_str(&format!("{prefix}{value}\n"));
             replaced = true;
             continue;
         }
@@ -143,14 +144,28 @@ pub fn rename_app(id: String, new_name: String) -> Result<(), String> {
         out.push('\n');
     }
     if !replaced {
-        out.push_str(&format!("Name={new_name}\n"));
+        out.push_str(&format!("{prefix}{value}\n"));
     }
-    let dest = user_app_dir().join(&id);
+    let dest = user_app_dir().join(id);
     fs::write(&dest, out).map_err(|e| e.to_string())?;
     refresh_desktop_database();
     Ok(())
 }
 
+#[tauri::command]
+pub fn rename_app(id: String, new_name: String) -> Result<(), String> {
+    write_desktop_override(&id, "Name", &new_name)
+}
+
+/// Ícono custom para una app instalada (.ico/.png/svg elegido a mano).
+/// Mismo override local que rename_app — no toca el paquete original.
+#[tauri::command]
+pub fn set_app_icon(id: String, icon_path: String) -> Result<(), String> {
+    write_desktop_override(&id, "Icon", &icon_path)
+}
+
+/// Borra el override completo (nombre Y ícono, van juntos en el mismo
+/// archivo) — vuelve todo a como lo instaló el paquete original.
 #[tauri::command]
 pub fn reset_app_name(id: String) -> Result<(), String> {
     let dest = user_app_dir().join(&id);
@@ -240,5 +255,30 @@ pub fn clear_folder_icon(path: String) -> Result<(), String> {
     let _ = std::process::Command::new("gio")
         .args(["set", "-t", "unset", &path, "metadata::custom-icon"])
         .output();
+    Ok(())
+}
+
+/// Lanza una app instalada a partir de su línea Exec= (tal cual la trae
+/// `list_apps`). Se corre a través de `sh -c` en vez de parsear el
+/// quoting a mano — es lo mismo que hace un launcher de verdad, y el Exec
+/// viene de un .desktop ya instalado en el sistema (confiable, no es
+/// input arbitrario de un usuario ni de la red).
+#[tauri::command]
+pub fn launch_app(exec: String) -> Result<(), String> {
+    // Códigos de campo (%f, %U, %i, %c, %k...) sin sentido acá porque no
+    // hay ningún archivo/URL que pasarle — se sacan tal cual.
+    let cleaned: String = exec
+        .split_whitespace()
+        .filter(|tok| !(tok.starts_with('%') && tok.len() == 2))
+        .collect::<Vec<_>>()
+        .join(" ");
+    if cleaned.trim().is_empty() {
+        return Err("La app no tiene un comando Exec= válido".into());
+    }
+    std::process::Command::new("sh")
+        .arg("-c")
+        .arg(&cleaned)
+        .spawn()
+        .map_err(|e| format!("No se pudo lanzar: {e}"))?;
     Ok(())
 }

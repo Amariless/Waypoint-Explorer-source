@@ -1,19 +1,24 @@
+mod app_groups;
 mod apps;
 mod bookmarks;
+mod default_app;
 mod dev_updater;
 mod downloads_view;
 mod duplicates;
+mod file_icons;
 mod fs_ops;
 mod hidden;
 mod metadata_migrate;
 mod notes;
 mod relations;
+mod shortcuts;
 mod sidecar;
 mod terminal;
 mod user_dirs;
 mod watch;
 
 use tauri::{Emitter, Manager};
+use tauri_plugin_global_shortcut::ShortcutState;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -48,7 +53,21 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    // Un solo atajo registrado por ahora (abrir/enfocar la
+                    // app), así que no hace falta distinguir CUÁL disparó.
+                    if event.state == ShortcutState::Pressed {
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.unminimize();
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    }
+                })
+                .build(),
+        )
         .setup(|app| {
             // Si la app se abrió con un argumento de ruta (asociación de
             // carpetas / "abrir con"), se lo mandamos al frontend apenas
@@ -62,6 +81,13 @@ pub fn run() {
                     let _ = handle.emit("open-path-requested", path);
                 });
             }
+
+            // Atajo global guardado (o el default la primera vez) — si el
+            // combo ya lo tiene otra app, esto no falla el arranque, solo
+            // no queda registrado (el usuario lo ve/cambia en Preferencias).
+            let accel = shortcuts::current_accelerator();
+            let _ = shortcuts::apply_shortcut(&app.handle(), &accel);
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -94,9 +120,22 @@ pub fn run() {
             apps::list_apps,
             apps::rename_app,
             apps::reset_app_name,
+            apps::set_app_icon,
+            apps::launch_app,
             apps::create_shortcut,
             apps::set_folder_icon,
             apps::clear_folder_icon,
+            file_icons::set_file_icon,
+            file_icons::clear_file_icon,
+            app_groups::list_app_groups,
+            app_groups::create_app_group,
+            app_groups::rename_app_group,
+            app_groups::delete_app_group,
+            app_groups::set_app_in_group,
+            default_app::get_default_file_manager,
+            default_app::set_as_default_file_manager,
+            shortcuts::get_shortcuts_config,
+            shortcuts::set_open_shortcut,
             downloads_view::get_simple_view,
             user_dirs::get_user_dirs,
             user_dirs::add_template,

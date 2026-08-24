@@ -80,6 +80,16 @@ export interface AppEntry {
   is_user_override: boolean;
 }
 
+export interface AppGroupDef {
+  id: string;
+  name: string;
+  app_ids: string[];
+}
+
+export interface ShortcutsConfig {
+  open_explorer: string;
+}
+
 export interface InstalledItem {
   name: string;
   path: string;

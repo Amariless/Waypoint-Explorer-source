@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   AppEntry,
+  AppGroupDef,
   Bookmark,
   DevUpdaterConfig,
   DriveInfo,
@@ -12,6 +13,7 @@ import type {
   EntryMeta,
   Properties,
   RelationRule,
+  ShortcutsConfig,
   SimpleView,
   TrashEntry,
   UserDirs,
@@ -58,10 +60,27 @@ export const api = {
   listApps: () => invoke<AppEntry[]>("list_apps"),
   renameApp: (id: string, newName: string) => invoke<void>("rename_app", { id, newName }),
   resetAppName: (id: string) => invoke<void>("reset_app_name", { id }),
+  setAppIcon: (id: string, iconPath: string) => invoke<void>("set_app_icon", { id, iconPath }),
+  launchApp: (exec: string) => invoke<void>("launch_app", { exec }),
   createShortcut: (targetPath: string, name: string, saveDir: string) =>
     invoke<string>("create_shortcut", { targetPath, name, saveDir }),
   setFolderIcon: (path: string, iconPath: string) => invoke<void>("set_folder_icon", { path, iconPath }),
   clearFolderIcon: (path: string) => invoke<void>("clear_folder_icon", { path }),
+  setFileIcon: (path: string, iconPath: string) => invoke<void>("set_file_icon", { path, iconPath }),
+  clearFileIcon: (path: string) => invoke<void>("clear_file_icon", { path }),
+
+  listAppGroups: () => invoke<AppGroupDef[]>("list_app_groups"),
+  createAppGroup: (name: string) => invoke<AppGroupDef>("create_app_group", { name }),
+  renameAppGroup: (id: string, name: string) => invoke<void>("rename_app_group", { id, name }),
+  deleteAppGroup: (id: string) => invoke<void>("delete_app_group", { id }),
+  setAppInGroup: (groupId: string, appId: string, included: boolean) =>
+    invoke<void>("set_app_in_group", { groupId, appId, included }),
+
+  getDefaultFileManager: () => invoke<string>("get_default_file_manager"),
+  setAsDefaultFileManager: () => invoke<void>("set_as_default_file_manager"),
+
+  getShortcutsConfig: () => invoke<ShortcutsConfig>("get_shortcuts_config"),
+  setOpenShortcut: (accelerator: string) => invoke<void>("set_open_shortcut", { accelerator }),
 
   getSimpleView: () => invoke<SimpleView>("get_simple_view"),
   getUserDirs: () => invoke<UserDirs>("get_user_dirs"),

@@ -12,6 +12,7 @@ import { showRulesManager } from "./rules-manager";
 import { showAppsManager } from "./apps-manager";
 import { showDevUpdaterDialog } from "./dev-updater-dialog";
 import { showDuplicatesDialog } from "./duplicates-dialog";
+import { showGeneralSettingsDialog } from "./general-settings-dialog";
 
 export function createTitleBar(): HTMLElement {
   const win = getCurrentWindow();
@@ -65,6 +66,7 @@ export function createTitleBar(): HTMLElement {
       { type: "item", label: "Aplicaciones instaladas (renombrar)", iconName: "appWindow", onClick: () => showAppsManager() },
       { type: "item", label: "Buscar archivos duplicados…", iconName: "layoutTable", onClick: () => showDuplicatesDialog() },
       { type: "sep" },
+      { type: "item", label: "Preferencias generales (atajo, explorador predeterminado)…", iconName: "slidersHorizontal", onClick: () => showGeneralSettingsDialog() },
       { type: "item", label: "Actualizar desde desarrollo…", iconName: "refreshCw", onClick: () => showDevUpdaterDialog() },
     ]);
   });
