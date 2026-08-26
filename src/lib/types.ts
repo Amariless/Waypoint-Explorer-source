@@ -106,6 +106,13 @@ export interface SimpleView {
   installed: AppGroup[];
 }
 
+export interface SizeEntry {
+  name: string;
+  path: string;
+  size: number;
+  is_dir: boolean;
+}
+
 export interface DuplicateGroup {
   size: number;
   paths: string[];

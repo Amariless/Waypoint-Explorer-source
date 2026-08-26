@@ -6,13 +6,15 @@
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { icon, type IconName } from "../lib/icons";
-import { activeTab, getState, pathLabel, setViewMode, subscribe, toggleShowHidden, toggleSimpleMode } from "../lib/store";
+import { activeTab, getState, pathLabel, setViewMode, subscribe, toggleShowHidden, toggleSimpleMode, TRASH_VIEW_PATH } from "../lib/store";
+import { env } from "../lib/env";
 import { showContextMenu } from "./context-menu";
 import { showRulesManager } from "./rules-manager";
 import { showAppsManager } from "./apps-manager";
 import { showDevUpdaterDialog } from "./dev-updater-dialog";
 import { showDuplicatesDialog } from "./duplicates-dialog";
 import { showGeneralSettingsDialog } from "./general-settings-dialog";
+import { showDiskUsageDialog } from "./disk-usage-dialog";
 
 export function createTitleBar(): HTMLElement {
   const win = getCurrentWindow();
@@ -65,6 +67,15 @@ export function createTitleBar(): HTMLElement {
       { type: "item", label: "Reglas de relación entre archivos", iconName: "link2", onClick: () => showRulesManager() },
       { type: "item", label: "Aplicaciones instaladas (renombrar)", iconName: "appWindow", onClick: () => showAppsManager() },
       { type: "item", label: "Buscar archivos duplicados…", iconName: "layoutTable", onClick: () => showDuplicatesDialog() },
+      {
+        type: "item",
+        label: "Analizar espacio en disco…",
+        iconName: "hardDrive",
+        onClick: () => {
+          const path = activeTab().path;
+          showDiskUsageDialog(path === TRASH_VIEW_PATH ? env.home : path);
+        },
+      },
       { type: "sep" },
       { type: "item", label: "Preferencias generales (atajo, explorador predeterminado)…", iconName: "slidersHorizontal", onClick: () => showGeneralSettingsDialog() },
       { type: "item", label: "Actualizar desde desarrollo…", iconName: "refreshCw", onClick: () => showDevUpdaterDialog() },

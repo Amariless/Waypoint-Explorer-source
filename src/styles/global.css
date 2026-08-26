@@ -455,6 +455,32 @@ input, select {
 .rule-row .rule-name { flex: 1; }
 .rule-row .rule-meta { font-size: 11px; color: var(--text-dim); }
 
+/* --- Analizador de espacio en disco --- */
+.treemap-rect {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--bg);
+  cursor: default;
+  overflow: hidden;
+  transition: filter 0.1s;
+}
+.treemap-rect:hover { filter: brightness(1.15); z-index: 1; }
+.treemap-rect.is-file { opacity: 0.72; cursor: default; }
+.treemap-rect:not(.is-file) { cursor: pointer; }
+.treemap-label {
+  padding: 4px 6px;
+  color: #fff;
+  font-size: 11px;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 100%;
+  overflow: hidden;
+}
+.treemap-label b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 4px; }
+.treemap-label span { opacity: 0.9; }
+
 /* --- Apps manager --- */
 .app-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; }
 .app-row:hover { background: var(--bg-hover); }

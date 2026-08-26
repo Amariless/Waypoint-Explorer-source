@@ -15,6 +15,7 @@ import type {
   RelationRule,
   ShortcutsConfig,
   SimpleView,
+  SizeEntry,
   TrashEntry,
   UserDirs,
 } from "./types";
@@ -94,6 +95,8 @@ export const api = {
   openTerminal: (path: string) => invoke<void>("open_terminal", { path }),
 
   findDuplicates: (root: string) => invoke<DuplicateGroup[]>("find_duplicates", { root }),
+
+  getDirSizes: (path: string) => invoke<SizeEntry[]>("get_dir_sizes", { path }),
 
   watchDir: (path: string) => invoke<void>("watch_dir", { path }),
   unwatchDir: () => invoke<void>("unwatch_dir"),

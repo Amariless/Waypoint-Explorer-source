@@ -58,25 +58,6 @@ aplicaciones de KDE con ícono propio. Actualizador de desarrollo integrado
 
 ## Lo que queda pendiente de verdad
 
-### Diálogos "Abrir archivo" de otras apps
-
-Es real y tiene nombre: **xdg-desktop-portal**. Las apps que lo respetan
-(todo lo empaquetado como Flatpak, la mayoría de las apps GTK4/Qt6
-modernas) piden el diálogo de archivo a través de un backend de portal
-registrado en el sistema — hoy en KDE eso es `xdg-desktop-portal-kde`.
-Implementar un backend propio (`org.freedesktop.impl.portal.FileChooser`
-sobre D-Bus) y registrarlo es factible pero es un **proyecto aparte**, no
-una función más de esta app: un servicio D-Bus corriendo siempre en
-segundo plano, con su propio ciclo de vida, independiente de si esta
-ventana está abierta o no. **Riesgo: medio** — un backend de portal roto
-puede hacer que CUALQUIER app que pida abrir/guardar un archivo se
-cuelgue hasta reiniciar el servicio, así que hay que probarlo con mucho
-cuidado antes de confiar en él para el uso diario. **Límite real, no
-evitable**: apps que arman su propio diálogo nativo sin pasar por el
-portal (mucho software Qt5/GTK3 viejo, la mayoría del software con
-licencia propietaria) nunca van a usar esta app, no importa qué tan bien
-esté implementado el backend.
-
 ### Reemplazar el menú de "Windows" (Kickoff/launcher de KDE) — literal
 
 Esto sigue **sin recomendarse** tal como se pidió originalmente: KDE no

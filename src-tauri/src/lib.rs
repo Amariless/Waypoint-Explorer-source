@@ -3,6 +3,7 @@ mod apps;
 mod bookmarks;
 mod default_app;
 mod dev_updater;
+mod disk_usage;
 mod downloads_view;
 mod duplicates;
 mod file_icons;
@@ -145,6 +146,7 @@ pub fn run() {
             dev_updater::run_dev_build_and_relaunch,
             terminal::open_terminal,
             duplicates::find_duplicates,
+            disk_usage::get_dir_sizes,
             watch::watch_dir,
             watch::unwatch_dir,
         ])
