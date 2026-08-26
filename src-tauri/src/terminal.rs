@@ -39,3 +39,26 @@ pub fn open_terminal(path: String) -> Result<(), String> {
 
     Err("No encontré ninguna terminal instalada (probé konsole, gnome-terminal, xfce4-terminal, kitty, alacritty, xterm)".into())
 }
+
+/// Igual que open_terminal pero corriendo un comando puntual en vez de
+/// abrir un shell interactivo — usado para desinstalar apps de pacman
+/// (necesitan sudo, así que se termina de confirmar a mano en la propia
+/// terminal). Deja la terminal abierta después con `exec $SHELL` para que
+/// el usuario vea el resultado en vez de que la ventana se cierre sola.
+pub fn open_terminal_with_command(command: &str) -> Result<(), String> {
+    let wrapped = format!("{command}; echo; echo 'Presioná Enter para cerrar...'; read _");
+    let candidates: &[(&str, &[&str])] = &[
+        ("konsole", &["-e", "sh", "-c"]),
+        ("gnome-terminal", &["--", "sh", "-c"]),
+        ("xfce4-terminal", &["-x", "sh", "-c"]),
+        ("kitty", &["sh", "-c"]),
+        ("alacritty", &["-e", "sh", "-c"]),
+        ("xterm", &["-e", "sh", "-c"]),
+    ];
+    for (cmd, args) in candidates {
+        if std::process::Command::new(cmd).args(*args).arg(&wrapped).spawn().is_ok() {
+            return Ok(());
+        }
+    }
+    Err("No encontré ninguna terminal instalada".into())
+}

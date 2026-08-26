@@ -48,9 +48,12 @@ export function createSidebar(): HTMLElement {
     const quick = document.createElement("div");
     quick.className = "sidebar-section";
     quick.appendChild(item("Inicio", "home", env.home));
-    if (env.userDirs?.download) {
-      quick.appendChild(item("Descargas", "folderDown", env.userDirs.download));
-    }
+    if (env.userDirs?.download) quick.appendChild(item("Descargas", "folderDown", env.userDirs.download));
+    if (env.userDirs?.documents) quick.appendChild(item("Documentos", "fileText", env.userDirs.documents));
+    if (env.userDirs?.pictures) quick.appendChild(item("Imágenes", "image", env.userDirs.pictures));
+    if (env.userDirs?.music) quick.appendChild(item("Música", "music", env.userDirs.music));
+    if (env.userDirs?.videos) quick.appendChild(item("Vídeos", "video", env.userDirs.videos));
+    if (env.userDirs?.desktop) quick.appendChild(item("Escritorio", "monitor", env.userDirs.desktop));
     quick.appendChild(item("Papelera", "trash2", TRASH_VIEW_PATH));
     el.appendChild(quick);
 

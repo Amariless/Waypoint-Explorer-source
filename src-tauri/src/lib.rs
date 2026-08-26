@@ -9,6 +9,7 @@ mod duplicates;
 mod file_icons;
 mod fs_ops;
 mod hidden;
+mod icon_resolve;
 mod metadata_migrate;
 mod notes;
 mod relations;
@@ -123,6 +124,11 @@ pub fn run() {
             apps::reset_app_name,
             apps::set_app_icon,
             apps::launch_app,
+            apps::list_apps_for_mime,
+            apps::open_with,
+            apps::open_with_custom_binary,
+            apps::get_owning_package,
+            apps::uninstall_app,
             apps::create_shortcut,
             apps::set_folder_icon,
             apps::clear_folder_icon,
@@ -147,6 +153,7 @@ pub fn run() {
             terminal::open_terminal,
             duplicates::find_duplicates,
             disk_usage::get_dir_sizes,
+            icon_resolve::resolve_icon,
             watch::watch_dir,
             watch::unwatch_dir,
         ])

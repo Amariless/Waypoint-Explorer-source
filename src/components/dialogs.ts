@@ -85,20 +85,42 @@ export function promptDialog(opts: {
       resolve(value);
     }
 
+    // F2 dos veces: la primera abre el diálogo con el nombre (sin
+    // extensión) seleccionado — igual que renombrar en cualquier
+    // explorador. Volver a apretar F2 CON el diálogo abierto salta a
+    // seleccionar solo la extensión, para cambiarla rápido sin tocar el
+    // mouse.
+    let selectingExtension = false;
+    function selectStem() {
+      const dot = input.value.lastIndexOf(".");
+      input.setSelectionRange(0, dot > 0 ? dot : input.value.length);
+    }
+    function selectExtension() {
+      const dot = input.value.lastIndexOf(".");
+      if (dot > 0 && dot < input.value.length - 1) {
+        input.setSelectionRange(dot + 1, input.value.length);
+      } else {
+        selectStem(); // no hay extensión de verdad, no tiene sentido "elegirla"
+      }
+    }
+
     cancelBtn.addEventListener("click", () => finish(null));
     okBtn.addEventListener("click", () => finish(input.value.trim() || null));
     input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") finish(input.value.trim() || null);
+      if (e.key === "Enter") {
+        finish(input.value.trim() || null);
+      } else if (e.key === "F2" && opts.selectStem) {
+        e.preventDefault();
+        selectingExtension = !selectingExtension;
+        if (selectingExtension) selectExtension();
+        else selectStem();
+      }
     });
 
     setTimeout(() => {
       input.focus();
-      if (opts.selectStem) {
-        const dot = input.value.lastIndexOf(".");
-        input.setSelectionRange(0, dot > 0 ? dot : input.value.length);
-      } else {
-        input.select();
-      }
+      if (opts.selectStem) selectStem();
+      else input.select();
     }, 0);
   });
 }

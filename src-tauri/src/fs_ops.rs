@@ -24,6 +24,31 @@ pub struct EntryMeta {
     pub app_hidden: bool,     // ocultado a mano desde esta app
     pub note: Option<String>,
     pub custom_icon: Option<String>, // ruta a la imagen elegida a mano
+    pub icon_path: Option<String>,   // ícono REAL del tema del sistema ya resuelto (o custom_icon)
+    pub accessible: bool, // false = ni el usuario puede entrar (permisos) — "vista simple" las esconde
+}
+
+/// ¿El usuario actual puede listar esta carpeta? Mira los bits de
+/// permiso reales contra uid/gid del proceso — usado por "vista simple"
+/// para esconder sola carpetas como /boot o /lost+found, que un usuario
+/// normal jamás podría abrir de todos modos.
+fn is_accessible_dir(meta: &fs::Metadata) -> bool {
+    let mode = meta.permissions().mode();
+    let uid = unsafe { libc::getuid() };
+    let gid = unsafe { libc::getgid() };
+    // root siempre puede (y algunas apps con setcap corren como root real).
+    if uid == 0 {
+        return true;
+    }
+    let bits = if meta.uid() == uid {
+        (mode >> 6) & 0o7
+    } else if meta.gid() == gid {
+        (mode >> 3) & 0o7
+    } else {
+        mode & 0o7
+    };
+    // Hace falta lectura Y ejecución para poder listar el contenido.
+    bits & 0o5 == 0o5
 }
 
 /// Lee la línea `Icon=` de un `.directory` (spec freedesktop, lo que
@@ -52,7 +77,64 @@ fn to_unix_ms(t: std::io::Result<std::time::SystemTime>) -> i64 {
         .unwrap_or(0)
 }
 
-fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>) -> Option<EntryMeta> {
+/// mime_guess solo mira la EXTENSIÓN — para un archivo sin extensión o con
+/// una rara (típico de instaladores/scripts, ej. "resolume-installer.run"
+/// o directamente sin extensión) eso devuelve el fallback genérico
+/// "application/octet-stream", que no alcanza para saber qué ícono real le
+/// corresponde. `xdg-mime query filetype` sí mira el CONTENIDO (magic
+/// bytes, vía shared-mime-info) — es el mismo mecanismo que usa Dolphin,
+/// así que un ejecutable random termina con el ícono correcto en vez de
+/// uno genérico. Solo se llama para el caso ambiguo (nunca para archivos
+/// con extensión reconocida) porque lanzar un proceso por archivo listado
+/// sería lento si se hiciera siempre.
+fn sniff_mime_via_xdg(path: &Path) -> Option<String> {
+    let output = std::process::Command::new("xdg-mime")
+        .arg("query")
+        .arg("filetype")
+        .arg(path)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if s.is_empty() {
+        None
+    } else {
+        Some(s)
+    }
+}
+
+/// Nombre de ícono de tema para las carpetas especiales del usuario
+/// (Breeze trae íconos propios y bastante más lindos que un folder
+/// genérico para estas) — None si no es ninguna carpeta especial.
+fn special_folder_icon_name(path: &Path, dirs: &crate::user_dirs::UserDirs) -> Option<&'static str> {
+    let p = path.to_string_lossy();
+    let matches = |candidate: &Option<String>| candidate.as_deref() == Some(p.as_ref());
+    if p == dirs.home {
+        Some("user-home")
+    } else if matches(&dirs.download) {
+        Some("folder-download")
+    } else if matches(&dirs.desktop) {
+        Some("user-desktop")
+    } else if matches(&dirs.pictures) {
+        Some("folder-pictures")
+    } else if matches(&dirs.music) {
+        Some("folder-music")
+    } else if matches(&dirs.videos) {
+        Some("folder-videos")
+    } else if matches(&dirs.documents) {
+        Some("folder-documents")
+    } else if matches(&dirs.public) {
+        Some("folder-public-share")
+    } else if matches(&dirs.templates) {
+        Some("folder-templates")
+    } else {
+        None
+    }
+}
+
+fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs: &crate::user_dirs::UserDirs) -> Option<EntryMeta> {
     let meta = fs::symlink_metadata(path).ok()?;
     let is_symlink = meta.file_type().is_symlink();
     let (real_meta, symlink_target) = if is_symlink {
@@ -65,13 +147,39 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>) -> O
     let extension = path
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase());
-    let mime = if real_meta.is_file() {
+    let mut mime = if real_meta.is_file() {
         Some(mime_guess::from_path(path).first_or_octet_stream().to_string())
     } else {
         None
     };
+    if real_meta.is_file() && (extension.is_none() || mime.as_deref() == Some("application/octet-stream")) {
+        if let Some(sniffed) = sniff_mime_via_xdg(path) {
+            mime = Some(sniffed);
+        }
+    }
     let key = sidecar::canon_key_path(path);
     let is_dir = real_meta.is_dir();
+    // Carpetas: primero el mecanismo cross-explorador (.directory); si no
+    // hay, el sidecar de esta app sirve igual como fallback. Archivos: no
+    // existe ningún mecanismo estándar, siempre sidecar (ver el comentario
+    // grande en file_icons.rs).
+    let custom_icon = if is_dir {
+        read_directory_icon(path).or_else(|| crate::file_icons::get_icon_sync(&key))
+    } else {
+        crate::file_icons::get_icon_sync(&key)
+    };
+    // El ícono elegido a mano manda siempre; si no hay, ícono REAL del
+    // tema del sistema resuelto por tipo (carpeta especial > mimetype) —
+    // nunca un archivo de 0 ni un glifo inventado por esta app.
+    let icon_path = custom_icon.clone().or_else(|| {
+        if is_dir {
+            let name = special_folder_icon_name(path, dirs).unwrap_or("folder");
+            crate::icon_resolve::resolve(name, 48)
+        } else {
+            let name = crate::icon_resolve::icon_name_for_mime(mime.as_deref().unwrap_or(""));
+            crate::icon_resolve::resolve(&name, 48)
+        }
+    });
     Some(EntryMeta {
         name: name.clone(),
         path: path.to_string_lossy().to_string(),
@@ -85,15 +193,9 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>) -> O
         dotfile_hidden: name.starts_with('.'),
         app_hidden: hidden_set.contains(&key),
         note: crate::notes::get_note_sync(&key),
-        // Carpetas: primero el mecanismo cross-explorador (.directory);
-        // si no hay, el sidecar de esta app sirve igual como fallback.
-        // Archivos: no existe ningún mecanismo estándar, siempre sidecar
-        // (ver el comentario grande en file_icons.rs).
-        custom_icon: if is_dir {
-            read_directory_icon(path).or_else(|| crate::file_icons::get_icon_sync(&key))
-        } else {
-            crate::file_icons::get_icon_sync(&key)
-        },
+        custom_icon,
+        icon_path,
+        accessible: !is_dir || is_accessible_dir(&real_meta),
     })
 }
 
@@ -102,9 +204,10 @@ pub fn list_dir(path: String) -> Result<Vec<EntryMeta>, String> {
     let dir = PathBuf::from(&path);
     let read = fs::read_dir(&dir).map_err(|e| format!("No se pudo abrir '{path}': {e}"))?;
     let hidden_set = crate::hidden::hidden_set();
+    let dirs = crate::user_dirs::get_user_dirs();
     let mut out = Vec::new();
     for entry in read.flatten() {
-        if let Some(m) = build_entry(&entry.path(), &hidden_set) {
+        if let Some(m) = build_entry(&entry.path(), &hidden_set, &dirs) {
             out.push(m);
         }
     }
@@ -365,6 +468,7 @@ pub fn open_path(path: String) -> Result<(), String> {
 #[tauri::command]
 pub fn search_dir(root: String, query: String, recursive: bool) -> Result<Vec<EntryMeta>, String> {
     let hidden_set = crate::hidden::hidden_set();
+    let dirs = crate::user_dirs::get_user_dirs();
     let q = query.to_lowercase();
     let mut out = Vec::new();
     let walker = if recursive {
@@ -378,7 +482,7 @@ pub fn search_dir(root: String, query: String, recursive: bool) -> Result<Vec<En
         }
         let name = entry.file_name().to_string_lossy().to_lowercase();
         if name.contains(&q) {
-            if let Some(m) = build_entry(entry.path(), &hidden_set) {
+            if let Some(m) = build_entry(entry.path(), &hidden_set, &dirs) {
                 out.push(m);
             }
         }
@@ -394,13 +498,50 @@ pub struct DriveInfo {
     pub free_bytes: u64,
 }
 
+/// Mapa dispositivo→etiqueta de verdad leyendo /dev/disk/by-label — cada
+/// symlink ahí se llama como la etiqueta real de la partición (la que le
+/// puso quien la formateó) y apunta al nodo /dev/sdXN real. Es la misma
+/// fuente que usa Dolphin para mostrar "Datos" en vez de "sdb1".
+fn label_by_device() -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    let Ok(read) = fs::read_dir("/dev/disk/by-label") else { return map };
+    for entry in read.flatten() {
+        if let Ok(target) = fs::canonicalize(entry.path()) {
+            // El nombre del symlink viene con secuencias \xNN escapadas
+            // (ej. espacios como \x20) — udev las arma así.
+            let label = entry.file_name().to_string_lossy().replace("\\x20", " ");
+            map.insert(target.to_string_lossy().to_string(), label);
+        }
+    }
+    map
+}
+
+/// Nombre más presentable para un punto de montaje MTP de gvfs (teléfonos/
+/// tablets conectados por USB) — llegan como
+/// "mtp:host=Marca_Modelo_NroSerie" en la carpeta, bastante feo tal cual.
+fn prettify_gvfs_mount(mount_point: &str) -> String {
+    let raw = mount_point.rsplit('/').next().unwrap_or(mount_point);
+    if let Some(host) = raw.strip_prefix("mtp:host=") {
+        let cleaned = host.split('_').take(2).collect::<Vec<_>>().join(" ");
+        if !cleaned.is_empty() {
+            return cleaned;
+        }
+    }
+    if raw.starts_with("afc:") {
+        return "iPhone/iPad".to_string();
+    }
+    "Dispositivo USB".to_string()
+}
+
 #[tauri::command]
 pub fn list_drives() -> Result<Vec<DriveInfo>, String> {
-    // Lee /proc/mounts a mano. Dos filtros, no uno:
+    // Lee /proc/mounts a mano. Filtros:
     //
     // 1) ALLOWLIST de filesystems de disco de verdad (antes era blocklist de
     //    pseudo-fs — más frágil, se comía cosas que no había pensado). Esto
-    //    solo es lo que un usuario reconocería como "un disco".
+    //    solo es lo que un usuario reconocería como "un disco" — más
+    //    fuse.gvfsd-fuse/fuse.gvfs-afc, que es justo lo que usa el propio
+    //    KDE (kio-mtp) o GNOME (gvfs) para teléfonos y tablets por USB.
     // 2) Dedup por dispositivo de origen (primera columna de /proc/mounts,
     //    ej. "/dev/nvme0n1p2"). Bug real reportado: en CachyOS (y cualquier
     //    instalación con Btrfs y subvolúmenes, el layout por defecto acá)
@@ -412,7 +553,9 @@ pub fn list_drives() -> Result<Vec<DriveInfo>, String> {
     let allowed_fs = [
         "ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "jfs", "reiserfs",
         "ntfs", "ntfs3", "fuseblk", "vfat", "exfat", "iso9660", "udf", "zfs",
+        "fuse.gvfsd-fuse", "fuse.gvfs-afc", "fuse.sshfs",
     ];
+    let labels = label_by_device();
     let mut seen_devices = std::collections::HashSet::new();
     let mut out = Vec::new();
     for line in content.lines() {
@@ -429,16 +572,24 @@ pub fn list_drives() -> Result<Vec<DriveInfo>, String> {
         if mount_point != "/" && (mount_point.starts_with("/boot") || mount_point.starts_with("/snap")) {
             continue;
         }
+        let is_gvfs = fstype.starts_with("fuse.gvfs");
         // Dispositivos "virtuales" (loop de una imagen .iso montada,
         // /dev/root que es un alias duplicado del real) no aportan nada
         // como para dedup por sí solos, pero igual respetan el dedup por
-        // nombre exacto de todos modos.
-        if !seen_devices.insert(source.to_string()) {
+        // nombre exacto de todos modos. Los gvfs no deduplican por
+        // "source" (siempre es "gvfsd-fuse", uno por teléfono conectado) —
+        // ahí se dedupea por punto de montaje en cambio.
+        let dedup_key = if is_gvfs { mount_point.clone() } else { source.to_string() };
+        if !seen_devices.insert(dedup_key) {
             continue;
         }
         let (total, free) = disk_space(&mount_point);
         let label = if mount_point == "/" {
             "Sistema".to_string()
+        } else if is_gvfs {
+            prettify_gvfs_mount(&mount_point)
+        } else if let Some(l) = fs::canonicalize(source).ok().and_then(|p| labels.get(&p.to_string_lossy().to_string()).cloned()) {
+            l
         } else {
             mount_point.rsplit('/').next().unwrap_or(&mount_point).to_string()
         };

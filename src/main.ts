@@ -105,6 +105,13 @@ async function main() {
     }
   });
 
+  // Botones laterales del mouse (atrás/adelante) — button 3/4 es el
+  // código estándar para esos botones "extra" en la mayoría de los mouse.
+  document.addEventListener("mouseup", (e) => {
+    if (e.button === 3) goBack();
+    else if (e.button === 4) goForward();
+  });
+
   // --- Atajos de teclado ---
   document.addEventListener("keydown", async (e) => {
     const mod = e.ctrlKey || e.metaKey;
@@ -136,6 +143,8 @@ async function main() {
       goBack();
     } else if (e.altKey && e.key === "ArrowRight") {
       goForward();
+    } else if (e.key === "F2") {
+      fileView.renameSelected();
     } else if (e.key === "F5") {
       fileView.refresh();
     } else if (e.key === "Delete") {

@@ -19,6 +19,7 @@ export interface FileView {
   refresh: () => void;
   search: (query: string | null) => void;
   pasteHere: () => void;
+  renameSelected: () => void;
 }
 
 // Cuando "vista simple" está activo, estas extensiones (restos de
@@ -152,6 +153,11 @@ export function createFileView(onSidebarChange: () => void): FileView {
     return banner;
   }
 
+  function isCut(path: string): boolean {
+    const clip = getState().clipboard;
+    return !!clip && clip.mode === "cut" && clip.paths.includes(path);
+  }
+
   function isSelected(path: string): boolean {
     return activeTab().selection.includes(path);
   }
@@ -223,7 +229,11 @@ export function createFileView(onSidebarChange: () => void): FileView {
   function renderGridItem(group: FileGroup, idx: number): HTMLElement {
     const { primary, secondary } = group;
     const node = document.createElement("div");
-    node.className = "item" + (isSelected(primary.path) ? " selected" : "") + (primary.app_hidden ? " app-hidden" : "");
+    node.className =
+      "item" +
+      (isSelected(primary.path) ? " selected" : "") +
+      (primary.app_hidden ? " app-hidden" : "") +
+      (isCut(primary.path) ? " cut" : "");
     node.dataset.path = primary.path;
     node.innerHTML = `
       ${primary.note ? `<span class="note-dot"></span>` : ""}
@@ -250,7 +260,11 @@ export function createFileView(onSidebarChange: () => void): FileView {
   function renderListRow(group: FileGroup, idx: number): HTMLElement {
     const { primary, secondary } = group;
     const node = document.createElement("div");
-    node.className = "list-row" + (isSelected(primary.path) ? " selected" : "") + (primary.app_hidden ? " app-hidden" : "");
+    node.className =
+      "list-row" +
+      (isSelected(primary.path) ? " selected" : "") +
+      (primary.app_hidden ? " app-hidden" : "") +
+      (isCut(primary.path) ? " cut" : "");
     node.dataset.path = primary.path;
     node.innerHTML = `
       <span class="name-cell">${iconMarkup(primary, 18)}<span>${escapeHtml(primary.name)}</span>${
@@ -285,6 +299,21 @@ export function createFileView(onSidebarChange: () => void): FileView {
       navigateTo(entry.path);
     } else {
       await api.openPath(entry.path).catch((e) => alert(`No se pudo abrir: ${e}`));
+    }
+  }
+
+  // Compartido entre el menú contextual y F2: cambiar nombre y cambiar
+  // extensión son la MISMA acción (la extensión es parte del nombre) — F2
+  // dos veces (ver dialogs.ts) alterna entre seleccionar el nombre sin la
+  // extensión o solo la extensión, sin dos entradas de menú separadas.
+  async function renameEntry(entry: EntryMeta) {
+    const name = await promptDialog({ title: "Cambiar nombre", label: "Nuevo nombre", initialValue: entry.name, selectStem: true });
+    if (!name) return;
+    try {
+      await api.renamePath(entry.path, name);
+      load();
+    } catch (e) {
+      alert(`No se pudo renombrar: ${e}`);
     }
   }
 
@@ -332,36 +361,10 @@ export function createFileView(onSidebarChange: () => void): FileView {
     menuEntries.push({ type: "sep" });
     menuEntries.push({
       type: "item",
-      label: "Cambiar nombre",
+      label: "Cambiar nombre (F2)",
       iconName: "pencil",
-      onClick: async () => {
-        const name = await promptDialog({ title: "Cambiar nombre", label: "Nuevo nombre", initialValue: primary.name, selectStem: true });
-        if (!name) return;
-        try {
-          await api.renamePath(primary.path, name);
-          load();
-        } catch (e) {
-          alert(`No se pudo renombrar: ${e}`);
-        }
-      },
+      onClick: () => renameEntry(primary),
     });
-    if (!primary.is_dir) {
-      menuEntries.push({
-        type: "item",
-        label: "Cambiar extensión",
-        iconName: "type",
-        onClick: async () => {
-          const ext = await promptDialog({ title: "Cambiar extensión", label: "Nueva extensión (sin el punto)", initialValue: primary.extension ?? "" });
-          if (ext === null) return;
-          try {
-            await api.changeExtension(primary.path, ext);
-            load();
-          } catch (e) {
-            alert(`No se pudo cambiar la extensión: ${e}`);
-          }
-        },
-      });
-    }
     menuEntries.push({
       type: "item",
       label: primary.note ? "Editar nota…" : "Agregar nota…",
@@ -675,5 +678,11 @@ export function createFileView(onSidebarChange: () => void): FileView {
       load();
     },
     pasteHere,
+    renameSelected: () => {
+      const sel = activeTab().selection;
+      if (sel.length !== 1) return;
+      const entry = entries.find((e) => e.path === sel[0]);
+      if (entry) renameEntry(entry);
+    },
   };
 }

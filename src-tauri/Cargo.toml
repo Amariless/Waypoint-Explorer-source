@@ -47,6 +47,10 @@ env_logger = "0.11"
 [target.'cfg(target_os = "linux")'.dependencies]
 # Resolución de nombre de usuario/grupo dueño de un archivo (propiedades).
 users = "0.11"
+# Íconos reales del tema del sistema (Breeze en KDE) — resuelve un nombre
+# de ícono (spec freedesktop) a un archivo de verdad instalado, con la
+# cadena de fallback del tema (Breeze -> hicolor) ya resuelta.
+freedesktop-icons = "0.4"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

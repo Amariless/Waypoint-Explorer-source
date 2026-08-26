@@ -1,4 +1,4 @@
-import { icon } from "../lib/icons";
+import { icon, iconForExtension } from "../lib/icons";
 import { api } from "../lib/invoke";
 import { formatDate } from "../lib/format";
 import { confirmDialog } from "./dialogs";
@@ -25,11 +25,16 @@ export function createTrashView(onChanged: () => void): HTMLElement {
     const list = document.createElement("div");
     list.className = "list-view";
     for (const it of items) {
+      const dotIdx = it.name.lastIndexOf(".");
+      const ext = dotIdx > 0 ? it.name.slice(dotIdx + 1) : null;
       const row = document.createElement("div");
       row.className = "list-row";
-      row.style.gridTemplateColumns = "1fr 200px 140px";
+      // 4 columnas de verdad (nombre, ruta original, fecha, botón) — antes
+      // faltaba una y el botón de restaurar quedaba en su propia fila
+      // implícita del grid (bug real reportado).
+      row.style.gridTemplateColumns = "1fr 200px 140px 36px";
       row.innerHTML = `
-        <span class="name-cell">${icon("file", 16)}<span>${escapeHtml(it.name)}</span></span>
+        <span class="name-cell">${icon(iconForExtension(ext), 16)}<span>${escapeHtml(it.name)}</span></span>
         <span class="dim" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(it.original_path)}</span>
         <span class="dim">${formatDate(it.deleted_at)}</span>
       `;

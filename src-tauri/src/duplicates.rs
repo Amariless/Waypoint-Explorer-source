@@ -35,11 +35,25 @@ fn hash_file(path: &Path) -> std::io::Result<String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
+fn is_hidden(entry: &walkdir::DirEntry) -> bool {
+    entry.depth() > 0 && entry.file_name().to_string_lossy().starts_with('.')
+}
+
 #[tauri::command]
-pub fn find_duplicates(root: String) -> Result<Vec<DuplicateGroup>, String> {
+pub fn find_duplicates(root: String, include_hidden: bool) -> Result<Vec<DuplicateGroup>, String> {
     let mut by_size: HashMap<u64, Vec<PathBuf>> = HashMap::new();
     let mut scanned = 0usize;
-    for entry in walkdir::WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+    // Bug real reportado: buscar duplicados tiraba miles de "grupos" que
+    // en realidad eran cachés/perfiles de apps (Mozilla, Brave, Heroic...)
+    // — casi siempre viven en carpetas ocultas (~/.mozilla, ~/.var, etc).
+    // Por default se saltan enteras (ni se listan ni se bajan a sus
+    // hijos); hay un checkbox en el diálogo para incluirlas a propósito.
+    // `same_file_system` evita además cruzar a otra partición/red montada.
+    let walker = walkdir::WalkDir::new(&root)
+        .same_file_system(true)
+        .into_iter()
+        .filter_entry(|e| include_hidden || !is_hidden(e));
+    for entry in walker.filter_map(|e| e.ok()) {
         if !entry.file_type().is_file() {
             continue;
         }

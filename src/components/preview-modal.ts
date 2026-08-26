@@ -8,6 +8,13 @@ const AUDIO_EXT = ["mp3", "wav", "flac", "ogg", "m4a", "opus", "aac"];
 const VIDEO_EXT = ["mp4", "webm", "mkv", "mov", "avi"];
 const TEXT_EXT = ["txt", "md", "json", "toml", "yaml", "yml", "xml", "log", "csv", "ini", "conf", "sh", "js", "ts", "rs", "py", "html", "css"];
 
+/** Usado para no ofrecer "Vista previa" en el menú de tipos que de
+ * cualquier forma van a caer en el mensaje de "no hay vista previa". */
+export function isPreviewable(extension: string | null): boolean {
+  const ext = extension?.toLowerCase() ?? "";
+  return ext === "pdf" || IMAGE_EXT.includes(ext) || AUDIO_EXT.includes(ext) || VIDEO_EXT.includes(ext) || TEXT_EXT.includes(ext);
+}
+
 export async function showPreview(entry: EntryMeta) {
   const body = document.createElement("div");
   body.className = "preview-body";
@@ -58,7 +65,7 @@ export async function showPreview(entry: EntryMeta) {
     fallback.innerHTML = `<p>No hay vista previa disponible para <b>.${ext || "?"}</b>.</p>`;
     const openBtn = document.createElement("button");
     openBtn.className = "btn primary";
-    openBtn.textContent = "Abrir con la app predeterminada";
+    openBtn.textContent = "Abrir";
     openBtn.addEventListener("click", () => api.openPath(entry.path));
     fallback.appendChild(document.createElement("br"));
     fallback.appendChild(openBtn);

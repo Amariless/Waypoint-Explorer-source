@@ -29,10 +29,13 @@ pub struct AppEntry {
     pub original_name: String,
     pub exec: String,
     pub icon: Option<String>,
+    pub icon_path: Option<String>, // ícono ya resuelto contra el tema instalado
     pub categories: Vec<String>,
+    pub mime_types: Vec<String>, // para "Abrir con..." — qué archivos declara poder abrir
     pub no_display: bool,
     pub path: String,
     pub is_user_override: bool,
+    pub is_flatpak: bool,
 }
 
 fn parse_desktop_file(path: &Path) -> Option<AppEntry> {
@@ -62,19 +65,27 @@ fn parse_desktop_file(path: &Path) -> Option<AppEntry> {
         return None;
     }
     let id = path.file_name()?.to_string_lossy().to_string();
+    let icon = fields.get("Icon").cloned();
+    let icon_path = icon.as_deref().and_then(|n| crate::icon_resolve::resolve(n, 48));
     Some(AppEntry {
         id,
         name: name.clone(),
         original_name: name,
         exec: fields.get("Exec").cloned().unwrap_or_default(),
-        icon: fields.get("Icon").cloned(),
+        icon,
+        icon_path,
         categories: fields
             .get("Categories")
+            .map(|c| c.split(';').filter(|s| !s.is_empty()).map(String::from).collect())
+            .unwrap_or_default(),
+        mime_types: fields
+            .get("MimeType")
             .map(|c| c.split(';').filter(|s| !s.is_empty()).map(String::from).collect())
             .unwrap_or_default(),
         no_display: fields.get("NoDisplay").map(|v| v == "true").unwrap_or(false),
         path: path.to_string_lossy().to_string(),
         is_user_override: false,
+        is_flatpak: path.to_string_lossy().contains("/flatpak/"),
     })
 }
 
@@ -281,4 +292,131 @@ pub fn launch_app(exec: String) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("No se pudo lanzar: {e}"))?;
     Ok(())
+}
+
+/// Apps que declaran poder abrir un mimetype dado — para el menú "Abrir
+/// con...". No filtra por NoDisplay (una app "de sistema" sin ícono en el
+/// menú puede igual servir para abrir un tipo de archivo puntual).
+#[tauri::command]
+pub fn list_apps_for_mime(mime: String) -> Vec<AppEntry> {
+    list_apps_including_hidden()
+        .into_iter()
+        .filter(|a| a.mime_types.iter().any(|m| m == &mime))
+        .collect()
+}
+
+fn list_apps_including_hidden() -> Vec<AppEntry> {
+    let mut by_id: HashMap<String, AppEntry> = HashMap::new();
+    for dir in system_app_dirs() {
+        if let Ok(read) = fs::read_dir(&dir) {
+            for entry in read.flatten() {
+                if entry.path().extension().and_then(|e| e.to_str()) != Some("desktop") {
+                    continue;
+                }
+                if let Some(app) = parse_desktop_file(&entry.path()) {
+                    by_id.insert(app.id.clone(), app);
+                }
+            }
+        }
+    }
+    if let Ok(read) = fs::read_dir(user_app_dir()) {
+        for entry in read.flatten() {
+            if entry.path().extension().and_then(|e| e.to_str()) != Some("desktop") {
+                continue;
+            }
+            if let Some(app) = parse_desktop_file(&entry.path()) {
+                by_id.insert(app.id.clone(), app);
+            }
+        }
+    }
+    by_id.into_values().collect()
+}
+
+/// Igual que launch_app pero sustituyendo el/los código(s) de campo por la
+/// ruta del archivo de verdad (%f/%F/%u/%U) — si el Exec no tiene ninguno
+/// (poco común pero pasa), se lo agrega al final.
+#[tauri::command]
+pub fn open_with(exec: String, file_path: String) -> Result<(), String> {
+    let quoted = format!("'{}'", file_path.replace('\'', "'\\''"));
+    let mut has_field_code = false;
+    let mut tokens: Vec<String> = Vec::new();
+    for tok in exec.split_whitespace() {
+        if tok.starts_with('%') && tok.len() == 2 {
+            if matches!(tok, "%f" | "%F" | "%u" | "%U") {
+                tokens.push(quoted.clone());
+                has_field_code = true;
+            }
+            // otros códigos (%i, %c, %k...) no aplican acá, se sacan
+        } else {
+            tokens.push(tok.to_string());
+        }
+    }
+    if !has_field_code {
+        tokens.push(quoted);
+    }
+    let cmd = tokens.join(" ");
+    std::process::Command::new("sh")
+        .arg("-c")
+        .arg(&cmd)
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir: {e}"))?;
+    Ok(())
+}
+
+/// "Buscar otra aplicación..." — el usuario elige un ejecutable a mano
+/// (no listado como app instalada) y se lo pasa el archivo como argumento.
+#[tauri::command]
+pub fn open_with_custom_binary(binary_path: String, file_path: String) -> Result<(), String> {
+    std::process::Command::new(&binary_path)
+        .arg(&file_path)
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir: {e}"))?;
+    Ok(())
+}
+
+/// Paquete pacman dueño de un .desktop, si lo hay — usado para armar el
+/// comando de desinstalación real en vez de adivinar.
+#[tauri::command]
+pub fn get_owning_package(desktop_path: String) -> Option<String> {
+    let output = std::process::Command::new("pacman")
+        .args(["-Qoq", &desktop_path])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let name = String::from_utf8_lossy(&output.stdout).lines().next()?.trim().to_string();
+    if name.is_empty() {
+        None
+    } else {
+        Some(name)
+    }
+}
+
+/// Desinstala una app. Nunca corre nada con privilegios por su cuenta:
+/// para paquetes de pacman (necesitan sudo) abre una terminal con el
+/// comando ya escrito para que el usuario confirme con su propia
+/// contraseña — pacman además pide su propia confirmación Y/n antes de
+/// borrar nada, así que hay dos frenos de mano antes de que pase algo.
+/// Flatpak sí se puede correr directo (no pide root en la instalación
+/// típica por usuario).
+#[tauri::command]
+pub fn uninstall_app(id: String, is_flatpak: bool) -> Result<String, String> {
+    if is_flatpak {
+        let app_id = id.trim_end_matches(".desktop");
+        let status = std::process::Command::new("flatpak")
+            .args(["uninstall", "-y", app_id])
+            .status()
+            .map_err(|e| format!("No se pudo ejecutar flatpak: {e}"))?;
+        return if status.success() {
+            Ok("Desinstalada.".into())
+        } else {
+            Err("flatpak uninstall terminó con error".into())
+        };
+    }
+    let desktop_path = find_source_desktop(&id).ok_or("No se encontró la app")?;
+    let package = get_owning_package(desktop_path.to_string_lossy().to_string())
+        .ok_or("No encontré qué paquete pacman la instaló — desinstalala a mano.")?;
+    crate::terminal::open_terminal_with_command(&format!("sudo pacman -Rns {package}"))?;
+    Ok(format!("Abrí una terminal con 'sudo pacman -Rns {package}' — confirmá ahí con tu contraseña."))
 }

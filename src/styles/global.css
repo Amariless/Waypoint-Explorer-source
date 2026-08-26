@@ -42,6 +42,11 @@ body {
   color: var(--text);
   font-family: -apple-system, "Segoe UI", "Cantarell", "Inter", system-ui, sans-serif;
   font-size: 13.5px;
+  /* Bug real reportado ("puedo arrastrar el mouse y seleccionar texto como
+     en un navegador"): WebKitGTK (el motor real acá en Linux, no el de un
+     navegador de escritorio) necesita el prefijo -webkit- además de la
+     propiedad estándar — sin él, user-select:none solo no alcanza. */
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -55,13 +60,45 @@ button {
   cursor: pointer;
 }
 
-input, select {
+input, textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+input, select, textarea {
   font: inherit;
   color: inherit;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 5px 8px;
+}
+
+/* Bug real (mismo patrón que ya se pisó en otras apps de acá): un <select>
+   depende de resetear la apariencia nativa para que WebKitGTK respete el
+   fondo/color del tema — WebView2 (Windows) lo hacía solo, pero el motor
+   real en Linux cae al widget blanco de GTK si no se le saca la
+   apariencia nativa a mano. La flechita se dibuja en CSS puro (SVG inline)
+   para no perderla al sacar la nativa. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding-right: 26px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 16px;
+  cursor: pointer;
+}
+select:focus { outline: 1px solid var(--accent); }
+/* El fondo de las <option> también es del widget nativo en WebKitGTK —
+   esto no se puede re-estilar del todo desde CSS (limitación real del
+   motor, no solo falta de reset), pero fijar color/background acá evita
+   el caso más feo (texto negro sobre negro en tema oscuro). */
+select option {
+  background: var(--bg-elevated);
+  color: var(--text);
 }
 
 .icon-btn {
@@ -264,6 +301,7 @@ input, select {
 .item:hover { background: var(--bg-hover); }
 .item.selected { background: var(--bg-active); border-color: var(--accent); }
 .item.app-hidden { opacity: var(--hidden-opacity); }
+.item.cut { opacity: 0.45; }
 .item .item-icon { color: var(--accent); }
 .item .item-icon.is-dir { color: #e0a83c; }
 .item .item-icon img, .list-row .name-cell img {
@@ -285,7 +323,7 @@ input, select {
   font-size: 12px;
   word-break: break-word;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   max-width: 100%;
@@ -340,6 +378,7 @@ input, select {
 .list-row:hover { background: var(--bg-hover); }
 .list-row.selected { background: var(--bg-active); }
 .list-row.app-hidden { opacity: var(--hidden-opacity); }
+.list-row.cut { opacity: 0.45; }
 .list-row .name-cell { display: flex; align-items: center; gap: 8px; overflow: hidden; }
 .list-row .name-cell span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-row .dim { color: var(--text-dim); font-size: 12px; }
