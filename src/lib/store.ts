@@ -31,6 +31,12 @@ interface AppState {
   simpleMode: boolean;
   gridIconSize: number; // ancho mínimo de columna en .grid-view, px
   clipboard: ClipboardState | null;
+  // Pantalla dividida: un segundo panel con su PROPIA navegación (ruta,
+  // historial, selección), independiente de las pestañas de arriba — no
+  // vive en `tabs` a propósito, así no aparece en la barra de pestañas ni
+  // se puede cerrar/reordenar como si fuera una.
+  splitView: boolean;
+  secondaryTab: Tab | null;
 }
 
 const LS_SHOW_HIDDEN = "explorador:showHidden";
@@ -59,6 +65,8 @@ const state: AppState = {
   simpleMode: localStorage.getItem(LS_SIMPLE_MODE) === "1",
   gridIconSize: Number(localStorage.getItem(LS_ICON_SIZE)) || DEFAULT_GRID_ICON_SIZE,
   clipboard: null,
+  splitView: false,
+  secondaryTab: null,
 };
 state.activeTabId = state.tabs[0].id;
 
@@ -121,8 +129,29 @@ export function setActiveTab(id: string) {
   }
 }
 
-export function navigateTo(path: string, opts: { pushHistory?: boolean } = {}) {
-  const tab = activeTab();
+/** Arrastrar una pestaña sobre otra para reordenarlas — la mueve a la
+ * posición de `targetId` (antes o después según de qué lado se soltó). */
+export function reorderTab(draggedId: string, targetId: string, after: boolean) {
+  if (draggedId === targetId) return;
+  const fromIdx = state.tabs.findIndex((t) => t.id === draggedId);
+  if (fromIdx === -1) return;
+  const [tab] = state.tabs.splice(fromIdx, 1);
+  let toIdx = state.tabs.findIndex((t) => t.id === targetId);
+  if (toIdx === -1) {
+    state.tabs.splice(fromIdx, 0, tab);
+    return;
+  }
+  if (after) toIdx++;
+  state.tabs.splice(toIdx, 0, tab);
+  notify();
+}
+
+// Todas estas tienen una variante "OnTab" que opera sobre CUALQUIER pestaña
+// (la usa el panel secundario de pantalla dividida, que navega por su
+// cuenta) y una de siempre sin sufijo que sigue operando sobre la pestaña
+// activa — así ningún llamador existente (barra de herramientas/grilla del
+// panel principal) tuvo que cambiar.
+export function navigateToTab(tab: Tab, path: string, opts: { pushHistory?: boolean } = {}) {
   const push = opts.pushHistory ?? true;
   tab.path = path;
   tab.selection = [];
@@ -133,9 +162,11 @@ export function navigateTo(path: string, opts: { pushHistory?: boolean } = {}) {
   }
   notify();
 }
+export function navigateTo(path: string, opts: { pushHistory?: boolean } = {}) {
+  navigateToTab(activeTab(), path, opts);
+}
 
-export function goBack() {
-  const tab = activeTab();
+export function goBackOnTab(tab: Tab) {
   if (tab.historyIndex > 0) {
     tab.historyIndex--;
     tab.path = tab.history[tab.historyIndex];
@@ -143,9 +174,11 @@ export function goBack() {
     notify();
   }
 }
+export function goBack() {
+  goBackOnTab(activeTab());
+}
 
-export function goForward() {
-  const tab = activeTab();
+export function goForwardOnTab(tab: Tab) {
   if (tab.historyIndex < tab.history.length - 1) {
     tab.historyIndex++;
     tab.path = tab.history[tab.historyIndex];
@@ -153,32 +186,62 @@ export function goForward() {
     notify();
   }
 }
-
-export function canGoBack(): boolean {
-  return activeTab().historyIndex > 0;
+export function goForward() {
+  goForwardOnTab(activeTab());
 }
 
-export function canGoForward(): boolean {
-  const tab = activeTab();
+export function canGoBackOnTab(tab: Tab): boolean {
+  return tab.historyIndex > 0;
+}
+export function canGoBack(): boolean {
+  return canGoBackOnTab(activeTab());
+}
+
+export function canGoForwardOnTab(tab: Tab): boolean {
   return tab.historyIndex < tab.history.length - 1;
 }
+export function canGoForward(): boolean {
+  return canGoForwardOnTab(activeTab());
+}
 
-export function goUp() {
-  const tab = activeTab();
+export function goUpOnTab(tab: Tab) {
   if (tab.path === TRASH_VIEW_PATH) return;
   const trimmed = tab.path.replace(/\/+$/, "");
   const idx = trimmed.lastIndexOf("/");
   const parent = idx > 0 ? trimmed.slice(0, idx) : "/";
-  navigateTo(parent);
+  navigateToTab(tab, parent);
+}
+export function goUp() {
+  goUpOnTab(activeTab());
 }
 
-export function setSelection(paths: string[]) {
-  activeTab().selection = paths;
+export function setSelectionOnTab(tab: Tab, paths: string[]) {
+  tab.selection = paths;
   notify();
 }
+export function setSelection(paths: string[]) {
+  setSelectionOnTab(activeTab(), paths);
+}
 
+export function setViewModeOnTab(tab: Tab, mode: ViewMode) {
+  tab.viewMode = mode;
+  notify();
+}
 export function setViewMode(mode: ViewMode) {
-  activeTab().viewMode = mode;
+  setViewModeOnTab(activeTab(), mode);
+}
+
+/** Prende/apaga la pantalla dividida. Al prenderla crea una pestaña "suelta"
+ * (no vive en `tabs`) arrancando en la misma carpeta que la pestaña activa;
+ * al apagarla se descarta esa navegación secundaria. */
+export function toggleSplitView() {
+  if (state.splitView) {
+    state.splitView = false;
+    state.secondaryTab = null;
+  } else {
+    state.secondaryTab = makeTab(activeTab().path);
+    state.splitView = true;
+  }
   notify();
 }
 
@@ -186,8 +249,7 @@ export function setViewMode(mode: ViewMode) {
  * lista y se hace scroll "para agrandar", pasa a grilla en el tamaño
  * mínimo; si en grilla se pasa de largo el mínimo para abajo, pasa a
  * lista en vez de quedar con íconos ridículamente chicos. */
-export function nudgeGridIconSize(delta: number) {
-  const tab = activeTab();
+export function nudgeGridIconSizeOnTab(tab: Tab, delta: number) {
   if (tab.viewMode === "list") {
     if (delta > 0) {
       tab.viewMode = "grid";
@@ -206,6 +268,9 @@ export function nudgeGridIconSize(delta: number) {
   state.gridIconSize = Math.min(MAX_GRID_ICON_SIZE, next);
   localStorage.setItem(LS_ICON_SIZE, String(state.gridIconSize));
   notify();
+}
+export function nudgeGridIconSize(delta: number) {
+  nudgeGridIconSizeOnTab(activeTab(), delta);
 }
 
 export function toggleShowHidden() {

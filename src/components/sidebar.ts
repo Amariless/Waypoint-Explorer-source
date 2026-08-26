@@ -3,6 +3,7 @@ import { api } from "../lib/invoke";
 import { activeTab, navigateTo, subscribe, TRASH_VIEW_PATH } from "../lib/store";
 import { env } from "../lib/env";
 import { showContextMenu } from "./context-menu";
+import { getDraggingPaths, endDrag } from "../lib/drag-state";
 import type { Bookmark, DriveInfo } from "../lib/types";
 
 export function createSidebar(): HTMLElement {
@@ -39,6 +40,36 @@ export function createSidebar(): HTMLElement {
       });
       btn.appendChild(rm);
     }
+
+    // Soltar archivos arrastrados desde el explorador acá — a la papelera
+    // los manda a la papelera de verdad, al resto los mueve (o copia con
+    // Ctrl) a esa carpeta.
+    btn.addEventListener("dragover", (e) => {
+      const dragging = getDraggingPaths();
+      if (!dragging || dragging.includes(path)) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = path === TRASH_VIEW_PATH ? "move" : e.ctrlKey ? "copy" : "move";
+      btn.classList.add("drop-target");
+    });
+    btn.addEventListener("dragleave", () => btn.classList.remove("drop-target"));
+    btn.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      btn.classList.remove("drop-target");
+      const dragging = getDraggingPaths();
+      endDrag();
+      if (!dragging || dragging.includes(path)) return;
+      try {
+        if (path === TRASH_VIEW_PATH) {
+          await api.deleteToTrash(dragging);
+        } else if (e.ctrlKey) {
+          await api.copyPaths(dragging, path);
+        } else {
+          await api.movePaths(dragging, path);
+        }
+      } catch (err) {
+        alert(`No se pudo completar la operación: ${err}`);
+      }
+    });
     return btn;
   }
 

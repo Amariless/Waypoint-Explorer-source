@@ -4,7 +4,17 @@ import { icon, iconForEntry, iconForExtension } from "../lib/icons";
 import { api } from "../lib/invoke";
 import { formatBytes, formatRelative, joinPath } from "../lib/format";
 import { env } from "../lib/env";
-import { activeTab, getState, navigateTo, nudgeGridIconSize, setClipboard, setSelection, subscribe, TRASH_VIEW_PATH } from "../lib/store";
+import {
+  activeTab,
+  getState,
+  navigateToTab,
+  nudgeGridIconSizeOnTab,
+  setClipboard,
+  setSelectionOnTab,
+  subscribe,
+  TRASH_VIEW_PATH,
+} from "../lib/store";
+import type { Tab } from "../lib/store";
 import type { EntryMeta, FileGroup, RelationRule } from "../lib/types";
 import { computeGroups, loadRules } from "../lib/relations-store";
 import { showContextMenu, type MenuEntry } from "./context-menu";
@@ -15,11 +25,12 @@ import { showOpenWithMenu } from "./open-with";
 import { createTrashView } from "./trash-view";
 import { renderInstalledAppsSection } from "./installed-apps-section";
 import { preloadIcons, getCachedIconDataUrl } from "../lib/icon-data-cache";
+import { startFileDrag, getDraggingPaths, endDrag } from "../lib/drag-state";
 
 export interface FileView {
   el: HTMLElement;
   refresh: () => void;
-  search: (query: string | null) => void;
+  search: (query: string | null, searchContent?: boolean) => void;
   pasteHere: () => void;
   renameSelected: () => void;
 }
@@ -46,7 +57,12 @@ const ROOT_SYSTEM_DIRS = new Set([
 // paso siguiente si hace falta, ver ROADMAP.md.
 const THUMBNAIL_EXTENSIONS = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif", "svg"];
 
-export function createFileView(onSidebarChange: () => void): FileView {
+// `getTab` es opcional a propósito: el panel principal no lo pasa (usa
+// siempre la pestaña activa global, comportamiento de toda la vida). El
+// panel secundario de pantalla dividida (ver main.ts) le pasa un getter
+// fijo a su propia pestaña "suelta" — así los dos navegan de verdad por
+// separado sin que este archivo tenga que saber que existe el split.
+export function createFileView(onSidebarChange: () => void, getTab: () => Tab = activeTab): FileView {
   const el = document.createElement("div");
   el.className = "content";
 
@@ -54,6 +70,7 @@ export function createFileView(onSidebarChange: () => void): FileView {
   let currentNote: string | null = null;
   let currentRules: RelationRule[] = [];
   let searchQuery: string | null = null;
+  let searchContent = false;
   let lastClickedIndex = -1;
   let currentPath = "";
   let hoverTimer: number | undefined;
@@ -65,7 +82,7 @@ export function createFileView(onSidebarChange: () => void): FileView {
 
   async function load() {
     const myId = ++requestId;
-    const path = activeTab().path;
+    const path = getTab().path;
     currentPath = path;
 
     if (path === TRASH_VIEW_PATH) {
@@ -76,7 +93,7 @@ export function createFileView(onSidebarChange: () => void): FileView {
 
     let fetched: EntryMeta[];
     try {
-      fetched = searchQuery ? await api.searchDir(path, searchQuery, true) : await api.listDir(path);
+      fetched = searchQuery ? await api.searchDir(path, searchQuery, true, searchContent) : await api.listDir(path);
     } catch (e) {
       if (myId !== requestId) return;
       el.innerHTML = `<div class="empty-state"><span>No se pudo abrir esta carpeta</span><span class="dim">${e}</span></div>`;
@@ -139,7 +156,7 @@ export function createFileView(onSidebarChange: () => void): FileView {
         ? visible.map((e): FileGroup => ({ primary: e, secondary: [], ruleId: null, ruleCascadeDelete: false, ruleCascadeMove: false }))
         : computeGroups(visible, currentRules);
 
-      const mode = activeTab().viewMode;
+      const mode = getTab().viewMode;
       const container = document.createElement("div");
       container.className = mode === "grid" ? "grid-view" : "list-view";
 
@@ -187,13 +204,13 @@ export function createFileView(onSidebarChange: () => void): FileView {
   }
 
   function isSelected(path: string): boolean {
-    return activeTab().selection.includes(path);
+    return getTab().selection.includes(path);
   }
 
   function handleClick(e: MouseEvent, group: FileGroup, idx: number) {
     e.stopPropagation();
     const allPaths = visibleGroupPaths();
-    let sel = [...activeTab().selection];
+    let sel = [...getTab().selection];
     if (e.shiftKey && lastClickedIndex >= 0) {
       const [from, to] = [lastClickedIndex, idx].sort((a, b) => a - b);
       sel = allPaths.slice(from, to + 1);
@@ -205,7 +222,7 @@ export function createFileView(onSidebarChange: () => void): FileView {
       sel = [group.primary.path];
       lastClickedIndex = idx;
     }
-    setSelection(sel);
+    setSelectionOnTab(getTab(), sel);
   }
 
   function visibleGroupPaths(): string[] {
@@ -332,14 +349,52 @@ export function createFileView(onSidebarChange: () => void): FileView {
     node.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!isSelected(primary.path)) setSelection([primary.path]);
+      if (!isSelected(primary.path)) setSelectionOnTab(getTab(), [primary.path]);
       showEntryMenu(e.clientX, e.clientY, group);
     });
+
+    // --- Arrastrar para copiar/mover: agarra la selección actual (o este
+    // ítem solo si no estaba seleccionado). Ctrl mientras se suelta = copiar
+    // en vez de mover, igual que en cualquier explorador de escritorio. ---
+    node.draggable = true;
+    node.addEventListener("dragstart", (e) => {
+      if (!isSelected(primary.path)) setSelectionOnTab(getTab(), [primary.path]);
+      const paths = getTab().selection.length ? [...getTab().selection] : [primary.path];
+      startFileDrag(paths);
+      e.dataTransfer!.effectAllowed = "copyMove";
+      e.dataTransfer!.setData("text/plain", paths.join("\n"));
+    });
+    node.addEventListener("dragend", () => endDrag());
+
+    if (primary.is_dir) {
+      node.addEventListener("dragover", (e) => {
+        const dragging = getDraggingPaths();
+        if (!dragging || dragging.includes(primary.path)) return;
+        e.preventDefault();
+        e.dataTransfer!.dropEffect = e.ctrlKey ? "copy" : "move";
+        node.classList.add("drop-target");
+      });
+      node.addEventListener("dragleave", () => node.classList.remove("drop-target"));
+      node.addEventListener("drop", async (e) => {
+        e.preventDefault();
+        node.classList.remove("drop-target");
+        const dragging = getDraggingPaths();
+        endDrag();
+        if (!dragging || dragging.includes(primary.path)) return;
+        try {
+          if (e.ctrlKey) await api.copyPaths(dragging, primary.path);
+          else await api.movePaths(dragging, primary.path);
+          load();
+        } catch (err) {
+          alert(`No se pudo mover a "${primary.name}": ${err}`);
+        }
+      });
+    }
   }
 
   async function openEntry(entry: EntryMeta) {
     if (entry.is_dir) {
-      navigateTo(entry.path);
+      navigateToTab(getTab(), entry.path);
     } else {
       await api.openPath(entry.path).catch((e) => alert(`No se pudo abrir: ${e}`));
     }
@@ -372,7 +427,7 @@ export function createFileView(onSidebarChange: () => void): FileView {
   }
 
   function showEntryMenu(x: number, y: number, group: FileGroup) {
-    const sel = activeTab().selection;
+    const sel = getTab().selection;
     if (sel.length > 1) {
       showMultiMenu(x, y, sel);
       return;
@@ -678,7 +733,7 @@ export function createFileView(onSidebarChange: () => void): FileView {
   });
   el.addEventListener("mousedown", (e) => {
     if ((e.target as HTMLElement).closest("[data-path]")) return;
-    setSelection([]);
+    setSelectionOnTab(getTab(), []);
   });
 
   // Ctrl+Scroll: agranda/achica los íconos (como cualquier explorador de
@@ -689,13 +744,13 @@ export function createFileView(onSidebarChange: () => void): FileView {
     (e) => {
       if (!e.ctrlKey) return;
       e.preventDefault();
-      nudgeGridIconSize(e.deltaY < 0 ? 12 : -12);
+      nudgeGridIconSizeOnTab(getTab(), e.deltaY < 0 ? 12 : -12);
     },
     { passive: false }
   );
 
   subscribe(() => {
-    if (activeTab().path !== currentPath) {
+    if (getTab().path !== currentPath) {
       // Cambió de carpeta o de pestaña activa: recarga completa (limpia
       // la búsqueda anterior, que era relativa a la carpeta vieja).
       searchQuery = null;
@@ -716,13 +771,14 @@ export function createFileView(onSidebarChange: () => void): FileView {
   return {
     el,
     refresh: load,
-    search: (q) => {
+    search: (q, content = false) => {
       searchQuery = q;
+      searchContent = content;
       load();
     },
     pasteHere,
     renameSelected: () => {
-      const sel = activeTab().selection;
+      const sel = getTab().selection;
       if (sel.length !== 1) return;
       const entry = entries.find((e) => e.path === sel[0]);
       if (entry) renameEntry(entry);

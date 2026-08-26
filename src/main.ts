@@ -1,4 +1,5 @@
 import { homeDir } from "@tauri-apps/api/path";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { setHome, setInstalledGroups, setUserDirs } from "./lib/env";
 import { api, onDirChanged, onOpenPathRequested } from "./lib/invoke";
 import {
@@ -14,12 +15,14 @@ import {
   setSelection,
   subscribe,
   toggleShowHidden,
+  toggleSplitView,
   TRASH_VIEW_PATH,
 } from "./lib/store";
 import { createSidebar } from "./components/sidebar";
 import { createTabBar } from "./components/tab-bar";
 import { createTitleBar } from "./components/title-bar";
 import { createToolbar } from "./components/toolbar";
+import { createSearchBar } from "./components/search-bar";
 import { createFileView } from "./components/file-grid";
 import { confirmDialog } from "./components/dialogs";
 import { showPreview } from "./components/preview-modal";
@@ -47,16 +50,53 @@ async function main() {
   const mainPanel = document.createElement("div");
   mainPanel.className = "main-panel";
 
-  const titleBar = createTitleBar();
   const tabBar = createTabBar();
+  const titleBar = createTitleBar(tabBar);
+  const searchBar = createSearchBar((q, content) => fileView.search(q, content));
   const toolbar = createToolbar({
-    onSearch: (q) => fileView.search(q),
+    onToggleSearch: () => searchBar.toggle(),
+    onToggleSplit: () => toggleSplitView(),
+    isSplit: () => getState().splitView,
     onRefresh: () => fileView.refresh(),
   });
 
-  mainPanel.appendChild(tabBar);
-  mainPanel.appendChild(toolbar);
-  mainPanel.appendChild(fileView.el);
+  // --- Pantalla dividida: un segundo panel con su propia navegación (ver
+  // toggleSplitView/secondaryTab en store.ts). El panel principal (arriba)
+  // vive siempre; el secundario se crea/destruye recién cuando se prende/
+  // apaga el toggle — así el 99% del tiempo (sin split) esto no hace nada
+  // de más. ---
+  const contentRow = document.createElement("div");
+  contentRow.className = "content-row";
+
+  const primaryPane = document.createElement("div");
+  primaryPane.className = "pane";
+  primaryPane.appendChild(toolbar);
+  primaryPane.appendChild(fileView.el);
+  contentRow.appendChild(primaryPane);
+
+  mainPanel.appendChild(contentRow);
+  mainPanel.appendChild(searchBar.el);
+
+  let secondary: { pane: HTMLElement; fileView: ReturnType<typeof createFileView> } | null = null;
+  function syncSplit() {
+    const st = getState();
+    if (st.splitView && st.secondaryTab && !secondary) {
+      const getSecondaryTab = () => getState().secondaryTab ?? activeTab();
+      const pane = document.createElement("div");
+      pane.className = "pane pane-secondary";
+      const sv = createFileView(() => sidebar.refreshSidebar(), getSecondaryTab);
+      const tb = createToolbar({ onRefresh: () => sv.refresh(), getTab: getSecondaryTab });
+      pane.appendChild(tb);
+      pane.appendChild(sv.el);
+      contentRow.appendChild(pane);
+      secondary = { pane, fileView: sv };
+      sv.refresh();
+    } else if ((!st.splitView || !st.secondaryTab) && secondary) {
+      secondary.pane.remove();
+      secondary = null;
+    }
+  }
+  subscribe(syncSplit);
 
   layout.appendChild(sidebar);
   layout.appendChild(mainPanel);
@@ -91,6 +131,15 @@ async function main() {
     if (activeTab().path === path) fileView.refresh();
   });
 
+  // Solo la ventana principal escucha esto — una pestaña "arrancada" a su
+  // propia ventana lo emite justo antes de cerrarse para volver a pegarse
+  // acá (ver tab-bar.ts, botón "Devolver a la ventana principal").
+  if (getCurrentWindow().label === "main") {
+    getCurrentWindow().listen<{ path: string }>("reattach-tab", (e) => {
+      newTab(e.payload.path);
+    });
+  }
+
   // Carpeta abierta desde el escritorio / "abrir con" / segunda instancia:
   // la primera vez reusa la pestaña inicial (todavía en el home, sin
   // navegar), de ahí en más abre una pestaña nueva por cada pedido.
@@ -118,6 +167,9 @@ async function main() {
     if (mod && e.key === "t") {
       e.preventDefault();
       newTab();
+    } else if (mod && e.key === "f") {
+      e.preventDefault();
+      searchBar.toggle();
     } else if (mod && e.key === "w") {
       e.preventDefault();
       closeTab(activeTab().id);
@@ -161,6 +213,7 @@ async function main() {
         fileView.refresh();
       }
     } else if (e.key === "Escape") {
+      if (searchBar.isOpen()) searchBar.close();
       setSelection([]);
     } else if (e.key === " ") {
       const target = e.target as HTMLElement;

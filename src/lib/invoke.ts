@@ -40,8 +40,8 @@ export const api = {
   restoreTrashItem: (name: string, originalPath: string) =>
     invoke<void>("restore_trash_item", { name, originalPath }),
   openPath: (path: string) => invoke<void>("open_path", { path }),
-  searchDir: (root: string, query: string, recursive: boolean) =>
-    invoke<EntryMeta[]>("search_dir", { root, query, recursive }),
+  searchDir: (root: string, query: string, recursive: boolean, searchContent: boolean) =>
+    invoke<EntryMeta[]>("search_dir", { root, query, recursive, searchContent }),
   listDrives: () => invoke<DriveInfo[]>("list_drives"),
 
   getNote: (path: string) => invoke<string | null>("get_note", { path }),

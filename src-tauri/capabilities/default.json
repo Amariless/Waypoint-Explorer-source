@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capacidades por defecto de la ventana principal",
-  "windows": ["main"],
+  "description": "Capacidades por defecto de todas las ventanas de la app (principal + pestañas arrancadas a ventana propia)",
+  "windows": ["main", "torn-*"],
   "permissions": [
     "core:default",
     "core:window:allow-set-title",
@@ -13,6 +13,10 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-is-maximized",
     "core:window:allow-start-dragging",
+    "core:webview:allow-create-webview-window",
+    "core:event:allow-emit",
+    "core:event:allow-emit-to",
+    "core:event:allow-listen",
     "dialog:allow-open",
     "dialog:allow-save",
     "dialog:allow-message",

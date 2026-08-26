@@ -66,6 +66,7 @@ import refreshCw from "lucide-static/icons/refresh-cw.svg?raw";
 import moreVertical from "lucide-static/icons/more-vertical.svg?raw";
 import gripVertical from "lucide-static/icons/grip-vertical.svg?raw";
 import panelLeft from "lucide-static/icons/panel-left.svg?raw";
+import columns2 from "lucide-static/icons/columns-2.svg?raw";
 import layers from "lucide-static/icons/layers.svg?raw";
 import filterIcon from "lucide-static/icons/filter.svg?raw";
 import image from "lucide-static/icons/image.svg?raw";
@@ -91,7 +92,7 @@ export const ICONS = {
   search, eye, eyeOff, grid2x2, list, settings, info, tag, link2, ghost,
   slidersHorizontal, check, alertTriangle, monitor, appWindow, externalLink,
   gamepad2, box, packageIcon, package2, refreshCw, moreVertical, gripVertical,
-  panelLeft, layers, filterIcon, image, music, video, archive, type,
+  panelLeft, columns2, layers, filterIcon, image, music, video, archive, type,
   squareTerminal, bookmark, editSquare, layoutTable, minus, square,
 } as const;
 

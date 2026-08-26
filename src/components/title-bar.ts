@@ -16,7 +16,7 @@ import { showDuplicatesDialog } from "./duplicates-dialog";
 import { showGeneralSettingsDialog } from "./general-settings-dialog";
 import { showDiskUsageDialog } from "./disk-usage-dialog";
 
-export function createTitleBar(): HTMLElement {
+export function createTitleBar(tabBarEl: HTMLElement): HTMLElement {
   const win = getCurrentWindow();
   const el = document.createElement("div");
   el.className = "title-bar";
@@ -44,8 +44,11 @@ export function createTitleBar(): HTMLElement {
   appIcon.style.color = "var(--accent)";
   appIcon.innerHTML = icon("folder", 17);
 
-  const title = document.createElement("span");
-  title.className = "title-bar-title";
+  // Las pestañas ahora viven directamente en la barra de título (a pedido:
+  // "que las pestañas hagan parte de la barra de título") — el espacio que
+  // antes ocupaba el texto del título se lo queda esto, y lo que sobra a la
+  // derecha de la última pestaña sigue siendo zona de arrastre de ventana.
+  tabBarEl.classList.add("title-bar-tabs");
 
   const drag = document.createElement("div");
   drag.className = "title-bar-drag";
@@ -83,7 +86,7 @@ export function createTitleBar(): HTMLElement {
   closeBtn.classList.add("close-btn");
   windowControls.append(minBtn, maxBtn, closeBtn);
 
-  el.append(appIcon, title, drag, actions, windowControls);
+  el.append(appIcon, tabBarEl, drag, actions, windowControls);
 
   // Íconos REALES del tema de KDE para los controles de ventana en vez de
   // los glifos lucide genéricos — "window-minimize"/"window-maximize"/
@@ -109,7 +112,6 @@ export function createTitleBar(): HTMLElement {
 
   function render() {
     const label = pathLabel(activeTab().path);
-    title.textContent = label;
     win.setTitle(`${label} — Explorador`).catch(() => {});
     hiddenBtn.classList.toggle("active", getState().showHidden);
     simpleBtn.classList.toggle("active", getState().simpleMode);

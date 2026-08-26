@@ -1,38 +1,42 @@
 import { icon } from "../lib/icons";
-import { activeTab, canGoBack, canGoForward, goBack, goForward, goUp, navigateTo, subscribe, TRASH_VIEW_PATH } from "../lib/store";
+import {
+  activeTab,
+  canGoBackOnTab,
+  canGoForwardOnTab,
+  goBackOnTab,
+  goForwardOnTab,
+  goUpOnTab,
+  navigateToTab,
+  subscribe,
+  TRASH_VIEW_PATH,
+} from "../lib/store";
+import type { Tab } from "../lib/store";
 
-export function createToolbar(opts: { onSearch: (query: string | null) => void; onRefresh: () => void }): HTMLElement {
+export interface ToolbarOptions {
+  onRefresh: () => void;
+  // Ausente en el panel secundario de pantalla dividida — el buscador y el
+  // botón de dividir son cosas del panel principal nada más.
+  onToggleSearch?: () => void;
+  onToggleSplit?: () => void;
+  isSplit?: () => boolean;
+  // Ausente = opera sobre la pestaña activa global, de toda la vida. El
+  // panel secundario pasa un getter fijo a su propia pestaña "suelta".
+  getTab?: () => Tab;
+}
+
+export function createToolbar(opts: ToolbarOptions): HTMLElement {
+  const getTab = opts.getTab ?? activeTab;
   const el = document.createElement("div");
   el.className = "toolbar";
 
-  const backBtn = mkIconBtn("arrowLeft", "Atrás (Alt+Izquierda)", () => goBack());
-  const fwdBtn = mkIconBtn("arrowRight", "Adelante (Alt+Derecha)", () => goForward());
-  const upBtn = mkIconBtn("arrowUp", "Subir un nivel", () => goUp());
+  const backBtn = mkIconBtn("arrowLeft", "Atrás (Alt+Izquierda)", () => goBackOnTab(getTab()));
+  const fwdBtn = mkIconBtn("arrowRight", "Adelante (Alt+Derecha)", () => goForwardOnTab(getTab()));
+  const upBtn = mkIconBtn("arrowUp", "Subir un nivel", () => goUpOnTab(getTab()));
   const refreshBtn = mkIconBtn("refreshCw", "Actualizar (F5)", () => opts.onRefresh());
 
   const breadcrumb = document.createElement("div");
   breadcrumb.className = "breadcrumb";
   let editingPath = false;
-
-  const searchBox = document.createElement("div");
-  searchBox.className = "search-box";
-  searchBox.innerHTML = icon("search", 15);
-  const searchInput = document.createElement("input");
-  searchInput.placeholder = "Buscar en esta carpeta…";
-  searchBox.appendChild(searchInput);
-  let searchTimer: number | undefined;
-  searchInput.addEventListener("input", () => {
-    window.clearTimeout(searchTimer);
-    const q = searchInput.value.trim();
-    searchTimer = window.setTimeout(() => opts.onSearch(q || null), 250);
-  });
-  searchInput.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      searchInput.value = "";
-      opts.onSearch(null);
-      searchInput.blur();
-    }
-  });
 
   el.appendChild(backBtn);
   el.appendChild(fwdBtn);
@@ -42,7 +46,19 @@ export function createToolbar(opts: { onSearch: (query: string | null) => void; 
   sep1.className = "toolbar-sep";
   el.appendChild(sep1);
   el.appendChild(breadcrumb);
-  el.appendChild(searchBox);
+
+  let searchToggleBtn: HTMLButtonElement | null = null;
+  if (opts.onToggleSearch) {
+    // La caja de búsqueda de siempre se reemplaza por este botón: abre/
+    // cierra la barra animada del fondo de la ventana (ver search-bar.ts).
+    searchToggleBtn = mkIconBtn("search", "Buscar en esta carpeta (Ctrl+F)", opts.onToggleSearch);
+    el.appendChild(searchToggleBtn);
+  }
+  let splitBtn: HTMLButtonElement | null = null;
+  if (opts.onToggleSplit) {
+    splitBtn = mkIconBtn("columns2", "Pantalla dividida", opts.onToggleSplit);
+    el.appendChild(splitBtn);
+  }
 
   function mkIconBtn(name: Parameters<typeof icon>[0], title: string, onClick: () => void): HTMLButtonElement {
     const btn = document.createElement("button");
@@ -57,12 +73,12 @@ export function createToolbar(opts: { onSearch: (query: string | null) => void; 
   // (pegar una ruta, copiarla, o borrar todo + Enter para volver a la
   // vista de "migas de pan" sin navegar a ningún lado). ---
   function enterEditMode() {
-    if (editingPath || activeTab().path === TRASH_VIEW_PATH) return;
+    if (editingPath || getTab().path === TRASH_VIEW_PATH) return;
     editingPath = true;
     breadcrumb.innerHTML = "";
     const input = document.createElement("input");
     input.className = "breadcrumb-input";
-    input.value = activeTab().path;
+    input.value = getTab().path;
     breadcrumb.appendChild(input);
     input.focus();
     input.select();
@@ -75,7 +91,7 @@ export function createToolbar(opts: { onSearch: (query: string | null) => void; 
       e.stopPropagation();
       if (e.key === "Enter") {
         const value = input.value.trim();
-        if (value) navigateTo(value);
+        if (value) navigateToTab(getTab(), value);
         exit();
       } else if (e.key === "Escape") {
         exit();
@@ -86,7 +102,7 @@ export function createToolbar(opts: { onSearch: (query: string | null) => void; 
 
   function renderBreadcrumb() {
     breadcrumb.innerHTML = "";
-    const path = activeTab().path;
+    const path = getTab().path;
     if (path === TRASH_VIEW_PATH) {
       breadcrumb.innerHTML = `<span class="crumb">Papelera</span>`;
       return;
@@ -98,7 +114,7 @@ export function createToolbar(opts: { onSearch: (query: string | null) => void; 
     rootCrumb.textContent = "/";
     rootCrumb.addEventListener("click", (e) => {
       e.stopPropagation();
-      navigateTo("/");
+      navigateToTab(getTab(), "/");
     });
     breadcrumb.appendChild(rootCrumb);
     for (const part of parts) {
@@ -113,7 +129,7 @@ export function createToolbar(opts: { onSearch: (query: string | null) => void; 
       const target = acc;
       crumb.addEventListener("click", (e) => {
         e.stopPropagation();
-        navigateTo(target);
+        navigateToTab(getTab(), target);
       });
       breadcrumb.appendChild(crumb);
     }
@@ -126,12 +142,13 @@ export function createToolbar(opts: { onSearch: (query: string | null) => void; 
   breadcrumb.addEventListener("click", () => enterEditMode());
 
   function render() {
-    const path = activeTab().path;
+    const path = getTab().path;
     const isVirtual = path === TRASH_VIEW_PATH;
-    backBtn.disabled = !canGoBack();
-    fwdBtn.disabled = !canGoForward();
+    backBtn.disabled = !canGoBackOnTab(getTab());
+    fwdBtn.disabled = !canGoForwardOnTab(getTab());
     upBtn.disabled = isVirtual;
-    searchBox.style.display = isVirtual ? "none" : "flex";
+    if (searchToggleBtn) searchToggleBtn.style.display = isVirtual ? "none" : "flex";
+    if (splitBtn) splitBtn.classList.toggle("active", opts.isSplit?.() ?? false);
     if (!editingPath) renderBreadcrumb();
   }
 

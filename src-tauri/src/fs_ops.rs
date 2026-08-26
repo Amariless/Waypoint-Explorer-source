@@ -465,8 +465,36 @@ pub fn open_path(path: String) -> Result<(), String> {
     open::that(&path).map_err(|e| e.to_string())
 }
 
+// Tope de tamaño para mirar el CONTENIDO de un archivo durante la búsqueda
+// por contenido — un log de varios GB no se lee entero solo para buscar una
+// palabra, se lo salta en silencio (el usuario ya lo ve por nombre si
+// coincide, esto es solo la parte extra).
+const CONTENT_SEARCH_MAX_BYTES: u64 = 2 * 1024 * 1024;
+
+/// true si el archivo es texto legible y contiene `needle_lower` (ya en
+/// minúsculas). Cualquier archivo binario, ilegible o más grande que el
+/// tope de arriba se descarta sin error — es una búsqueda "best effort".
+fn file_contains_text(path: &std::path::Path, needle_lower: &str) -> bool {
+    let Ok(meta) = fs::metadata(path) else { return false };
+    if meta.len() == 0 || meta.len() > CONTENT_SEARCH_MAX_BYTES {
+        return false;
+    }
+    let Ok(bytes) = fs::read(path) else { return false };
+    // Corte simple de "¿esto es binario?": un byte nulo en el arranque
+    // (los formatos de texto de verdad nunca lo tienen) descarta el archivo
+    // sin gastar tiempo decodificando UTF-8 de un binario entero.
+    let probe = &bytes[..bytes.len().min(512)];
+    if probe.contains(&0u8) {
+        return false;
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => text.to_lowercase().contains(needle_lower),
+        Err(_) => false,
+    }
+}
+
 #[tauri::command]
-pub fn search_dir(root: String, query: String, recursive: bool) -> Result<Vec<EntryMeta>, String> {
+pub fn search_dir(root: String, query: String, recursive: bool, search_content: bool) -> Result<Vec<EntryMeta>, String> {
     let hidden_set = crate::hidden::hidden_set();
     let dirs = crate::user_dirs::get_user_dirs();
     let q = query.to_lowercase();
@@ -481,7 +509,9 @@ pub fn search_dir(root: String, query: String, recursive: bool) -> Result<Vec<En
             continue;
         }
         let name = entry.file_name().to_string_lossy().to_lowercase();
-        if name.contains(&q) {
+        let matched = name.contains(&q)
+            || (search_content && entry.file_type().is_file() && file_contains_text(entry.path(), &q));
+        if matched {
             if let Some(m) = build_entry(entry.path(), &hidden_set, &dirs) {
                 out.push(m);
             }
