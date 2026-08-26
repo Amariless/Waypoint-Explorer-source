@@ -113,6 +113,7 @@ select option {
 .icon-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
 .icon-btn:disabled { opacity: 0.35; cursor: default; }
 .icon-btn.active { background: var(--bg-active); color: var(--accent); }
+.icon-btn.danger-hover:hover { background: var(--danger); color: #fff; }
 
 /* --- Barra de título personalizada (decorations:false — reemplaza la del
    sistema entera: arrastre, minimizar/maximizar/cerrar los armamos nosotros) --- */
@@ -305,8 +306,10 @@ select option {
 .item .item-icon { color: var(--accent); }
 .item .item-icon.is-dir { color: #e0a83c; }
 .item .item-icon img, .list-row .name-cell img {
-  width: 32px;
-  height: 32px;
+  /* --icon-px lo fija file-grid.ts por ítem según el zoom actual
+     (Ctrl+Scroll) — 32px es el tamaño de siempre si no se tocó nada. */
+  width: var(--icon-px, 32px);
+  height: var(--icon-px, 32px);
   object-fit: contain;
   border-radius: 4px;
   flex-shrink: 0;
@@ -384,6 +387,18 @@ select option {
 .list-row .dim { color: var(--text-dim); font-size: 12px; }
 
 .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: var(--text-dim); gap: 8px; }
+
+/* --- Mini animación de carga (analizar disco / buscar duplicados) --- */
+.spinner-row { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 40px 0; color: var(--text-dim); font-size: 12.5px; }
+.spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 
 /* --- Tooltip (nota de archivo) --- */
 .note-tooltip {
@@ -467,6 +482,8 @@ select option {
 .btn.primary { background: var(--accent); color: var(--accent-fg); }
 .btn.primary:hover { filter: brightness(1.08); }
 .btn.danger { background: var(--danger); color: #fff; }
+.shortcut-capture { text-align: left; }
+.shortcut-capture.recording { background: var(--bg-active); color: var(--accent); outline: 1px solid var(--accent); }
 
 .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
 .field label { font-size: 12px; color: var(--text-dim); }
@@ -506,6 +523,11 @@ select option {
 .treemap-rect:hover { filter: brightness(1.15); z-index: 1; }
 .treemap-rect.is-file { opacity: 0.72; cursor: default; }
 .treemap-rect:not(.is-file) { cursor: pointer; }
+.treemap-rect.other-fs {
+  cursor: default;
+  background: repeating-linear-gradient(45deg, var(--bg-hover), var(--bg-hover) 6px, var(--border) 6px, var(--border) 12px);
+}
+.treemap-rect.other-fs:hover { filter: none; }
 .treemap-label {
   padding: 4px 6px;
   color: #fff;

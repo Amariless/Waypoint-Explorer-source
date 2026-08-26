@@ -3,15 +3,19 @@
 // que comparte tamaño con algo más).
 
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { icon } from "../lib/icons";
 import { api } from "../lib/invoke";
-import { formatBytes } from "../lib/format";
-import { activeTab } from "../lib/store";
+import { formatBytes, parentPath } from "../lib/format";
+import { activeTab, navigateTo } from "../lib/store";
 import { openModal, confirmDialog } from "./dialogs";
 import type { DuplicateGroup } from "../lib/types";
 
+const IMAGE_EXT = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif"];
+
 export async function showDuplicatesDialog() {
   const body = document.createElement("div");
-  body.style.minWidth = "540px";
+  body.style.minWidth = "560px";
 
   const desc = document.createElement("p");
   desc.className = "dim";
@@ -20,7 +24,7 @@ export async function showDuplicatesDialog() {
   body.appendChild(desc);
 
   const folderRow = document.createElement("div");
-  folderRow.style.cssText = "display:flex; gap:6px; margin-bottom:12px;";
+  folderRow.style.cssText = "display:flex; gap:6px; margin-bottom:8px;";
   const folderText = document.createElement("input");
   folderText.readOnly = true;
   folderText.style.flex = "1";
@@ -34,6 +38,18 @@ export async function showDuplicatesDialog() {
   searchBtn.textContent = "Buscar";
   folderRow.append(folderText, chooseBtn, searchBtn);
   body.appendChild(folderRow);
+
+  const hiddenLabel = document.createElement("label");
+  hiddenLabel.style.cssText = "display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-dim); margin-bottom:12px; cursor:pointer;";
+  const hiddenCheckbox = document.createElement("input");
+  hiddenCheckbox.type = "checkbox";
+  hiddenLabel.append(hiddenCheckbox, document.createTextNode("Incluir carpetas ocultas y de apps (~/.mozilla, ~/.cache, etc.)"));
+  body.appendChild(hiddenLabel);
+  const hiddenNote = document.createElement("p");
+  hiddenNote.className = "dim";
+  hiddenNote.style.cssText = "font-size:11px; margin: -8px 0 12px;";
+  hiddenNote.textContent = "Apagado por default: la mayoría de los \"duplicados\" ahí son cachés y perfiles internos de otras apps, no archivos tuyos.";
+  body.appendChild(hiddenNote);
 
   const resultsEl = document.createElement("div");
   body.appendChild(resultsEl);
@@ -52,10 +68,10 @@ export async function showDuplicatesDialog() {
   }
 
   async function runSearch() {
-    resultsEl.innerHTML = `<div class="dim">Buscando… puede tardar según cuántos archivos haya adentro.</div>`;
+    resultsEl.innerHTML = `<div class="spinner-row"><div class="spinner"></div><span>Buscando… puede tardar según cuántos archivos haya adentro.</span></div>`;
     searchBtn.disabled = true;
     try {
-      const groups = await api.findDuplicates(root);
+      const groups = await api.findDuplicates(root, hiddenCheckbox.checked);
       renderResults(groups);
     } catch (e) {
       resultsEl.innerHTML = `<div class="dim">Error: ${escapeHtml(String(e))}</div>`;
@@ -92,18 +108,42 @@ export async function showDuplicatesDialog() {
       groupEl.appendChild(header);
 
       group.paths.forEach((p, idx) => {
-        const row = document.createElement("label");
-        row.style.cssText = "display:flex; align-items:center; gap:6px; font-size:12px; padding:2px 0; cursor:pointer;";
+        const ext = p.split(".").pop()?.toLowerCase() ?? "";
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex; align-items:center; gap:6px; font-size:12px; padding:2px 0;";
+
+        const label = document.createElement("label");
+        label.style.cssText = "display:flex; align-items:center; gap:6px; flex:1; overflow:hidden; cursor:pointer;";
         const cb = document.createElement("input");
         cb.type = "checkbox";
         cb.checked = idx > 0; // deja la primera copia de cada grupo sin marcar
         cb.dataset.path = p;
         checkboxes.push(cb);
+        if (IMAGE_EXT.includes(ext)) {
+          const thumb = document.createElement("img");
+          thumb.src = convertFileSrc(p);
+          thumb.style.cssText = "width:24px; height:24px; object-fit:cover; border-radius:3px; flex-shrink:0;";
+          label.append(cb, thumb);
+        } else {
+          label.appendChild(cb);
+        }
         const span = document.createElement("span");
         span.style.cssText = "overflow:hidden; text-overflow:ellipsis; white-space:nowrap;";
         span.textContent = p;
         span.title = p;
-        row.append(cb, span);
+        label.appendChild(span);
+        row.appendChild(label);
+
+        const revealBtn = document.createElement("button");
+        revealBtn.className = "icon-btn";
+        revealBtn.title = "Ver en el explorador";
+        revealBtn.innerHTML = icon("folderOpen", 14);
+        revealBtn.addEventListener("click", () => {
+          navigateTo(parentPath(p));
+          closeModal();
+        });
+        row.appendChild(revealBtn);
+
         groupEl.appendChild(row);
       });
       list.appendChild(groupEl);
@@ -140,5 +180,5 @@ export async function showDuplicatesDialog() {
     resultsEl.appendChild(deleteBtn);
   }
 
-  openModal(body, { title: "Buscar archivos duplicados" });
+  const closeModal = openModal(body, { title: "Buscar archivos duplicados" });
 }

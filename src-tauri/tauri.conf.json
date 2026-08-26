@@ -25,7 +25,7 @@
       "csp": null,
       "assetProtocol": {
         "enable": true,
-        "scope": ["**"]
+        "scope": ["**", "/**", "/usr/share/icons/**", "/usr/share/pixmaps/**"]
       }
     }
   },

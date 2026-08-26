@@ -3,6 +3,7 @@ import { icon } from "../lib/icons";
 import { api } from "../lib/invoke";
 import { openModal, promptDialog, confirmDialog } from "./dialogs";
 import { showContextMenu } from "./context-menu";
+import { preloadIcons, getCachedIconDataUrl } from "../lib/icon-data-cache";
 import type { AppEntry, AppGroupDef } from "../lib/types";
 
 export async function showAppsManager() {
@@ -46,6 +47,7 @@ export async function showAppsManager() {
 
   async function loadAll() {
     [apps, groups] = await Promise.all([api.listApps(), api.listAppGroups()]);
+    await preloadIcons(apps.map((a) => a.icon_path));
     renderGroupSelect();
     render();
   }
@@ -82,7 +84,12 @@ export async function showAppsManager() {
     for (const app of visible) {
       const row = document.createElement("div");
       row.className = "app-row";
+      const iconDataUrl = app.icon_path ? getCachedIconDataUrl(app.icon_path) : null;
+      const iconHtml = iconDataUrl
+        ? `<img src="${iconDataUrl}" alt="" width="28" height="28" style="flex-shrink:0;object-fit:contain;" />`
+        : icon("appWindow", 28);
       row.innerHTML = `
+        ${iconHtml}
         <div class="app-name">
           <div>${escapeHtml(app.name)}</div>
           ${app.is_user_override ? `<div class="app-original">originalmente "${escapeHtml(app.original_name)}"</div>` : ""}
@@ -113,6 +120,27 @@ export async function showAppsManager() {
           })
         );
       }
+
+      const uninstallBtn = mkBtn("trash2", "Desinstalar", async () => {
+        const ok = await confirmDialog({
+          title: "Desinstalar",
+          message: app.is_flatpak
+            ? `Se va a desinstalar "${app.name}" (Flatpak). ¿Continuar?`
+            : `Esto abre una terminal con el comando de pacman para desinstalar "${app.name}" — vas a tener que confirmar ahí con tu contraseña. ¿Continuar?`,
+          confirmLabel: "Desinstalar",
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          const result = await api.uninstallApp(app.id, app.is_flatpak);
+          alert(result);
+          loadAll();
+        } catch (e) {
+          alert(String(e));
+        }
+      });
+      uninstallBtn.classList.add("danger-hover");
+      row.appendChild(uninstallBtn);
 
       if (group) {
         row.appendChild(

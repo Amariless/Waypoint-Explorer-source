@@ -4,15 +4,17 @@ import { icon, iconForEntry, iconForExtension } from "../lib/icons";
 import { api } from "../lib/invoke";
 import { formatBytes, formatRelative, joinPath } from "../lib/format";
 import { env } from "../lib/env";
-import { activeTab, getState, navigateTo, setClipboard, setSelection, subscribe, TRASH_VIEW_PATH } from "../lib/store";
+import { activeTab, getState, navigateTo, nudgeGridIconSize, setClipboard, setSelection, subscribe, TRASH_VIEW_PATH } from "../lib/store";
 import type { EntryMeta, FileGroup, RelationRule } from "../lib/types";
 import { computeGroups, loadRules } from "../lib/relations-store";
 import { showContextMenu, type MenuEntry } from "./context-menu";
 import { promptDialog, confirmDialog, textAreaDialog } from "./dialogs";
 import { showPropertiesDialog } from "./properties-dialog";
-import { showPreview } from "./preview-modal";
+import { showPreview, isPreviewable } from "./preview-modal";
+import { showOpenWithMenu } from "./open-with";
 import { createTrashView } from "./trash-view";
 import { renderInstalledAppsSection } from "./installed-apps-section";
+import { preloadIcons, getCachedIconDataUrl } from "../lib/icon-data-cache";
 
 export interface FileView {
   el: HTMLElement;
@@ -26,6 +28,15 @@ export interface FileView {
 // descargas a medio bajar) se esconden en CUALQUIER carpeta — es la única
 // parte del toggle que no depende de estar mirando Descargas.
 const NOISE_EXTENSIONS = ["part", "crdownload", "download"];
+
+// Carpetas de sistema en la raíz "/" que un usuario normal jamás
+// necesitaría abrir a mano (son terreno de la distro, no de archivos
+// propios) — solo se esconden con "vista simple" prendido y parado
+// justo en "/", nunca en ningún otro lado.
+const ROOT_SYSTEM_DIRS = new Set([
+  "bin", "sbin", "lib", "lib32", "lib64", "libx32", "usr", "etc", "var",
+  "proc", "sys", "dev", "run", "srv", "opt", "boot", "lost+found",
+]);
 
 // Formatos que se pueden mostrar tal cual como miniatura (el motor de
 // renderizado del webview ya sabe decodificarlos) — más visual que el
@@ -80,6 +91,12 @@ export function createFileView(onSidebarChange: () => void): FileView {
     currentRules = searchQuery ? [] : await loadRules();
     if (myId !== requestId) return;
 
+    // Precarga los íconos del tema del sistema (data: URL, ver
+    // icon-data-cache.ts) ANTES del dibujado síncrono — así iconMarkup no
+    // tiene que lidiar con "todavía no llegó".
+    await preloadIcons(fetched.map((e) => e.icon_path));
+    if (myId !== requestId) return;
+
     renderSync();
   }
 
@@ -99,6 +116,13 @@ export function createFileView(onSidebarChange: () => void): FileView {
     let visible = entries.filter((e) => showHidden || (!e.dotfile_hidden && !e.app_hidden));
     if (simpleMode) {
       visible = visible.filter((e) => !e.extension || !NOISE_EXTENSIONS.includes(e.extension.toLowerCase()));
+      // Carpetas a las que este usuario ni siquiera tiene permiso de
+      // entrar (/boot, /lost+found...) — un usuario normal nunca las
+      // necesita y solo le devuelven un error al hacer doble clic.
+      visible = visible.filter((e) => !e.is_dir || e.accessible);
+      if (currentPath === "/") {
+        visible = visible.filter((e) => !ROOT_SYSTEM_DIRS.has(e.name));
+      }
     }
 
     if (!searchQuery && currentPath !== TRASH_VIEW_PATH && currentNote) {
@@ -119,6 +143,10 @@ export function createFileView(onSidebarChange: () => void): FileView {
       const container = document.createElement("div");
       container.className = mode === "grid" ? "grid-view" : "list-view";
 
+      if (mode === "grid") {
+        const colPx = getState().gridIconSize;
+        container.style.gridTemplateColumns = `repeat(auto-fill, minmax(${colPx}px, 1fr))`;
+      }
       if (mode === "list") {
         const header = document.createElement("div");
         header.className = "list-header";
@@ -223,6 +251,17 @@ export function createFileView(onSidebarChange: () => void): FileView {
     if (!entry.is_dir && entry.extension && THUMBNAIL_EXTENSIONS.includes(entry.extension.toLowerCase())) {
       return `<img class="thumb" src="${convertFileSrc(entry.path)}" alt="" loading="lazy" />`;
     }
+    // Ícono real del tema instalado (Breeze), resuelto en el backend por
+    // mimetype/carpeta especial — reemplaza al glifo lucide genérico salvo
+    // que la máquina no tenga ningún tema de íconos instalado. Servido
+    // como data: URL (precargado en load()), no por convertFileSrc — ver
+    // el comentario grande en icon_resolve.rs.
+    if (entry.icon_path) {
+      const dataUrl = getCachedIconDataUrl(entry.icon_path);
+      if (dataUrl) {
+        return `<img src="${dataUrl}" alt="" width="${size}" height="${size}" />`;
+      }
+    }
     return icon(iconForEntry(entry), size);
   }
 
@@ -235,10 +274,14 @@ export function createFileView(onSidebarChange: () => void): FileView {
       (primary.app_hidden ? " app-hidden" : "") +
       (isCut(primary.path) ? " cut" : "");
     node.dataset.path = primary.path;
+    // Ctrl+Scroll (ver wheel listener más abajo) cambia gridIconSize —
+    // el ícono escala proporcional a eso, no queda un tamaño fijo.
+    const iconPx = Math.round(getState().gridIconSize * 0.4);
+    node.style.setProperty("--icon-px", `${iconPx}px`);
     node.innerHTML = `
       ${primary.note ? `<span class="note-dot"></span>` : ""}
       ${secondary.length > 0 ? `<span class="ghost-badge">${icon("ghost", 10)}${secondary.length}</span>` : ""}
-      <span class="item-icon ${primary.is_dir ? "is-dir" : ""}">${iconMarkup(primary, 32)}</span>
+      <span class="item-icon ${primary.is_dir ? "is-dir" : ""}">${iconMarkup(primary, iconPx)}</span>
       <span class="item-name">${escapeHtml(primary.name)}</span>
     `;
     if (secondary.length > 0) {
@@ -336,15 +379,23 @@ export function createFileView(onSidebarChange: () => void): FileView {
     }
     const { primary } = group;
     const menuEntries: MenuEntry[] = [];
-    if (!primary.is_dir) {
+    if (!primary.is_dir && isPreviewable(primary.extension)) {
       menuEntries.push({ type: "item", label: "Vista previa", iconName: "eye", onClick: () => showPreview(primary) });
     }
     menuEntries.push({
       type: "item",
-      label: primary.is_dir ? "Abrir" : "Abrir con la app predeterminada",
+      label: "Abrir",
       iconName: primary.is_dir ? "folderOpen" : "externalLink",
       onClick: () => openEntry(primary),
     });
+    if (!primary.is_dir) {
+      menuEntries.push({
+        type: "item",
+        label: "Abrir con…",
+        iconName: "appWindow",
+        onClick: () => showOpenWithMenu(x + 12, y + 12, primary),
+      });
+    }
     menuEntries.push({ type: "sep" });
     menuEntries.push({
       type: "item",
@@ -424,30 +475,9 @@ export function createFileView(onSidebarChange: () => void): FileView {
         iconName: "squareTerminal",
         onClick: () => api.openTerminal(primary.path).catch((e) => alert(String(e))),
       });
-    } else {
-      menuEntries.push({
-        type: "item",
-        label: "Cambiar ícono del archivo…",
-        iconName: "image",
-        onClick: async () => {
-          const chosen = await openDialog({ multiple: false, filters: [{ name: "Íconos", extensions: ["png", "ico", "svg", "jpg", "jpeg"] }] });
-          if (!chosen || Array.isArray(chosen)) return;
-          await api.setFileIcon(primary.path, chosen).catch((e) => alert(String(e)));
-          load();
-        },
-      });
-      if (primary.custom_icon) {
-        menuEntries.push({
-          type: "item",
-          label: "Quitar ícono personalizado",
-          iconName: "xCircle",
-          onClick: async () => {
-            await api.clearFileIcon(primary.path).catch((e) => alert(String(e)));
-            load();
-          },
-        });
-      }
     }
+    // El ícono de archivos sueltos se cambia desde Propiedades, no acá
+    // (a pedido: este menú ya tenía demasiadas entradas de "ícono").
     menuEntries.push({
       type: "item",
       label: "Crear acceso directo en el escritorio",
@@ -467,7 +497,7 @@ export function createFileView(onSidebarChange: () => void): FileView {
       type: "item",
       label: "Propiedades",
       iconName: "info",
-      onClick: () => showPropertiesDialog(primary.path),
+      onClick: () => showPropertiesDialog(primary, load),
     });
     menuEntries.push({ type: "sep" });
     menuEntries.push({
@@ -650,6 +680,19 @@ export function createFileView(onSidebarChange: () => void): FileView {
     if ((e.target as HTMLElement).closest("[data-path]")) return;
     setSelection([]);
   });
+
+  // Ctrl+Scroll: agranda/achica los íconos (como cualquier explorador de
+  // verdad). `passive:false` es necesario para poder cancelar el zoom
+  // nativo de la página que WebKitGTK dispara solo con Ctrl+rueda.
+  el.addEventListener(
+    "wheel",
+    (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      nudgeGridIconSize(e.deltaY < 0 ? 12 : -12);
+    },
+    { passive: false }
+  );
 
   subscribe(() => {
     if (activeTab().path !== currentPath) {

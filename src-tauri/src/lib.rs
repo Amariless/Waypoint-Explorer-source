@@ -61,6 +61,7 @@ pub fn run() {
                     // Un solo atajo registrado por ahora (abrir/enfocar la
                     // app), así que no hace falta distinguir CUÁL disparó.
                     if event.state == ShortcutState::Pressed {
+                        log::info!("Atajo global disparado.");
                         if let Some(window) = app.get_webview_window("main") {
                             let _ = window.unminimize();
                             let _ = window.show();
@@ -88,7 +89,11 @@ pub fn run() {
             // combo ya lo tiene otra app, esto no falla el arranque, solo
             // no queda registrado (el usuario lo ve/cambia en Preferencias).
             let accel = shortcuts::current_accelerator();
-            let _ = shortcuts::apply_shortcut(&app.handle(), &accel);
+            if let Err(e) = shortcuts::apply_shortcut(&app.handle(), &accel) {
+                log::warn!("No se pudo registrar el atajo global '{accel}': {e}");
+            } else {
+                log::info!("Atajo global '{accel}' registrado.");
+            }
 
             Ok(())
         })
@@ -140,6 +145,7 @@ pub fn run() {
             app_groups::delete_app_group,
             app_groups::set_app_in_group,
             default_app::get_default_file_manager,
+            default_app::is_explorador_default,
             default_app::set_as_default_file_manager,
             shortcuts::get_shortcuts_config,
             shortcuts::set_open_shortcut,
@@ -154,6 +160,7 @@ pub fn run() {
             duplicates::find_duplicates,
             disk_usage::get_dir_sizes,
             icon_resolve::resolve_icon,
+            icon_resolve::read_icon_data_url,
             watch::watch_dir,
             watch::unwatch_dir,
         ])

@@ -15,6 +15,8 @@ export interface EntryMeta {
   app_hidden: boolean;
   note: string | null;
   custom_icon: string | null;
+  icon_path: string | null;
+  accessible: boolean;
 }
 
 export interface Properties {
@@ -74,10 +76,13 @@ export interface AppEntry {
   original_name: string;
   exec: string;
   icon: string | null;
+  icon_path: string | null;
   categories: string[];
+  mime_types: string[];
   no_display: boolean;
   path: string;
   is_user_override: boolean;
+  is_flatpak: boolean;
 }
 
 export interface AppGroupDef {
@@ -111,6 +116,7 @@ export interface SizeEntry {
   path: string;
   size: number;
   is_dir: boolean;
+  is_other_fs: boolean;
 }
 
 export interface DuplicateGroup {

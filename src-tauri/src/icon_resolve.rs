@@ -66,6 +66,31 @@ pub fn resolve_icon(name: String, size: u16) -> Option<String> {
     resolve(&name, size)
 }
 
+/// Sirve un ícono como data: URL en vez de por el protocolo asset:// de
+/// Tauri. Bug real (no un límite conocido de la spec, algo puntual de esta
+/// versión): con `security.assetProtocol.scope` en "**" el propio Tauri
+/// rechazaba rutas de `/usr/share/icons/**` igual, con "asset protocol not
+/// configured to allow the path" en el log — ni agregando esa carpeta
+/// explícita al scope se solucionó. En vez de perseguir ese bug más,
+/// mandamos los bytes directo por IPC (los íconos son chicos, esto no
+/// pesa nada) y nos salteamos el protocolo asset entero para este caso.
+#[tauri::command]
+pub fn read_icon_data_url(path: String) -> Result<String, String> {
+    use base64::Engine;
+    let bytes = std::fs::read(&path).map_err(|e| format!("No se pudo leer '{path}': {e}"))?;
+    let mime = if path.ends_with(".svg") {
+        "image/svg+xml"
+    } else if path.ends_with(".png") {
+        "image/png"
+    } else if path.ends_with(".xpm") {
+        "image/x-xpixmap"
+    } else {
+        "application/octet-stream"
+    };
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(format!("data:{mime};base64,{b64}"))
+}
+
 /// Mapa mimetype→ícono-genérico que ya trae instalado el sistema
 /// (`shared-mime-info`) — cubre casos donde el nombre "directo" (mime con
 /// '/' cambiado por '-') no existe en ningún tema pero SÍ hay un genérico

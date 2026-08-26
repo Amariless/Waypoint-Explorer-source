@@ -63,6 +63,12 @@ export const api = {
   resetAppName: (id: string) => invoke<void>("reset_app_name", { id }),
   setAppIcon: (id: string, iconPath: string) => invoke<void>("set_app_icon", { id, iconPath }),
   launchApp: (exec: string) => invoke<void>("launch_app", { exec }),
+  listAppsForMime: (mime: string) => invoke<AppEntry[]>("list_apps_for_mime", { mime }),
+  openWith: (exec: string, filePath: string) => invoke<void>("open_with", { exec, filePath }),
+  openWithCustomBinary: (binaryPath: string, filePath: string) =>
+    invoke<void>("open_with_custom_binary", { binaryPath, filePath }),
+  getOwningPackage: (desktopPath: string) => invoke<string | null>("get_owning_package", { desktopPath }),
+  uninstallApp: (id: string, isFlatpak: boolean) => invoke<string>("uninstall_app", { id, isFlatpak }),
   createShortcut: (targetPath: string, name: string, saveDir: string) =>
     invoke<string>("create_shortcut", { targetPath, name, saveDir }),
   setFolderIcon: (path: string, iconPath: string) => invoke<void>("set_folder_icon", { path, iconPath }),
@@ -78,6 +84,7 @@ export const api = {
     invoke<void>("set_app_in_group", { groupId, appId, included }),
 
   getDefaultFileManager: () => invoke<string>("get_default_file_manager"),
+  isExploradorDefault: () => invoke<boolean>("is_explorador_default"),
   setAsDefaultFileManager: () => invoke<void>("set_as_default_file_manager"),
 
   getShortcutsConfig: () => invoke<ShortcutsConfig>("get_shortcuts_config"),
@@ -94,7 +101,11 @@ export const api = {
 
   openTerminal: (path: string) => invoke<void>("open_terminal", { path }),
 
-  findDuplicates: (root: string) => invoke<DuplicateGroup[]>("find_duplicates", { root }),
+  findDuplicates: (root: string, includeHidden: boolean) =>
+    invoke<DuplicateGroup[]>("find_duplicates", { root, includeHidden }),
+
+  resolveIcon: (name: string, size: number) => invoke<string | null>("resolve_icon", { name, size }),
+  readIconDataUrl: (path: string) => invoke<string>("read_icon_data_url", { path }),
 
   getDirSizes: (path: string) => invoke<SizeEntry[]>("get_dir_sizes", { path }),
 

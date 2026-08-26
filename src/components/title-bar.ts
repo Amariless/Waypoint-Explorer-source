@@ -6,8 +6,8 @@
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { icon, type IconName } from "../lib/icons";
-import { activeTab, getState, pathLabel, setViewMode, subscribe, toggleShowHidden, toggleSimpleMode, TRASH_VIEW_PATH } from "../lib/store";
-import { env } from "../lib/env";
+import { api } from "../lib/invoke";
+import { activeTab, getState, pathLabel, setViewMode, subscribe, toggleShowHidden, toggleSimpleMode } from "../lib/store";
 import { showContextMenu } from "./context-menu";
 import { showRulesManager } from "./rules-manager";
 import { showAppsManager } from "./apps-manager";
@@ -67,15 +67,7 @@ export function createTitleBar(): HTMLElement {
       { type: "item", label: "Reglas de relación entre archivos", iconName: "link2", onClick: () => showRulesManager() },
       { type: "item", label: "Aplicaciones instaladas (renombrar)", iconName: "appWindow", onClick: () => showAppsManager() },
       { type: "item", label: "Buscar archivos duplicados…", iconName: "layoutTable", onClick: () => showDuplicatesDialog() },
-      {
-        type: "item",
-        label: "Analizar espacio en disco…",
-        iconName: "hardDrive",
-        onClick: () => {
-          const path = activeTab().path;
-          showDiskUsageDialog(path === TRASH_VIEW_PATH ? env.home : path);
-        },
-      },
+      { type: "item", label: "Analizar espacio en disco…", iconName: "hardDrive", onClick: () => showDiskUsageDialog() },
       { type: "sep" },
       { type: "item", label: "Preferencias generales (atajo, explorador predeterminado)…", iconName: "slidersHorizontal", onClick: () => showGeneralSettingsDialog() },
       { type: "item", label: "Actualizar desde desarrollo…", iconName: "refreshCw", onClick: () => showDevUpdaterDialog() },
@@ -92,6 +84,28 @@ export function createTitleBar(): HTMLElement {
   windowControls.append(minBtn, maxBtn, closeBtn);
 
   el.append(appIcon, title, drag, actions, windowControls);
+
+  // Íconos REALES del tema de KDE para los controles de ventana en vez de
+  // los glifos lucide genéricos — "window-minimize"/"window-maximize"/
+  // "window-close" son justo los nombres que usa la decoración nativa de
+  // KWin. Se resuelven async y reemplazan el glifo inicial si el tema los
+  // tiene (si no, se queda con lucide — nunca se rompe por esto).
+  async function upgradeWinIcon(btn: HTMLButtonElement, themeName: string) {
+    const resolved =
+      (await api.resolveIcon(themeName, 16).catch(() => null)) ??
+      (await api.resolveIcon(`${themeName}-symbolic`, 16).catch(() => null));
+    if (!resolved) return;
+    // data: URL directo (no convertFileSrc) — ver el comentario grande en
+    // icon_resolve.rs sobre el bug del protocolo asset:// con rutas de
+    // /usr/share/icons.
+    const dataUrl = await api.readIconDataUrl(resolved).catch(() => null);
+    if (dataUrl) {
+      btn.innerHTML = `<img src="${dataUrl}" alt="" width="14" height="14" />`;
+    }
+  }
+  upgradeWinIcon(minBtn, "window-minimize");
+  upgradeWinIcon(maxBtn, "window-maximize");
+  upgradeWinIcon(closeBtn, "window-close");
 
   function render() {
     const label = pathLabel(activeTab().path);

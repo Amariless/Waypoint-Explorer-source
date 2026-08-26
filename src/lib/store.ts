@@ -29,11 +29,17 @@ interface AppState {
   activeTabId: string;
   showHidden: boolean;
   simpleMode: boolean;
+  gridIconSize: number; // ancho mínimo de columna en .grid-view, px
   clipboard: ClipboardState | null;
 }
 
 const LS_SHOW_HIDDEN = "explorador:showHidden";
 const LS_SIMPLE_MODE = "explorador:simpleMode";
+const LS_ICON_SIZE = "explorador:gridIconSize";
+
+export const MIN_GRID_ICON_SIZE = 64;
+export const MAX_GRID_ICON_SIZE = 176;
+const DEFAULT_GRID_ICON_SIZE = 96;
 
 function makeTab(path: string): Tab {
   return {
@@ -51,6 +57,7 @@ const state: AppState = {
   activeTabId: "",
   showHidden: localStorage.getItem(LS_SHOW_HIDDEN) === "1",
   simpleMode: localStorage.getItem(LS_SIMPLE_MODE) === "1",
+  gridIconSize: Number(localStorage.getItem(LS_ICON_SIZE)) || DEFAULT_GRID_ICON_SIZE,
   clipboard: null,
 };
 state.activeTabId = state.tabs[0].id;
@@ -172,6 +179,32 @@ export function setSelection(paths: string[]) {
 
 export function setViewMode(mode: ViewMode) {
   activeTab().viewMode = mode;
+  notify();
+}
+
+/** Ctrl+Scroll sobre la grilla: agranda/achica los íconos. Si ya está en
+ * lista y se hace scroll "para agrandar", pasa a grilla en el tamaño
+ * mínimo; si en grilla se pasa de largo el mínimo para abajo, pasa a
+ * lista en vez de quedar con íconos ridículamente chicos. */
+export function nudgeGridIconSize(delta: number) {
+  const tab = activeTab();
+  if (tab.viewMode === "list") {
+    if (delta > 0) {
+      tab.viewMode = "grid";
+      state.gridIconSize = MIN_GRID_ICON_SIZE;
+      localStorage.setItem(LS_ICON_SIZE, String(state.gridIconSize));
+      notify();
+    }
+    return;
+  }
+  const next = state.gridIconSize + delta;
+  if (next < MIN_GRID_ICON_SIZE) {
+    tab.viewMode = "list";
+    notify();
+    return;
+  }
+  state.gridIconSize = Math.min(MAX_GRID_ICON_SIZE, next);
+  localStorage.setItem(LS_ICON_SIZE, String(state.gridIconSize));
   notify();
 }
 
