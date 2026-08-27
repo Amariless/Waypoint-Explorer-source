@@ -2,16 +2,16 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { icon } from "../lib/icons";
 import { closeTab, getState, newTab, pathLabel, reorderTab, setActiveTab, subscribe, TRASH_VIEW_PATH } from "../lib/store";
-import { endDrag, getDraggingPaths, getDraggingTabId, startTabDrag } from "../lib/drag-state";
+import { dragHasFiles } from "../lib/drag-state";
 
 export function createTabBar(): HTMLElement {
   const el = document.createElement("div");
   el.className = "tab-bar";
 
-  // Si esta ventana se abrió como "pestaña arrancada" de la principal
-  // (ver handleTearOut más abajo), le pedimos al backend la ruta que le
-  // toca mostrar apenas arranca — se manda por query string en la URL de
-  // la nueva ventana (?tab=<ruta codificada>).
+  // Si esta ventana se abrió como "pestaña arrancada" de la principal (ver
+  // tearOutTabImmediate más abajo), la ruta que le toca mostrar apenas
+  // arranca viaja por query string en la URL de la ventana nueva
+  // (?tab=<ruta codificada>).
   const params = new URLSearchParams(window.location.search);
   const tornOffPath = params.get("tab");
 
@@ -29,7 +29,6 @@ export function createTabBar(): HTMLElement {
       tabEl.className = "tab" + (tab.id === activeTabId ? " active" : "");
       if (overTabId === tab.id) tabEl.classList.add(overAfter ? "drop-after" : "drop-before");
       tabEl.title = tab.path;
-      tabEl.draggable = true;
       tabEl.dataset.tabId = tab.id;
       const tabIcon = tab.path === TRASH_VIEW_PATH ? "trash2" : "folder";
       tabEl.innerHTML = `${icon(tabIcon, 14)}<span class="name">${pathLabel(tab.path)}</span>`;
@@ -48,57 +47,27 @@ export function createTabBar(): HTMLElement {
         if (e.button === 1) {
           e.preventDefault();
           closeTab(tab.id);
-        }
-      });
-
-      // --- Arrastrar la pestaña: reordenar dentro de la barra, o soltarla
-      // fuera de la ventana para que se abra sola en una ventana nueva. ---
-      tabEl.addEventListener("dragstart", (e) => {
-        startTabDrag(tab.id);
-        e.dataTransfer!.effectAllowed = "move";
-        e.dataTransfer!.setData("text/plain", tab.id);
-      });
-      tabEl.addEventListener("dragend", (e) => {
-        const draggedId = getDraggingTabId();
-        endDrag();
-        overTabId = null;
-        render();
-        if (!draggedId) return;
-        // dropEffect "none" = no se soltó sobre un destino válido (ni
-        // reordenó ni volvió a caer en la barra). Si además el cursor
-        // terminó pegado al borde de la ventana, lo tratamos como que se
-        // arrastró hacia afuera → nueva ventana con esa pestaña sola.
-        if (e.dataTransfer!.dropEffect === "none" && looksLikeDraggedOutside(e)) {
-          tearOutTab(tab.id);
-        }
-      });
-
-      // Al arrastrar un archivo sobre una pestaña (no otra pestaña), la
-      // activa después de un instante para poder soltarlo adentro de esa
-      // carpeta sin soltar el mouse.
-      let hoverTimer: number | undefined;
-      tabEl.addEventListener("dragover", (e) => {
-        e.preventDefault();
-        const draggingTab = getDraggingTabId();
-        if (draggingTab && draggingTab !== tab.id) {
-          e.dataTransfer!.dropEffect = "move";
-          const rect = tabEl.getBoundingClientRect();
-          const after = e.clientX - rect.left > rect.width / 2;
-          if (overTabId !== tab.id || overAfter !== after) {
-            overTabId = tab.id;
-            overAfter = after;
-            render();
-          }
           return;
         }
-        if (getDraggingPaths() && tab.id !== activeTabId) {
-          e.dataTransfer!.dropEffect = "move";
-          if (hoverTimer === undefined) {
-            hoverTimer = window.setTimeout(() => {
-              setActiveTab(tab.id);
-              hoverTimer = undefined;
-            }, 500);
-          }
+        if (e.button === 0 && !(e.target as HTMLElement).closest(".close-tab")) {
+          beginTabDrag(e, tab.id);
+        }
+      });
+
+      // Al arrastrar un ARCHIVO (no una pestaña — eso ahora es arrastre a
+      // mano, ver beginTabDrag) sobre esta pestaña, la activa después de un
+      // instante para poder soltarlo adentro de esa carpeta sin soltar el
+      // mouse.
+      let hoverTimer: number | undefined;
+      tabEl.addEventListener("dragover", (e) => {
+        if (!dragHasFiles(e) || tab.id === activeTabId) return;
+        e.preventDefault();
+        e.dataTransfer!.dropEffect = "move";
+        if (hoverTimer === undefined) {
+          hoverTimer = window.setTimeout(() => {
+            setActiveTab(tab.id);
+            hoverTimer = undefined;
+          }, 500);
         }
       });
       tabEl.addEventListener("dragleave", () => {
@@ -106,23 +75,6 @@ export function createTabBar(): HTMLElement {
           window.clearTimeout(hoverTimer);
           hoverTimer = undefined;
         }
-        if (overTabId === tab.id) {
-          overTabId = null;
-          render();
-        }
-      });
-      tabEl.addEventListener("drop", (e) => {
-        e.preventDefault();
-        if (hoverTimer !== undefined) {
-          window.clearTimeout(hoverTimer);
-          hoverTimer = undefined;
-        }
-        const draggedTabId = getDraggingTabId();
-        overTabId = null;
-        if (draggedTabId && draggedTabId !== tab.id) {
-          reorderTab(draggedTabId, tab.id, overAfter);
-        }
-        endDrag();
       });
 
       el.appendChild(tabEl);
@@ -135,38 +87,112 @@ export function createTabBar(): HTMLElement {
     el.appendChild(newBtn);
   }
 
-  // Heurística para "se arrastró afuera de la ventana": el navegador
-  // limita clientX/clientY al viewport, así que si el drag terminó pegado
-  // a un borde (o en 0,0, que es lo que reporta WebKitGTK cuando el
-  // cursor ya no está sobre el documento) lo tratamos como "salió".
-  function looksLikeDraggedOutside(e: DragEvent): boolean {
-    const margin = 3;
-    const { innerWidth, innerHeight } = window;
-    return (
-      e.clientX <= margin ||
-      e.clientY <= margin ||
-      e.clientX >= innerWidth - margin ||
-      e.clientY >= innerHeight - margin
-    );
+  // --- Arrastrar una pestaña A MANO (mousedown/mousemove/mouseup, no Drag
+  // & Drop nativo del navegador) ---
+  //
+  // Por qué no HTML5 draggable: con eso, "arrancar" la pestaña recién se
+  // sabía en el evento "dragend" — es decir, DESPUÉS de soltar el botón.
+  // Reporte real: "no se ve de inmediato, hay que soltarlo, lo que esconde
+  // la ventana original y luego sale". Siguiendo el mouse a mano se puede
+  // reaccionar en el momento justo en que el cursor cruza el borde de la
+  // ventana, todavía con el botón apretado, y ahí:
+  //   1. crear la ventana nueva ya mismo,
+  //   2. pedirle a Tauri `startDragging()` sobre ESA ventana — que es la
+  //      forma real de "seguir moviendo una ventana con el mouse" (la
+  //      misma que usa el arrastre de la barra de título), entregándole el
+  //      control al gestor de ventanas de KWin, así que de ahí en más se
+  //      mueve pegada al cursor de verdad, sin que este código tenga que
+  //      simularlo a mano.
+  // Reordenar (sin cruzar el borde) sigue funcionando con el mismo gesto,
+  // comparando la posición contra cada pestaña mientras el mouse se mueve.
+  function beginTabDrag(downEvent: MouseEvent, tabId: string) {
+    const startX = downEvent.clientX;
+    const startY = downEvent.clientY;
+    let moved = false;
+    let tornOut = false;
+
+    function onMove(e: MouseEvent) {
+      if (tornOut) return;
+      if (!moved) {
+        if (Math.abs(e.clientX - startX) < 4 && Math.abs(e.clientY - startY) < 4) return;
+        moved = true;
+      }
+
+      const barRect = el.getBoundingClientRect();
+      // Margen generoso: recién se considera "afuera" bien lejos de la
+      // barra (no apenas 1px arriba/abajo), para no arrancar una pestaña
+      // sin querer al reordenar con el mouse un poco tembloroso.
+      const outside =
+        e.clientY < barRect.top - 30 ||
+        e.clientY > barRect.bottom + 30 ||
+        e.clientX < barRect.left - 60 ||
+        e.clientX > barRect.right + 60;
+
+      if (outside) {
+        tornOut = true;
+        cleanup();
+        tearOutTabImmediate(tabId, e.screenX, e.screenY);
+        return;
+      }
+
+      // Reordenar: qué pestaña hay bajo el cursor, y de qué lado.
+      overTabId = null;
+      for (const otherEl of el.querySelectorAll<HTMLElement>(".tab")) {
+        const otherId = otherEl.dataset.tabId;
+        if (!otherId || otherId === tabId) continue;
+        const rect = otherEl.getBoundingClientRect();
+        if (e.clientX >= rect.left && e.clientX <= rect.right) {
+          overTabId = otherId;
+          overAfter = e.clientX - rect.left > rect.width / 2;
+          break;
+        }
+      }
+      render();
+    }
+
+    function onUp() {
+      if (!tornOut && moved && overTabId) {
+        reorderTab(tabId, overTabId, overAfter);
+      }
+      cleanup();
+    }
+
+    function cleanup() {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      overTabId = null;
+      render();
+    }
+
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
   }
 
-  async function tearOutTab(tabId: string) {
+  async function tearOutTabImmediate(tabId: string, screenX: number, screenY: number) {
+    if (getState().tabs.length < 2) return; // no tiene sentido "arrancar" la única pestaña
     const tab = getState().tabs.find((t) => t.id === tabId);
-    if (!tab || getState().tabs.length < 2) return; // no tiene sentido "arrancar" la única pestaña
+    if (!tab) return;
     try {
-      const label = `torn-${tab.id}`;
+      const label = `torn-${tab.id}-${Date.now().toString(36)}`;
       const win = new WebviewWindow(label, {
         url: `index.html?tab=${encodeURIComponent(tab.path)}`,
         title: pathLabel(tab.path) + " — Explorador",
         width: 1000,
         height: 700,
         decorations: false,
+        x: Math.max(0, Math.round(screenX - 80)),
+        y: Math.max(0, Math.round(screenY - 16)),
+      });
+      win.once("tauri://created", () => {
+        // Recién ahora la sacamos de esta ventana — si la creación hubiera
+        // fallado, mejor dejarla donde estaba que perder la carpeta.
+        closeTab(tabId);
+        win.startDragging().catch(() => {});
       });
       win.once("tauri://error", () => {
-        // No se pudo abrir la ventana nueva (p. ej. permisos) — dejamos la
-        // pestaña donde estaba en vez de perder la carpeta.
+        // No se pudo abrir la ventana nueva (p. ej. permisos) — no se toca
+        // la pestaña original.
       });
-      closeTab(tabId);
     } catch {
       // Si algo falla no perdemos la pestaña original.
     }

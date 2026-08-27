@@ -1,5 +1,4 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { icon, iconForEntry, iconForExtension } from "../lib/icons";
 import { api } from "../lib/invoke";
 import { formatBytes, formatRelative, joinPath } from "../lib/format";
@@ -25,7 +24,7 @@ import { showOpenWithMenu } from "./open-with";
 import { createTrashView } from "./trash-view";
 import { renderInstalledAppsSection } from "./installed-apps-section";
 import { preloadIcons, getCachedIconDataUrl } from "../lib/icon-data-cache";
-import { startFileDrag, getDraggingPaths, endDrag } from "../lib/drag-state";
+import { startFileDrag, setFileDragData, dragHasFiles, pathsFromDropEvent, endDrag } from "../lib/drag-state";
 
 export interface FileView {
   el: HTMLElement;
@@ -57,6 +56,17 @@ const ROOT_SYSTEM_DIRS = new Set([
 // paso siguiente si hace falta, ver ROADMAP.md.
 const THUMBNAIL_EXTENSIONS = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif", "svg"];
 
+// Miniaturas/portadas se sirven como data: URL (ver icon-data-cache.ts) —
+// para no mandar por IPC una foto de 40MB en base64 solo para mostrarla de
+// 40x40px, si el archivo pesa más que esto se deja el ícono genérico.
+const THUMBNAIL_MAX_BYTES = 8 * 1024 * 1024;
+
+// Portada embebida (ID3v2/flac/m4a) — se busca bajo demanda, una canción a
+// la vez, solo para las que entran en pantalla (ver IntersectionObserver
+// más abajo), nunca para la carpeta entera de una — sería carísimo en una
+// biblioteca con miles de canciones.
+const AUDIO_EXTENSIONS = ["mp3", "wav", "flac", "ogg", "m4a", "opus", "aac"];
+
 // `getTab` es opcional a propósito: el panel principal no lo pasa (usa
 // siempre la pestaña activa global, comportamiento de toda la vida). El
 // panel secundario de pantalla dividida (ver main.ts) le pasa un getter
@@ -73,6 +83,10 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
   let searchContent = false;
   let lastClickedIndex = -1;
   let currentPath = "";
+  // Ítem que se está renombrando in-line ahora mismo (como en Windows/
+  // Nautilus: el nombre se vuelve un <input> encima suyo, no un diálogo
+  // aparte) — ver renderGridItem/renderListRow/mountRenameInput.
+  let renamingPath: string | null = null;
   let hoverTimer: number | undefined;
   let tooltipEl: HTMLElement | null = null;
   // Se incrementa en cada load(): si al volver de un await ya no es el más
@@ -108,10 +122,19 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
     currentRules = searchQuery ? [] : await loadRules();
     if (myId !== requestId) return;
 
-    // Precarga los íconos del tema del sistema (data: URL, ver
-    // icon-data-cache.ts) ANTES del dibujado síncrono — así iconMarkup no
-    // tiene que lidiar con "todavía no llegó".
-    await preloadIcons(fetched.map((e) => e.icon_path));
+    // Precarga TODO lo que va a hacer falta para dibujar de una (íconos del
+    // tema, íconos elegidos a mano, miniaturas de imagen chicas) como data:
+    // URL antes del dibujado síncrono — así iconMarkup no tiene que lidiar
+    // con "todavía no llegó". Todo pasa por acá (no por convertFileSrc) por
+    // el mismo motivo que los íconos del tema: ver el comentario grande en
+    // icon_resolve.rs.
+    await preloadIcons([
+      ...fetched.map((e) => e.icon_path),
+      ...fetched.map((e) => e.custom_icon),
+      ...fetched
+        .filter((e) => !e.is_dir && e.extension && THUMBNAIL_EXTENSIONS.includes(e.extension.toLowerCase()) && e.size <= THUMBNAIL_MAX_BYTES)
+        .map((e) => e.path),
+    ]);
     if (myId !== requestId) return;
 
     renderSync();
@@ -260,19 +283,30 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
   }
 
   /** Orden: ícono elegido a mano (carpeta o archivo) > miniatura real
-   * (imágenes) > glifo genérico/especial. */
+   * (imágenes, si no pesa demasiado) > ícono del tema por mimetype > glifo
+   * genérico/especial. Todo como data: URL precargada en load() — ver el
+   * comentario grande en icon_resolve.rs sobre por qué no convertFileSrc. */
   function iconMarkup(entry: EntryMeta, size: number): string {
     if (entry.custom_icon) {
-      return `<img src="${convertFileSrc(entry.custom_icon)}" alt="" width="${size}" height="${size}" />`;
+      const dataUrl = getCachedIconDataUrl(entry.custom_icon);
+      if (dataUrl) {
+        return `<img src="${dataUrl}" alt="" width="${size}" height="${size}" />`;
+      }
     }
-    if (!entry.is_dir && entry.extension && THUMBNAIL_EXTENSIONS.includes(entry.extension.toLowerCase())) {
-      return `<img class="thumb" src="${convertFileSrc(entry.path)}" alt="" loading="lazy" />`;
+    if (
+      !entry.is_dir &&
+      entry.extension &&
+      THUMBNAIL_EXTENSIONS.includes(entry.extension.toLowerCase()) &&
+      entry.size <= THUMBNAIL_MAX_BYTES
+    ) {
+      const dataUrl = getCachedIconDataUrl(entry.path);
+      if (dataUrl) {
+        return `<img class="thumb" src="${dataUrl}" alt="" />`;
+      }
     }
     // Ícono real del tema instalado (Breeze), resuelto en el backend por
     // mimetype/carpeta especial — reemplaza al glifo lucide genérico salvo
-    // que la máquina no tenga ningún tema de íconos instalado. Servido
-    // como data: URL (precargado en load()), no por convertFileSrc — ver
-    // el comentario grande en icon_resolve.rs.
+    // que la máquina no tenga ningún tema de íconos instalado.
     if (entry.icon_path) {
       const dataUrl = getCachedIconDataUrl(entry.icon_path);
       if (dataUrl) {
@@ -280,6 +314,57 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
       }
     }
     return icon(iconForEntry(entry), size);
+  }
+
+  // --- Portadas de canciones: bajo demanda, una por una, solo para las
+  // filas que de verdad están a la vista (IntersectionObserver) — pedirle
+  // al backend que abra y decodifique CADA canción de una carpeta entera
+  // apenas se lista sería lento y un desperdicio si el usuario ni las
+  // scrollea. Mientras no se sabe (o no hay portada) se queda con el ícono
+  // de música de siempre. ---
+  const audioCoverCache = new Map<string, string | null>();
+  let coverObserver: IntersectionObserver | null = null;
+
+  function ensureCoverObserver(): IntersectionObserver {
+    if (coverObserver) return coverObserver;
+    coverObserver = new IntersectionObserver(
+      (obsEntries) => {
+        for (const obsEntry of obsEntries) {
+          if (!obsEntry.isIntersecting) continue;
+          const node = obsEntry.target as HTMLElement;
+          coverObserver!.unobserve(node);
+          const path = node.dataset.coverPath;
+          const slotSelector = node.dataset.coverSlot;
+          if (path && slotSelector) loadCover(path, node, slotSelector);
+        }
+      },
+      { root: el, rootMargin: "300px" }
+    );
+    return coverObserver;
+  }
+
+  async function loadCover(path: string, node: HTMLElement, slotSelector: string) {
+    let dataUrl = audioCoverCache.get(path);
+    if (dataUrl === undefined) {
+      try {
+        dataUrl = (await api.getAudioCover(path)) ?? null;
+      } catch {
+        dataUrl = null;
+      }
+      audioCoverCache.set(path, dataUrl);
+    }
+    if (!dataUrl) return; // sin portada (o no se pudo leer): se queda con el glifo de música
+    if (!node.isConnected) return; // la carpeta cambió mientras se esperaba la respuesta
+    const slot = node.querySelector<HTMLElement>(slotSelector);
+    if (slot) slot.innerHTML = `<img class="thumb cover-thumb" src="${dataUrl}" alt="" />`;
+  }
+
+  function maybeObserveCover(node: HTMLElement, entry: EntryMeta, slotSelector: string) {
+    if (entry.custom_icon || entry.is_dir || !entry.extension) return;
+    if (!AUDIO_EXTENSIONS.includes(entry.extension.toLowerCase())) return;
+    node.dataset.coverPath = entry.path;
+    node.dataset.coverSlot = slotSelector;
+    ensureCoverObserver().observe(node);
   }
 
   function renderGridItem(group: FileGroup, idx: number): HTMLElement {
@@ -295,12 +380,16 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
     // el ícono escala proporcional a eso, no queda un tamaño fijo.
     const iconPx = Math.round(getState().gridIconSize * 0.4);
     node.style.setProperty("--icon-px", `${iconPx}px`);
+    const renaming = primary.path === renamingPath;
     node.innerHTML = `
       ${primary.note ? `<span class="note-dot"></span>` : ""}
       ${secondary.length > 0 ? `<span class="ghost-badge">${icon("ghost", 10)}${secondary.length}</span>` : ""}
       <span class="item-icon ${primary.is_dir ? "is-dir" : ""}">${iconMarkup(primary, iconPx)}</span>
-      <span class="item-name">${escapeHtml(primary.name)}</span>
+      ${renaming ? "" : `<span class="item-name">${escapeHtml(primary.name)}</span>`}
     `;
+    if (renaming) {
+      node.appendChild(buildRenameInput(primary));
+    }
     if (secondary.length > 0) {
       const chips = document.createElement("div");
       chips.className = "ghost-children";
@@ -314,6 +403,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
     }
     wireItem(node, group, idx);
     attachHoverNote(node, primary);
+    maybeObserveCover(node, primary, ".item-icon");
     return node;
   }
 
@@ -326,21 +416,29 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
       (primary.app_hidden ? " app-hidden" : "") +
       (isCut(primary.path) ? " cut" : "");
     node.dataset.path = primary.path;
+    const renaming = primary.path === renamingPath;
     node.innerHTML = `
-      <span class="name-cell">${iconMarkup(primary, 18)}<span>${escapeHtml(primary.name)}</span>${
-        secondary.length > 0 ? `<span class="dim">+${secondary.length}</span>` : ""
-      }${primary.note ? `<span class="note-dot" style="position:static"></span>` : ""}</span>
+      <span class="name-cell"><span class="name-icon">${iconMarkup(primary, 18)}</span>${
+        renaming ? "" : `<span>${escapeHtml(primary.name)}</span>`
+      }${secondary.length > 0 ? `<span class="dim">+${secondary.length}</span>` : ""}${
+        primary.note ? `<span class="note-dot" style="position:static"></span>` : ""
+      }</span>
       <span class="dim">${primary.is_dir ? "—" : formatBytes(primary.size)}</span>
       <span class="dim">${formatRelative(primary.modified)}</span>
       <span></span>
     `;
+    if (renaming) {
+      node.querySelector(".name-cell")!.appendChild(buildRenameInput(primary));
+    }
     wireItem(node, group, idx);
     attachHoverNote(node, primary);
+    maybeObserveCover(node, primary, ".name-icon");
     return node;
   }
 
   function wireItem(node: HTMLElement, group: FileGroup, idx: number) {
     const { primary } = group;
+    if (primary.path === renamingPath) return; // el <input> de renombrar maneja sus propios eventos
     node.addEventListener("click", (e) => handleClick(e, group, idx));
     node.addEventListener("dblclick", (e) => {
       e.stopPropagation();
@@ -353,23 +451,25 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
       showEntryMenu(e.clientX, e.clientY, group);
     });
 
-    // --- Arrastrar para copiar/mover: agarra la selección actual (o este
-    // ítem solo si no estaba seleccionado). Ctrl mientras se suelta = copiar
-    // en vez de mover, igual que en cualquier explorador de escritorio. ---
+    // --- Arrastrar para copiar/mover: SIEMPRE agarra este ítem (o, si ya
+    // formaba parte de una selección múltiple, esa selección entera) — a
+    // propósito no depende de tenerlo seleccionado primero (bug real
+    // reportado: antes solo se podía arrastrar lo ya clickeado, porque
+    // seleccionar-en-el-dragstart disparaba un re-render síncrono que
+    // borraba el propio nodo que el navegador estaba arrastrando). Ctrl
+    // mientras se suelta = copiar en vez de mover.
     node.draggable = true;
     node.addEventListener("dragstart", (e) => {
-      if (!isSelected(primary.path)) setSelectionOnTab(getTab(), [primary.path]);
-      const paths = getTab().selection.length ? [...getTab().selection] : [primary.path];
+      const sel = getTab().selection;
+      const paths = sel.includes(primary.path) && sel.length > 0 ? [...sel] : [primary.path];
       startFileDrag(paths);
-      e.dataTransfer!.effectAllowed = "copyMove";
-      e.dataTransfer!.setData("text/plain", paths.join("\n"));
+      setFileDragData(e.dataTransfer!, paths);
     });
     node.addEventListener("dragend", () => endDrag());
 
     if (primary.is_dir) {
       node.addEventListener("dragover", (e) => {
-        const dragging = getDraggingPaths();
-        if (!dragging || dragging.includes(primary.path)) return;
+        if (!dragHasFiles(e)) return;
         e.preventDefault();
         e.dataTransfer!.dropEffect = e.ctrlKey ? "copy" : "move";
         node.classList.add("drop-target");
@@ -378,7 +478,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
       node.addEventListener("drop", async (e) => {
         e.preventDefault();
         node.classList.remove("drop-target");
-        const dragging = getDraggingPaths();
+        const dragging = pathsFromDropEvent(e);
         endDrag();
         if (!dragging || dragging.includes(primary.path)) return;
         try {
@@ -404,15 +504,83 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
   // extensión son la MISMA acción (la extensión es parte del nombre) — F2
   // dos veces (ver dialogs.ts) alterna entre seleccionar el nombre sin la
   // extensión o solo la extensión, sin dos entradas de menú separadas.
-  async function renameEntry(entry: EntryMeta) {
-    const name = await promptDialog({ title: "Cambiar nombre", label: "Nuevo nombre", initialValue: entry.name, selectStem: true });
-    if (!name) return;
-    try {
-      await api.renamePath(entry.path, name);
-      load();
-    } catch (e) {
-      alert(`No se pudo renombrar: ${e}`);
+  // Cambiar nombre y cambiar extensión son la MISMA acción (la extensión es
+  // parte del nombre) — como en Windows, edita el nombre in-line encima del
+  // ítem en vez de abrir un diálogo aparte. F2 de nuevo mientras ya se está
+  // editando alterna entre seleccionar el nombre sin la extensión o solo la
+  // extensión (ver buildRenameInput).
+  function renameEntry(entry: EntryMeta) {
+    renamingPath = entry.path;
+    renderSync();
+  }
+
+  function buildRenameInput(entry: EntryMeta): HTMLInputElement {
+    const input = document.createElement("input");
+    input.className = "inline-rename";
+    input.value = entry.name;
+    input.spellcheck = false;
+
+    const dot = entry.name.lastIndexOf(".");
+    const hasExt = dot > 0;
+    let selectingExt = false;
+    const selectStem = () => input.setSelectionRange(0, hasExt ? dot : entry.name.length);
+    const selectExt = () => input.setSelectionRange(hasExt ? dot + 1 : 0, entry.name.length);
+
+    let settled = false;
+    async function commit() {
+      if (settled) return;
+      settled = true;
+      renamingPath = null;
+      const value = input.value.trim();
+      if (!value || value === entry.name) {
+        renderSync();
+        return;
+      }
+      try {
+        await api.renamePath(entry.path, value);
+        load();
+      } catch (e) {
+        alert(`No se pudo renombrar: ${e}`);
+        renderSync();
+      }
     }
+    function cancel() {
+      if (settled) return;
+      settled = true;
+      renamingPath = null;
+      renderSync();
+    }
+
+    input.addEventListener("keydown", (e) => {
+      // No dejar que esto también dispare los atajos globales (F2 de
+      // nuevo reabriría el diálogo/reiniciaría el modo en vez de alternar
+      // qué parte del nombre está seleccionada).
+      e.stopPropagation();
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commit();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        cancel();
+      } else if (e.key === "F2") {
+        e.preventDefault();
+        selectingExt = !selectingExt;
+        if (selectingExt) selectExt();
+        else selectStem();
+      }
+    });
+    // Como en Nautilus/Explorer: perder el foco confirma el cambio (si hay
+    // uno de verdad), no lo descarta silenciosamente.
+    input.addEventListener("blur", () => commit());
+    input.addEventListener("click", (e) => e.stopPropagation());
+    input.addEventListener("dblclick", (e) => e.stopPropagation());
+
+    // Foco + selección inicial recién cuando el input ya está en el DOM.
+    requestAnimationFrame(() => {
+      input.focus();
+      selectStem();
+    });
+    return input;
   }
 
   async function editNote(path: string, current: string | null) {
@@ -498,32 +666,8 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
           onSidebarChange();
         },
       });
-      menuEntries.push({
-        type: "item",
-        label: "Cambiar ícono de la carpeta…",
-        iconName: "image",
-        onClick: async () => {
-          const chosen = await openDialog({ multiple: false, filters: [{ name: "Íconos", extensions: ["png", "ico", "svg", "jpg", "jpeg"] }] });
-          if (!chosen || Array.isArray(chosen)) return;
-          try {
-            await api.setFolderIcon(primary.path, chosen);
-            load();
-          } catch (e) {
-            alert(`No se pudo cambiar el ícono (¿está 'gio' instalado?): ${e}`);
-          }
-        },
-      });
-      if (primary.custom_icon) {
-        menuEntries.push({
-          type: "item",
-          label: "Quitar ícono personalizado",
-          iconName: "xCircle",
-          onClick: async () => {
-            await api.clearFolderIcon(primary.path).catch((e) => alert(String(e)));
-            load();
-          },
-        });
-      }
+      // El cambio de ícono (de carpeta o de archivo) se hace desde
+      // Propiedades, no acá — ver properties-dialog.ts.
       menuEntries.push({
         type: "item",
         label: "Abrir terminal acá",
@@ -531,8 +675,6 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
         onClick: () => api.openTerminal(primary.path).catch((e) => alert(String(e))),
       });
     }
-    // El ícono de archivos sueltos se cambia desde Propiedades, no acá
-    // (a pedido: este menú ya tenía demasiadas entradas de "ícono").
     menuEntries.push({
       type: "item",
       label: "Crear acceso directo en el escritorio",
@@ -732,6 +874,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
     showEmptyAreaMenu(e.clientX, e.clientY);
   });
   el.addEventListener("mousedown", (e) => {
+    if (getTab().path === TRASH_VIEW_PATH) return; // la papelera no tiene selección propia
     if ((e.target as HTMLElement).closest("[data-path]")) return;
     setSelectionOnTab(getTab(), []);
   });
@@ -755,11 +898,17 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
       // la búsqueda anterior, que era relativa a la carpeta vieja).
       searchQuery = null;
       load();
-    } else {
+    } else if (currentPath !== TRASH_VIEW_PATH) {
       // Misma carpeta: solo cambió selección/showHidden/simpleMode/vista/
       // portapapeles — no hace falta volver a pedirle nada al backend.
       renderSync();
     }
+    // Si seguimos en la papelera (mismo "path"), no hay nada que
+    // renderSync() sepa dibujar — no gestiona `entries` para esa vista, así
+    // que llamarla acá pisaba la papelera con lo último que se había
+    // listado en una carpeta real (bug real reportado: "hacer clic en la
+    // papelera me lleva a la última carpeta que abrí"). La vista de
+    // papelera ya se redibuja sola cuando hace falta (ver createTrashView).
   });
 
   function escapeHtml(s: string): string {

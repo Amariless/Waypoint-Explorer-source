@@ -78,12 +78,23 @@ pub fn resolve_icon(name: String, size: u16) -> Option<String> {
 pub fn read_icon_data_url(path: String) -> Result<String, String> {
     use base64::Engine;
     let bytes = std::fs::read(&path).map_err(|e| format!("No se pudo leer '{path}': {e}"))?;
-    let mime = if path.ends_with(".svg") {
+    let lower = path.to_lowercase();
+    let mime = if lower.ends_with(".svg") {
         "image/svg+xml"
-    } else if path.ends_with(".png") {
+    } else if lower.ends_with(".png") {
         "image/png"
-    } else if path.ends_with(".xpm") {
+    } else if lower.ends_with(".xpm") {
         "image/x-xpixmap"
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if lower.ends_with(".gif") {
+        "image/gif"
+    } else if lower.ends_with(".webp") {
+        "image/webp"
+    } else if lower.ends_with(".bmp") {
+        "image/bmp"
+    } else if lower.ends_with(".avif") {
+        "image/avif"
     } else {
         "application/octet-stream"
     };

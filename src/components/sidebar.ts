@@ -3,7 +3,7 @@ import { api } from "../lib/invoke";
 import { activeTab, navigateTo, subscribe, TRASH_VIEW_PATH } from "../lib/store";
 import { env } from "../lib/env";
 import { showContextMenu } from "./context-menu";
-import { getDraggingPaths, endDrag } from "../lib/drag-state";
+import { dragHasFiles, pathsFromDropEvent, endDrag } from "../lib/drag-state";
 import type { Bookmark, DriveInfo } from "../lib/types";
 
 export function createSidebar(): HTMLElement {
@@ -45,8 +45,7 @@ export function createSidebar(): HTMLElement {
     // los manda a la papelera de verdad, al resto los mueve (o copia con
     // Ctrl) a esa carpeta.
     btn.addEventListener("dragover", (e) => {
-      const dragging = getDraggingPaths();
-      if (!dragging || dragging.includes(path)) return;
+      if (!dragHasFiles(e)) return;
       e.preventDefault();
       e.dataTransfer!.dropEffect = path === TRASH_VIEW_PATH ? "move" : e.ctrlKey ? "copy" : "move";
       btn.classList.add("drop-target");
@@ -55,7 +54,7 @@ export function createSidebar(): HTMLElement {
     btn.addEventListener("drop", async (e) => {
       e.preventDefault();
       btn.classList.remove("drop-target");
-      const dragging = getDraggingPaths();
+      const dragging = pathsFromDropEvent(e);
       endDrag();
       if (!dragging || dragging.includes(path)) return;
       try {

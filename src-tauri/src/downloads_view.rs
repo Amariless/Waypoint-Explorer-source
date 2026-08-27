@@ -48,6 +48,7 @@ pub struct AppGroup {
 pub struct InstalledItem {
     pub name: String,
     pub path: String,
+    pub icon_path: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -65,29 +66,122 @@ fn list_child_dirs(dir: &Path) -> Vec<InstalledItem> {
                 .map(|e| InstalledItem {
                     name: e.file_name().to_string_lossy().to_string(),
                     path: e.path().to_string_lossy().to_string(),
+                    icon_path: None,
                 })
                 .collect()
         })
         .unwrap_or_default()
 }
 
-fn steam_games() -> Vec<InstalledItem> {
-    for candidate in [
-        home().join(".local/share/Steam/steamapps/common"),
-        home().join(".steam/steam/steamapps/common"),
-        home().join(".steam/root/steamapps/common"),
-    ] {
-        if candidate.is_dir() {
-            return list_child_dirs(&candidate);
+/// Valor de un campo de un .acf de Steam (formato VDF simple: pares
+/// "clave"	"valor" con tabs de por medio) — no hace falta un parser de VDF
+/// entero para esto, con leer línea por línea alcanza.
+fn acf_field(content: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    for line in content.lines() {
+        if let Some(rest) = line.trim().strip_prefix(&needle) {
+            let mut parts = rest.splitn(3, '"');
+            if let Some(value) = parts.nth(1) {
+                return Some(value.to_string());
+            }
         }
     }
+    None
+}
+
+/// Mapa "nombre de carpeta en steamapps/common/" → appid, leyendo los
+/// appmanifest_*.acf que Steam deja al lado de common/. Con el appid se
+/// puede pedir el ícono real que el propio Steam ya instaló en el tema de
+/// íconos del sistema (steam_icon_<appid>, bajo ~/.local/share/icons/
+/// hicolor/*/apps/ — lo hace solo para cada juego, no hay que ir a buscar
+/// nada más raro como el caché de imágenes de la tienda).
+fn steam_installdir_to_appid(steamapps: &Path) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    let Ok(read) = fs::read_dir(steamapps) else { return map };
+    for entry in read.flatten() {
+        let path = entry.path();
+        let is_manifest = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.starts_with("appmanifest_") && n.ends_with(".acf"))
+            .unwrap_or(false);
+        if !is_manifest {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&path) else { continue };
+        if let (Some(appid), Some(installdir)) = (acf_field(&content, "appid"), acf_field(&content, "installdir")) {
+            map.insert(installdir, appid);
+        }
+    }
+    map
+}
+
+fn steam_games() -> Vec<InstalledItem> {
+    for steamapps in [
+        home().join(".local/share/Steam/steamapps"),
+        home().join(".steam/steam/steamapps"),
+        home().join(".steam/root/steamapps"),
+    ] {
+        let common = steamapps.join("common");
+        if !common.is_dir() {
+            continue;
+        }
+        let installdir_to_appid = steam_installdir_to_appid(&steamapps);
+        return list_child_dirs(&common)
+            .into_iter()
+            .map(|mut item| {
+                let dirname = Path::new(&item.path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&item.name);
+                if let Some(appid) = installdir_to_appid.get(dirname) {
+                    item.icon_path = crate::icon_resolve::resolve(&format!("steam_icon_{appid}"), 128);
+                }
+                item
+            })
+            .collect();
+    }
     Vec::new()
+}
+
+/// install_path → ícono cacheado, leyendo el installed.json de legendary
+/// (el launcher de Epic que usa Heroic por dentro) — el "app_name" que usa
+/// como clave es EXACTAMENTE el nombre del archivo que Heroic ya dejó
+/// bajado en ~/.config/heroic/icons/. Nada de esto aplica a GOG (otro
+/// launcher adentro de Heroic, con su propio esquema) — se deja para más
+/// adelante si hace falta, no hay ningún juego de GOG instalado para
+/// probarlo bien ahora.
+fn heroic_legendary_icons() -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    let installed_json = home().join(".config/heroic/legendaryConfig/legendary/installed.json");
+    let Ok(content) = fs::read_to_string(&installed_json) else { return map };
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) else { return map };
+    let Some(obj) = json.as_object() else { return map };
+    let icons_dir = home().join(".config/heroic/icons");
+    for (app_name, info) in obj {
+        let Some(install_path) = info.get("install_path").and_then(|v| v.as_str()) else { continue };
+        for ext in ["jpg", "jpeg", "png"] {
+            let candidate = icons_dir.join(format!("{app_name}.{ext}"));
+            if candidate.is_file() {
+                map.insert(install_path.to_string(), candidate.to_string_lossy().to_string());
+                break;
+            }
+        }
+    }
+    map
 }
 
 fn heroic_games() -> Vec<InstalledItem> {
     for candidate in [home().join("Games/Heroic"), home().join("Juegos/Heroic")] {
         if candidate.is_dir() {
-            return list_child_dirs(&candidate);
+            let icons = heroic_legendary_icons();
+            return list_child_dirs(&candidate)
+                .into_iter()
+                .map(|mut item| {
+                    item.icon_path = icons.get(&item.path).cloned();
+                    item
+                })
+                .collect();
         }
     }
     Vec::new()
@@ -107,7 +201,12 @@ fn flatpak_apps() -> Vec<InstalledItem> {
                 if name.is_empty() {
                     return None;
                 }
-                Some(InstalledItem { name, path: format!("flatpak://{app_id}") })
+                // Los Flatpak instalan su ícono en el tema del sistema con
+                // el mismo nombre que el application id (spec de
+                // freedesktop) — vale la pena probar antes de resignarse al
+                // glifo genérico de "paquete".
+                let icon_path = crate::icon_resolve::resolve(&app_id, 128);
+                Some(InstalledItem { name, path: format!("flatpak://{app_id}"), icon_path })
             })
             .collect(),
         _ => Vec::new(),
@@ -124,6 +223,11 @@ fn appimages() -> Vec<InstalledItem> {
                     out.push(InstalledItem {
                         name: p.file_stem().unwrap_or_default().to_string_lossy().to_string(),
                         path: p.to_string_lossy().to_string(),
+                        // El ícono de un AppImage está EMBEBIDO adentro del
+                        // propio ejecutable (imagen SquashFS) — extraerlo
+                        // implica montar/desempaquetar el AppImage, no hay
+                        // atajo razonable acá. Se deja el glifo genérico.
+                        icon_path: None,
                     });
                 }
             }
@@ -183,3 +287,4 @@ pub fn get_simple_view() -> SimpleView {
         installed,
     }
 }
+

@@ -98,6 +98,7 @@ export interface ShortcutsConfig {
 export interface InstalledItem {
   name: string;
   path: string;
+  icon_path: string | null;
 }
 
 export interface AppGroup {

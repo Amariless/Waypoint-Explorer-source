@@ -106,6 +106,7 @@ export const api = {
 
   resolveIcon: (name: string, size: number) => invoke<string | null>("resolve_icon", { name, size }),
   readIconDataUrl: (path: string) => invoke<string>("read_icon_data_url", { path }),
+  getAudioCover: (path: string) => invoke<string | null>("get_audio_cover", { path }),
 
   getDirSizes: (path: string) => invoke<SizeEntry[]>("get_dir_sizes", { path }),
 

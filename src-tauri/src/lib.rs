@@ -1,5 +1,6 @@
 mod app_groups;
 mod apps;
+mod audio_cover;
 mod bookmarks;
 mod default_app;
 mod dev_updater;
@@ -114,6 +115,7 @@ pub fn run() {
             fs_ops::open_path,
             fs_ops::search_dir,
             fs_ops::list_drives,
+            audio_cover::get_audio_cover,
             notes::get_note,
             notes::set_note,
             notes::delete_note,

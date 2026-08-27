@@ -102,9 +102,16 @@ export function createTitleBar(tabBarEl: HTMLElement): HTMLElement {
     // icon_resolve.rs sobre el bug del protocolo asset:// con rutas de
     // /usr/share/icons.
     const dataUrl = await api.readIconDataUrl(resolved).catch(() => null);
-    if (dataUrl) {
-      btn.innerHTML = `<img src="${dataUrl}" alt="" width="14" height="14" />`;
-    }
+    if (!dataUrl) return;
+    // Como MÁSCARA CSS (background-color: currentColor recortado con la
+    // forma del ícono), no como <img> — bug real reportado: metido como
+    // <img> el glifo se veía SOLO al pasar el mouse, porque el ícono del
+    // tema tiene su propio color fijo (oscuro) que contra el fondo oscuro
+    // de la barra de título es casi invisible hasta que el :hover cambia
+    // el FONDO detrás suyo. Con máscara, el glifo hereda `color` (el mismo
+    // var(--text-dim)/var(--text) que ya usaban los glifos lucide de
+    // siempre) y se ve igual de bien en cualquier tema claro u oscuro.
+    btn.innerHTML = `<span class="win-icon-mask" style="-webkit-mask-image:url('${dataUrl}');mask-image:url('${dataUrl}')"></span>`;
   }
   upgradeWinIcon(minBtn, "window-minimize");
   upgradeWinIcon(maxBtn, "window-maximize");

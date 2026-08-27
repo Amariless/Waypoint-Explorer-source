@@ -142,6 +142,22 @@ select option {
 }
 .window-btn:hover { background: var(--bg-hover); color: var(--text); }
 .window-btn.close-btn:hover { background: var(--danger); color: #fff; }
+/* Ícono real del tema (Breeze) como máscara: se recorta con la forma del
+   glifo y se rellena con `color` (heredado del botón) — así responde igual
+   que los glifos lucide de siempre al hover/tema claro-oscuro, en vez de
+   quedar pintado con el color fijo que trae el archivo de ícono. */
+.win-icon-mask {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  background-color: currentColor;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
 
 /* --- Tabs (ahora incrustadas en la barra de título, ver title-bar.ts) --- */
 .tab-bar {
@@ -369,6 +385,28 @@ select option {
   overflow: hidden;
   max-width: 100%;
 }
+/* Renombrar in-line (F2), como en Windows/Nautilus: el nombre se vuelve
+   este <input> encima del ítem en vez de abrir un diálogo aparte. */
+.item .inline-rename {
+  font-size: 12px;
+  width: 100%;
+  text-align: center;
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  color: var(--text);
+}
+.list-row .inline-rename {
+  font-size: inherit;
+  flex: 1;
+  min-width: 0;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  color: var(--text);
+}
 .item .ghost-badge {
   position: absolute;
   top: 4px;
@@ -532,6 +570,10 @@ select option {
 .props-table { width: 100%; border-collapse: collapse; }
 .props-table td { padding: 5px 0; vertical-align: top; }
 .props-table td:first-child { color: var(--text-dim); width: 110px; }
+/* El resto de la app desactiva la selección de texto tipo navegador a
+   propósito (ver el comentario grande arriba, en `body`) — acá adentro es
+   justo lo que hace falta para poder copiar una ruta, el dueño, etc. */
+.props-table td.selectable { -webkit-user-select: text; user-select: text; cursor: text; }
 
 .preview-body { display: flex; align-items: center; justify-content: center; background: #000; border-radius: 8px; overflow: hidden; }
 .preview-body img, .preview-body video { max-width: 80vw; max-height: 70vh; display: block; }

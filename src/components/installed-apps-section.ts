@@ -7,6 +7,7 @@
 
 import { icon } from "../lib/icons";
 import { navigateTo } from "../lib/store";
+import { preloadIcons, getCachedIconDataUrl } from "../lib/icon-data-cache";
 import type { AppGroup } from "../lib/types";
 
 const SOURCE_ICON: Record<string, Parameters<typeof icon>[0]> = {
@@ -36,6 +37,24 @@ export function renderInstalledAppsSection(groups: AppGroup[]): HTMLElement {
   heading.innerHTML = `${icon("layers", 14)} Apps y juegos instalados`;
   section.appendChild(heading);
 
+  // Íconos reales de los juegos (Steam ya los deja en el tema de íconos del
+  // sistema; Heroic/Legendary los tiene cacheados aparte) — se precargan acá
+  // como data: URL (mismo mecanismo que el resto de la app, ver
+  // icon-data-cache.ts) y se pintan si están, si no se queda con el glifo
+  // genérico de siempre.
+  const allIconPaths = groups.flatMap((g) => g.items.map((it) => it.icon_path));
+  preloadIcons(allIconPaths).then(() => {
+    for (const g of groups) {
+      for (const it of g.items) {
+        if (!it.icon_path) continue;
+        const dataUrl = getCachedIconDataUrl(it.icon_path);
+        if (!dataUrl) continue;
+        const iconEl = section.querySelector<HTMLElement>(`[data-installed-path="${CSS.escape(it.path)}"] .item-icon`);
+        if (iconEl) iconEl.innerHTML = `<img src="${dataUrl}" alt="" width="30" height="30" style="object-fit:contain;" />`;
+      }
+    }
+  });
+
   for (const group of groups) {
     const title = document.createElement("div");
     title.className = "app-group-title";
@@ -47,6 +66,7 @@ export function renderInstalledAppsSection(groups: AppGroup[]): HTMLElement {
     for (const it of group.items) {
       const item = document.createElement("div");
       item.className = "item";
+      item.dataset.installedPath = it.path;
       item.innerHTML = `
         <span class="item-icon">${icon(SOURCE_ICON[group.source] ?? "packageIcon", 30)}</span>
         <span class="item-name">${escapeHtml(it.name)}</span>
