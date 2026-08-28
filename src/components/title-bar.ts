@@ -14,6 +14,7 @@ import { showAppsManager } from "./apps-manager";
 import { showDevUpdaterDialog } from "./dev-updater-dialog";
 import { showDuplicatesDialog } from "./duplicates-dialog";
 import { showGeneralSettingsDialog } from "./general-settings-dialog";
+import { showAppearanceSettingsDialog } from "./appearance-settings-dialog";
 import { showDiskUsageDialog } from "./disk-usage-dialog";
 
 export function createTitleBar(tabBarEl: HTMLElement): HTMLElement {
@@ -103,6 +104,7 @@ export function createTitleBar(tabBarEl: HTMLElement): HTMLElement {
       { type: "item", label: "Buscar archivos duplicados…", iconName: "layoutTable", onClick: () => showDuplicatesDialog() },
       { type: "item", label: "Analizar espacio en disco…", iconName: "hardDrive", onClick: () => showDiskUsageDialog() },
       { type: "sep" },
+      { type: "item", label: "Apariencia (tema, íconos de carpetas)…", iconName: "image", onClick: () => showAppearanceSettingsDialog() },
       { type: "item", label: "Preferencias generales (atajo, explorador predeterminado)…", iconName: "slidersHorizontal", onClick: () => showGeneralSettingsDialog() },
       { type: "item", label: "Actualizar desde desarrollo…", iconName: "refreshCw", onClick: () => showDevUpdaterDialog() },
     ]);

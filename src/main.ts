@@ -1,6 +1,7 @@
 import { homeDir } from "@tauri-apps/api/path";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invalidateListing } from "./lib/dir-cache";
+import { initTheme } from "./lib/theme";
 import { setHome, setInstalledGroups, setUserDirs } from "./lib/env";
 import { api, onDirChanged, onOpenPathRequested } from "./lib/invoke";
 import {
@@ -240,4 +241,7 @@ async function main() {
   });
 }
 
+// Antes de main() (que tiene awaits) — así no hay ni un instante con el
+// tema por defecto antes de aplicar el que el usuario haya elegido.
+initTheme();
 main();

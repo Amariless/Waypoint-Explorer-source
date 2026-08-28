@@ -1,3 +1,16 @@
+/* --- Temas (theme.ts) ---
+   Cada tema es una CLASE en <body> con su set de variables de color — para
+   agregar uno nuevo alcanza con: (1) un bloque ".theme-<id> { ... }" acá
+   con las mismas variables que los de abajo, y (2) una entrada en
+   THEMES de theme.ts. Escalable a temas más complejos más adelante (fondos
+   animados, gifs, lo que sea) de la misma forma: reglas CSS extra bajo esa
+   misma clase (ej. ".theme-nombre .sidebar { background: url(...) }" o un
+   @keyframes) — no hace falta tocar nada de la lógica de JS para eso, el
+   mecanismo de aplicar/guardar el tema es genérico.
+
+   Variables sin ninguna clase de tema puesta (tema "Sistema" — el default):
+   siguen el prefers-color-scheme del sistema operativo, ni siquiera hace
+   falta JS para que ya se vea bien. */
 :root {
   --bg: #f4f5f7;
   --bg-elevated: #ffffff;
@@ -16,7 +29,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not(.theme-light) {
     --bg: #1a1c22;
     --bg-elevated: #22252c;
     --bg-hover: #2b2f38;
@@ -27,6 +40,31 @@
     --accent: #6c93ee;
     --accent-fg: #0f1115;
   }
+}
+
+/* Temas elegidos a mano (Preferencias → Apariencia) — pisan al
+   prefers-color-scheme automático de arriba, sea cual sea. */
+:root.theme-dark {
+  --bg: #1a1c22;
+  --bg-elevated: #22252c;
+  --bg-hover: #2b2f38;
+  --bg-active: #2c3c66;
+  --border: #34383f;
+  --text: #e7e9ee;
+  --text-dim: #9aa0ab;
+  --accent: #6c93ee;
+  --accent-fg: #0f1115;
+}
+:root.theme-light {
+  --bg: #f4f5f7;
+  --bg-elevated: #ffffff;
+  --bg-hover: #eceef2;
+  --bg-active: #dde6fb;
+  --border: #dcdfe4;
+  --text: #1c1f26;
+  --text-dim: #6b7280;
+  --accent: #3b6fe0;
+  --accent-fg: #ffffff;
 }
 
 * { box-sizing: border-box; }
