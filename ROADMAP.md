@@ -41,12 +41,21 @@ el porqué de no tocar Kickoff más abajo), crear accesos directos.
 aplican solas al arrancar — las dispara el usuario a mano desde
 Preferencias, porque cambian algo fuera de la ventana de la app):
 - Atajo global configurable para abrir/enfocar la app (default
-  `Ctrl+Alt+E`, el equivalente a "Win+E" — KDE reserva Meta sola para
-  Kickoff, no se puede interceptar de forma segura, ver más abajo).
+  `Ctrl+Alt+E` — vía `tauri-plugin-global-shortcut`, que en Wayland muy
+  probablemente no dispara nunca porque usa `XGrabKey` de X11 por debajo;
+  documentado como limitación conocida, no una promesa vacía).
 - Botón para ponerla como explorador de archivos predeterminado del
   sistema (`xdg-mime default ... inode/directory` — con esto, tanto
   "Abrir con" de Dolphin como cualquier app que pida abrir una carpeta
-  usan esta app).
+  usan esta app) — el mismo botón AHORA TAMBIÉN le saca a Dolphin el
+  atajo real de KWin "Win+E" (Meta+E) y se lo asigna a esta app, vía la
+  misma API de D-Bus que usa "Atajos personalizados > Lanzar aplicación"
+  de Configuración del Sistema (`kglobalaccel`, acción `_launch` —
+  ver `default_app.rs::take_over_win_e_shortcut`). Esto SÍ se pudo
+  confirmar de verdad: simulando el atajo vía D-Bus
+  (`invokeShortcut`) lanza este binario en vez de Dolphin. La tecla Meta
+  SOLA sigue siendo otra historia (ver Kickoff más abajo) — Meta+E es un
+  atajo normal como cualquier otro, sin nada especial que lo bloquee.
 
 **Extra**: buscador de archivos duplicados (agrupa por tamaño, hashea
 sha256 en streaming), "Abrir terminal acá" en el menú contextual.

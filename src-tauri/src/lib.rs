@@ -149,6 +149,8 @@ pub fn run() {
             default_app::get_default_file_manager,
             default_app::is_explorador_default,
             default_app::set_as_default_file_manager,
+            default_app::is_win_e_bound_to_explorador,
+            default_app::take_over_win_e_shortcut,
             shortcuts::get_shortcuts_config,
             shortcuts::set_open_shortcut,
             downloads_view::get_simple_view,

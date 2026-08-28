@@ -86,6 +86,8 @@ export const api = {
   getDefaultFileManager: () => invoke<string>("get_default_file_manager"),
   isExploradorDefault: () => invoke<boolean>("is_explorador_default"),
   setAsDefaultFileManager: () => invoke<void>("set_as_default_file_manager"),
+  isWinEBoundToExplorador: () => invoke<boolean>("is_win_e_bound_to_explorador"),
+  takeOverWinEShortcut: () => invoke<void>("take_over_win_e_shortcut"),
 
   getShortcutsConfig: () => invoke<ShortcutsConfig>("get_shortcuts_config"),
   setOpenShortcut: (accelerator: string) => invoke<void>("set_open_shortcut", { accelerator }),

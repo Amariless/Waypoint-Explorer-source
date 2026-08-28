@@ -8,11 +8,77 @@
 // encontrar.
 //
 // Confirmado a mano en esta máquina: SÍ funciona (queda escrito en
-// ~/.config/mimeapps.list) — lo que NO cambia es un atajo de teclado fijo
-// como "Meta+E" (eso es un bind de KWin a dolphin.desktop, un mecanismo
-// totalmente aparte de la asociación de mimetypes, ver ROADMAP.md).
+// ~/.config/mimeapps.list) — pero eso solo? el usuario reportó que
+// Win+E le seguía abriendo Dolphin. Es porque son dos mecanismos
+// TOTALMENTE aparte: xdg-mime decide qué abre "Abrir con..." o pedidos de
+// otras apps; Win+E es un atajo GLOBAL DE TECLADO que KWin/kglobalaccel
+// trae pre-cargado apuntando a org.kde.dolphin.desktop (la misma acción
+// que arma "Atajos personalizados > Lanzar aplicación" en Configuración
+// del Sistema) — cambiar la asociación de mimetype no lo toca para nada.
+// take_over_win_e_shortcut() de acá abajo mueve ESE atajo de verdad, con
+// la misma API de D-Bus (kglobalaccel) que usa el propio KDE — confirmado
+// a mano invocando el atajo simulado (kglobalaccel → invokeShortcut) y
+// viendo que lanza este binario en vez de Dolphin.
 
 const DESKTOP_ID: &str = "com.explorador.app.desktop";
+
+// Qt::MetaModifier (0x10000000) + Qt::Key_E (0x45) empaquetados como el
+// entero que usa kglobalaccel para identificar "Meta+E" — es el mismo
+// valor sea cual sea la distribución de teclado (Qt lo arma sobre el
+// símbolo lógico "E", no el código físico de la tecla).
+const META_E_KEYCODE: &str = "268435525";
+
+fn kglobalaccel(method: &str, sig: &str, args: &[&str]) -> Result<String, String> {
+    let mut full_args: Vec<&str> = vec!["--user", "call", "org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel", method, sig];
+    full_args.extend_from_slice(args);
+    let output = std::process::Command::new("busctl")
+        .args(&full_args)
+        .output()
+        .map_err(|e| format!("No se pudo ejecutar busctl (¿no es KDE/KWin?): {e}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// true si Meta+E está apuntando a Explorador ahora mismo.
+#[tauri::command]
+pub fn is_win_e_bound_to_explorador() -> bool {
+    kglobalaccel(
+        "shortcut",
+        "as",
+        &["4", DESKTOP_ID, "_launch", "Explorador", "Explorador"],
+    )
+    .map(|out| out.contains(META_E_KEYCODE))
+    .unwrap_or(false)
+}
+
+/// Le saca a Dolphin (o a quien sea que lo tenga) el atajo global Meta+E
+/// y se lo asigna a esta app — ver el comentario grande arriba. Solo tiene
+/// sentido bajo KDE Plasma/KWin; en cualquier otro escritorio simplemente
+/// no encuentra el servicio D-Bus y falla (se ignora en
+/// set_as_default_file_manager, que no depende de esto para el resto).
+#[tauri::command]
+pub fn take_over_win_e_shortcut() -> Result<(), String> {
+    // 1. Registrar esta app como componente de kglobalaccel (si ya estaba
+    // registrada de una sesión anterior, no pasa nada raro).
+    kglobalaccel("doRegister", "as", &["4", DESKTOP_ID, "_launch", "Explorador", "Explorador"])?;
+    // 2. Vaciarle el atajo a Dolphin, si lo tenía (setForeignShortcut con
+    // un array de teclas de largo 0 lo desasigna). No es fatal si Dolphin
+    // ni siquiera tenía uno registrado todavía.
+    let _ = kglobalaccel(
+        "setForeignShortcut",
+        "asai",
+        &["4", "org.kde.dolphin.desktop", "_launch", "Dolphin", "Dolphin", "0"],
+    );
+    // 3. Asignárselo a Explorador.
+    kglobalaccel(
+        "setForeignShortcut",
+        "asai",
+        &["4", DESKTOP_ID, "_launch", "Explorador", "Explorador", "1", META_E_KEYCODE],
+    )?;
+    Ok(())
+}
 
 #[tauri::command]
 pub fn get_default_file_manager() -> Result<String, String> {
@@ -41,5 +107,10 @@ pub fn set_as_default_file_manager() -> Result<(), String> {
     // además de leer mimeapps.list — refrescarla evita que haga falta
     // cerrar sesión para que Dolphin/Plasma vean el cambio de una.
     let _ = std::process::Command::new("kbuildsycoca6").output();
+    // Best-effort también — si esto falla (no es KDE, kglobalaccel no
+    // corre, etc.) el resto de "poner como predeterminado" ya se aplicó
+    // igual, no hace falta que este paso tire error al usuario.
+    let _ = take_over_win_e_shortcut();
     Ok(())
 }
+

@@ -11,9 +11,10 @@ import { openModal } from "./dialogs";
 const MODIFIER_KEYS = new Set(["Control", "Alt", "Shift", "Meta"]);
 
 export async function showGeneralSettingsDialog() {
-  const [shortcuts, isDefault] = await Promise.all([
+  const [shortcuts, isDefault, isWinE] = await Promise.all([
     api.getShortcutsConfig().catch(() => ({ open_explorer: "" })),
     api.isExploradorDefault().catch(() => false),
+    api.isWinEBoundToExplorador().catch(() => false),
   ]);
 
   const body = document.createElement("div");
@@ -109,6 +110,31 @@ export async function showGeneralSettingsDialog() {
   defaultField.appendChild(setDefaultBtn);
   body.appendChild(defaultField);
 
+  // Win+E es un atajo de teclado de KWin totalmente aparte de la
+  // asociación de mimetype de arriba — por defecto viene apuntando a
+  // Dolphin en cualquier Plasma con Dolphin instalado. El botón de arriba
+  // ahora también se lo saca a Dolphin y se lo asigna acá (best-effort,
+  // solo tiene sentido bajo KDE/KWin).
+  const winEField = document.createElement("div");
+  winEField.className = "field";
+  winEField.style.marginTop = "10px";
+  const winERow = document.createElement("div");
+  winERow.style.cssText = "display:flex; align-items:center; gap:8px;";
+  const winEIcon = document.createElement("span");
+  const winEText = document.createElement("span");
+  winERow.append(winEIcon, winEText);
+  winEField.appendChild(winERow);
+  body.appendChild(winEField);
+
+  function renderWinEStatus(bound: boolean) {
+    winEIcon.style.color = bound ? "#4caf7d" : "var(--text-dim)";
+    winEIcon.innerHTML = icon(bound ? "check" : "xCircle", 16);
+    winEText.textContent = bound
+      ? "Win+E abre Explorador (a Dolphin se lo sacamos)."
+      : "Win+E todavía abre Dolphin, no esta app.";
+  }
+  renderWinEStatus(isWinE);
+
   function renderDefaultStatus(isDef: boolean) {
     statusIcon.style.color = isDef ? "#4caf7d" : "var(--text-dim)";
     statusIcon.innerHTML = icon(isDef ? "check" : "xCircle", 16);
@@ -121,6 +147,7 @@ export async function showGeneralSettingsDialog() {
     try {
       await api.setAsDefaultFileManager();
       renderDefaultStatus(await api.isExploradorDefault());
+      renderWinEStatus(await api.isWinEBoundToExplorador());
     } catch (e) {
       alert(String(e));
     }
