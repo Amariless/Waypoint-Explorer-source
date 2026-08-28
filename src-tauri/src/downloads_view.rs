@@ -49,6 +49,11 @@ pub struct InstalledItem {
     pub name: String,
     pub path: String,
     pub icon_path: Option<String>,
+    // Identificador real para poder LANZARLO (no solo navegar a la
+    // carpeta) — el appid de Steam, o el app_name/hash de Legendary para
+    // Heroic. None para Flatpak (el id ya viene embebido en `path` como
+    // "flatpak://<id>") y AppImage (path ES el ejecutable).
+    pub app_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -67,6 +72,7 @@ fn list_child_dirs(dir: &Path) -> Vec<InstalledItem> {
                     name: e.file_name().to_string_lossy().to_string(),
                     path: e.path().to_string_lossy().to_string(),
                     icon_path: None,
+                    app_id: None,
                 })
                 .collect()
         })
@@ -153,6 +159,7 @@ fn steam_games() -> Vec<InstalledItem> {
                     .unwrap_or(&item.name);
                 if let Some(appid) = installdir_to_appid.get(dirname) {
                     item.icon_path = crate::icon_resolve::resolve(&format!("steam_icon_{appid}"), 128);
+                    item.app_id = Some(appid.clone());
                 }
                 item
             })
@@ -168,7 +175,15 @@ fn steam_games() -> Vec<InstalledItem> {
 /// launcher adentro de Heroic, con su propio esquema) — se deja para más
 /// adelante si hace falta, no hay ningún juego de GOG instalado para
 /// probarlo bien ahora.
-fn heroic_legendary_icons() -> std::collections::HashMap<String, String> {
+struct HeroicInfo {
+    app_name: String,
+    icon_path: Option<String>,
+}
+
+/// install_path → (app_name de legendary, ícono cacheado si hay). El
+/// app_name es el mismo hash que hace falta para lanzarlo de verdad vía
+/// el protocolo heroic://launch (ver launch_installed_item más abajo).
+fn heroic_legendary_info() -> std::collections::HashMap<String, HeroicInfo> {
     let mut map = std::collections::HashMap::new();
     let installed_json = home().join(".config/heroic/legendaryConfig/legendary/installed.json");
     let Ok(content) = fs::read_to_string(&installed_json) else { return map };
@@ -177,13 +192,15 @@ fn heroic_legendary_icons() -> std::collections::HashMap<String, String> {
     let icons_dir = home().join(".config/heroic/icons");
     for (app_name, info) in obj {
         let Some(install_path) = info.get("install_path").and_then(|v| v.as_str()) else { continue };
+        let mut icon_path = None;
         for ext in ["jpg", "jpeg", "png"] {
             let candidate = icons_dir.join(format!("{app_name}.{ext}"));
             if candidate.is_file() {
-                map.insert(install_path.to_string(), candidate.to_string_lossy().to_string());
+                icon_path = Some(candidate.to_string_lossy().to_string());
                 break;
             }
         }
+        map.insert(install_path.to_string(), HeroicInfo { app_name: app_name.clone(), icon_path });
     }
     map
 }
@@ -191,14 +208,17 @@ fn heroic_legendary_icons() -> std::collections::HashMap<String, String> {
 fn heroic_games() -> Vec<InstalledItem> {
     for candidate in [home().join("Games/Heroic"), home().join("Juegos/Heroic")] {
         if candidate.is_dir() {
-            let icons = heroic_legendary_icons();
+            let info_map = heroic_legendary_info();
             return list_child_dirs(&candidate)
                 .into_iter()
                 // "Prefixes" es la carpeta fija donde Heroic guarda los
                 // prefijos de Wine — no es un juego (reporte real).
                 .filter(|item| !item.name.eq_ignore_ascii_case("prefixes"))
                 .map(|mut item| {
-                    item.icon_path = icons.get(&item.path).cloned();
+                    if let Some(info) = info_map.get(&item.path) {
+                        item.icon_path = info.icon_path.clone();
+                        item.app_id = Some(info.app_name.clone());
+                    }
                     item
                 })
                 .collect();
@@ -226,7 +246,7 @@ fn flatpak_apps() -> Vec<InstalledItem> {
                 // freedesktop) — vale la pena probar antes de resignarse al
                 // glifo genérico de "paquete".
                 let icon_path = crate::icon_resolve::resolve(&app_id, 128);
-                Some(InstalledItem { name, path: format!("flatpak://{app_id}"), icon_path })
+                Some(InstalledItem { name, path: format!("flatpak://{app_id}"), icon_path, app_id: Some(app_id) })
             })
             .collect(),
         _ => Vec::new(),
@@ -248,6 +268,7 @@ fn appimages() -> Vec<InstalledItem> {
                         // implica montar/desempaquetar el AppImage, no hay
                         // atajo razonable acá. Se deja el glifo genérico.
                         icon_path: None,
+                        app_id: None,
                     });
                 }
             }
@@ -283,20 +304,28 @@ pub fn get_simple_view() -> SimpleView {
         })
         .collect();
 
+    // "Ocultar" desde el menú contextual de vista simple reusa el MISMO
+    // mecanismo que ocultar un archivo cualquiera (hidden.rs) — la clave
+    // es el `path` tal cual (para Flatpak eso es "flatpak://<id>", no una
+    // ruta real, pero sidecar::canon_key cae de vuelta al string literal
+    // si no puede canonicalizarlo, así que funciona igual).
+    let hidden = crate::hidden::hidden_set();
+    let not_hidden = |item: &InstalledItem| !hidden.contains(&crate::sidecar::canon_key(&item.path));
+
     let mut installed = Vec::new();
-    let steam = steam_games();
+    let steam: Vec<_> = steam_games().into_iter().filter(not_hidden).collect();
     if !steam.is_empty() {
         installed.push(AppGroup { source: "Steam".into(), items: steam });
     }
-    let heroic = heroic_games();
+    let heroic: Vec<_> = heroic_games().into_iter().filter(not_hidden).collect();
     if !heroic.is_empty() {
         installed.push(AppGroup { source: "Heroic (Epic/GOG)".into(), items: heroic });
     }
-    let flatpak = flatpak_apps();
+    let flatpak: Vec<_> = flatpak_apps().into_iter().filter(not_hidden).collect();
     if !flatpak.is_empty() {
         installed.push(AppGroup { source: "Flatpak".into(), items: flatpak });
     }
-    let appimg = appimages();
+    let appimg: Vec<_> = appimages().into_iter().filter(not_hidden).collect();
     if !appimg.is_empty() {
         installed.push(AppGroup { source: "AppImage".into(), items: appimg });
     }
@@ -305,5 +334,72 @@ pub fn get_simple_view() -> SimpleView {
         downloads_dir: dl_dir.map(|d| d.to_string_lossy().to_string()),
         downloads,
         installed,
+    }
+}
+
+/// Lanza un juego/app de "vista simple" de verdad (no solo navega a la
+/// carpeta) — el mecanismo depende de dónde viene, cada launcher tiene el
+/// suyo:
+/// - Steam: protocolo steam://rungameid/<appid> (lo maneja el propio
+///   cliente de Steam, no hace falta que esté al frente).
+/// - Heroic: protocolo heroic://launch?appName=<id>&runner=legendary —
+///   documentado en la wiki/issues del proyecto, mismo patrón que usan
+///   integraciones de terceros (ej. Nexus Mods) para pedirle a Heroic que
+///   arranque un juego sin abrir su ventana a mano.
+/// - Flatpak: `flatpak run <app id>` directo.
+/// - AppImage: el propio archivo YA es el ejecutable.
+#[tauri::command]
+pub fn launch_installed_item(source: String, path: String, app_id: Option<String>) -> Result<(), String> {
+    match source.as_str() {
+        "Steam" => {
+            let id = app_id.ok_or("No se pudo identificar el juego de Steam")?;
+            open::that(format!("steam://rungameid/{id}")).map_err(|e| e.to_string())
+        }
+        "Heroic (Epic/GOG)" => {
+            let id = app_id.ok_or("No se pudo identificar el juego de Heroic")?;
+            open::that(format!("heroic://launch?appName={id}&runner=legendary")).map_err(|e| e.to_string())
+        }
+        "Flatpak" => {
+            let id = app_id.ok_or("No se pudo identificar la app de Flatpak")?;
+            std::process::Command::new("flatpak")
+                .args(["run", &id])
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }
+        "AppImage" => std::process::Command::new(&path).spawn().map(|_| ()).map_err(|e| e.to_string()),
+        _ => Err(format!("Origen desconocido: {source}")),
+    }
+}
+
+/// "Eliminar" desde vista simple — deep clean, cada origen tiene su forma
+/// real de hacerlo bien:
+/// - Steam: el protocolo steam://uninstall/<appid> abre el flujo de
+///   desinstalación DEL PROPIO Steam — es la única forma de sacar el juego
+///   sin dejar la base de datos de Steam (biblioteca, saves en la nube,
+///   etc.) inconsistente; borrar la carpeta a mano NO alcanza.
+/// - Flatpak: reusa el mismo mecanismo que ya tiene el administrador de
+///   aplicaciones completo (`flatpak uninstall -y`).
+/// - Heroic/AppImage: no existe un protocolo de desinstalación limpia
+///   para estos — se manda la carpeta/archivo entero a la papelera DE
+///   VERDAD (reversible, no un borrado permanente) en vez de fingir una
+///   desinstalación que no se puede hacer bien.
+#[tauri::command]
+pub fn uninstall_installed_item(source: String, path: String, app_id: Option<String>) -> Result<String, String> {
+    match source.as_str() {
+        "Steam" => {
+            let id = app_id.ok_or("No se pudo identificar el juego de Steam")?;
+            open::that(format!("steam://uninstall/{id}")).map_err(|e| e.to_string())?;
+            Ok("Se abrió Steam para confirmar la desinstalación ahí.".into())
+        }
+        "Flatpak" => {
+            let id = app_id.ok_or("No se pudo identificar la app de Flatpak")?;
+            crate::apps::uninstall_app(id, true)
+        }
+        "Heroic (Epic/GOG)" | "AppImage" => {
+            crate::fs_ops::delete_to_trash(vec![path])?;
+            Ok("Enviado a la papelera.".into())
+        }
+        _ => Err(format!("Origen desconocido: {source}")),
     }
 }

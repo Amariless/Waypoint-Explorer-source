@@ -182,6 +182,8 @@ pub fn run() {
             shortcuts::get_shortcuts_config,
             shortcuts::set_open_shortcut,
             downloads_view::get_simple_view,
+            downloads_view::launch_installed_item,
+            downloads_view::uninstall_installed_item,
             user_dirs::get_user_dirs,
             user_dirs::add_template,
             dev_updater::get_dev_updater_config,

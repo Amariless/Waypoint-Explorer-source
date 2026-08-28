@@ -159,6 +159,52 @@ export function confirmDialog(opts: {
   });
 }
 
+/** Como confirmDialog, pero con un checkbox extra abajo del mensaje (ej.
+ * "no volver a preguntar por esta sesión") — devuelve los dos estados por
+ * separado en vez de solo el booleano de confirmar. */
+export function confirmDialogWithCheckbox(opts: {
+  title: string;
+  message: string;
+  checkboxLabel: string;
+  confirmLabel?: string;
+  danger?: boolean;
+}): Promise<{ confirmed: boolean; checked: boolean }> {
+  return new Promise((resolve) => {
+    const body = document.createElement("div");
+    const msg = document.createElement("p");
+    msg.style.marginTop = "0";
+    msg.textContent = opts.message;
+    body.appendChild(msg);
+    const label = document.createElement("label");
+    label.style.cssText = "display:flex; align-items:center; gap:6px; font-size:12.5px; color:var(--text-dim);";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    label.append(checkbox, document.createTextNode(opts.checkboxLabel));
+    body.appendChild(label);
+
+    const footer = document.createElement("div");
+    const cancelBtn = document.createElement("button");
+    cancelBtn.className = "btn";
+    cancelBtn.textContent = "Cancelar";
+    const okBtn = document.createElement("button");
+    okBtn.className = opts.danger ? "btn danger" : "btn primary";
+    okBtn.textContent = opts.confirmLabel ?? "Confirmar";
+    footer.append(cancelBtn, okBtn);
+
+    let resolved = false;
+    const close = openModal(body, { title: opts.title, footer });
+    function finish(confirmed: boolean) {
+      if (resolved) return;
+      resolved = true;
+      close();
+      resolve({ confirmed, checked: checkbox.checked });
+    }
+    cancelBtn.addEventListener("click", () => finish(false));
+    okBtn.addEventListener("click", () => finish(true));
+    setTimeout(() => okBtn.focus(), 0);
+  });
+}
+
 export function textAreaDialog(opts: {
   title: string;
   label: string;

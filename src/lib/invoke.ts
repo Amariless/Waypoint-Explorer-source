@@ -103,6 +103,10 @@ export const api = {
   setOpenShortcut: (accelerator: string) => invoke<void>("set_open_shortcut", { accelerator }),
 
   getSimpleView: () => invoke<SimpleView>("get_simple_view"),
+  launchInstalledItem: (source: string, path: string, appId: string | null) =>
+    invoke<void>("launch_installed_item", { source, path, appId }),
+  uninstallInstalledItem: (source: string, path: string, appId: string | null) =>
+    invoke<string>("uninstall_installed_item", { source, path, appId }),
   getUserDirs: () => invoke<UserDirs>("get_user_dirs"),
   addTemplate: (sourcePath: string, name: string) => invoke<string>("add_template", { sourcePath, name }),
 

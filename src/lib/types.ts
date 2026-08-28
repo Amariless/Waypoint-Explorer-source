@@ -100,6 +100,7 @@ export interface InstalledItem {
   name: string;
   path: string;
   icon_path: string | null;
+  app_id: string | null;
 }
 
 export interface AppGroup {
