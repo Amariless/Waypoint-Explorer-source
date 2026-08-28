@@ -8,6 +8,7 @@ mod dev_updater;
 mod disk_usage;
 mod downloads_view;
 mod duplicates;
+mod file_details;
 mod file_icons;
 mod fs_ops;
 mod hidden;
@@ -161,8 +162,13 @@ pub fn run() {
             apps::create_shortcut,
             apps::set_folder_icon,
             apps::clear_folder_icon,
+            apps::get_default_app_for_mime,
+            apps::set_default_app_for_mime,
             file_icons::set_file_icon,
             file_icons::clear_file_icon,
+            file_details::compute_checksums,
+            file_details::get_audio_details,
+            file_details::get_image_details,
             app_groups::list_app_groups,
             app_groups::create_app_group,
             app_groups::rename_app_group,

@@ -305,6 +305,35 @@ pub fn list_apps_for_mime(mime: String) -> Vec<AppEntry> {
         .collect()
 }
 
+/// Con qué app se abre este tipo de archivo AHORA MISMO — para la pestaña
+/// "General" de Propiedades ("Abrir con", como cualquier explorador de
+/// verdad). Es una asociación por MIMETYPE (spec freedesktop), no por
+/// archivo puntual — cambiarla afecta a todos los archivos de ese tipo.
+#[tauri::command]
+pub fn get_default_app_for_mime(mime: String) -> Option<AppEntry> {
+    let output = std::process::Command::new("xdg-mime").args(["query", "default", &mime]).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let id = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if id.is_empty() {
+        return None;
+    }
+    list_apps_including_hidden().into_iter().find(|a| a.id == id)
+}
+
+#[tauri::command]
+pub fn set_default_app_for_mime(mime: String, desktop_id: String) -> Result<(), String> {
+    let status = std::process::Command::new("xdg-mime")
+        .args(["default", &desktop_id, &mime])
+        .status()
+        .map_err(|e| format!("No se pudo ejecutar xdg-mime: {e}"))?;
+    if !status.success() {
+        return Err("xdg-mime no pudo aplicar el cambio".into());
+    }
+    Ok(())
+}
+
 fn list_apps_including_hidden() -> Vec<AppEntry> {
     let mut by_id: HashMap<String, AppEntry> = HashMap::new();
     for dir in system_app_dirs() {

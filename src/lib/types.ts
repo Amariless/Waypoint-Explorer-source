@@ -155,3 +155,24 @@ export interface KdeConnectDevice {
   id: string;
   name: string;
 }
+
+export interface Checksums {
+  md5: string;
+  sha1: string;
+  sha256: string;
+}
+
+export interface AudioDetails {
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  duration_secs: number | null;
+  bitrate_kbps: number | null;
+  sample_rate_hz: number | null;
+  channels: number | null;
+}
+
+export interface ImageDetails {
+  width: number;
+  height: number;
+}

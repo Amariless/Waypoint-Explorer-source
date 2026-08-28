@@ -597,6 +597,23 @@ select option {
    justo lo que hace falta para poder copiar una ruta, el dueño, etc. */
 .props-table td.selectable { -webkit-user-select: text; user-select: text; cursor: text; }
 
+/* --- Propiedades con pestañas (properties-dialog.ts) --- */
+.prop-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+.prop-tab {
+  padding: 8px 12px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.prop-tab:hover { color: var(--text); }
+.prop-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.prop-panel-host { min-height: 160px; }
+.perms-grid { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.perms-grid td { padding: 6px 8px; text-align: center; }
+.perms-grid tr:first-child td { color: var(--text-dim); font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; }
+.perms-grid td:first-child { text-align: left; color: var(--text); }
+
 .preview-body { display: flex; align-items: center; justify-content: center; background: #000; border-radius: 8px; overflow: hidden; }
 .preview-body img, .preview-body video { max-width: 80vw; max-height: 70vh; display: block; }
 .preview-body audio { width: 400px; margin: 40px; }

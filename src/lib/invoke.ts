@@ -9,8 +9,11 @@ import type {
   Bookmark,
   DevUpdaterConfig,
   DriveInfo,
+  AudioDetails,
+  Checksums,
   DuplicateGroup,
   EntryMeta,
+  ImageDetails,
   KdeConnectDevice,
   Properties,
   RelationRule,
@@ -26,6 +29,12 @@ export const api = {
   getProperties: (path: string) => invoke<Properties>("get_properties", { path }),
   setPermissions: (path: string, modeOctal: string) =>
     invoke<void>("set_permissions", { path, modeOctal }),
+  getDefaultAppForMime: (mime: string) => invoke<AppEntry | null>("get_default_app_for_mime", { mime }),
+  setDefaultAppForMime: (mime: string, desktopId: string) =>
+    invoke<void>("set_default_app_for_mime", { mime, desktopId }),
+  computeChecksums: (path: string) => invoke<Checksums>("compute_checksums", { path }),
+  getAudioDetails: (path: string) => invoke<AudioDetails | null>("get_audio_details", { path }),
+  getImageDetails: (path: string) => invoke<ImageDetails | null>("get_image_details", { path }),
   renamePath: (path: string, newName: string) =>
     invoke<string>("rename_path", { path, newName }),
   changeExtension: (path: string, newExtension: string) =>
