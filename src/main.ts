@@ -1,5 +1,6 @@
 import { homeDir } from "@tauri-apps/api/path";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invalidateListing } from "./lib/dir-cache";
 import { setHome, setInstalledGroups, setUserDirs } from "./lib/env";
 import { api, onDirChanged, onOpenPathRequested } from "./lib/invoke";
 import {
@@ -128,6 +129,11 @@ async function main() {
   syncWatch();
 
   onDirChanged((path) => {
+    // Se invalida siempre (no solo si es la pestaña activa) — si no, un
+    // panel secundario de pantalla dividida parado en esa misma carpeta
+    // (o una pestaña de fondo) se quedaría mostrando la caché vieja la
+    // próxima vez que se la vuelva a mirar.
+    invalidateListing(path);
     if (activeTab().path === path) fileView.refresh();
   });
 

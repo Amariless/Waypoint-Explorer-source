@@ -107,10 +107,9 @@ pub fn set_as_default_file_manager() -> Result<(), String> {
     // además de leer mimeapps.list — refrescarla evita que haga falta
     // cerrar sesión para que Dolphin/Plasma vean el cambio de una.
     let _ = std::process::Command::new("kbuildsycoca6").output();
-    // Best-effort también — si esto falla (no es KDE, kglobalaccel no
-    // corre, etc.) el resto de "poner como predeterminado" ya se aplicó
-    // igual, no hace falta que este paso tire error al usuario.
-    let _ = take_over_win_e_shortcut();
+    // El atajo Win+E es un botón APARTE (take_over_win_e_shortcut) — a
+    // pedido: son dos decisiones distintas del usuario (qué abre "Abrir
+    // con..."/otras apps vs. qué hace la tecla Win+E), no algo que este
+    // botón deba tocar solo sin que se lo pidan.
     Ok(())
 }
-

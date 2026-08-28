@@ -130,8 +130,23 @@ export function createTabBar(): HTMLElement {
 
       if (outside) {
         tornOut = true;
+        // Seguimos escuchando el mouseup UN INSTANTE más (por eso no se
+        // llama `cleanup()` acá todavía) — bug real reportado ("no puedo
+        // interactuar con nada hasta cerrar la ventana nueva"): crear la
+        // ventana es async, y si para cuando termina el botón YA se
+        // soltó, pedirle igual `startDragging()` arranca un movimiento
+        // interactivo en KWin que nunca recibe el mouseup que lo
+        // terminaría — queda "pegado" moviéndose con el cursor y se come
+        // los clics de cualquier otra ventana hasta que se cierra.
+        const releaseToken = { released: false };
+        const markReleased = () => {
+          releaseToken.released = true;
+        };
+        window.addEventListener("mouseup", markReleased, { once: true });
         cleanup();
-        tearOutTabImmediate(tabId, e.screenX, e.screenY);
+        tearOutTabImmediate(tabId, e.screenX, e.screenY, releaseToken).finally(() => {
+          window.removeEventListener("mouseup", markReleased);
+        });
         return;
       }
 
@@ -168,7 +183,7 @@ export function createTabBar(): HTMLElement {
     window.addEventListener("mouseup", onUp);
   }
 
-  async function tearOutTabImmediate(tabId: string, screenX: number, screenY: number) {
+  async function tearOutTabImmediate(tabId: string, screenX: number, screenY: number, releaseToken: { released: boolean }) {
     if (getState().tabs.length < 2) return; // no tiene sentido "arrancar" la única pestaña
     const tab = getState().tabs.find((t) => t.id === tabId);
     if (!tab) return;
@@ -187,7 +202,14 @@ export function createTabBar(): HTMLElement {
         // Recién ahora la sacamos de esta ventana — si la creación hubiera
         // fallado, mejor dejarla donde estaba que perder la carpeta.
         closeTab(tabId);
-        win.startDragging().catch(() => {});
+        // Solo le pedimos a KWin que la siga moviendo si el botón del
+        // mouse TODAVÍA está apretado — si ya se soltó mientras la ventana
+        // se creaba, queda quieta donde apareció en vez de arrancar un
+        // arrastre que nunca se va a terminar de soltar (ver el comentario
+        // grande en beginTabDrag).
+        if (!releaseToken.released) {
+          win.startDragging().catch(() => {});
+        }
       });
       win.once("tauri://error", () => {
         // No se pudo abrir la ventana nueva (p. ej. permisos) — no se toca

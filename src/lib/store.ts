@@ -273,6 +273,16 @@ export function nudgeGridIconSize(delta: number) {
   nudgeGridIconSizeOnTab(activeTab(), delta);
 }
 
+/** Valor absoluto de golpe (no un delta) — lo usa file-grid.ts para
+ * "asentar" el tamaño real recién cuando el usuario para de scrollear con
+ * Ctrl+rueda (mientras scrollea, actualiza los nodos ya existentes a mano,
+ * sin pasar por acá, para no reconstruir toda la carpeta en cada tick). */
+export function setGridIconSize(size: number) {
+  state.gridIconSize = Math.min(MAX_GRID_ICON_SIZE, Math.max(MIN_GRID_ICON_SIZE, size));
+  localStorage.setItem(LS_ICON_SIZE, String(state.gridIconSize));
+  notify();
+}
+
 export function toggleShowHidden() {
   state.showHidden = !state.showHidden;
   localStorage.setItem(LS_SHOW_HIDDEN, state.showHidden ? "1" : "0");

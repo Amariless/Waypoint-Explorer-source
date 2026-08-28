@@ -116,6 +116,22 @@ fn steam_installdir_to_appid(steamapps: &Path) -> std::collections::HashMap<Stri
     map
 }
 
+/// Carpetas que Steam deja en steamapps/common/ que NO son juegos —
+/// runtimes de compatibilidad (Proton, "SteamLinuxRuntime*") y librerías
+/// compartidas que algunos juegos instalan aparte. Se cuelan ahí mismo
+/// junto con los juegos de verdad, así que hay que filtrarlos a mano por
+/// nombre (reporte real: "se están colando cosas como Steam Linux
+/// Runtime/Proton - Experimental/Steamworks Shared").
+fn is_steam_junk(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    lower.starts_with("steamlinuxruntime")
+        || lower.starts_with("steam linux runtime")
+        || lower.starts_with("proton")
+        || lower.contains("steamworks")
+        || lower.contains("easyanticheat")
+        || lower.contains("battleye")
+}
+
 fn steam_games() -> Vec<InstalledItem> {
     for steamapps in [
         home().join(".local/share/Steam/steamapps"),
@@ -129,6 +145,7 @@ fn steam_games() -> Vec<InstalledItem> {
         let installdir_to_appid = steam_installdir_to_appid(&steamapps);
         return list_child_dirs(&common)
             .into_iter()
+            .filter(|item| !is_steam_junk(&item.name))
             .map(|mut item| {
                 let dirname = Path::new(&item.path)
                     .file_name()
@@ -177,6 +194,9 @@ fn heroic_games() -> Vec<InstalledItem> {
             let icons = heroic_legendary_icons();
             return list_child_dirs(&candidate)
                 .into_iter()
+                // "Prefixes" es la carpeta fija donde Heroic guarda los
+                // prefijos de Wine — no es un juego (reporte real).
+                .filter(|item| !item.name.eq_ignore_ascii_case("prefixes"))
                 .map(|mut item| {
                     item.icon_path = icons.get(&item.path).cloned();
                     item
@@ -287,4 +307,3 @@ pub fn get_simple_view() -> SimpleView {
         installed,
     }
 }
-

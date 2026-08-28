@@ -41,15 +41,34 @@ pub fn run() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
     tauri::Builder::default()
-        // Segunda instancia (ej. el usuario abre otra carpeta desde el
-        // escritorio con esta app ya corriendo): en vez de abrir dos
-        // ventanas, le pasamos el argumento a la ventana ya abierta.
+        // Segunda instancia: si viene con una ruta puntual (ej. "Abrir
+        // con Explorador" desde otro programa) reusa la ventana principal
+        // como pestaña nueva, de toda la vida. Si NO trae ruta (el ícono
+        // de la app, o el atajo Meta+E — ver default_app.rs) es un
+        // relanzamiento "en blanco": como el Explorador de Windows, cada
+        // Win+E abre una ventana nueva en vez de reusar la que ya está
+        // abierta (bug/pedido real: "cuando ya hay una carpeta abierta,
+        // que Win+E abra otra ventana").
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.set_focus();
-            }
             if let Some(path) = argv.get(1) {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
                 let _ = app.emit("open-path-requested", path.clone());
+            } else {
+                let label = format!("win-{}", uuid::Uuid::new_v4().simple());
+                let result = tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App("index.html".into()))
+                    .title("Explorador")
+                    .inner_size(1200.0, 780.0)
+                    .min_inner_size(760.0, 480.0)
+                    .decorations(false)
+                    .build();
+                match result {
+                    Ok(_) => log::info!("Ventana nueva '{label}' abierta (relanzamiento sin ruta, ej. Win+E)."),
+                    Err(e) => log::warn!("No se pudo abrir ventana nueva para el relanzamiento: {e}"),
+                }
             }
         }))
         .plugin(tauri_plugin_dialog::init())

@@ -6,9 +6,12 @@ import { env } from "../lib/env";
 import {
   activeTab,
   getState,
+  MAX_GRID_ICON_SIZE,
+  MIN_GRID_ICON_SIZE,
   navigateToTab,
   nudgeGridIconSizeOnTab,
   setClipboard,
+  setGridIconSize,
   setSelectionOnTab,
   subscribe,
   TRASH_VIEW_PATH,
@@ -24,6 +27,7 @@ import { showOpenWithMenu } from "./open-with";
 import { createTrashView } from "./trash-view";
 import { renderInstalledAppsSection } from "./installed-apps-section";
 import { preloadIcons, getCachedIconDataUrl } from "../lib/icon-data-cache";
+import { getCachedListing, setCachedListing } from "../lib/dir-cache";
 import { startFileDrag, setFileDragData, dragHasFiles, pathsFromDropEvent, endDrag } from "../lib/drag-state";
 
 export interface FileView {
@@ -93,8 +97,23 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
   // reciente, la respuesta es vieja (el usuario navegó a otro lado
   // mientras tanto) y se descarta en vez de pisar lo que se ve ahora.
   let requestId = 0;
+  // Carpetas con miles de archivos se sentían trabadas al abrirlas: armar
+  // TODOS los nodos del DOM (con sus listeners de click/drag/etc) de una
+  // sola pasada síncrona bloqueaba el hilo principal un buen rato. Se
+  // arma en tandas (primero un puñado ya mismo, el resto en cuadros
+  // siguientes vía requestAnimationFrame) — `renderGen` se incrementa en
+  // cada renderSync() nuevo para que una tanda vieja (de una carpeta que
+  // ya no es la que se ve) no siga apendeando nodos por su cuenta.
+  const RENDER_CHUNK_SIZE = 150;
+  let renderGen = 0;
 
-  async function load() {
+  // `skipCache`: lo usan las acciones que YA SABEN que algo cambió (crear,
+  // borrar, renombrar, refrescar a mano...) para no mostrar por un
+  // instante el listado viejo antes de que llegue el nuevo. La navegación
+  // de todos los días (cambiar de pestaña, volver a una carpeta ya
+  // visitada, abrir la pantalla dividida sobre la misma carpeta del panel
+  // principal) SÍ puede pintar de la caché de una — ver dir-cache.ts.
+  async function load(opts: { skipCache?: boolean } = {}) {
     const myId = ++requestId;
     const path = getTab().path;
     currentPath = path;
@@ -105,16 +124,35 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
       return;
     }
 
+    const cached = !searchQuery && !opts.skipCache ? getCachedListing(path) : undefined;
+    if (cached) {
+      entries = cached;
+      currentNote = await api.getNote(path).catch(() => null);
+      if (myId !== requestId) return;
+      currentRules = await loadRules();
+      if (myId !== requestId) return;
+      await preloadEntryIcons(cached);
+      if (myId !== requestId) return;
+      renderSync();
+      // Sigue de largo: aunque ya se pintó de la caché, se refresca de
+      // fondo por si cambió algo desde la última vez que se leyó esta
+      // carpeta (nadie está observando TODAS las carpetas con caché, solo
+      // la que está activa — ver syncWatch en main.ts).
+    }
+
     let fetched: EntryMeta[];
     try {
       fetched = searchQuery ? await api.searchDir(path, searchQuery, true, searchContent) : await api.listDir(path);
     } catch (e) {
       if (myId !== requestId) return;
-      el.innerHTML = `<div class="empty-state"><span>No se pudo abrir esta carpeta</span><span class="dim">${e}</span></div>`;
+      if (!cached) {
+        el.innerHTML = `<div class="empty-state"><span>No se pudo abrir esta carpeta</span><span class="dim">${e}</span></div>`;
+      }
       return;
     }
     if (myId !== requestId) return;
     entries = fetched;
+    if (!searchQuery) setCachedListing(path, fetched);
 
     currentNote = searchQuery ? null : await api.getNote(path).catch(() => null);
     if (myId !== requestId) return;
@@ -122,22 +160,26 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
     currentRules = searchQuery ? [] : await loadRules();
     if (myId !== requestId) return;
 
-    // Precarga TODO lo que va a hacer falta para dibujar de una (íconos del
-    // tema, íconos elegidos a mano, miniaturas de imagen chicas) como data:
-    // URL antes del dibujado síncrono — así iconMarkup no tiene que lidiar
-    // con "todavía no llegó". Todo pasa por acá (no por convertFileSrc) por
-    // el mismo motivo que los íconos del tema: ver el comentario grande en
-    // icon_resolve.rs.
-    await preloadIcons([
-      ...fetched.map((e) => e.icon_path),
-      ...fetched.map((e) => e.custom_icon),
-      ...fetched
-        .filter((e) => !e.is_dir && e.extension && THUMBNAIL_EXTENSIONS.includes(e.extension.toLowerCase()) && e.size <= THUMBNAIL_MAX_BYTES)
-        .map((e) => e.path),
-    ]);
+    await preloadEntryIcons(fetched);
     if (myId !== requestId) return;
 
     renderSync();
+  }
+
+  // Precarga TODO lo que va a hacer falta para dibujar de una (íconos del
+  // tema, íconos elegidos a mano, miniaturas de imagen chicas) como data:
+  // URL antes del dibujado síncrono — así iconMarkup no tiene que lidiar
+  // con "todavía no llegó". Todo pasa por acá (no por convertFileSrc) por
+  // el mismo motivo que los íconos del tema: ver el comentario grande en
+  // icon_resolve.rs.
+  function preloadEntryIcons(list: EntryMeta[]): Promise<void> {
+    return preloadIcons([
+      ...list.map((e) => e.icon_path),
+      ...list.map((e) => e.custom_icon),
+      ...list
+        .filter((e) => !e.is_dir && e.extension && THUMBNAIL_EXTENSIONS.includes(e.extension.toLowerCase()) && e.size <= THUMBNAIL_MAX_BYTES)
+        .map((e) => e.path),
+    ]);
   }
 
   // Todo lo de acá para abajo es SÍNCRONO a propósito — nada de awaits.
@@ -151,6 +193,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
   // dibujado (sync, se puede llamar todas las veces que haga falta) elimina
   // la carrera de raíz.
   function renderSync() {
+    const myGen = ++renderGen;
     el.innerHTML = "";
     const { showHidden, simpleMode } = getState();
     let visible = entries.filter((e) => showHidden || (!e.dotfile_hidden && !e.app_hidden));
@@ -194,10 +237,8 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
         container.appendChild(header);
       }
 
-      groups.forEach((group, idx) => {
-        container.appendChild(mode === "grid" ? renderGridItem(group, idx) : renderListRow(group, idx));
-      });
       el.appendChild(container);
+      renderGroupsChunked(container, groups, mode, myGen);
     }
 
     // "Vista simple": no es una pestaña aparte, es este agregado que
@@ -207,6 +248,27 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
     if (simpleMode && !searchQuery && env.userDirs?.download && currentPath === env.userDirs.download) {
       el.appendChild(renderInstalledAppsSection(env.installedGroups));
     }
+  }
+
+  function renderGroupsChunked(container: HTMLElement, groups: FileGroup[], mode: "grid" | "list", gen: number) {
+    // La primera tanda entra YA MISMO (sin esperar un frame) — así la
+    // carpeta se ve al toque incluso si tiene miles de ítems; el resto se
+    // sigue apendeando en cuadros siguientes para no trabar el hilo
+    // principal con una sola pasada gigante.
+    let idx = 0;
+    function step() {
+      if (gen !== renderGen) return; // esta carpeta ya no es la que se ve
+      const frag = document.createDocumentFragment();
+      const end = Math.min(idx + RENDER_CHUNK_SIZE, groups.length);
+      for (; idx < end; idx++) {
+        frag.appendChild(mode === "grid" ? renderGridItem(groups[idx], idx) : renderListRow(groups[idx], idx));
+      }
+      container.appendChild(frag);
+      if (idx < groups.length) {
+        requestAnimationFrame(step);
+      }
+    }
+    step();
   }
 
   function buildNoteBanner(path: string, note: string): HTMLElement {
@@ -484,7 +546,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
         try {
           if (e.ctrlKey) await api.copyPaths(dragging, primary.path);
           else await api.movePaths(dragging, primary.path);
-          load();
+          load({ skipCache: true });
         } catch (err) {
           alert(`No se pudo mover a "${primary.name}": ${err}`);
         }
@@ -538,7 +600,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
       }
       try {
         await api.renamePath(entry.path, value);
-        load();
+        load({ skipCache: true });
       } catch (e) {
         alert(`No se pudo renombrar: ${e}`);
         renderSync();
@@ -587,7 +649,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
     const text = await textAreaDialog({ title: "Nota", label: "Descripción", initialValue: current ?? "" });
     if (text === null) return;
     await api.setNote(path, text);
-    load();
+    load({ skipCache: true });
   }
 
   function collectForCascade(group: FileGroup, cascade: boolean): string[] {
@@ -651,7 +713,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
       iconName: primary.app_hidden ? "eye" : "eyeOff",
       onClick: async () => {
         await api.setAppHidden(primary.path, !primary.app_hidden);
-        load();
+        load({ skipCache: true });
       },
     });
     if (primary.is_dir) {
@@ -716,7 +778,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
         if (!ok) return;
         try {
           await api.deleteToTrash(paths);
-          load();
+          load({ skipCache: true });
         } catch (e) {
           alert(`No se pudo eliminar: ${e}`);
         }
@@ -739,7 +801,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
           const ok = await confirmDialog({ title: "Eliminar", message: `${paths.length} ítems van a la papelera. ¿Continuar?`, confirmLabel: "Eliminar", danger: true });
           if (!ok) return;
           await api.deleteToTrash(paths).catch((e) => alert(`No se pudo eliminar: ${e}`));
-          load();
+          load({ skipCache: true });
         },
       },
     ];
@@ -755,7 +817,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
     if (!name) return;
     try {
       await api.newFromTemplate(template.path, currentPath, name);
-      load();
+      load({ skipCache: true });
     } catch (e) {
       alert(`No se pudo crear el archivo: ${e}`);
     }
@@ -808,7 +870,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
         const name = await promptDialog({ title: "Nueva carpeta", label: "Nombre", initialValue: "Nueva carpeta" });
         if (!name) return;
         await api.createDir(currentPath, name).catch((e) => alert(String(e)));
-        load();
+        load({ skipCache: true });
       },
     });
     menuEntries.push({
@@ -819,7 +881,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
         const name = await promptDialog({ title: "Nuevo archivo", label: "Nombre", initialValue: "nuevo.txt" });
         if (!name) return;
         await api.createFile(currentPath, name).catch((e) => alert(String(e)));
-        load();
+        load({ skipCache: true });
       },
     });
     if (templates.length > 0) {
@@ -842,7 +904,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
       iconName: "squareTerminal",
       onClick: () => api.openTerminal(currentPath).catch((e) => alert(String(e))),
     });
-    menuEntries.push({ type: "item", label: "Actualizar", iconName: "refreshCw", onClick: () => load() });
+    menuEntries.push({ type: "item", label: "Actualizar", iconName: "refreshCw", onClick: () => load({ skipCache: true }) });
     showContextMenu(x, y, menuEntries);
   }
 
@@ -856,7 +918,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
         await api.movePaths(clip.paths, currentPath);
         setClipboard(null);
       }
-      load();
+      load({ skipCache: true });
     } catch (e) {
       alert(`No se pudo pegar: ${e}`);
     }
@@ -882,12 +944,64 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
   // Ctrl+Scroll: agranda/achica los íconos (como cualquier explorador de
   // verdad). `passive:false` es necesario para poder cancelar el zoom
   // nativo de la página que WebKitGTK dispara solo con Ctrl+rueda.
+  //
+  // Bug real reportado ("da saltos muy altos y no se siente fluido, lagea
+  // con carpetas grandes"): cada tick de la rueda llamaba al store, que
+  // notify()'ea, que dispara un renderSync() COMPLETO — reconstruye todos
+  // los nodos (con sus listeners de drag/click/etc) para cambiar un solo
+  // número de tamaño. Con una carpeta grande, y la rueda disparando varios
+  // ticks por segundo, eso es reconstruir la carpeta entera varias veces
+  // por segundo. Ahora: los ticks se acumulan y se aplican de a UNO por
+  // frame (requestAnimationFrame, nunca más rápido de lo que se puede
+  // pintar), el paso es más chico (más fluido), y mientras se sigue
+  // scrolleando el resize es 100% en vivo sobre los nodos que YA EXISTEN
+  // (variable CSS + ancho de columna) — nada de reconstruir. Recién
+  // cuando el usuario para de scrollear (debounce) se "asienta" el valor
+  // de verdad en el store (persistido + un solo renderSync final).
+  const ZOOM_STEP = 6;
+  const ZOOM_SETTLE_MS = 180;
+  let zoomPending = 0;
+  let zoomFrame: number | null = null;
+  let zoomSettleTimer: number | undefined;
+
+  function liveResizeIcons(newSize: number) {
+    const container = el.querySelector<HTMLElement>(".grid-view");
+    if (!container) return;
+    container.style.gridTemplateColumns = `repeat(auto-fill, minmax(${newSize}px, 1fr))`;
+    const iconPx = Math.round(newSize * 0.4);
+    for (const node of container.querySelectorAll<HTMLElement>(".item")) {
+      node.style.setProperty("--icon-px", `${iconPx}px`);
+    }
+  }
+
+  function flushZoom() {
+    zoomFrame = null;
+    const steps = zoomPending;
+    zoomPending = 0;
+    if (steps === 0) return;
+    const tab = getTab();
+    if (tab.viewMode === "list") {
+      if (steps > 0) nudgeGridIconSizeOnTab(tab, ZOOM_STEP); // pasa a grilla, sí reconstruye — es cambio de modo real
+      return;
+    }
+    const next = getState().gridIconSize + steps * ZOOM_STEP;
+    if (next < MIN_GRID_ICON_SIZE) {
+      nudgeGridIconSizeOnTab(tab, next - getState().gridIconSize); // se va a lista
+      return;
+    }
+    const clamped = Math.min(MAX_GRID_ICON_SIZE, next);
+    liveResizeIcons(clamped);
+    window.clearTimeout(zoomSettleTimer);
+    zoomSettleTimer = window.setTimeout(() => setGridIconSize(clamped), ZOOM_SETTLE_MS);
+  }
+
   el.addEventListener(
     "wheel",
     (e) => {
       if (!e.ctrlKey) return;
       e.preventDefault();
-      nudgeGridIconSizeOnTab(getTab(), e.deltaY < 0 ? 12 : -12);
+      zoomPending += e.deltaY < 0 ? 1 : -1;
+      if (zoomFrame === null) zoomFrame = requestAnimationFrame(flushZoom);
     },
     { passive: false }
   );
@@ -919,7 +1033,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
 
   return {
     el,
-    refresh: load,
+    refresh: () => load({ skipCache: true }),
     search: (q, content = false) => {
       searchQuery = q;
       searchContent = content;
