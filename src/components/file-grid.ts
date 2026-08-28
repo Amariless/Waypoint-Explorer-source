@@ -33,7 +33,7 @@ import { startFileDrag, setFileDragData, dragHasFiles, pathsFromDropEvent, endDr
 export interface FileView {
   el: HTMLElement;
   refresh: () => void;
-  search: (query: string | null, searchContent?: boolean) => void;
+  search: (query: string | null, searchContent?: boolean, wholeDevice?: boolean) => void;
   pasteHere: () => void;
   renameSelected: () => void;
 }
@@ -85,6 +85,7 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
   let currentRules: RelationRule[] = [];
   let searchQuery: string | null = null;
   let searchContent = false;
+  let searchWholeDevice = false;
   let lastClickedIndex = -1;
   let currentPath = "";
   // Ítem que se está renombrando in-line ahora mismo (como en Windows/
@@ -142,7 +143,8 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
 
     let fetched: EntryMeta[];
     try {
-      fetched = searchQuery ? await api.searchDir(path, searchQuery, true, searchContent) : await api.listDir(path);
+      const searchRoot = searchWholeDevice ? "/" : path;
+      fetched = searchQuery ? await api.searchDir(searchRoot, searchQuery, true, searchContent) : await api.listDir(path);
     } catch (e) {
       if (myId !== requestId) return;
       if (!cached) {
@@ -443,10 +445,20 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
     const iconPx = Math.round(getState().gridIconSize * 0.4);
     node.style.setProperty("--icon-px", `${iconPx}px`);
     const renaming = primary.path === renamingPath;
+    // El ícono del archivo relacionado (el primero, si hay varios) se
+    // superpone un poco arriba a la derecha del ícono principal — a
+    // pedido, para ver de un vistazo CON QUÉ está relacionado sin abrir el
+    // menú contextual. El numerito extra (si hay más de uno) se queda
+    // como antes, sobre esa misma insignia.
+    const linkedBadge =
+      secondary.length > 0
+        ? `<span class="linked-badge">${iconMarkup(secondary[0], Math.round(iconPx * 0.55))}${
+            secondary.length > 1 ? `<span class="linked-count">${secondary.length}</span>` : ""
+          }</span>`
+        : "";
     node.innerHTML = `
       ${primary.note ? `<span class="note-dot"></span>` : ""}
-      ${secondary.length > 0 ? `<span class="ghost-badge">${icon("ghost", 10)}${secondary.length}</span>` : ""}
-      <span class="item-icon ${primary.is_dir ? "is-dir" : ""}">${iconMarkup(primary, iconPx)}</span>
+      <span class="item-icon ${primary.is_dir ? "is-dir" : ""}">${iconMarkup(primary, iconPx)}${linkedBadge}</span>
       ${renaming ? "" : `<span class="item-name">${escapeHtml(primary.name)}</span>`}
     `;
     if (renaming) {
@@ -679,6 +691,17 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
         label: "Abrir con…",
         iconName: "appWindow",
         onClick: () => showOpenWithMenu(x + 12, y + 12, primary),
+      });
+    }
+    // Archivo(s) relacionado(s) (regla de agrupamiento) — abrirlos
+    // directo desde acá, sin tener que ir a buscarlos a mano en la
+    // carpeta. Uno por entrada, no hay submenús en este menú contextual.
+    for (const s of group.secondary.slice(0, 5)) {
+      menuEntries.push({
+        type: "item",
+        label: `Abrir también: ${s.name}`,
+        iconName: "link2",
+        onClick: () => openEntry(s),
       });
     }
     menuEntries.push({ type: "sep" });
@@ -1034,9 +1057,10 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
   return {
     el,
     refresh: () => load({ skipCache: true }),
-    search: (q, content = false) => {
+    search: (q, content = false, wholeDevice = false) => {
       searchQuery = q;
       searchContent = content;
+      searchWholeDevice = wholeDevice;
       load();
     },
     pasteHere,

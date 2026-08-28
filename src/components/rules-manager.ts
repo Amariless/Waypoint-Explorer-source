@@ -1,7 +1,8 @@
-import { icon } from "../lib/icons";
+import { icon, iconForExtension } from "../lib/icons";
 import { api } from "../lib/invoke";
 import { invalidateRulesCache } from "../lib/relations-store";
-import { openModal, promptDialog, confirmDialog } from "./dialogs";
+import { openModal, confirmDialog } from "./dialogs";
+import { createChipInput } from "./chip-input";
 import type { RelationRule } from "../lib/types";
 
 export async function showRulesManager() {
@@ -22,7 +23,7 @@ export async function showRulesManager() {
   addBtn.className = "btn";
   addBtn.style.marginTop = "8px";
   addBtn.innerHTML = `${icon("plus", 14)} Nueva regla`;
-  addBtn.addEventListener("click", () => addRule());
+  addBtn.addEventListener("click", () => editRuleDialog());
   body.appendChild(addBtn);
 
   async function render() {
@@ -33,20 +34,39 @@ export async function showRulesManager() {
     }
   }
 
+  // Ícono de la extensión principal antes del nombre — a pedido, para que
+  // en un vistazo se sepa de qué tipo de archivo es la regla sin tener que
+  // leer el texto entero.
+  function mainExtension(rule: RelationRule): string | undefined {
+    return rule.kind.kind === "SameStem" ? rule.kind.extensions[0] : undefined;
+  }
+
   function ruleRow(rule: RelationRule): HTMLElement {
     const row = document.createElement("div");
     row.className = "rule-row";
     const kindDesc =
       rule.kind.kind === "SameStem"
-        ? `Mismo nombre, extensiones: ${rule.kind.extensions.join(", ")}`
+        ? `archivo.{${rule.kind.extensions.join(", ")}}`
         : `Agrupa por sufijos: ${rule.kind.strip_suffixes.join(", ")}`;
-    row.innerHTML = `
-      <div class="rule-name">
-        <div>${escapeHtml(rule.name)}</div>
-        <div class="rule-meta">${escapeHtml(kindDesc)}</div>
-        <div class="rule-meta">Cascada: ${rule.cascade_delete ? "elimina" : "no elimina"} juntos · ${rule.cascade_move ? "mueve" : "no mueve"} juntos</div>
-      </div>
+    const ext = mainExtension(rule);
+    const iconSpan = document.createElement("span");
+    iconSpan.className = "rule-icon";
+    iconSpan.innerHTML = icon(ext ? iconForExtension(ext) : "link2", 20);
+    row.appendChild(iconSpan);
+    const nameDiv = document.createElement("div");
+    nameDiv.className = "rule-name";
+    nameDiv.innerHTML = `
+      <div>${escapeHtml(rule.name)}</div>
+      <div class="rule-meta">${escapeHtml(kindDesc)}</div>
+      <div class="rule-meta">Cascada: ${rule.cascade_delete ? "elimina" : "no elimina"} juntos · ${rule.cascade_move ? "mueve" : "no mueve"} juntos</div>
     `;
+    row.appendChild(nameDiv);
+    const editBtn = document.createElement("button");
+    editBtn.className = "icon-btn";
+    editBtn.title = "Editar";
+    editBtn.innerHTML = icon("pencil", 14);
+    editBtn.addEventListener("click", () => editRuleDialog(rule));
+    row.appendChild(editBtn);
     const toggleBtn = document.createElement("button");
     toggleBtn.className = "icon-btn" + (rule.enabled ? " active" : "");
     toggleBtn.title = rule.enabled ? "Activa" : "Desactivada";
@@ -72,30 +92,141 @@ export async function showRulesManager() {
     return row;
   }
 
-  async function addRule() {
-    const name = await promptDialog({ title: "Nueva regla", label: "Nombre de la regla" });
-    if (!name) return;
-    const kindChoice = confirm("¿Es del tipo 'mismo nombre, distinta extensión' (ej. .blend/.blend1)?\nCancelar = agrupar por sufijos (ej. texturas _roughness/_normal).");
-    let kind: RelationRule["kind"];
-    if (kindChoice) {
-      const exts = await promptDialog({ title: "Extensiones", label: "Extensiones separadas por coma (la primera es la principal)", initialValue: "ext1,ext2" });
-      if (!exts) return;
-      kind = { kind: "SameStem", extensions: exts.split(",").map((s) => s.trim()).filter(Boolean) };
-    } else {
-      const suf = await promptDialog({ title: "Sufijos", label: "Sufijos separados por coma (ej. _roughness,_normal)", initialValue: "_suffix1,_suffix2" });
-      if (!suf) return;
-      kind = { kind: "SuffixGroup", strip_suffixes: suf.split(",").map((s) => s.trim()).filter(Boolean) };
+  // Reemplaza al viejo flujo de confirm()+promptDialog con texto separado
+  // por comas — bug/pedido real: "el sistema de relación de archivos no es
+  // tan intuitivo, que sean cajas distintas en vez de separar por coma, y
+  // que al principio haya un 'archivo.' que no se pueda eliminar y esté
+  // con menor contraste para dar a entender mejor".
+  async function editRuleDialog(existing?: RelationRule) {
+    const form = document.createElement("div");
+
+    const nameField = document.createElement("div");
+    nameField.className = "field";
+    nameField.innerHTML = `<label>Nombre de la regla</label>`;
+    const nameInput = document.createElement("input");
+    nameInput.value = existing?.name ?? "";
+    nameInput.placeholder = "ej. Modelos de Blender";
+    nameField.appendChild(nameInput);
+    form.appendChild(nameField);
+
+    const kindField = document.createElement("div");
+    kindField.className = "field";
+    kindField.innerHTML = `<label>Tipo de agrupamiento</label>`;
+    const kindRow = document.createElement("div");
+    kindRow.style.cssText = "display:flex; gap:6px;";
+    const sameStemBtn = document.createElement("button");
+    sameStemBtn.type = "button";
+    sameStemBtn.className = "btn";
+    sameStemBtn.textContent = "Mismo nombre, otra extensión";
+    const suffixBtn = document.createElement("button");
+    suffixBtn.type = "button";
+    suffixBtn.className = "btn";
+    suffixBtn.textContent = "Agrupar por sufijo";
+    kindRow.append(sameStemBtn, suffixBtn);
+    kindField.appendChild(kindRow);
+    form.appendChild(kindField);
+
+    let kind: "SameStem" | "SuffixGroup" = existing?.kind.kind ?? "SameStem";
+
+    const chipsField = document.createElement("div");
+    chipsField.className = "field";
+    form.appendChild(chipsField);
+
+    // Referencia mutable al chip-input actual, para leerla al guardar —
+    // se reconstruye entera cada vez que se cambia de tipo.
+    let chipHandle = mountChips();
+
+    function mountChips() {
+      chipsField.innerHTML = "";
+      if (kind === "SameStem") {
+        chipsField.innerHTML = `<label>Extensiones — la primera es la principal, "archivo." es solo para mostrar el patrón</label>`;
+        const initial = existing?.kind.kind === "SameStem" ? existing.kind.extensions : [];
+        const handle = createChipInput({ lockedPrefix: "archivo.", placeholder: "extensión…", initial });
+        chipsField.appendChild(handle.el);
+        return handle;
+      } else {
+        chipsField.innerHTML = `<label>Sufijos a agrupar (antes de la extensión, ej. "_normal")</label>`;
+        const initial = existing?.kind.kind === "SuffixGroup" ? existing.kind.strip_suffixes : [];
+        const handle = createChipInput({ placeholder: "sufijo…", initial });
+        chipsField.appendChild(handle.el);
+        return handle;
+      }
     }
-    await api.saveRelationRule({
-      id: crypto.randomUUID(),
-      name,
-      kind,
-      cascade_delete: false,
-      cascade_move: true,
-      enabled: true,
+
+    function renderKindButtons() {
+      sameStemBtn.classList.toggle("primary", kind === "SameStem");
+      suffixBtn.classList.toggle("primary", kind === "SuffixGroup");
+    }
+    renderKindButtons();
+
+    sameStemBtn.addEventListener("click", () => {
+      if (kind === "SameStem") return;
+      kind = "SameStem";
+      renderKindButtons();
+      chipHandle = mountChips();
     });
-    invalidateRulesCache();
-    render();
+    suffixBtn.addEventListener("click", () => {
+      if (kind === "SuffixGroup") return;
+      kind = "SuffixGroup";
+      renderKindButtons();
+      chipHandle = mountChips();
+    });
+
+    const cascadeField = document.createElement("div");
+    cascadeField.className = "field";
+    const cascadeDeleteLabel = document.createElement("label");
+    cascadeDeleteLabel.style.cssText = "display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text);";
+    const cascadeDeleteCheck = document.createElement("input");
+    cascadeDeleteCheck.type = "checkbox";
+    cascadeDeleteCheck.checked = existing?.cascade_delete ?? false;
+    cascadeDeleteLabel.append(cascadeDeleteCheck, document.createTextNode("Eliminar los secundarios junto con el principal"));
+    const cascadeMoveLabel = document.createElement("label");
+    cascadeMoveLabel.style.cssText = "display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text); margin-top:4px;";
+    const cascadeMoveCheck = document.createElement("input");
+    cascadeMoveCheck.type = "checkbox";
+    cascadeMoveCheck.checked = existing?.cascade_move ?? true;
+    cascadeMoveLabel.append(cascadeMoveCheck, document.createTextNode("Mover/copiar los secundarios junto con el principal"));
+    cascadeField.append(cascadeDeleteLabel, cascadeMoveLabel);
+    form.appendChild(cascadeField);
+
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex; justify-content:flex-end; gap:8px; margin-top:6px;";
+    const cancelBtn = document.createElement("button");
+    cancelBtn.className = "btn";
+    cancelBtn.textContent = "Cancelar";
+    const saveBtn = document.createElement("button");
+    saveBtn.className = "btn primary";
+    saveBtn.textContent = "Guardar";
+    actions.append(cancelBtn, saveBtn);
+    form.appendChild(actions);
+
+    const close = openModal(form, { title: existing ? "Editar regla" : "Nueva regla" });
+    cancelBtn.addEventListener("click", close);
+
+    saveBtn.addEventListener("click", async () => {
+      const name = nameInput.value.trim();
+      if (!name) {
+        nameInput.focus();
+        return;
+      }
+      const values = chipHandle.getValues();
+      if (values.length === 0) {
+        return;
+      }
+      const ruleKind =
+        kind === "SameStem" ? { kind: "SameStem" as const, extensions: values } : { kind: "SuffixGroup" as const, strip_suffixes: values };
+      await api.saveRelationRule({
+        id: existing?.id ?? crypto.randomUUID(),
+        name,
+        kind: ruleKind,
+        cascade_delete: cascadeDeleteCheck.checked,
+        cascade_move: cascadeMoveCheck.checked,
+        enabled: existing?.enabled ?? true,
+      });
+      invalidateRulesCache();
+      close();
+      render();
+    });
   }
 
   function escapeHtml(s: string): string {

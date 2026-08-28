@@ -294,23 +294,26 @@ select option {
 .toolbar-sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
 
 /* --- Barra de búsqueda animada (search-bar.ts) --- */
+/* En flujo normal (no position:absolute) pegada debajo de la barra de
+   direcciones — se anima con max-height, así que ABRE EMPUJANDO el
+   contenido para abajo en vez de taparlo con un overlay flotante. El
+   padding vive en el wrapper interno (.search-bar-inner) para que a
+   max-height:0 no se le vea ni el padding — ver el comentario grande en
+   search-bar.ts. */
 .search-bar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -48px;
-  height: 44px;
+  max-height: 0;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--bg-elevated);
+  transition: max-height 0.18s ease;
+}
+.search-bar.open { max-height: 48px; border-bottom: 1px solid var(--border); }
+.search-bar-inner {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 10px;
-  background: var(--bg-elevated);
-  border-top: 1px solid var(--border);
-  box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.15);
-  transition: bottom 0.18s ease;
-  z-index: 5;
+  padding: 8px 10px;
 }
-.search-bar.open { bottom: 0; }
 .search-bar input {
   flex: 1;
   border: none;
@@ -319,7 +322,7 @@ select option {
   padding: 7px 10px;
   color: var(--text);
 }
-.search-bar select { width: 180px; flex-shrink: 0; }
+.search-bar select { width: 170px; flex-shrink: 0; }
 
 /* --- Content / grid --- */
 .content { flex: 1; overflow-y: auto; padding: 10px; position: relative; }
@@ -357,7 +360,7 @@ select option {
 .item.app-hidden { opacity: var(--hidden-opacity); }
 .item.cut { opacity: 0.45; }
 .item.drop-target { background: var(--bg-active); border-color: var(--accent); }
-.item .item-icon { color: var(--accent); }
+.item .item-icon { color: var(--accent); position: relative; }
 .item .item-icon.is-dir { color: #e0a83c; }
 .item .item-icon img, .list-row .name-cell img {
   /* --icon-px lo fija file-grid.ts por ítem según el zoom actual
@@ -407,18 +410,35 @@ select option {
   border: 1px solid var(--accent);
   color: var(--text);
 }
-.item .ghost-badge {
+/* Ícono del archivo relacionado, superpuesto arriba a la derecha del
+   ícono principal — como una hoja asomando detrás de otra. */
+.linked-badge {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: -5px;
+  right: -7px;
   background: var(--bg-elevated);
-  border-radius: 4px;
-  padding: 1px 4px;
-  font-size: 10px;
-  color: var(--text-dim);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  padding: 2px;
+  line-height: 0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.linked-badge img, .linked-badge svg { display: block; width: 100% !important; height: 100% !important; }
+.linked-count {
+  position: absolute;
+  bottom: -3px;
+  right: -3px;
+  background: var(--accent);
+  color: #fff;
+  border-radius: 50%;
+  font-size: 8px;
+  min-width: 13px;
+  height: 13px;
   display: flex;
   align-items: center;
-  gap: 2px;
+  justify-content: center;
+  padding: 0 2px;
+  line-height: 1;
 }
 .item .note-dot {
   position: absolute;
@@ -589,8 +609,63 @@ select option {
 
 /* --- Reglas de relación --- */
 .rule-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 8px; }
+.rule-row .rule-icon { flex-shrink: 0; color: var(--accent); }
 .rule-row .rule-name { flex: 1; }
 .rule-row .rule-meta { font-size: 11px; color: var(--text-dim); }
+
+/* --- Entrada de cajas (chip-input.ts) --- */
+.chip-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  cursor: text;
+}
+.chip-input:focus-within { border-color: var(--accent); }
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px 3px 9px;
+  border-radius: 12px;
+  background: var(--bg-active);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* El "archivo." fijo — a propósito menos contraste que las cajas de
+   verdad, para que se lea como "esto es el molde", no una opción más. */
+.chip-locked {
+  background: transparent;
+  color: var(--text-dim);
+  padding-left: 2px;
+  padding-right: 2px;
+}
+.chip-remove {
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1;
+}
+.chip-remove:hover { background: var(--bg-hover); color: var(--text); }
+.chip-input-field {
+  flex: 1;
+  min-width: 60px;
+  border: none;
+  background: none;
+  padding: 3px 2px;
+}
 
 /* --- Analizador de espacio en disco --- */
 .treemap-rect {

@@ -58,11 +58,42 @@ export function createTitleBar(tabBarEl: HTMLElement): HTMLElement {
   const actions = document.createElement("div");
   actions.className = "title-bar-actions";
 
-  const hiddenBtn = mkActionBtn("eye", "Mostrar ocultos (Ctrl+H)", () => toggleShowHidden());
-  const simpleBtn = mkActionBtn("layers", "Vista simple: declutter en todas las carpetas", () => toggleSimpleMode());
-  const viewBtn = mkActionBtn("grid2x2", "Cambiar vista", () => {
+  // Los tres toggles de "cómo se ve la carpeta" (ocultos/vista simple/
+  // grilla-lista) escondidos atrás de un solo botón de "⋮" — a pedido,
+  // para no tener tres íconos sueltos compitiendo por espacio en la barra
+  // de título. El check (✓) en el label es el mismo truco que ya usa
+  // apps-manager.ts para "marcar" una opción activa dentro de un menú.
+  const viewMenuBtn = mkActionBtn("moreVertical", "Opciones de vista", () => {
+    const rect = viewMenuBtn.getBoundingClientRect();
+    const { showHidden, simpleMode } = getState();
     const mode = activeTab().viewMode;
-    setViewMode(mode === "grid" ? "list" : "grid");
+    showContextMenu(rect.left, rect.bottom + 4, [
+      {
+        type: "item",
+        label: (showHidden ? "✓ " : "") + "Mostrar ocultos (Ctrl+H)",
+        iconName: "eye",
+        onClick: () => toggleShowHidden(),
+      },
+      {
+        type: "item",
+        label: (simpleMode ? "✓ " : "") + "Vista simple",
+        iconName: "layers",
+        onClick: () => toggleSimpleMode(),
+      },
+      { type: "sep" },
+      {
+        type: "item",
+        label: (mode === "grid" ? "✓ " : "") + "Cuadrícula",
+        iconName: "grid2x2",
+        onClick: () => setViewMode("grid"),
+      },
+      {
+        type: "item",
+        label: (mode === "list" ? "✓ " : "") + "Lista",
+        iconName: "list",
+        onClick: () => setViewMode("list"),
+      },
+    ]);
   });
   const settingsBtn = mkActionBtn("settings", "Preferencias", () => {
     const rect = settingsBtn.getBoundingClientRect();
@@ -76,7 +107,7 @@ export function createTitleBar(tabBarEl: HTMLElement): HTMLElement {
       { type: "item", label: "Actualizar desde desarrollo…", iconName: "refreshCw", onClick: () => showDevUpdaterDialog() },
     ]);
   });
-  actions.append(hiddenBtn, simpleBtn, viewBtn, settingsBtn);
+  actions.append(viewMenuBtn, settingsBtn);
 
   const windowControls = document.createElement("div");
   windowControls.className = "window-controls";
@@ -120,11 +151,7 @@ export function createTitleBar(tabBarEl: HTMLElement): HTMLElement {
   function render() {
     const label = pathLabel(activeTab().path);
     win.setTitle(`${label} — Explorador`).catch(() => {});
-    hiddenBtn.classList.toggle("active", getState().showHidden);
-    simpleBtn.classList.toggle("active", getState().simpleMode);
-    const mode = activeTab().viewMode;
-    viewBtn.innerHTML = icon(mode === "grid" ? "grid2x2" : "list", 16);
-    viewBtn.title = mode === "grid" ? "Vista en cuadrícula (clic para lista)" : "Vista en lista (clic para cuadrícula)";
+    viewMenuBtn.classList.toggle("active", getState().showHidden || getState().simpleMode);
   }
 
   subscribe(render);

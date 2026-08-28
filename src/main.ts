@@ -53,7 +53,7 @@ async function main() {
 
   const tabBar = createTabBar();
   const titleBar = createTitleBar(tabBar);
-  const searchBar = createSearchBar((q, content) => fileView.search(q, content));
+  const searchBar = createSearchBar((q, content, wholeDevice) => fileView.search(q, content, wholeDevice));
   const toolbar = createToolbar({
     onToggleSearch: () => searchBar.toggle(),
     onToggleSplit: () => toggleSplitView(),
@@ -72,11 +72,13 @@ async function main() {
   const primaryPane = document.createElement("div");
   primaryPane.className = "pane";
   primaryPane.appendChild(toolbar);
+  // Pegada debajo de la barra de direcciones, ANTES del contenido — a
+  // pedido, ya no es una barra flotante abajo de la ventana.
+  primaryPane.appendChild(searchBar.el);
   primaryPane.appendChild(fileView.el);
   contentRow.appendChild(primaryPane);
 
   mainPanel.appendChild(contentRow);
-  mainPanel.appendChild(searchBar.el);
 
   let secondary: { pane: HTMLElement; fileView: ReturnType<typeof createFileView> } | null = null;
   function syncSplit() {

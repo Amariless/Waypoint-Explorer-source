@@ -493,6 +493,13 @@ fn file_contains_text(path: &std::path::Path, needle_lower: &str) -> bool {
     }
 }
 
+// Si la búsqueda arranca desde la raíz de verdad ("/" — "buscar en todo
+// el equipo"), estos son pseudo-filesystems, no datos reales: /proc en
+// particular tiene "archivos" virtuales de tamaño reportado infinito que
+// colgarían la búsqueda si se intentara leer su contenido o simplemente
+// tardarían una eternidad en recorrerse sin encontrar nada útil.
+const SEARCH_SKIP_FROM_ROOT: &[&str] = &["proc", "sys", "dev", "run"];
+
 #[tauri::command]
 pub fn search_dir(root: String, query: String, recursive: bool, search_content: bool) -> Result<Vec<EntryMeta>, String> {
     let hidden_set = crate::hidden::hidden_set();
@@ -504,7 +511,18 @@ pub fn search_dir(root: String, query: String, recursive: bool, search_content: 
     } else {
         walkdir::WalkDir::new(&root).max_depth(1)
     };
-    for entry in walker.into_iter().filter_map(|e| e.ok()).take(5000) {
+    let skip_pseudo = root == "/";
+    let iter = walker.into_iter().filter_entry(move |e| {
+        if skip_pseudo && e.depth() == 1 {
+            if let Some(name) = e.file_name().to_str() {
+                if SEARCH_SKIP_FROM_ROOT.contains(&name) {
+                    return false;
+                }
+            }
+        }
+        true
+    });
+    for entry in iter.filter_map(|e| e.ok()).take(5000) {
         if entry.path().to_string_lossy() == root {
             continue;
         }
