@@ -1,13 +1,17 @@
 // "Abrir con..." — lista las apps que declaran soportar el mimetype del
 // archivo (MimeType= en su .desktop) y deja buscar cualquier otro
-// ejecutable no listado.
+// ejecutable no listado. Vive como SUBMENÚ del menú contextual (ver
+// context-menu.ts) — a pedido, ya no es un botón que hay que apretar para
+// que recién ahí aparezca la lista en un menú nuevo tapando al anterior:
+// con el mouse encima (o un clic) se abre pegado al costado, sin cerrar
+// el menú de clic derecho de atrás.
 
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { api } from "../lib/invoke";
-import { showContextMenu, type MenuEntry } from "./context-menu";
+import type { MenuEntry } from "./context-menu";
 import type { EntryMeta } from "../lib/types";
 
-export async function showOpenWithMenu(x: number, y: number, entry: EntryMeta) {
+export async function getOpenWithEntries(entry: EntryMeta): Promise<MenuEntry[]> {
   const apps = entry.mime ? await api.listAppsForMime(entry.mime).catch(() => []) : [];
 
   const menuEntries: MenuEntry[] = apps.map((app) => ({
@@ -33,5 +37,5 @@ export async function showOpenWithMenu(x: number, y: number, entry: EntryMeta) {
     },
   });
 
-  showContextMenu(x, y, menuEntries);
+  return menuEntries;
 }

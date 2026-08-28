@@ -17,6 +17,7 @@ export interface EntryMeta {
   custom_icon: string | null;
   icon_path: string | null;
   accessible: boolean;
+  executable: boolean;
 }
 
 export interface Properties {
@@ -148,4 +149,9 @@ export interface FileGroup {
   ruleId: string | null;
   ruleCascadeDelete: boolean;
   ruleCascadeMove: boolean;
+}
+
+export interface KdeConnectDevice {
+  id: string;
+  name: string;
 }

@@ -40,6 +40,26 @@ pub fn open_terminal(path: String) -> Result<(), String> {
     Err("No encontré ninguna terminal instalada (probé konsole, gnome-terminal, xfce4-terminal, kitty, alacritty, xterm)".into())
 }
 
+/// Comilla un valor para pasarlo seguro dentro de `sh -c "..."` — comillas
+/// simples, escapando cualquier comilla simple que el valor ya traiga
+/// (el truco de siempre: cerrar la comilla, meter una escapada, reabrir).
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+/// "Ejecutar en la consola" del menú contextual — entra a la carpeta del
+/// archivo y lo corre desde ahí (para que rutas relativas que el propio
+/// script/binario use adentro sigan funcionando como si se hubiera
+/// ejecutado a mano).
+#[tauri::command]
+pub fn run_in_terminal(path: String) -> Result<(), String> {
+    let p = std::path::Path::new(&path);
+    let dir = p.parent().ok_or("Ruta inválida")?.to_string_lossy().to_string();
+    let file_name = p.file_name().ok_or("Ruta inválida")?.to_string_lossy().to_string();
+    let cmd = format!("cd {} && ./{}", shell_quote(&dir), shell_quote(&file_name));
+    open_terminal_with_command(&cmd)
+}
+
 /// Igual que open_terminal pero corriendo un comando puntual en vez de
 /// abrir un shell interactivo — usado para desinstalar apps de pacman
 /// (necesitan sudo, así que se termina de confirmar a mano en la propia

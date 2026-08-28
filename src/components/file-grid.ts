@@ -1,4 +1,5 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { writeText as writeClipboardText } from "@tauri-apps/plugin-clipboard-manager";
 import { icon, iconForEntry, iconForExtension } from "../lib/icons";
 import { api } from "../lib/invoke";
 import { formatBytes, formatRelative, joinPath } from "../lib/format";
@@ -23,7 +24,8 @@ import { showContextMenu, type MenuEntry } from "./context-menu";
 import { promptDialog, confirmDialog, textAreaDialog } from "./dialogs";
 import { showPropertiesDialog } from "./properties-dialog";
 import { showPreview, isPreviewable } from "./preview-modal";
-import { showOpenWithMenu } from "./open-with";
+import { getOpenWithEntries } from "./open-with";
+import { getShareEntries } from "./share-menu";
 import { createTrashView } from "./trash-view";
 import { renderInstalledAppsSection } from "./installed-apps-section";
 import { preloadIcons, getCachedIconDataUrl } from "../lib/icon-data-cache";
@@ -70,6 +72,12 @@ const THUMBNAIL_MAX_BYTES = 8 * 1024 * 1024;
 // más abajo), nunca para la carpeta entera de una — sería carísimo en una
 // biblioteca con miles de canciones.
 const AUDIO_EXTENSIONS = ["mp3", "wav", "flac", "ogg", "m4a", "opus", "aac"];
+
+// Mismo set que fileArchive en icons.ts — "extraer" en el menú contextual
+// se ofrece para estas. Para comprimidos dobles (archivo.tar.gz) alcanza
+// con mirar la ÚLTIMA extensión ("gz") — 7z entiende el archivo entero
+// igual, esto es solo para decidir si mostrar el ítem del menú.
+const ARCHIVE_EXTENSIONS = ["zip", "rar", "tar", "gz", "7z", "xz", "bz2"];
 
 // `getTab` es opcional a propósito: el panel principal no lo pasa (usa
 // siempre la pestaña activa global, comportamiento de toda la vida). El
@@ -687,10 +695,10 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
     });
     if (!primary.is_dir) {
       menuEntries.push({
-        type: "item",
-        label: "Abrir con…",
+        type: "submenu",
+        label: "Abrir con",
         iconName: "appWindow",
-        onClick: () => showOpenWithMenu(x + 12, y + 12, primary),
+        getEntries: () => getOpenWithEntries(primary),
       });
     }
     // Archivo(s) relacionado(s) (regla de agrupamiento) — abrirlos
@@ -717,6 +725,99 @@ export function createFileView(onSidebarChange: () => void, getTab: () => Tab = 
       iconName: "copy",
       onClick: () => setClipboard({ mode: "copy", paths: collectForCascade(group, group.ruleCascadeMove) }),
     });
+    menuEntries.push({
+      type: "item",
+      label: "Duplicar aquí",
+      iconName: "copy",
+      onClick: async () => {
+        try {
+          // copy_paths ya sabe generar "(copia)"/"(copia 2)" cuando el
+          // destino es la MISMA carpeta que el origen — no hace falta
+          // ningún comando aparte para esto.
+          await api.copyPaths([primary.path], currentPath);
+          load({ skipCache: true });
+        } catch (e) {
+          alert(`No se pudo duplicar: ${e}`);
+        }
+      },
+    });
+    menuEntries.push({
+      type: "item",
+      label: "Copiar dirección",
+      iconName: "clipboardPaste",
+      // navigator.clipboard (Web API) no es confiable en WebKitGTK sin un
+      // gesto de usuario reconocido de cierta forma — el plugin oficial de
+      // Tauri sí funciona siempre, incluso escribe en Wayland de verdad
+      // (usa wl-clipboard-rs por dentro, sin depender de tener wl-copy
+      // instalado en el sistema).
+      onClick: () => writeClipboardText(primary.path).catch((e) => alert(String(e))),
+    });
+    if (primary.executable) {
+      menuEntries.push({
+        type: "item",
+        label: "Ejecutar en la consola",
+        iconName: "squareTerminal",
+        onClick: () => api.runInTerminal(primary.path).catch((e) => alert(String(e))),
+      });
+    }
+    if (!primary.is_dir && primary.extension && ARCHIVE_EXTENSIONS.includes(primary.extension.toLowerCase())) {
+      menuEntries.push({
+        type: "submenu",
+        label: "Extraer",
+        iconName: "fileArchive",
+        getEntries: () => [
+          {
+            type: "item",
+            label: "Extraer aquí",
+            iconName: "folderOpen",
+            onClick: async () => {
+              try {
+                await api.extractArchiveHere(primary.path);
+                load({ skipCache: true });
+              } catch (e) {
+                alert(`No se pudo extraer: ${e}`);
+              }
+            },
+          },
+          {
+            type: "item",
+            label: "Extraer y tirar el archivador a la papelera",
+            iconName: "trash2",
+            onClick: async () => {
+              try {
+                await api.extractArchiveHere(primary.path);
+                await api.deleteToTrash([primary.path]);
+                load({ skipCache: true });
+              } catch (e) {
+                alert(`No se pudo extraer: ${e}`);
+              }
+            },
+          },
+          {
+            type: "item",
+            label: "Extraer en…",
+            iconName: "folderPlus",
+            onClick: async () => {
+              const chosen = await openDialog({ directory: true, multiple: false });
+              if (!chosen || Array.isArray(chosen)) return;
+              try {
+                await api.extractArchiveTo(primary.path, chosen);
+              } catch (e) {
+                alert(`No se pudo extraer: ${e}`);
+              }
+            },
+          },
+        ],
+      });
+    }
+    if (!primary.is_dir) {
+      menuEntries.push({
+        type: "submenu",
+        label: "Compartir",
+        iconName: "externalLink",
+        getEntries: () => getShareEntries(primary.path),
+      });
+    }
     menuEntries.push({ type: "sep" });
     menuEntries.push({
       type: "item",

@@ -11,6 +11,7 @@ import type {
   DriveInfo,
   DuplicateGroup,
   EntryMeta,
+  KdeConnectDevice,
   Properties,
   RelationRule,
   ShortcutsConfig,
@@ -102,6 +103,15 @@ export const api = {
   runDevBuildAndRelaunch: (devFolder: string) => invoke<void>("run_dev_build_and_relaunch", { devFolder }),
 
   openTerminal: (path: string) => invoke<void>("open_terminal", { path }),
+  runInTerminal: (path: string) => invoke<void>("run_in_terminal", { path }),
+
+  extractArchiveHere: (archivePath: string) => invoke<string>("extract_archive_here", { archivePath }),
+  extractArchiveTo: (archivePath: string, destDir: string) => invoke<void>("extract_archive_to", { archivePath, destDir }),
+
+  shareViaEmail: (path: string) => invoke<void>("share_via_email", { path }),
+  shareViaBluetooth: (path: string) => invoke<void>("share_via_bluetooth", { path }),
+  listKdeConnectDevices: () => invoke<KdeConnectDevice[]>("list_kdeconnect_devices"),
+  shareViaKdeconnect: (path: string, deviceId: string) => invoke<void>("share_via_kdeconnect", { path, deviceId }),
 
   findDuplicates: (root: string, includeHidden: boolean) =>
     invoke<DuplicateGroup[]>("find_duplicates", { root, includeHidden }),

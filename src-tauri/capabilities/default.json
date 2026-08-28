@@ -24,6 +24,7 @@
     "shell:allow-open",
     "opener:allow-open-path",
     "opener:allow-reveal-item-in-dir",
+    "clipboard-manager:allow-write-text",
     "global-shortcut:allow-register",
     "global-shortcut:allow-unregister"
   ]

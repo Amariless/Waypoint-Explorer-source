@@ -26,6 +26,7 @@ pub struct EntryMeta {
     pub custom_icon: Option<String>, // ruta a la imagen elegida a mano
     pub icon_path: Option<String>,   // ícono REAL del tema del sistema ya resuelto (o custom_icon)
     pub accessible: bool, // false = ni el usuario puede entrar (permisos) — "vista simple" las esconde
+    pub executable: bool, // bit +x real — "Ejecutar en la consola" del menú contextual solo se ofrece si esto es true
 }
 
 /// ¿El usuario actual puede listar esta carpeta? Mira los bits de
@@ -196,6 +197,7 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
         custom_icon,
         icon_path,
         accessible: !is_dir || is_accessible_dir(&real_meta),
+        executable: !is_dir && real_meta.permissions().mode() & 0o111 != 0,
     })
 }
 

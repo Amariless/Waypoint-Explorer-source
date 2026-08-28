@@ -1,5 +1,6 @@
 mod app_groups;
 mod apps;
+mod archive;
 mod audio_cover;
 mod bookmarks;
 mod default_app;
@@ -14,6 +15,7 @@ mod icon_resolve;
 mod metadata_migrate;
 mod notes;
 mod relations;
+mod share;
 mod shortcuts;
 mod sidecar;
 mod terminal;
@@ -75,6 +77,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -180,6 +183,13 @@ pub fn run() {
             dev_updater::check_for_dev_changes,
             dev_updater::run_dev_build_and_relaunch,
             terminal::open_terminal,
+            terminal::run_in_terminal,
+            archive::extract_archive_here,
+            archive::extract_archive_to,
+            share::share_via_email,
+            share::share_via_bluetooth,
+            share::list_kdeconnect_devices,
+            share::share_via_kdeconnect,
             duplicates::find_duplicates,
             disk_usage::get_dir_sizes,
             icon_resolve::resolve_icon,
