@@ -155,6 +155,7 @@ enum AppMsg {
     ContextExtract,
     ContextShareEmail,
     ContextShareBluetooth,
+    ContextShareKdeConnect,
     OpenIconThemes,
     OpenDiskUsage,
     OpenDuplicates,
@@ -549,12 +550,13 @@ impl SimpleComponent for AppModel {
         let extract_btn = mk_item("Extraer aquí", &[]);
         let share_mail_btn = mk_item("Compartir por correo", &[]);
         let share_bt_btn = mk_item("Compartir por Bluetooth", &[]);
+        let share_kde_btn = mk_item("Compartir con KDE Connect…", &[]);
         let props_btn = mk_item("Propiedades", &[]);
         let delete_btn = mk_item("Eliminar (a la papelera)", &["destructive-action"]);
         for b in [
             &open_btn, &open_with_btn, &copy_btn, &cut_btn, &copy_path_btn, &dup_btn, &rename_btn,
             &terminal_btn, &note_btn, &bookmark_btn, &custom_icon_btn, &extract_btn, &share_mail_btn, &share_bt_btn,
-            &props_btn, &delete_btn,
+            &share_kde_btn, &props_btn, &delete_btn,
         ] {
             menu_box.append(b);
         }
@@ -577,6 +579,7 @@ impl SimpleComponent for AppModel {
             (&extract_btn, AppMsg::ContextExtract),
             (&share_mail_btn, AppMsg::ContextShareEmail),
             (&share_bt_btn, AppMsg::ContextShareBluetooth),
+            (&share_kde_btn, AppMsg::ContextShareKdeConnect),
             (&props_btn, AppMsg::ContextProperties),
             (&delete_btn, AppMsg::ContextDelete),
         ] {
@@ -860,6 +863,11 @@ impl SimpleComponent for AppModel {
                     }
                 }
             }
+            AppMsg::ContextShareKdeConnect => {
+                if let Some(entry) = self.context_entry() {
+                    self.show_kdeconnect_share(entry.path);
+                }
+            }
             AppMsg::OpenIconThemes => {
                 let s = sender.clone();
                 let sidebar_sender = self.sidebar.sender().clone();
@@ -1030,6 +1038,43 @@ impl AppModel {
         }
         self.open_with_popover.set_child(Some(&list_box));
 
+        let (x, y) = self.context_pos;
+        let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
+        self.open_with_popover.set_pointing_to(Some(&rect));
+        self.open_with_popover.popup();
+    }
+
+    /// Mismo Popover reusado que "Abrir con" (nunca están abiertos los
+    /// dos a la vez) — lista los dispositivos de KDE Connect visibles
+    /// ahora mismo y comparte directo al clickear uno, sin pasar por otro
+    /// mensaje (share_via_kdeconnect es una sola llamada, no hace falta
+    /// más ida y vuelta).
+    fn show_kdeconnect_share(&mut self, path: String) {
+        self.context_popover.popdown();
+        let devices = explorador_core::share::list_kdeconnect_devices();
+        let list_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        list_box.set_margin_all(4);
+        if devices.is_empty() {
+            let lbl = gtk::Label::new(Some("No se encontró ningún dispositivo de KDE Connect visible."));
+            lbl.add_css_class("dim-label");
+            lbl.set_margin_all(8);
+            list_box.append(&lbl);
+        } else {
+            let popover_ref = self.open_with_popover.clone();
+            for device in devices {
+                let btn = gtk::Button::builder().label(&device.name).css_classes(["flat"]).build();
+                btn.set_halign(gtk::Align::Fill);
+                btn.child().unwrap().set_halign(gtk::Align::Start);
+                let path = path.clone();
+                let popover_ref = popover_ref.clone();
+                btn.connect_clicked(move |_| {
+                    popover_ref.popdown();
+                    let _ = explorador_core::share::share_via_kdeconnect(path.clone(), device.id.clone());
+                });
+                list_box.append(&btn);
+            }
+        }
+        self.open_with_popover.set_child(Some(&list_box));
         let (x, y) = self.context_pos;
         let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
         self.open_with_popover.set_pointing_to(Some(&rect));
