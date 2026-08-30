@@ -79,6 +79,13 @@ fn templates_dir_ensure() -> PathBuf {
 /// el usuario guarda un archivo vacío desde Blender una vez, lo agrega acá,
 /// y a partir de ahí "Nuevo: escena.blend" copia ESE archivo válido, no un
 /// archivo de 0 bytes que Blender no podría abrir.
+/// Para listar qué plantillas hay ya guardadas (la app GTK arma un
+/// selector "Nuevo desde plantilla…" con esto) — crea la carpeta si hace
+/// falta, igual que `add_template`.
+pub fn get_or_create_templates_dir() -> String {
+    templates_dir_ensure().to_string_lossy().to_string()
+}
+
 pub fn add_template(source_path: String, name: String) -> Result<String, String> {
     let dir = templates_dir_ensure();
     let dest = dir.join(&name);

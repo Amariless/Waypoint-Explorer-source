@@ -141,8 +141,11 @@ enum AppMsg {
     PerformRename(String, String),
     NewFolder,
     NewFile,
+    NewFromTemplate,
     PerformNewFolder(String),
     PerformNewFile(String),
+    PerformNewFromTemplate(String, String),
+    ContextAddAsTemplate,
     ToggleHidden,
     ToggleSimpleMode,
     ToggleViewMode,
@@ -314,6 +317,11 @@ impl SimpleComponent for AppModel {
                             set_icon_name: "document-new",
                             set_tooltip_text: Some("Nuevo archivo"),
                             connect_clicked[sender] => move |_| sender.input(AppMsg::NewFile),
+                        },
+                        gtk::Button {
+                            set_icon_name: "text-x-generic-template",
+                            set_tooltip_text: Some("Nuevo desde plantilla…"),
+                            connect_clicked[sender] => move |_| sender.input(AppMsg::NewFromTemplate),
                         },
                         gtk::Button {
                             set_icon_name: "edit-paste",
@@ -547,6 +555,7 @@ impl SimpleComponent for AppModel {
         let note_btn = mk_item("Nota…", &[]);
         let bookmark_btn = mk_item("Agregar a marcadores", &[]);
         let custom_icon_btn = mk_item("Cambiar ícono…", &[]);
+        let template_btn = mk_item("Agregar como plantilla", &[]);
         let extract_btn = mk_item("Extraer aquí", &[]);
         let share_mail_btn = mk_item("Compartir por correo", &[]);
         let share_bt_btn = mk_item("Compartir por Bluetooth", &[]);
@@ -555,7 +564,7 @@ impl SimpleComponent for AppModel {
         let delete_btn = mk_item("Eliminar (a la papelera)", &["destructive-action"]);
         for b in [
             &open_btn, &open_with_btn, &copy_btn, &cut_btn, &copy_path_btn, &dup_btn, &rename_btn,
-            &terminal_btn, &note_btn, &bookmark_btn, &custom_icon_btn, &extract_btn, &share_mail_btn, &share_bt_btn,
+            &terminal_btn, &note_btn, &bookmark_btn, &custom_icon_btn, &template_btn, &extract_btn, &share_mail_btn, &share_bt_btn,
             &share_kde_btn, &props_btn, &delete_btn,
         ] {
             menu_box.append(b);
@@ -576,6 +585,7 @@ impl SimpleComponent for AppModel {
             (&note_btn, AppMsg::ContextNote),
             (&bookmark_btn, AppMsg::ContextAddBookmark),
             (&custom_icon_btn, AppMsg::ContextCustomIcon),
+            (&template_btn, AppMsg::ContextAddAsTemplate),
             (&extract_btn, AppMsg::ContextExtract),
             (&share_mail_btn, AppMsg::ContextShareEmail),
             (&share_bt_btn, AppMsg::ContextShareBluetooth),
@@ -729,6 +739,26 @@ impl SimpleComponent for AppModel {
                 }
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
+            }
+            AppMsg::NewFromTemplate => {
+                self.show_template_picker(&sender);
+            }
+            AppMsg::PerformNewFromTemplate(template_path, name) => {
+                let parent = self.current_path.clone();
+                if let Err(e) = fs_ops::new_from_template(template_path, parent, name) {
+                    self.error = Some(format!("No se pudo crear desde la plantilla: {e}"));
+                }
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
+            }
+            AppMsg::ContextAddAsTemplate => {
+                if let Some(entry) = self.context_entry() {
+                    let s = sender.clone();
+                    dialogs::prompt_text(&self.window, "Agregar como plantilla", "Nombre de la plantilla:", &entry.name, move |name| {
+                        let _ = explorador_core::user_dirs::add_template(entry.path.clone(), name);
+                        s.input(AppMsg::Refresh);
+                    });
+                }
             }
             AppMsg::ToggleHidden => {
                 self.show_hidden = !self.show_hidden;
@@ -1041,6 +1071,54 @@ impl AppModel {
         let (x, y) = self.context_pos;
         let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
         self.open_with_popover.set_pointing_to(Some(&rect));
+        self.open_with_popover.popup();
+    }
+
+    /// Mismo Popover reusado una vez más — lista lo que haya en
+    /// ~/Plantillas (spec Nautilus: cualquier archivo ahí sirve de
+    /// molde). Sin posición de clic (esto sale de un botón de la barra de
+    /// herramientas, no del menú contextual de un ítem) — se centra solo
+    /// contra el listado.
+    fn show_template_picker(&mut self, sender: &ComponentSender<Self>) {
+        let templates_dir = explorador_core::user_dirs::get_or_create_templates_dir();
+        let list_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        list_box.set_margin_all(4);
+        match fs_ops::list_dir(templates_dir) {
+            Ok(items) if items.is_empty() => {
+                let lbl = gtk::Label::new(Some("No hay nada en ~/Plantillas todavía — clic derecho en un archivo > \"Agregar como plantilla\"."));
+                lbl.add_css_class("dim-label");
+                lbl.set_wrap(true);
+                lbl.set_margin_all(8);
+                list_box.append(&lbl);
+            }
+            Ok(items) => {
+                for item in items.into_iter().filter(|e| !e.is_dir) {
+                    let btn = gtk::Button::builder().label(&format!("Nuevo: {}", item.name)).css_classes(["flat"]).build();
+                    btn.set_halign(gtk::Align::Fill);
+                    btn.child().unwrap().set_halign(gtk::Align::Start);
+                    let s = sender.clone();
+                    let popover_ref = self.open_with_popover.clone();
+                    let window = self.window.clone();
+                    let template_path = item.path.clone();
+                    let name = item.name.clone();
+                    btn.connect_clicked(move |_| {
+                        popover_ref.popdown();
+                        let s = s.clone();
+                        let template_path = template_path.clone();
+                        dialogs::prompt_text(&window, "Nuevo desde plantilla", "Nombre:", &name, move |new_name| {
+                            s.input(AppMsg::PerformNewFromTemplate(template_path.clone(), new_name));
+                        });
+                    });
+                    list_box.append(&btn);
+                }
+            }
+            Err(e) => {
+                let lbl = gtk::Label::new(Some(&format!("No se pudo leer ~/Plantillas: {e}")));
+                list_box.append(&lbl);
+            }
+        }
+        self.open_with_popover.set_child(Some(&list_box));
+        self.open_with_popover.set_pointing_to(None);
         self.open_with_popover.popup();
     }
 
