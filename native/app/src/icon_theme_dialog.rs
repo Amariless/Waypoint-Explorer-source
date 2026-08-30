@@ -330,7 +330,7 @@ fn icon_slot_row(parent: &gtk::Window, label: &str, current: Option<String>, on_
 
 /// Ventana chica para elegir el ícono de UN slot: archivo propio, uno ya
 /// usado en otro tema, o quitar (volver al predeterminado).
-fn choose_icon_dialog(parent: &gtk::Window, current: Option<String>, on_pick: impl Fn(Option<String>) + 'static) {
+pub fn choose_icon_dialog(parent: &gtk::Window, current: Option<String>, on_pick: impl Fn(Option<String>) + 'static) {
     let on_pick = Rc::new(on_pick);
     let win = gtk::Window::builder().transient_for(parent).modal(true).title("Elegir ícono").default_width(360).build();
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);

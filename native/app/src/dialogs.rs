@@ -234,6 +234,43 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
     body.append(&checksum_btn);
     body.append(&checksum_box);
 
+    // --- Detalles por tipo (audio/imagen) — honesto: si no es ninguno de
+    // los dos, no se agrega nada acá (nada de inventar un panel vacío).
+    let mime = props.mime.clone().unwrap_or_default();
+    if mime.starts_with("audio/") {
+        if let Some(a) = file_details::get_audio_details(props.path.clone()) {
+            body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            body.append(&gtk::Label::builder().label("Detalles de audio").halign(gtk::Align::Start).css_classes(["heading"]).build());
+            if let Some(t) = &a.title {
+                body.append(&row("Título:", t.clone()));
+            }
+            if let Some(ar) = &a.artist {
+                body.append(&row("Artista:", ar.clone()));
+            }
+            if let Some(al) = &a.album {
+                body.append(&row("Álbum:", al.clone()));
+            }
+            if let Some(d) = a.duration_secs {
+                body.append(&row("Duración:", format!("{}:{:02}", d / 60, d % 60)));
+            }
+            if let Some(br) = a.bitrate_kbps {
+                body.append(&row("Bitrate:", format!("{br} kbps")));
+            }
+            if let Some(sr) = a.sample_rate_hz {
+                body.append(&row("Frecuencia:", format!("{sr} Hz")));
+            }
+            if let Some(ch) = a.channels {
+                body.append(&row("Canales:", ch.to_string()));
+            }
+        }
+    } else if mime.starts_with("image/") {
+        if let Some(i) = file_details::get_image_details(props.path.clone()) {
+            body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            body.append(&gtk::Label::builder().label("Detalles de imagen").halign(gtk::Align::Start).css_classes(["heading"]).build());
+            body.append(&row("Dimensiones:", format!("{} × {} px", i.width, i.height)));
+        }
+    }
+
     let close = gtk::Button::with_label("Cerrar");
     close.set_halign(gtk::Align::End);
     close.set_margin_top(8);

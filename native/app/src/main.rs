@@ -151,6 +151,7 @@ enum AppMsg {
     Paste,
     SearchChanged(String),
     ContextAddBookmark,
+    ContextCustomIcon,
     ContextExtract,
     ContextShareEmail,
     ContextShareBluetooth,
@@ -544,6 +545,7 @@ impl SimpleComponent for AppModel {
         let terminal_btn = mk_item("Ejecutar en la consola", &[]);
         let note_btn = mk_item("Nota…", &[]);
         let bookmark_btn = mk_item("Agregar a marcadores", &[]);
+        let custom_icon_btn = mk_item("Cambiar ícono…", &[]);
         let extract_btn = mk_item("Extraer aquí", &[]);
         let share_mail_btn = mk_item("Compartir por correo", &[]);
         let share_bt_btn = mk_item("Compartir por Bluetooth", &[]);
@@ -551,7 +553,7 @@ impl SimpleComponent for AppModel {
         let delete_btn = mk_item("Eliminar (a la papelera)", &["destructive-action"]);
         for b in [
             &open_btn, &open_with_btn, &copy_btn, &cut_btn, &copy_path_btn, &dup_btn, &rename_btn,
-            &terminal_btn, &note_btn, &bookmark_btn, &extract_btn, &share_mail_btn, &share_bt_btn,
+            &terminal_btn, &note_btn, &bookmark_btn, &custom_icon_btn, &extract_btn, &share_mail_btn, &share_bt_btn,
             &props_btn, &delete_btn,
         ] {
             menu_box.append(b);
@@ -571,6 +573,7 @@ impl SimpleComponent for AppModel {
             (&terminal_btn, AppMsg::ContextRunInTerminal),
             (&note_btn, AppMsg::ContextNote),
             (&bookmark_btn, AppMsg::ContextAddBookmark),
+            (&custom_icon_btn, AppMsg::ContextCustomIcon),
             (&extract_btn, AppMsg::ContextExtract),
             (&share_mail_btn, AppMsg::ContextShareEmail),
             (&share_bt_btn, AppMsg::ContextShareBluetooth),
@@ -815,6 +818,23 @@ impl SimpleComponent for AppModel {
                         let _ = explorador_core::bookmarks::add_bookmark(entry.name, entry.path);
                         self.sidebar.emit(sidebar::SidebarMsg::Refresh);
                     }
+                }
+            }
+            AppMsg::ContextCustomIcon => {
+                if let Some(entry) = self.context_entry() {
+                    let s = sender.clone();
+                    let path = entry.path.clone();
+                    let is_dir = entry.is_dir;
+                    icon_theme_dialog::choose_icon_dialog(&self.window, entry.custom_icon.clone(), move |chosen| {
+                        let result = match (is_dir, chosen) {
+                            (true, Some(p)) => explorador_core::apps::set_folder_icon(path.clone(), p),
+                            (true, None) => explorador_core::apps::clear_folder_icon(path.clone()),
+                            (false, Some(p)) => explorador_core::file_icons::set_file_icon(path.clone(), p),
+                            (false, None) => explorador_core::file_icons::clear_file_icon(path.clone()),
+                        };
+                        let _ = result;
+                        s.input(AppMsg::Refresh);
+                    });
                 }
             }
             AppMsg::ContextExtract => {
