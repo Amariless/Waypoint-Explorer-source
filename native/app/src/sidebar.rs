@@ -22,6 +22,12 @@ pub struct SidebarModel {
 pub enum SidebarOutput {
     Navigate(String),
     OpenTrash,
+    /// Se soltó un archivo sobre una fila (mover a esa carpeta, o a la
+    /// papelera de verdad si `to_trash`) — el propio módulo hace la
+    /// operación (es solo un llamado a explorador-core), pero el listado
+    /// que se ve en la ventana principal lo tiene que refrescar quien lo
+    /// esté mostrando, por eso el aviso.
+    FilesMoved,
 }
 
 #[derive(Debug)]
@@ -30,6 +36,7 @@ pub enum SidebarMsg {
     ClickedTrash,
     Refresh,
     RemoveBookmark(String),
+    FilesDropped,
 }
 
 #[relm4::component(pub)]
@@ -73,6 +80,9 @@ impl SimpleComponent for SidebarModel {
                 let _ = explorador_core::bookmarks::remove_bookmark(id);
                 self.rebuild(&sender);
             }
+            SidebarMsg::FilesDropped => {
+                let _ = sender.output(SidebarOutput::FilesMoved);
+            }
         }
     }
 }
@@ -94,7 +104,23 @@ impl SidebarModel {
             btn.set_child(Some(&inner));
             btn.set_halign(gtk::Align::Fill);
             let s = sender.clone();
-            btn.connect_clicked(move |_| s.input(SidebarMsg::Clicked(path.clone())));
+            let click_path = path.clone();
+            btn.connect_clicked(move |_| s.input(SidebarMsg::Clicked(click_path.clone())));
+            // Soltar un archivo arrastrado desde el listado principal
+            // encima de esta fila lo mueve a esta carpeta — mismo criterio
+            // que ya tiene la versión web para la barra lateral.
+            let drop = gtk::DropTarget::new(gtk::glib::types::Type::STRING, gtk::gdk::DragAction::MOVE);
+            let s = sender.clone();
+            drop.connect_drop(move |_, value, _, _| {
+                let Ok(dragged) = value.get::<String>() else { return false };
+                if explorador_core::fs_ops::move_paths(vec![dragged], path.clone()).is_ok() {
+                    s.input(SidebarMsg::FilesDropped);
+                    true
+                } else {
+                    false
+                }
+            });
+            btn.add_controller(drop);
             self.rows_box.append(&btn);
             btn
         };
@@ -167,6 +193,18 @@ impl SidebarModel {
             btn.set_child(Some(&inner));
             let s = sender.clone();
             btn.connect_clicked(move |_| s.input(SidebarMsg::ClickedTrash));
+            let drop = gtk::DropTarget::new(gtk::glib::types::Type::STRING, gtk::gdk::DragAction::MOVE);
+            let s = sender.clone();
+            drop.connect_drop(move |_, value, _, _| {
+                let Ok(dragged) = value.get::<String>() else { return false };
+                if explorador_core::fs_ops::delete_to_trash(vec![dragged]).is_ok() {
+                    s.input(SidebarMsg::FilesDropped);
+                    true
+                } else {
+                    false
+                }
+            });
+            btn.add_controller(drop);
             self.rows_box.append(&btn);
         }
 

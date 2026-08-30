@@ -52,6 +52,18 @@ impl FactoryComponent for EntryRow {
             set_margin_start: 8,
             set_margin_end: 8,
 
+            // Arrastrar esta fila afuera — a una carpeta de la barra
+            // lateral, por ejemplo. Contenido "propio" (un String con la
+            // ruta) porque el único consumidor por ahora es esta misma
+            // ventana; alcanza sobre selección múltiple (arrastra solo
+            // ESTA fila, no las demás resaltadas) y arrastrar a otra
+            // ventana/app quedan pendientes de una pasada aparte.
+            add_controller = gtk::DragSource {
+                connect_prepare[path = self.entry.path.clone()] => move |_, _, _| {
+                    Some(gtk::gdk::ContentProvider::for_value(&path.to_value()))
+                }
+            },
+
             gtk::Image {
                 set_pixel_size: 20,
                 set_from_file: self.icon_file.as_deref(),

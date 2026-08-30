@@ -270,6 +270,7 @@ impl SimpleComponent for AppModel {
             .forward(sender.input_sender(), |out| match out {
                 SidebarOutput::Navigate(p) => AppMsg::Navigate(p),
                 SidebarOutput::OpenTrash => AppMsg::OpenTrash,
+                SidebarOutput::FilesMoved => AppMsg::Refresh,
             });
 
         let entries: FactoryVecDeque<EntryRow> = FactoryVecDeque::builder().launch(gtk::ListBox::new()).detach();
