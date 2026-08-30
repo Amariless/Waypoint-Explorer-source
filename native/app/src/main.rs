@@ -4,6 +4,7 @@
 // hoy la barra lateral de la versión web — ver la conversación sobre la
 // migración). Papelera todavía no tiene vista propia: por ahora muestra un
 // aviso en vez de inventar contenido.
+mod app_icon;
 mod dialogs;
 mod entry_row;
 mod grid_entry_row;
@@ -87,6 +88,10 @@ struct AppModel {
     // entrada) pero el Popover en sí es el mismo de siempre — evita ir
     // creando y desechando Popovers reales cada clic.
     open_with_popover: gtk::Popover,
+    // Menú de clic derecho en el FONDO (ningún archivo puntual) — Nueva
+    // carpeta/archivo/plantilla, Pegar, Actualizar. Separado del de arriba
+    // porque las opciones no tienen nada que ver con un ítem concreto.
+    background_popover: gtk::Popover,
     context_pos: (f64, f64),
     // Clon del mismo widget que ya tiene `entries` (GObject: clonarlo es
     // barato, es una referencia con conteo, no una copia de verdad) — así
@@ -149,6 +154,7 @@ enum AppMsg {
     GoForward,
     GoUp,
     ContextMenuAt(i32, f64, f64),
+    BackgroundMenuAt(f64, f64),
     OpenSecondary(String),
     ContextOpen,
     ContextCopyPath,
@@ -218,9 +224,118 @@ impl SimpleComponent for AppModel {
 
     view! {
         gtk::Window {
-            set_title: Some("Explorador (GTK4)"),
-            set_default_width: 960,
-            set_default_height: 620,
+            set_title: Some("Explorador"),
+            set_default_width: 1000,
+            set_default_height: 640,
+
+            // Barra de título propia: ícono real de la app (que además es
+            // el botón de Preferencias — un solo elemento, no dos sueltos)
+            // + las pestañas + "+" pegado a la última, todo del lado
+            // izquierdo (pack_start, no un title_widget — ese GTK lo
+            // centra solo, y acá el original quería todo agrupado a la
+            // izquierda) — y minimizar/maximizar/cerrar de fábrica hechos
+            // a mano del lado derecho (mismos nombres de ícono simbólico
+            // que ya usa la decoración nativa de KWin, se recolorean
+            // solos con el tema gracias a que GTK ya sabe tratar un
+            // ícono "-symbolic" como una máscara, no hace falta el truco
+            // de máscara CSS a mano que hizo falta en el webview). Usar
+            // Gtk::HeaderBar (no decorated:false a mano) es justamente
+            // para no perder gratis el arrastre/doble-clic-maximiza/
+            // esquinas de resize que ya trae resuelto KWin para esto.
+            #[wrap(Some)]
+            set_titlebar = &gtk::HeaderBar {
+                set_show_title_buttons: false,
+                add_css_class: "explorador-headerbar",
+
+                pack_start = &gtk::MenuButton {
+                    add_css_class: "flat",
+                    set_tooltip_text: Some("Preferencias"),
+                    #[wrap(Some)]
+                    set_child = &gtk::Image {
+                        set_pixel_size: 20,
+                        set_paintable: Some(&app_icon::texture()),
+                    },
+                    #[wrap(Some)]
+                    set_popover = &gtk::Popover {
+                        gtk::Box {
+                            set_orientation: gtk::Orientation::Vertical,
+                            set_spacing: 2,
+                            set_margin_all: 4,
+
+                            gtk::Button {
+                                set_label: "Temas de íconos…",
+                                add_css_class: "flat",
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::OpenIconThemes),
+                            },
+                            gtk::Button {
+                                set_label: "Analizar espacio en disco…",
+                                add_css_class: "flat",
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDiskUsage),
+                            },
+                            gtk::Button {
+                                set_label: "Buscar duplicados…",
+                                add_css_class: "flat",
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDuplicates),
+                            },
+                            gtk::Button {
+                                set_label: "Apariencia…",
+                                add_css_class: "flat",
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::OpenAppearance),
+                            },
+                            gtk::Button {
+                                set_label: "Explorador predeterminado / Meta+E…",
+                                add_css_class: "flat",
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDefaultAppSettings),
+                            },
+                            gtk::Button {
+                                set_label: "Reglas de relación entre archivos…",
+                                add_css_class: "flat",
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::OpenRulesManager),
+                            },
+                        }
+                    },
+                },
+
+                pack_start = &gtk::Box {
+                    set_orientation: gtk::Orientation::Horizontal,
+                    set_spacing: 2,
+                    set_margin_start: 6,
+
+                    #[name(tab_bar_host)]
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Horizontal,
+                        set_spacing: 2,
+                    },
+
+                    gtk::Button {
+                        set_icon_name: "list-add",
+                        set_tooltip_text: Some("Nueva pestaña"),
+                        add_css_class: "flat",
+                        connect_clicked[sender] => move |_| sender.input(AppMsg::NewTab),
+                    },
+                },
+
+                pack_end = &gtk::Button {
+                    add_css_class: "flat",
+                    set_icon_name: "window-close-symbolic",
+                    set_tooltip_text: Some("Cerrar"),
+                    connect_clicked[root] => move |_| root.close(),
+                },
+                pack_end = &gtk::Button {
+                    add_css_class: "flat",
+                    set_icon_name: "window-maximize-symbolic",
+                    set_tooltip_text: Some("Maximizar/restaurar"),
+                    connect_clicked[root] => move |_| {
+                        if root.is_maximized() { root.unmaximize(); } else { root.maximize(); }
+                    },
+                },
+                pack_end = &gtk::Button {
+                    add_css_class: "flat",
+                    set_icon_name: "window-minimize-symbolic",
+                    set_tooltip_text: Some("Minimizar"),
+                    connect_clicked[root] => move |_| root.minimize(),
+                },
+            },
 
             // Atajos globales de la ventana — Backspace/F5/Supr son los
             // mismos tres que ya tiene la versión web (goUp/refresh/
@@ -263,49 +378,35 @@ impl SimpleComponent for AppModel {
 
                     gtk::Box {
                         set_orientation: gtk::Orientation::Horizontal,
-                        set_spacing: 4,
-                        set_margin_start: 6,
-                        set_margin_end: 6,
-                        set_margin_top: 4,
-
-                        #[name(tab_bar_host)]
-                        gtk::Box {
-                            set_orientation: gtk::Orientation::Horizontal,
-                            set_spacing: 2,
-                            set_hexpand: true,
-                        },
-
-                        gtk::Button {
-                            set_icon_name: "list-add",
-                            set_tooltip_text: Some("Nueva pestaña"),
-                            add_css_class: "flat",
-                            connect_clicked[sender] => move |_| sender.input(AppMsg::NewTab),
-                        },
-                    },
-
-                    gtk::Box {
-                        set_orientation: gtk::Orientation::Horizontal,
-                        set_spacing: 4,
+                        set_spacing: 6,
                         set_margin_all: 6,
 
-                        gtk::Button {
-                            set_icon_name: "go-previous",
-                            set_tooltip_text: Some("Atrás"),
-                            #[watch]
-                            set_sensitive: !model.back.is_empty(),
-                            connect_clicked[sender] => move |_| sender.input(AppMsg::GoBack),
-                        },
-                        gtk::Button {
-                            set_icon_name: "go-next",
-                            set_tooltip_text: Some("Adelante"),
-                            #[watch]
-                            set_sensitive: !model.forward.is_empty(),
-                            connect_clicked[sender] => move |_| sender.input(AppMsg::GoForward),
-                        },
-                        gtk::Button {
-                            set_icon_name: "go-up",
-                            set_tooltip_text: Some("Subir un nivel"),
-                            connect_clicked[sender] => move |_| sender.input(AppMsg::GoUp),
+                        // Grupo de navegación — juntos en una sola "pastilla"
+                        // en vez de tres botones sueltos por ahí (pedido
+                        // real: "recuerda guardar los botones... no
+                        // dejarlos todos sueltos que ocupan mucho espacio").
+                        gtk::Box {
+                            add_css_class: "linked",
+
+                            gtk::Button {
+                                set_icon_name: "go-previous-symbolic",
+                                set_tooltip_text: Some("Atrás"),
+                                #[watch]
+                                set_sensitive: !model.back.is_empty(),
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::GoBack),
+                            },
+                            gtk::Button {
+                                set_icon_name: "go-next-symbolic",
+                                set_tooltip_text: Some("Adelante"),
+                                #[watch]
+                                set_sensitive: !model.forward.is_empty(),
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::GoForward),
+                            },
+                            gtk::Button {
+                                set_icon_name: "go-up-symbolic",
+                                set_tooltip_text: Some("Subir un nivel"),
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::GoUp),
+                            },
                         },
 
                         gtk::Label {
@@ -326,101 +427,49 @@ impl SimpleComponent for AppModel {
                             }
                         },
 
-                        gtk::ToggleButton {
-                            set_icon_name: "view-conceal-symbolic",
-                            set_tooltip_text: Some("Mostrar ocultos (Ctrl+H)"),
-                            #[watch]
-                            #[block_signal(hidden_toggle_handler)]
-                            set_active: model.show_hidden,
-                            connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleHidden) @hidden_toggle_handler,
+                        // Grupo de vista — mismo criterio, todos juntos.
+                        gtk::Box {
+                            add_css_class: "linked",
+
+                            gtk::ToggleButton {
+                                set_icon_name: "view-conceal-symbolic",
+                                set_tooltip_text: Some("Mostrar ocultos (Ctrl+H)"),
+                                #[watch]
+                                #[block_signal(hidden_toggle_handler)]
+                                set_active: model.show_hidden,
+                                connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleHidden) @hidden_toggle_handler,
+                            },
+                            gtk::ToggleButton {
+                                set_icon_name: "starred-symbolic",
+                                set_tooltip_text: Some("Vista simple (esconde ruido en Descargas, agrega apps/juegos instalados)"),
+                                #[watch]
+                                #[block_signal(simple_toggle_handler)]
+                                set_active: model.simple_mode,
+                                connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleSimpleMode) @simple_toggle_handler,
+                            },
+                            gtk::Button {
+                                #[watch]
+                                set_icon_name: if model.view_mode == ViewMode::List { "view-grid-symbolic" } else { "view-list-symbolic" },
+                                #[watch]
+                                set_tooltip_text: Some(if model.view_mode == ViewMode::List { "Vista de grilla" } else { "Vista de lista" }),
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::ToggleViewMode),
+                            },
+                            gtk::ToggleButton {
+                                set_icon_name: "view-dual-symbolic",
+                                set_tooltip_text: Some("Pantalla dividida"),
+                                #[watch]
+                                #[block_signal(split_toggle_handler)]
+                                set_active: model.split_view,
+                                connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleSplitView) @split_toggle_handler,
+                            },
                         },
-                        gtk::ToggleButton {
-                            set_icon_name: "starred-symbolic",
-                            set_tooltip_text: Some("Vista simple (esconde ruido en Descargas, agrega apps/juegos instalados)"),
-                            #[watch]
-                            #[block_signal(simple_toggle_handler)]
-                            set_active: model.simple_mode,
-                            connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleSimpleMode) @simple_toggle_handler,
-                        },
+
                         gtk::Button {
-                            #[watch]
-                            set_icon_name: if model.view_mode == ViewMode::List { "view-grid-symbolic" } else { "view-list-symbolic" },
-                            #[watch]
-                            set_tooltip_text: Some(if model.view_mode == ViewMode::List { "Vista de grilla" } else { "Vista de lista" }),
-                            connect_clicked[sender] => move |_| sender.input(AppMsg::ToggleViewMode),
-                        },
-                        gtk::ToggleButton {
-                            set_icon_name: "view-dual-symbolic",
-                            set_tooltip_text: Some("Pantalla dividida"),
-                            #[watch]
-                            #[block_signal(split_toggle_handler)]
-                            set_active: model.split_view,
-                            connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleSplitView) @split_toggle_handler,
-                        },
-                        gtk::Button {
-                            set_icon_name: "folder-new",
-                            set_tooltip_text: Some("Nueva carpeta"),
-                            connect_clicked[sender] => move |_| sender.input(AppMsg::NewFolder),
-                        },
-                        gtk::Button {
-                            set_icon_name: "document-new",
-                            set_tooltip_text: Some("Nuevo archivo"),
-                            connect_clicked[sender] => move |_| sender.input(AppMsg::NewFile),
-                        },
-                        gtk::Button {
-                            set_icon_name: "text-x-generic-template",
-                            set_tooltip_text: Some("Nuevo desde plantilla…"),
-                            connect_clicked[sender] => move |_| sender.input(AppMsg::NewFromTemplate),
-                        },
-                        gtk::Button {
-                            set_icon_name: "edit-paste",
+                            set_icon_name: "edit-paste-symbolic",
                             set_tooltip_text: Some("Pegar (Ctrl+V)"),
                             #[watch]
                             set_sensitive: model.clipboard.is_some(),
                             connect_clicked[sender] => move |_| sender.input(AppMsg::Paste),
-                        },
-                        gtk::MenuButton {
-                            set_icon_name: "open-menu-symbolic",
-                            set_tooltip_text: Some("Preferencias"),
-                            #[wrap(Some)]
-                            set_popover = &gtk::Popover {
-                                gtk::Box {
-                                    set_orientation: gtk::Orientation::Vertical,
-                                    set_spacing: 2,
-                                    set_margin_all: 4,
-
-                                    gtk::Button {
-                                        set_label: "Temas de íconos…",
-                                        add_css_class: "flat",
-                                        connect_clicked[sender] => move |_| sender.input(AppMsg::OpenIconThemes),
-                                    },
-                                    gtk::Button {
-                                        set_label: "Analizar espacio en disco…",
-                                        add_css_class: "flat",
-                                        connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDiskUsage),
-                                    },
-                                    gtk::Button {
-                                        set_label: "Buscar duplicados…",
-                                        add_css_class: "flat",
-                                        connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDuplicates),
-                                    },
-                                    gtk::Button {
-                                        set_label: "Apariencia…",
-                                        add_css_class: "flat",
-                                        connect_clicked[sender] => move |_| sender.input(AppMsg::OpenAppearance),
-                                    },
-                                    gtk::Button {
-                                        set_label: "Explorador predeterminado / Meta+E…",
-                                        add_css_class: "flat",
-                                        connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDefaultAppSettings),
-                                    },
-                                    gtk::Button {
-                                        set_label: "Reglas de relación entre archivos…",
-                                        add_css_class: "flat",
-                                        connect_clicked[sender] => move |_| sender.input(AppMsg::OpenRulesManager),
-                                    },
-                                }
-                            },
                         },
                     },
 
@@ -443,9 +492,29 @@ impl SimpleComponent for AppModel {
 
                         gtk::Box {
                             set_orientation: gtk::Orientation::Vertical,
+                            // Clic derecho en el margen lateral de
+                            // entry_list (más abajo) cae ACÁ, no en la
+                            // lista — mismo menú de fondo.
+                            add_controller = gtk::GestureClick {
+                                set_button: 3,
+                                connect_pressed[sender] => move |_, _, x, y| {
+                                    sender.input(AppMsg::BackgroundMenuAt(x, y));
+                                }
+                            },
 
                             #[local_ref]
                             entry_list -> gtk::ListBox {
+                                // Márgenes a los costados — pedido real:
+                                // "centra los archivos y no hagas que
+                                // ocupen todo el espacio a los lados, para
+                                // poder dar clic derecho en un sitio sin
+                                // darle a los archivos". Ese margen (y el
+                                // espacio abajo de la última fila) es
+                                // justo donde cae el clic derecho de
+                                // "fondo" de más abajo.
+                                set_margin_start: 32,
+                                set_margin_end: 32,
+                                set_margin_top: 8,
                                 connect_row_activated[sender] => move |_, row| {
                                     sender.input(AppMsg::EntryActivatedIndex(row.index()));
                                 },
@@ -453,8 +522,14 @@ impl SimpleComponent for AppModel {
                                     set_button: 3,
                                     connect_pressed[sender] => move |gesture, _, x, y| {
                                         let Some(list) = gesture.widget().and_then(|w| w.downcast::<gtk::ListBox>().ok()) else { return };
-                                        let Some(row) = list.row_at_y(y as i32) else { return };
-                                        sender.input(AppMsg::ContextMenuAt(row.index(), x, y));
+                                        match list.row_at_y(y as i32) {
+                                            Some(row) => sender.input(AppMsg::ContextMenuAt(row.index(), x, y)),
+                                            // Clic en el fondo (abajo de la
+                                            // última fila) — menú de
+                                            // "Nueva carpeta/archivo/..."
+                                            // en vez del de un ítem puntual.
+                                            None => sender.input(AppMsg::BackgroundMenuAt(x, y)),
+                                        }
                                     }
                                 },
                                 // Soltar acá (arrastrado desde el panel de
@@ -493,13 +568,23 @@ impl SimpleComponent for AppModel {
 
                         gtk::Box {
                             set_orientation: gtk::Orientation::Vertical,
+                            add_controller = gtk::GestureClick {
+                                set_button: 3,
+                                connect_pressed[sender] => move |_, _, x, y| {
+                                    sender.input(AppMsg::BackgroundMenuAt(x, y));
+                                }
+                            },
 
                             #[local_ref]
                             grid_widget -> gtk::FlowBox {
                                 set_valign: gtk::Align::Start,
+                                set_halign: gtk::Align::Center,
                                 set_selection_mode: gtk::SelectionMode::None,
                                 set_activate_on_single_click: false,
                                 set_homogeneous: true,
+                                set_margin_start: 32,
+                                set_margin_end: 32,
+                                set_margin_top: 8,
                                 connect_child_activated[sender] => move |_, child| {
                                     sender.input(AppMsg::EntryActivatedIndex(child.index()));
                                 },
@@ -507,8 +592,10 @@ impl SimpleComponent for AppModel {
                                     set_button: 3,
                                     connect_pressed[sender] => move |gesture, _, x, y| {
                                         let Some(flow) = gesture.widget().and_then(|w| w.downcast::<gtk::FlowBox>().ok()) else { return };
-                                        let Some(child) = flow.child_at_pos(x as i32, y as i32) else { return };
-                                        sender.input(AppMsg::ContextMenuAt(child.index(), x, y));
+                                        match flow.child_at_pos(x as i32, y as i32) {
+                                            Some(child) => sender.input(AppMsg::ContextMenuAt(child.index(), x, y)),
+                                            None => sender.input(AppMsg::BackgroundMenuAt(x, y)),
+                                        }
                                     }
                                 }
                             },
@@ -551,14 +638,35 @@ impl SimpleComponent for AppModel {
 
     fn init(init_path: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         preferences::apply_theme(&preferences::load().theme);
-        // CSS mínimo propio — por ahora solo la medallita de "archivos
-        // agrupados" (ver entry_row.rs/grid_entry_row.rs). Usa colores del
-        // tema activo (@accent_color/@accent_fg_color, named colors que
-        // trae GTK4 de fábrica) en vez de un color fijo, para no
-        // desentonar en cualquier tema/paleta del sistema.
+        app_icon::install_taskbar_icon_best_effort();
+        root.set_icon_name(Some("explorador-gtk"));
+        // CSS propio — la medallita de "archivos agrupados" (ver
+        // entry_row.rs/grid_entry_row.rs) más un repaso de estilo real
+        // (pedido: "se ve demasiado del sistema, estilizala"): la barra de
+        // título propia sin la sombra/degradé por defecto de GtkHeaderBar,
+        // y las pestañas como "pastillas" redondeadas de verdad en vez de
+        // depender de .linked (que highlighteaba mal el borde izquierdo de
+        // la primera pestaña — bug real reportado: "se corta la caja a la
+        // izquierda"). Todo con colores con nombre que ya trae GTK4
+        // (@accent_bg_color, etc) — se adapta solo a cualquier tema/paleta
+        // activa, no son colores fijos a mano.
         let css = gtk::CssProvider::new();
         css.load_from_data(
-            ".relation-badge { background: @accent_bg_color; color: @accent_fg_color; border-radius: 999px; min-width: 14px; min-height: 14px; font-size: 9px; padding: 0 3px; margin: 2px; }",
+            "
+            .relation-badge {
+                background: @accent_bg_color; color: @accent_fg_color;
+                border-radius: 999px; min-width: 14px; min-height: 14px;
+                font-size: 9px; padding: 0 3px; margin: 2px;
+            }
+            .explorador-headerbar {
+                padding: 2px 6px; box-shadow: none;
+            }
+            .tab-pill { border-radius: 8px; padding: 0; margin: 0; }
+            .tab-pill button { border-radius: 8px; }
+            .tab-pill:hover { background-color: alpha(currentColor, 0.08); }
+            .tab-pill.active-tab { background-color: @accent_bg_color; }
+            .tab-pill.active-tab button, .tab-pill.active-tab label { color: @accent_fg_color; }
+            ",
         );
         if let Some(display) = gtk::gdk::Display::default() {
             gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -588,6 +696,7 @@ impl SimpleComponent for AppModel {
         context_popover.set_has_arrow(true);
         let open_with_popover = gtk::Popover::new();
         open_with_popover.set_has_arrow(true);
+        let background_popover = gtk::Popover::new();
         let list_widget: gtk::ListBox = entries.widget().clone();
         // Selección múltiple de fábrica — Ctrl+clic/Shift+clic ya andan
         // solos, GtkListBox se encarga (no hay que reinventar nada de eso).
@@ -607,6 +716,7 @@ impl SimpleComponent for AppModel {
             context_idx: None,
             secondary_menu_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             open_with_popover,
+            background_popover,
             context_pos: (0.0, 0.0),
             list_widget,
             grid_entries,
@@ -654,6 +764,46 @@ impl SimpleComponent for AppModel {
         // menú contextual de verdad.
         model.context_popover.set_parent(entry_list);
         model.open_with_popover.set_parent(entry_list);
+        model.background_popover.set_parent(entry_list);
+        model.background_popover.set_has_arrow(false);
+        {
+            let bg_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            bg_box.set_margin_all(4);
+            let mk = |label: &str, icon: &str| {
+                let btn = gtk::Button::builder().build();
+                let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                inner.append(&gtk::Image::from_icon_name(icon));
+                let lbl = gtk::Label::new(Some(label));
+                lbl.set_halign(gtk::Align::Start);
+                inner.append(&lbl);
+                btn.set_child(Some(&inner));
+                btn.add_css_class("flat");
+                btn.set_halign(gtk::Align::Fill);
+                bg_box.append(&btn);
+                btn
+            };
+            let new_folder_btn = mk("Nueva carpeta", "folder-new");
+            let new_file_btn = mk("Nuevo archivo", "document-new");
+            let new_template_btn = mk("Nuevo desde plantilla…", "text-x-generic-template");
+            bg_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            let paste_btn = mk("Pegar", "edit-paste");
+            let refresh_btn = mk("Actualizar", "view-refresh");
+            for (btn, msg) in [
+                (&new_folder_btn, AppMsg::NewFolder),
+                (&new_file_btn, AppMsg::NewFile),
+                (&new_template_btn, AppMsg::NewFromTemplate),
+                (&paste_btn, AppMsg::Paste),
+                (&refresh_btn, AppMsg::Refresh),
+            ] {
+                let popover_ref = model.background_popover.clone();
+                let s = sender.clone();
+                btn.connect_clicked(move |_| {
+                    popover_ref.popdown();
+                    s.input(msg.clone());
+                });
+            }
+            model.background_popover.set_child(Some(&bg_box));
+        }
         let menu_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         menu_box.set_margin_top(4);
         menu_box.set_margin_bottom(4);
@@ -786,6 +936,17 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::OpenSecondary(path) => {
                 let _ = fs_ops::open_path(path);
+            }
+            AppMsg::BackgroundMenuAt(..) => {
+                // Sin set_pointing_to con la posición exacta del clic a
+                // propósito: el clic pudo venir de CUALQUIERA de cuatro
+                // widgets distintos (lista/grilla o sus márgenes), cada
+                // uno con su propio sistema de coordenadas — traducirlas
+                // todas contra el mismo Popover sería frágil para algo
+                // que no lo necesita tanto (es un menú de "fondo", no uno
+                // sobre un ítem puntual). Se ancla solo, centrado contra
+                // el propio listado.
+                self.background_popover.popup();
             }
             AppMsg::ContextOpen => {
                 if let Some(entry) = self.context_entry() {
@@ -1525,13 +1686,19 @@ impl AppModel {
                 std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone())
             };
 
-            let btn = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-            btn.add_css_class("linked");
+            // "Pastilla" propia (ver el CSS .tab-pill en init()) en vez de
+            // .linked — bug real reportado: con .linked el borde
+            // izquierdo de la primera pestaña se veía "cortado" contra el
+            // botón de al lado (pensado para fundir botones DENTRO de un
+            // mismo grupo, no para pestañas independientes una al lado de
+            // la otra).
+            let btn = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            btn.add_css_class("tab-pill");
+            if i == self.active_tab {
+                btn.add_css_class("active-tab");
+            }
             let select_btn = gtk::Button::with_label(&label_text);
             select_btn.add_css_class("flat");
-            if i == self.active_tab {
-                select_btn.add_css_class("suggested-action");
-            }
             let s = sender.clone();
             select_btn.connect_clicked(move |_| s.input(AppMsg::SwitchTab(i)));
             // Clic derecho: "arrancar" esta pestaña como ventana nueva de
