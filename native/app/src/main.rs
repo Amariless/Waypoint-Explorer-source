@@ -125,6 +125,19 @@ struct AppModel {
     // este SÍ se puede declarar 100% dentro del view!, no necesita que
     // `update()` le pregunte nada al widget en sí).
     search_query: String,
+    // Optimización: leer una carpeta (list_dir/search_dir — I/O real,
+    // sniffing de mimetype, resolución de íconos por archivo) corre en un
+    // hilo aparte para no trabar la ventana mientras tanto. `load_gen` es
+    // el mismo truco "requestId" que ya usaba la versión web: si el
+    // usuario navegó a otro lado antes de que termine una lectura vieja,
+    // esa respuesta llega igual pero se descarta (compara contra el
+    // generation que tenía en el momento de pedirse).
+    load_gen: u64,
+    // Qué carpeta empujar al historial cuando termine la carga que se
+    // acaba de pedir — None para una recarga común (mismo path, no es
+    // "navegar" a nada nuevo). navigate() lo deja seteado, load() por su
+    // cuenta (refrescos internos) lo deja en None.
+    pending_history_push: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -189,6 +202,7 @@ enum AppMsg {
     SwitchTab(usize),
     CloseTab(usize),
     TearOutTab(usize, String),
+    DirLoaded(u64, String, Result<Vec<EntryMeta>, String>),
 }
 
 #[relm4::component]
@@ -610,6 +624,8 @@ impl SimpleComponent for AppModel {
             installed_apps_host_grid: gtk::Box::new(gtk::Orientation::Vertical, 0),
             clipboard: None,
             search_query: String::new(),
+            load_gen: 0,
+            pending_history_push: None,
         };
         // Antes de tomar prestado `model.entries`/`model.trash_entries`
         // como referencia (entry_list/trash_list, usados más abajo hasta
@@ -732,12 +748,11 @@ impl SimpleComponent for AppModel {
                 self.reload_trash();
             }
             AppMsg::EntryActivatedIndex(idx) => {
-                if let Some(row) = self.entries.get(idx as usize) {
-                    if row.entry.is_dir {
-                        let path = row.entry.path.clone();
-                        self.navigate(path, &sender);
+                if let Some(entry) = self.groups.get(idx as usize).map(|g| g.primary.clone()) {
+                    if entry.is_dir {
+                        self.navigate(entry.path, &sender);
                     } else {
-                        let _ = fs_ops::open_path(row.entry.path.clone());
+                        let _ = fs_ops::open_path(entry.path);
                     }
                 }
             }
@@ -905,9 +920,23 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ToggleViewMode => {
                 self.view_mode = if self.view_mode == ViewMode::List { ViewMode::Grid } else { ViewMode::List };
+                // Sin releer la carpeta — self.groups ya tiene todo,
+                // populate_active_factory arma la vista que corresponda
+                // sola a partir de ahí.
+                self.populate_active_factory();
             }
             AppMsg::ToggleSplitView => {
                 self.split_view = !self.split_view;
+                // Que el panel de split arranque en la MISMA carpeta que
+                // el principal, no siempre en Inicio (pedido real) — solo
+                // al prenderlo, no cada vez que se apaga/prende de nuevo
+                // sin querer perder por dónde había navegado el usuario ahí.
+                if self.split_view {
+                    self.split_pane.emit(split_pane::SplitPaneMsg::Navigate(self.current_path.clone()));
+                }
+            }
+            AppMsg::DirLoaded(gen, path, result) => {
+                self.handle_dir_loaded(gen, path, result, &sender);
             }
             AppMsg::DroppedFromSplit(path) => {
                 let dest = self.current_path.clone();
@@ -1159,12 +1188,13 @@ impl AppModel {
         if path == self.current_path {
             return;
         }
-        let previous = self.current_path.clone();
+        // A diferencia de antes, load() ya no termina en el momento de
+        // volver de esta función (corre en otro hilo) — así que no
+        // podemos chequear self.error acá para decidir si empujar al
+        // historial. Se deja anotado qué empujar, y DirLoaded lo aplica
+        // recién cuando (y si) la carga de VERDAD termina bien.
+        self.pending_history_push = Some(self.current_path.clone());
         self.load(&path, sender);
-        if self.error.is_none() {
-            self.back.push(previous);
-            self.forward.clear();
-        }
     }
 
     fn confirm_delete(&self, paths: Vec<String>, sender: &ComponentSender<Self>) {
@@ -1215,16 +1245,22 @@ impl AppModel {
 
     fn context_entry(&self) -> Option<EntryMeta> {
         let idx = self.context_idx?;
-        self.entries.get(idx as usize).map(|row| row.entry.clone())
+        // self.groups vale para las dos vistas por igual — self.entries
+        // solo tiene contenido de verdad cuando la vista activa es la
+        // lista (ver populate_active_factory), así que no sirve como
+        // única fuente acá.
+        self.groups.get(idx as usize).map(|g| g.primary.clone())
     }
 
     /// Todas las filas resaltadas ahora mismo en el listado (selección
     /// múltiple real, Ctrl/Shift+clic) — usado por copiar/cortar/F2/Supr.
+    /// Solo tiene sentido en vista de lista: la grilla no tiene selección
+    /// (Gtk::SelectionMode::None), mismo alcance de siempre.
     fn selected_entries(&self) -> Vec<EntryMeta> {
         self.list_widget
             .selected_rows()
             .into_iter()
-            .filter_map(|row| self.entries.get(row.index() as usize).map(|r| r.entry.clone()))
+            .filter_map(|row| self.groups.get(row.index() as usize).map(|g| g.primary.clone()))
             .collect()
     }
 
@@ -1362,16 +1398,38 @@ impl AppModel {
         }
     }
 
+    /// Pide la carpeta en OTRO hilo (list_dir/search_dir hacen I/O real —
+    /// stat de cada archivo, sniffing de mimetype, resolución de ícono —
+    /// nada de eso puede correr en el hilo de GTK sin trabar toda la
+    /// ventana mientras dura, bug real reportado: "se laguea demasiado al
+    /// abrir carpetas muy grandes"). `sender.input(...)` es seguro de
+    /// llamar desde cualquier hilo. `load_gen` descarta la respuesta si
+    /// para cuando llega ya se navegó a otro lado (mismo patrón
+    /// "requestId" que ya usaba la versión web).
     fn load(&mut self, path: &str, sender: &ComponentSender<Self>) {
         self.mode = Mode::Folder;
-        let result = if self.search_query.trim().is_empty() {
-            fs_ops::list_dir(path.to_string())
-        } else {
-            fs_ops::search_dir(path.to_string(), self.search_query.clone(), true, false)
-        };
+        self.load_gen += 1;
+        let gen = self.load_gen;
+        let path_owned = path.to_string();
+        let search_query = self.search_query.clone();
+        let s = sender.clone();
+        std::thread::spawn(move || {
+            let result = if search_query.trim().is_empty() {
+                fs_ops::list_dir(path_owned.clone())
+            } else {
+                fs_ops::search_dir(path_owned.clone(), search_query, true, false)
+            };
+            s.input(AppMsg::DirLoaded(gen, path_owned, result));
+        });
+    }
+
+    fn handle_dir_loaded(&mut self, gen: u64, path: String, result: Result<Vec<EntryMeta>, String>, sender: &ComponentSender<Self>) {
+        if gen != self.load_gen {
+            return; // resultado viejo — se navegó a otro lado mientras tanto
+        }
         match result {
             Ok(list) => {
-                self.current_path = path.to_string();
+                self.current_path = path;
                 self.error = None;
                 let show_hidden = self.show_hidden;
                 let simple_mode = self.simple_mode;
@@ -1403,28 +1461,46 @@ impl AppModel {
                 // ni en búsquedas raras, solo el listado normal de carpeta.
                 let rules = explorador_core::relations::list_relation_rules();
                 self.groups = explorador_core::relations::compute_groups(&filtered, &rules);
+                self.populate_active_factory();
 
-                let mut guard = self.entries.guard();
-                let mut grid_guard = self.grid_entries.guard();
-                guard.clear();
-                grid_guard.clear();
-                for group in &self.groups {
-                    // Las dos listas quedan siempre en el mismo orden — el
-                    // índice de un clic en la grilla vale igual que en la
-                    // lista (EntryActivatedIndex/ContextMenuAt no
-                    // distinguen de cuál vista vino el clic), y también
-                    // vale como índice en self.groups.
-                    let secondary_count = group.secondary.len();
-                    grid_guard.push_back(entry_row::EntryInit { entry: group.primary.clone(), secondary_count });
-                    guard.push_back(entry_row::EntryInit { entry: group.primary.clone(), secondary_count });
+                if let Some(prev) = self.pending_history_push.take() {
+                    self.back.push(prev);
+                    self.forward.clear();
                 }
             }
             Err(e) => {
                 self.error = Some(format!("No se pudo abrir '{path}': {e}"));
+                self.pending_history_push = None;
             }
         }
         self.refresh_installed_apps();
         self.rebuild_tab_bar(sender);
+    }
+
+    /// Llena SOLO la factory de la vista activa (lista o grilla) a partir
+    /// de `self.groups`, ya calculado — la otra queda vacía hasta que se
+    /// alterne a esa vista (ver ToggleViewMode). Reduce a la mitad el
+    /// trabajo de construir widgets de verdad en carpetas grandes: antes
+    /// se armaban las DOS listas siempre, se viera una sola a la vez.
+    fn populate_active_factory(&mut self) {
+        match self.view_mode {
+            ViewMode::List => {
+                let mut guard = self.entries.guard();
+                guard.clear();
+                for group in &self.groups {
+                    guard.push_back(entry_row::EntryInit { entry: group.primary.clone(), secondary_count: group.secondary.len() });
+                }
+                self.grid_entries.guard().clear();
+            }
+            ViewMode::Grid => {
+                let mut grid_guard = self.grid_entries.guard();
+                grid_guard.clear();
+                for group in &self.groups {
+                    grid_guard.push_back(entry_row::EntryInit { entry: group.primary.clone(), secondary_count: group.secondary.len() });
+                }
+                self.entries.guard().clear();
+            }
+        }
     }
 
     /// Reconstruye la sección de "apps y juegos instalados" que vista
