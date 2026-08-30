@@ -4,12 +4,13 @@
 // hoy la barra lateral de la versión web — ver la conversación sobre la
 // migración). Papelera todavía no tiene vista propia: por ahora muestra un
 // aviso en vez de inventar contenido.
+mod dialogs;
 mod entry_row;
 mod sidebar;
 mod trash_row;
 
 use entry_row::EntryRow;
-use explorador_core::fs_ops::{self, TrashEntry};
+use explorador_core::fs_ops::{self, EntryMeta, TrashEntry};
 use gtk::prelude::*;
 use relm4::factory::FactoryVecDeque;
 use relm4::prelude::*;
@@ -20,6 +21,12 @@ use trash_row::{TrashRow, TrashRowOutput};
 enum Mode {
     Folder,
     Trash,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ClipMode {
+    Copy,
+    Cut,
 }
 
 struct AppModel {
@@ -45,9 +52,17 @@ struct AppModel {
     list_widget: gtk::ListBox,
     mode: Mode,
     trash_entries: FactoryVecDeque<TrashRow>,
+    // Ventana raíz — hace falta como "padre" de los diálogos modales
+    // (renombrar, nueva carpeta, propiedades, confirmar borrado).
+    window: gtk::Window,
+    show_hidden: bool,
+    // Portapapeles PROPIO de la app (no el del sistema) — mismo criterio
+    // que la versión web: cortar/copiar archivos es un estado interno,
+    // "copiar ruta" (texto) sí usa el portapapeles real del sistema.
+    clipboard: Option<(ClipMode, Vec<String>)>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum AppMsg {
     Navigate(String),
     OpenTrash,
@@ -62,6 +77,19 @@ enum AppMsg {
     Refresh,
     DeleteSelected,
     RestoreTrashItem(TrashEntry),
+    PerformDelete(Vec<String>),
+    ContextRename,
+    ContextProperties,
+    RenameSelected,
+    PerformRename(String, String),
+    NewFolder,
+    NewFile,
+    PerformNewFolder(String),
+    PerformNewFile(String),
+    ToggleHidden,
+    CopySelected,
+    CutSelected,
+    Paste,
 }
 
 #[relm4::component]
@@ -81,13 +109,25 @@ impl SimpleComponent for AppModel {
             // delete-a-la-papelera). Alt+flechas para atrás/adelante queda
             // para la próxima pasada.
             add_controller = gtk::EventControllerKey {
-                connect_key_pressed[sender] => move |_, key, _, _| {
-                    use gtk::gdk::Key;
-                    match key {
-                        Key::BackSpace => { sender.input(AppMsg::GoUp); gtk::glib::Propagation::Stop }
-                        Key::F5 => { sender.input(AppMsg::Refresh); gtk::glib::Propagation::Stop }
-                        Key::Delete => { sender.input(AppMsg::DeleteSelected); gtk::glib::Propagation::Stop }
-                        _ => gtk::glib::Propagation::Proceed,
+                connect_key_pressed[sender] => move |_, key, _, state| {
+                    use gtk::gdk::{Key, ModifierType};
+                    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+                    let shift = state.contains(ModifierType::SHIFT_MASK);
+                    let msg = match (key, ctrl, shift) {
+                        (Key::BackSpace, false, _) => Some(AppMsg::GoUp),
+                        (Key::F5, ..) => Some(AppMsg::Refresh),
+                        (Key::Delete, ..) => Some(AppMsg::DeleteSelected),
+                        (Key::F2, ..) => Some(AppMsg::RenameSelected),
+                        (Key::c, true, false) => Some(AppMsg::CopySelected),
+                        (Key::x, true, false) => Some(AppMsg::CutSelected),
+                        (Key::v, true, false) => Some(AppMsg::Paste),
+                        (Key::h, true, false) => Some(AppMsg::ToggleHidden),
+                        (Key::n, true, true) => Some(AppMsg::NewFolder),
+                        _ => None,
+                    };
+                    match msg {
+                        Some(m) => { sender.input(m); gtk::glib::Propagation::Stop }
+                        None => gtk::glib::Propagation::Proceed,
                     }
                 }
             },
@@ -135,6 +175,32 @@ impl SimpleComponent for AppModel {
                             set_hexpand: true,
                             set_ellipsize: gtk::pango::EllipsizeMode::Middle,
                             set_margin_start: 8,
+                        },
+
+                        gtk::ToggleButton {
+                            set_icon_name: "view-conceal-symbolic",
+                            set_tooltip_text: Some("Mostrar ocultos (Ctrl+H)"),
+                            #[watch]
+                            #[block_signal(hidden_toggle_handler)]
+                            set_active: model.show_hidden,
+                            connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleHidden) @hidden_toggle_handler,
+                        },
+                        gtk::Button {
+                            set_icon_name: "folder-new",
+                            set_tooltip_text: Some("Nueva carpeta"),
+                            connect_clicked[sender] => move |_| sender.input(AppMsg::NewFolder),
+                        },
+                        gtk::Button {
+                            set_icon_name: "document-new",
+                            set_tooltip_text: Some("Nuevo archivo"),
+                            connect_clicked[sender] => move |_| sender.input(AppMsg::NewFile),
+                        },
+                        gtk::Button {
+                            set_icon_name: "edit-paste",
+                            set_tooltip_text: Some("Pegar (Ctrl+V)"),
+                            #[watch]
+                            set_sensitive: model.clipboard.is_some(),
+                            connect_clicked[sender] => move |_| sender.input(AppMsg::Paste),
                         },
                     },
 
@@ -194,6 +260,9 @@ impl SimpleComponent for AppModel {
         let context_popover = gtk::Popover::new();
         context_popover.set_has_arrow(true);
         let list_widget: gtk::ListBox = entries.widget().clone();
+        // Selección múltiple de fábrica — Ctrl+clic/Shift+clic ya andan
+        // solos, GtkListBox se encarga (no hay que reinventar nada de eso).
+        list_widget.set_selection_mode(gtk::SelectionMode::Multiple);
 
         let mut model = AppModel {
             sidebar,
@@ -207,6 +276,9 @@ impl SimpleComponent for AppModel {
             list_widget,
             mode: Mode::Folder,
             trash_entries,
+            window: root.clone(),
+            show_hidden: false,
+            clipboard: None,
         };
         model.load(&home);
 
@@ -239,34 +311,37 @@ impl SimpleComponent for AppModel {
         };
         let open_btn = mk_item("Abrir", &[]);
         let copy_btn = mk_item("Copiar ruta", &[]);
+        let rename_btn = mk_item("Renombrar", &[]);
+        let props_btn = mk_item("Propiedades", &[]);
         let delete_btn = mk_item("Eliminar (a la papelera)", &["destructive-action"]);
         menu_box.append(&open_btn);
         menu_box.append(&copy_btn);
+        menu_box.append(&rename_btn);
+        menu_box.append(&props_btn);
         menu_box.append(&delete_btn);
 
-        let popover_ref = model.context_popover.clone();
-        let s = sender.clone();
-        open_btn.connect_clicked(move |_| {
-            popover_ref.popdown();
-            s.input(AppMsg::ContextOpen);
-        });
-        let popover_ref = model.context_popover.clone();
-        let s = sender.clone();
-        copy_btn.connect_clicked(move |_| {
-            popover_ref.popdown();
-            s.input(AppMsg::ContextCopyPath);
-        });
-        let popover_ref = model.context_popover.clone();
-        let s = sender.clone();
-        delete_btn.connect_clicked(move |_| {
-            popover_ref.popdown();
-            s.input(AppMsg::ContextDelete);
-        });
+        // Cada botón: cerrar el popover y mandar el mensaje que le toca —
+        // se repite el mismo par de líneas a propósito (clonar popover+
+        // sender por botón), es más claro que armar un helper genérico acá.
+        for (btn, msg) in [
+            (&open_btn, AppMsg::ContextOpen),
+            (&copy_btn, AppMsg::ContextCopyPath),
+            (&rename_btn, AppMsg::ContextRename),
+            (&props_btn, AppMsg::ContextProperties),
+            (&delete_btn, AppMsg::ContextDelete),
+        ] {
+            let popover_ref = model.context_popover.clone();
+            let s = sender.clone();
+            btn.connect_clicked(move |_| {
+                popover_ref.popdown();
+                s.input(msg.clone());
+            });
+        }
 
         ComponentParts { model, widgets }
     }
 
-    fn update(&mut self, msg: Self::Input, _sender: ComponentSender<Self>) {
+    fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
         match msg {
             AppMsg::Navigate(path) => self.navigate(path),
             AppMsg::OpenTrash => {
@@ -328,7 +403,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ContextDelete => {
                 if let Some(entry) = self.context_entry() {
-                    self.delete_paths(vec![entry.path]);
+                    self.confirm_delete(vec![entry.path], &sender);
                 }
             }
             AppMsg::Refresh => {
@@ -336,17 +411,103 @@ impl SimpleComponent for AppModel {
                 self.load(&path);
             }
             AppMsg::DeleteSelected => {
-                if let Some(row) = self.list_widget.selected_row() {
-                    if let Some(entry) = self.entries.get(row.index() as usize).map(|r| r.entry.path.clone()) {
-                        self.delete_paths(vec![entry]);
-                    }
+                let paths = self.selected_entries().into_iter().map(|e| e.path).collect::<Vec<_>>();
+                if !paths.is_empty() {
+                    self.confirm_delete(paths, &sender);
                 }
             }
+            AppMsg::PerformDelete(paths) => self.delete_paths(paths),
             AppMsg::RestoreTrashItem(entry) => {
                 if let Err(e) = fs_ops::restore_trash_item(entry.name, entry.original_path) {
                     self.error = Some(format!("No se pudo restaurar: {e}"));
                 }
                 self.reload_trash();
+            }
+            AppMsg::ContextRename => {
+                if let Some(entry) = self.context_entry() {
+                    self.start_rename(entry, &sender);
+                }
+            }
+            AppMsg::RenameSelected => {
+                if let Some(entry) = self.selected_entries().into_iter().next() {
+                    self.start_rename(entry, &sender);
+                }
+            }
+            AppMsg::PerformRename(path, new_name) => {
+                if let Err(e) = fs_ops::rename_path(path, new_name) {
+                    self.error = Some(format!("No se pudo renombrar: {e}"));
+                }
+                let cur = self.current_path.clone();
+                self.load(&cur);
+            }
+            AppMsg::ContextProperties => {
+                if let Some(entry) = self.context_entry() {
+                    self.show_properties(entry.path);
+                }
+            }
+            AppMsg::NewFolder => {
+                // La ventana es modal — mientras está abierta no se puede
+                // navegar a otro lado, así que `PerformNewFolder` puede
+                // leer `self.current_path` tranquilo cuando llegue.
+                let s = sender.clone();
+                dialogs::prompt_text(&self.window, "Nueva carpeta", "Nombre:", "Carpeta nueva", move |name| {
+                    s.input(AppMsg::PerformNewFolder(name));
+                });
+            }
+            AppMsg::PerformNewFolder(name) => {
+                let parent = self.current_path.clone();
+                if let Err(e) = fs_ops::create_dir(parent, name) {
+                    self.error = Some(format!("No se pudo crear la carpeta: {e}"));
+                }
+                let cur = self.current_path.clone();
+                self.load(&cur);
+            }
+            AppMsg::NewFile => {
+                let s = sender.clone();
+                dialogs::prompt_text(&self.window, "Nuevo archivo", "Nombre:", "Archivo nuevo.txt", move |name| {
+                    s.input(AppMsg::PerformNewFile(name));
+                });
+            }
+            AppMsg::PerformNewFile(name) => {
+                let parent = self.current_path.clone();
+                if let Err(e) = fs_ops::create_file(parent, name) {
+                    self.error = Some(format!("No se pudo crear el archivo: {e}"));
+                }
+                let cur = self.current_path.clone();
+                self.load(&cur);
+            }
+            AppMsg::ToggleHidden => {
+                self.show_hidden = !self.show_hidden;
+                let cur = self.current_path.clone();
+                self.load(&cur);
+            }
+            AppMsg::CopySelected => {
+                let paths = self.selected_entries().into_iter().map(|e| e.path).collect::<Vec<_>>();
+                if !paths.is_empty() {
+                    self.clipboard = Some((ClipMode::Copy, paths));
+                }
+            }
+            AppMsg::CutSelected => {
+                let paths = self.selected_entries().into_iter().map(|e| e.path).collect::<Vec<_>>();
+                if !paths.is_empty() {
+                    self.clipboard = Some((ClipMode::Cut, paths));
+                }
+            }
+            AppMsg::Paste => {
+                if let Some((mode, paths)) = self.clipboard.clone() {
+                    let dest = self.current_path.clone();
+                    let result = match mode {
+                        ClipMode::Copy => fs_ops::copy_paths(paths, dest),
+                        ClipMode::Cut => fs_ops::move_paths(paths, dest),
+                    };
+                    if let Err(e) = result {
+                        self.error = Some(format!("No se pudo pegar: {e}"));
+                    } else if matches!(mode, ClipMode::Cut) {
+                        self.clipboard = None;
+                    }
+                    let cur = self.current_path.clone();
+                    self.load(&cur);
+                }
             }
         }
     }
@@ -369,6 +530,19 @@ impl AppModel {
         }
     }
 
+    fn confirm_delete(&self, paths: Vec<String>, sender: &ComponentSender<Self>) {
+        let s = sender.clone();
+        let n = paths.len();
+        let msg = if n == 1 {
+            format!("'{}' va a la papelera. ¿Continuar?", std::path::Path::new(&paths[0]).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+        } else {
+            format!("{n} ítems van a la papelera. ¿Continuar?")
+        };
+        dialogs::confirm(&self.window, "Eliminar", &msg, "Eliminar", true, move || {
+            s.input(AppMsg::PerformDelete(paths.clone()));
+        });
+    }
+
     fn delete_paths(&mut self, paths: Vec<String>) {
         if let Err(e) = fs_ops::delete_to_trash(paths) {
             self.error = Some(format!("No se pudo eliminar: {e}"));
@@ -378,9 +552,34 @@ impl AppModel {
         }
     }
 
-    fn context_entry(&self) -> Option<fs_ops::EntryMeta> {
+    fn context_entry(&self) -> Option<EntryMeta> {
         let idx = self.context_idx?;
         self.entries.get(idx as usize).map(|row| row.entry.clone())
+    }
+
+    /// Todas las filas resaltadas ahora mismo en el listado (selección
+    /// múltiple real, Ctrl/Shift+clic) — usado por copiar/cortar/F2/Supr.
+    fn selected_entries(&self) -> Vec<EntryMeta> {
+        self.list_widget
+            .selected_rows()
+            .into_iter()
+            .filter_map(|row| self.entries.get(row.index() as usize).map(|r| r.entry.clone()))
+            .collect()
+    }
+
+    fn start_rename(&self, entry: EntryMeta, sender: &ComponentSender<Self>) {
+        let s = sender.clone();
+        let path = entry.path.clone();
+        dialogs::prompt_text(&self.window, "Renombrar", "Nuevo nombre:", &entry.name, move |new_name| {
+            s.input(AppMsg::PerformRename(path.clone(), new_name));
+        });
+    }
+
+    fn show_properties(&mut self, path: String) {
+        match fs_ops::get_properties(path) {
+            Ok(props) => dialogs::show_properties(&self.window, props),
+            Err(e) => self.error = Some(format!("No se pudieron leer las propiedades: {e}")),
+        }
     }
 
     fn load(&mut self, path: &str) {
@@ -389,10 +588,13 @@ impl AppModel {
             Ok(list) => {
                 self.current_path = path.to_string();
                 self.error = None;
+                let show_hidden = self.show_hidden;
                 let mut guard = self.entries.guard();
                 guard.clear();
                 for entry in list {
-                    guard.push_back(entry);
+                    if show_hidden || (!entry.dotfile_hidden && !entry.app_hidden) {
+                        guard.push_back(entry);
+                    }
                 }
             }
             Err(e) => {
