@@ -25,6 +25,16 @@ struct AppModel {
     // atrás/adelante) vacía `forward`, como en cualquier navegador.
     back: Vec<String>,
     forward: Vec<String>,
+    // Menú de clic derecho: se arma UNA vez (no uno por fila) y se
+    // reposiciona/rellena cada vez — `context_idx` es sobre qué fila del
+    // listado actual se hizo clic derecho la última vez.
+    context_popover: gtk::Popover,
+    context_idx: Option<i32>,
+    // Clon del mismo widget que ya tiene `entries` (GObject: clonarlo es
+    // barato, es una referencia con conteo, no una copia de verdad) — así
+    // `update()` puede preguntar "¿qué fila está seleccionada ahora?" para
+    // Supr sin tener que ir arrastrando el índice a mano por mensajes.
+    list_widget: gtk::ListBox,
 }
 
 #[derive(Debug)]
@@ -35,6 +45,12 @@ enum AppMsg {
     GoBack,
     GoForward,
     GoUp,
+    ContextMenuAt(i32, f64, f64),
+    ContextOpen,
+    ContextCopyPath,
+    ContextDelete,
+    Refresh,
+    DeleteSelected,
 }
 
 #[relm4::component]
@@ -48,6 +64,22 @@ impl SimpleComponent for AppModel {
             set_title: Some("Explorador (GTK4)"),
             set_default_width: 960,
             set_default_height: 620,
+
+            // Atajos globales de la ventana — Backspace/F5/Supr son los
+            // mismos tres que ya tiene la versión web (goUp/refresh/
+            // delete-a-la-papelera). Alt+flechas para atrás/adelante queda
+            // para la próxima pasada.
+            add_controller = gtk::EventControllerKey {
+                connect_key_pressed[sender] => move |_, key, _, _| {
+                    use gtk::gdk::Key;
+                    match key {
+                        Key::BackSpace => { sender.input(AppMsg::GoUp); gtk::glib::Propagation::Stop }
+                        Key::F5 => { sender.input(AppMsg::Refresh); gtk::glib::Propagation::Stop }
+                        Key::Delete => { sender.input(AppMsg::DeleteSelected); gtk::glib::Propagation::Stop }
+                        _ => gtk::glib::Propagation::Proceed,
+                    }
+                }
+            },
 
             gtk::Paned {
                 set_orientation: gtk::Orientation::Horizontal,
@@ -102,6 +134,14 @@ impl SimpleComponent for AppModel {
                         entry_list -> gtk::ListBox {
                             connect_row_activated[sender] => move |_, row| {
                                 sender.input(AppMsg::EntryActivatedIndex(row.index()));
+                            },
+                            add_controller = gtk::GestureClick {
+                                set_button: 3,
+                                connect_pressed[sender] => move |gesture, _, x, y| {
+                                    let Some(list) = gesture.widget().and_then(|w| w.downcast::<gtk::ListBox>().ok()) else { return };
+                                    let Some(row) = list.row_at_y(y as i32) else { return };
+                                    sender.input(AppMsg::ContextMenuAt(row.index(), x, y));
+                                }
                             }
                         }
                     }
@@ -123,13 +163,76 @@ impl SimpleComponent for AppModel {
                 SidebarOutput::OpenTrash => AppMsg::OpenTrash,
             });
 
-        let entries = FactoryVecDeque::builder().launch(gtk::ListBox::new()).detach();
+        let entries: FactoryVecDeque<EntryRow> = FactoryVecDeque::builder().launch(gtk::ListBox::new()).detach();
+        let context_popover = gtk::Popover::new();
+        context_popover.set_has_arrow(true);
+        let list_widget: gtk::ListBox = entries.widget().clone();
 
-        let mut model = AppModel { sidebar, entries, current_path: home.clone(), error: None, back: Vec::new(), forward: Vec::new() };
+        let mut model = AppModel {
+            sidebar,
+            entries,
+            current_path: home.clone(),
+            error: None,
+            back: Vec::new(),
+            forward: Vec::new(),
+            context_popover,
+            context_idx: None,
+            list_widget,
+        };
         model.load(&home);
 
         let entry_list = model.entries.widget();
         let widgets = view_output!();
+
+        // El popover se arma acá (a mano, no en el view! declarativo — no
+        // hace falta que se reconstruya en cada render) y queda pegado al
+        // propio listado: `set_pointing_to` con la posición del clic lo
+        // hace aparecer justo donde se hizo clic derecho, como cualquier
+        // menú contextual de verdad.
+        model.context_popover.set_parent(entry_list);
+        let menu_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        menu_box.set_margin_top(4);
+        menu_box.set_margin_bottom(4);
+        menu_box.set_margin_start(4);
+        menu_box.set_margin_end(4);
+        model.context_popover.set_child(Some(&menu_box));
+
+        let mk_item = |label: &str, css: &[&str]| {
+            let btn = gtk::Button::builder().label(label).build();
+            btn.add_css_class("flat");
+            for c in css {
+                btn.add_css_class(c);
+            }
+            btn.set_halign(gtk::Align::Fill);
+            btn.child().unwrap().set_halign(gtk::Align::Start);
+            btn
+        };
+        let open_btn = mk_item("Abrir", &[]);
+        let copy_btn = mk_item("Copiar ruta", &[]);
+        let delete_btn = mk_item("Eliminar (a la papelera)", &["destructive-action"]);
+        menu_box.append(&open_btn);
+        menu_box.append(&copy_btn);
+        menu_box.append(&delete_btn);
+
+        let popover_ref = model.context_popover.clone();
+        let s = sender.clone();
+        open_btn.connect_clicked(move |_| {
+            popover_ref.popdown();
+            s.input(AppMsg::ContextOpen);
+        });
+        let popover_ref = model.context_popover.clone();
+        let s = sender.clone();
+        copy_btn.connect_clicked(move |_| {
+            popover_ref.popdown();
+            s.input(AppMsg::ContextCopyPath);
+        });
+        let popover_ref = model.context_popover.clone();
+        let s = sender.clone();
+        delete_btn.connect_clicked(move |_| {
+            popover_ref.popdown();
+            s.input(AppMsg::ContextDelete);
+        });
+
         ComponentParts { model, widgets }
     }
 
@@ -171,6 +274,44 @@ impl SimpleComponent for AppModel {
                     }
                 }
             }
+            AppMsg::ContextMenuAt(idx, x, y) => {
+                self.context_idx = Some(idx);
+                let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
+                self.context_popover.set_pointing_to(Some(&rect));
+                self.context_popover.popup();
+            }
+            AppMsg::ContextOpen => {
+                if let Some(entry) = self.context_entry() {
+                    if entry.is_dir {
+                        self.navigate(entry.path);
+                    } else {
+                        let _ = fs_ops::open_path(entry.path);
+                    }
+                }
+            }
+            AppMsg::ContextCopyPath => {
+                if let Some(entry) = self.context_entry() {
+                    if let Some(display) = gtk::gdk::Display::default() {
+                        display.clipboard().set_text(&entry.path);
+                    }
+                }
+            }
+            AppMsg::ContextDelete => {
+                if let Some(entry) = self.context_entry() {
+                    self.delete_paths(vec![entry.path]);
+                }
+            }
+            AppMsg::Refresh => {
+                let path = self.current_path.clone();
+                self.load(&path);
+            }
+            AppMsg::DeleteSelected => {
+                if let Some(row) = self.list_widget.selected_row() {
+                    if let Some(entry) = self.entries.get(row.index() as usize).map(|r| r.entry.path.clone()) {
+                        self.delete_paths(vec![entry]);
+                    }
+                }
+            }
         }
     }
 }
@@ -190,6 +331,20 @@ impl AppModel {
             self.back.push(previous);
             self.forward.clear();
         }
+    }
+
+    fn delete_paths(&mut self, paths: Vec<String>) {
+        if let Err(e) = fs_ops::delete_to_trash(paths) {
+            self.error = Some(format!("No se pudo eliminar: {e}"));
+        } else {
+            let path = self.current_path.clone();
+            self.load(&path);
+        }
+    }
+
+    fn context_entry(&self) -> Option<fs_ops::EntryMeta> {
+        let idx = self.context_idx?;
+        self.entries.get(idx as usize).map(|row| row.entry.clone())
     }
 
     fn load(&mut self, path: &str) {
