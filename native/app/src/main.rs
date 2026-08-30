@@ -90,6 +90,12 @@ enum AppMsg {
     RestoreTrashItem(TrashEntry),
     PerformDelete(Vec<String>),
     ContextRename,
+    ContextCopy,
+    ContextCut,
+    ContextDuplicate,
+    ContextRunInTerminal,
+    ContextNote,
+    PerformNote(String, String),
     ContextOpenWith,
     OpenWithApp(String, String),
     ContextProperties,
@@ -358,19 +364,20 @@ impl SimpleComponent for AppModel {
             btn
         };
         let open_btn = mk_item("Abrir", &[]);
-        let copy_btn = mk_item("Copiar ruta", &[]);
         let open_with_btn = mk_item("Abrir con…", &[]);
+        let copy_btn = mk_item("Copiar", &[]);
+        let cut_btn = mk_item("Cortar", &[]);
+        let copy_path_btn = mk_item("Copiar ruta", &[]);
+        let dup_btn = mk_item("Duplicar aquí", &[]);
         let rename_btn = mk_item("Renombrar", &[]);
+        let terminal_btn = mk_item("Ejecutar en la consola", &[]);
+        let note_btn = mk_item("Nota…", &[]);
         let bookmark_btn = mk_item("Agregar a marcadores", &[]);
         let props_btn = mk_item("Propiedades", &[]);
         let delete_btn = mk_item("Eliminar (a la papelera)", &["destructive-action"]);
-        menu_box.append(&open_btn);
-        menu_box.append(&open_with_btn);
-        menu_box.append(&copy_btn);
-        menu_box.append(&rename_btn);
-        menu_box.append(&bookmark_btn);
-        menu_box.append(&props_btn);
-        menu_box.append(&delete_btn);
+        for b in [&open_btn, &open_with_btn, &copy_btn, &cut_btn, &copy_path_btn, &dup_btn, &rename_btn, &terminal_btn, &note_btn, &bookmark_btn, &props_btn, &delete_btn] {
+            menu_box.append(b);
+        }
 
         // Cada botón: cerrar el popover y mandar el mensaje que le toca —
         // se repite el mismo par de líneas a propósito (clonar popover+
@@ -378,8 +385,13 @@ impl SimpleComponent for AppModel {
         for (btn, msg) in [
             (&open_btn, AppMsg::ContextOpen),
             (&open_with_btn, AppMsg::ContextOpenWith),
-            (&copy_btn, AppMsg::ContextCopyPath),
+            (&copy_btn, AppMsg::ContextCopy),
+            (&cut_btn, AppMsg::ContextCut),
+            (&copy_path_btn, AppMsg::ContextCopyPath),
+            (&dup_btn, AppMsg::ContextDuplicate),
             (&rename_btn, AppMsg::ContextRename),
+            (&terminal_btn, AppMsg::ContextRunInTerminal),
+            (&note_btn, AppMsg::ContextNote),
             (&bookmark_btn, AppMsg::ContextAddBookmark),
             (&props_btn, AppMsg::ContextProperties),
             (&delete_btn, AppMsg::ContextDelete),
@@ -547,6 +559,55 @@ impl SimpleComponent for AppModel {
                 if !paths.is_empty() {
                     self.clipboard = Some((ClipMode::Cut, paths));
                 }
+            }
+            AppMsg::ContextCopy => {
+                if let Some(entry) = self.context_entry() {
+                    self.clipboard = Some((ClipMode::Copy, vec![entry.path]));
+                }
+            }
+            AppMsg::ContextCut => {
+                if let Some(entry) = self.context_entry() {
+                    self.clipboard = Some((ClipMode::Cut, vec![entry.path]));
+                }
+            }
+            AppMsg::ContextDuplicate => {
+                if let Some(entry) = self.context_entry() {
+                    let dest = self.current_path.clone();
+                    if let Err(e) = fs_ops::copy_paths(vec![entry.path], dest) {
+                        self.error = Some(format!("No se pudo duplicar: {e}"));
+                    }
+                    let cur = self.current_path.clone();
+                    self.load(&cur);
+                }
+            }
+            AppMsg::ContextRunInTerminal => {
+                if let Some(entry) = self.context_entry() {
+                    if let Err(e) = explorador_core::terminal::run_in_terminal(entry.path) {
+                        self.error = Some(format!("No se pudo ejecutar en la consola: {e}"));
+                    }
+                }
+            }
+            AppMsg::ContextNote => {
+                if let Some(entry) = self.context_entry() {
+                    let current_note = explorador_core::notes::get_note(entry.path.clone()).unwrap_or_default();
+                    let s = sender.clone();
+                    let path = entry.path.clone();
+                    dialogs::prompt_text(&self.window, "Nota", "Texto (vacío = borrar la nota):", &current_note, move |text| {
+                        s.input(AppMsg::PerformNote(path.clone(), text));
+                    });
+                }
+            }
+            AppMsg::PerformNote(path, text) => {
+                let result = if text.trim().is_empty() {
+                    explorador_core::notes::delete_note(path)
+                } else {
+                    explorador_core::notes::set_note(path, text)
+                };
+                if let Err(e) = result {
+                    self.error = Some(format!("No se pudo guardar la nota: {e}"));
+                }
+                let cur = self.current_path.clone();
+                self.load(&cur);
             }
             AppMsg::ContextOpenWith => {
                 if let Some(entry) = self.context_entry() {

@@ -74,6 +74,7 @@ impl FactoryComponent for EntryRow {
                 set_hexpand: true,
                 set_halign: gtk::Align::Start,
                 set_ellipsize: gtk::pango::EllipsizeMode::End,
+                set_tooltip_text: self.entry.note.as_deref(),
             },
 
             gtk::Label {
