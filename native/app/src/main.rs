@@ -111,6 +111,9 @@ enum AppMsg {
     Paste,
     SearchChanged(String),
     ContextAddBookmark,
+    ContextExtract,
+    ContextShareEmail,
+    ContextShareBluetooth,
     OpenIconThemes,
 }
 
@@ -373,9 +376,16 @@ impl SimpleComponent for AppModel {
         let terminal_btn = mk_item("Ejecutar en la consola", &[]);
         let note_btn = mk_item("Nota…", &[]);
         let bookmark_btn = mk_item("Agregar a marcadores", &[]);
+        let extract_btn = mk_item("Extraer aquí", &[]);
+        let share_mail_btn = mk_item("Compartir por correo", &[]);
+        let share_bt_btn = mk_item("Compartir por Bluetooth", &[]);
         let props_btn = mk_item("Propiedades", &[]);
         let delete_btn = mk_item("Eliminar (a la papelera)", &["destructive-action"]);
-        for b in [&open_btn, &open_with_btn, &copy_btn, &cut_btn, &copy_path_btn, &dup_btn, &rename_btn, &terminal_btn, &note_btn, &bookmark_btn, &props_btn, &delete_btn] {
+        for b in [
+            &open_btn, &open_with_btn, &copy_btn, &cut_btn, &copy_path_btn, &dup_btn, &rename_btn,
+            &terminal_btn, &note_btn, &bookmark_btn, &extract_btn, &share_mail_btn, &share_bt_btn,
+            &props_btn, &delete_btn,
+        ] {
             menu_box.append(b);
         }
 
@@ -393,6 +403,9 @@ impl SimpleComponent for AppModel {
             (&terminal_btn, AppMsg::ContextRunInTerminal),
             (&note_btn, AppMsg::ContextNote),
             (&bookmark_btn, AppMsg::ContextAddBookmark),
+            (&extract_btn, AppMsg::ContextExtract),
+            (&share_mail_btn, AppMsg::ContextShareEmail),
+            (&share_bt_btn, AppMsg::ContextShareBluetooth),
             (&props_btn, AppMsg::ContextProperties),
             (&delete_btn, AppMsg::ContextDelete),
         ] {
@@ -625,6 +638,29 @@ impl SimpleComponent for AppModel {
                     if entry.is_dir {
                         let _ = explorador_core::bookmarks::add_bookmark(entry.name, entry.path);
                         self.sidebar.emit(sidebar::SidebarMsg::Refresh);
+                    }
+                }
+            }
+            AppMsg::ContextExtract => {
+                if let Some(entry) = self.context_entry() {
+                    if let Err(e) = explorador_core::archive::extract_archive_here(entry.path) {
+                        self.error = Some(format!("No se pudo extraer: {e}"));
+                    }
+                    let cur = self.current_path.clone();
+                    self.load(&cur);
+                }
+            }
+            AppMsg::ContextShareEmail => {
+                if let Some(entry) = self.context_entry() {
+                    if let Err(e) = explorador_core::share::share_via_email(entry.path) {
+                        self.error = Some(format!("No se pudo compartir por correo: {e}"));
+                    }
+                }
+            }
+            AppMsg::ContextShareBluetooth => {
+                if let Some(entry) = self.context_entry() {
+                    if let Err(e) = explorador_core::share::share_via_bluetooth(entry.path) {
+                        self.error = Some(format!("No se pudo compartir por Bluetooth: {e}"));
                     }
                 }
             }
