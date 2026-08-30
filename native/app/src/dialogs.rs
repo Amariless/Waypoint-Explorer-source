@@ -2,7 +2,8 @@
 // se ve/actúa igual en cualquier versión de GTK, y queda consistente con
 // el resto de la app) — ventana modal transitoria a la principal, sin
 // decoración de sistema.
-use explorador_core::fs_ops::Properties;
+use explorador_core::fs_ops::{self, Properties};
+use explorador_core::file_details;
 use gtk::prelude::*;
 use relm4::RelmWidgetExt;
 
@@ -120,13 +121,14 @@ pub fn confirm(parent: &gtk::Window, title: &str, message: &str, confirm_label: 
     win.present();
 }
 
-/// Propiedades — solo la pestaña "General" por ahora (nombre, ruta, tipo,
-/// tamaño, dueño/grupo, fechas, permisos en octal). Permisos editables,
-/// Sumas de verificación y Detalles por tipo de archivo (como sí tiene la
-/// versión web) quedan para una pasada aparte.
-pub fn show_properties(parent: &gtk::Window, props: Properties) {
+/// Propiedades — General (siempre) + Permisos editables (checkboxes
+/// rwx×dueño/grupo/otros) + Sumas de verificación calculadas bajo pedido
+/// (puede tardar en archivos grandes, por eso no se calculan solas).
+/// Detalles por tipo de archivo (audio/imagen, como sí tiene la versión
+/// web) queda para una pasada aparte.
+pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl Fn() + 'static) {
     let win = modal_window(parent, &format!("Propiedades — {}", props.name));
-    win.set_default_width(380);
+    win.set_default_width(400);
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
     body.set_margin_all(16);
@@ -155,16 +157,92 @@ pub fn show_properties(parent: &gtk::Window, props: Properties) {
         body.append(&row("Contiene:", format!("{n} ítem(s)")));
     }
     body.append(&row("Dueño:", format!("{} : {}", props.owner, props.group)));
-    body.append(&row("Permisos:", format!("{} ({}{}{})", props.mode_octal, if props.readable { "r" } else { "-" }, if props.writable { "w" } else { "-" }, if props.executable { "x" } else { "-" })));
     body.append(&row("Modificado:", format_ts(props.modified)));
     body.append(&row("Accedido:", format_ts(props.accessed)));
+
+    // --- Permisos: grilla de checkboxes, se aplican con "Guardar" ---
+    body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    body.append(&gtk::Label::builder().label("Permisos").halign(gtk::Align::Start).css_classes(["heading"]).build());
+    let mode = u32::from_str_radix(props.mode_octal.trim(), 8).unwrap_or(0o644);
+    let perms_grid = gtk::Grid::new();
+    perms_grid.set_row_spacing(4);
+    perms_grid.set_column_spacing(14);
+    for (col, label) in ["Leer", "Escribir", "Ejecutar"].iter().enumerate() {
+        perms_grid.attach(&gtk::Label::new(Some(label)), col as i32 + 1, 0, 1, 1);
+    }
+    let mut checks = Vec::new();
+    for (row_idx, (owner_label, shift)) in [("Dueño", 6), ("Grupo", 3), ("Otros", 0)].iter().enumerate() {
+        perms_grid.attach(&gtk::Label::builder().label(*owner_label).halign(gtk::Align::Start).build(), 0, row_idx as i32 + 1, 1, 1);
+        for (bit_idx, bit) in [4, 2, 1].iter().enumerate() {
+            let check = gtk::CheckButton::new();
+            check.set_active(mode & (bit << shift) != 0);
+            perms_grid.attach(&check, bit_idx as i32 + 1, row_idx as i32 + 1, 1, 1);
+            checks.push(check);
+        }
+    }
+    body.append(&perms_grid);
+
+    let save_perms_btn = gtk::Button::with_label("Guardar permisos");
+    save_perms_btn.set_halign(gtk::Align::Start);
+    {
+        let path = props.path.clone();
+        let checks = checks.clone();
+        save_perms_btn.connect_clicked(move |btn| {
+            let mut new_mode = 0u32;
+            let bits = [0o400, 0o200, 0o100, 0o040, 0o020, 0o010, 0o004, 0o002, 0o001];
+            for (check, bit) in checks.iter().zip(bits.iter()) {
+                if check.is_active() {
+                    new_mode |= bit;
+                }
+            }
+            let octal = format!("{new_mode:o}");
+            match fs_ops::set_permissions(path.clone(), octal) {
+                Ok(()) => btn.set_label("Guardado ✓"),
+                Err(e) => btn.set_label(&format!("Error: {e}")),
+            }
+        });
+    }
+    body.append(&save_perms_btn);
+
+    // --- Sumas de verificación, bajo pedido ---
+    body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    body.append(&gtk::Label::builder().label("Sumas de verificación").halign(gtk::Align::Start).css_classes(["heading"]).build());
+    let checksum_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let checksum_btn = gtk::Button::with_label("Calcular…");
+    checksum_btn.set_halign(gtk::Align::Start);
+    {
+        let path = props.path.clone();
+        let checksum_box = checksum_box.clone();
+        checksum_btn.connect_clicked(move |btn| {
+            btn.set_sensitive(false);
+            btn.set_label("Calculando…");
+            match file_details::compute_checksums(path.clone()) {
+                Ok(sums) => {
+                    for (label, value) in [("MD5", sums.md5), ("SHA-1", sums.sha1), ("SHA-256", sums.sha256)] {
+                        let lbl = gtk::Label::new(Some(&format!("{label}: {value}")));
+                        lbl.set_halign(gtk::Align::Start);
+                        lbl.set_selectable(true);
+                        lbl.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+                        checksum_box.append(&lbl);
+                    }
+                    btn.set_visible(false);
+                }
+                Err(e) => btn.set_label(&format!("Error: {e}")),
+            }
+        });
+    }
+    body.append(&checksum_btn);
+    body.append(&checksum_box);
 
     let close = gtk::Button::with_label("Cerrar");
     close.set_halign(gtk::Align::End);
     close.set_margin_top(8);
     {
         let win = win.clone();
-        close.connect_clicked(move |_| win.close());
+        close.connect_clicked(move |_| {
+            on_changed();
+            win.close();
+        });
     }
     body.append(&close);
 

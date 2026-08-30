@@ -580,7 +580,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ContextProperties => {
                 if let Some(entry) = self.context_entry() {
-                    self.show_properties(entry.path);
+                    self.show_properties(entry.path, &sender);
                 }
             }
             AppMsg::NewFolder => {
@@ -862,9 +862,12 @@ impl AppModel {
         self.open_with_popover.popup();
     }
 
-    fn show_properties(&mut self, path: String) {
+    fn show_properties(&mut self, path: String, sender: &ComponentSender<Self>) {
         match fs_ops::get_properties(path) {
-            Ok(props) => dialogs::show_properties(&self.window, props),
+            Ok(props) => {
+                let s = sender.clone();
+                dialogs::show_properties(&self.window, props, move || s.input(AppMsg::Refresh));
+            }
             Err(e) => self.error = Some(format!("No se pudieron leer las propiedades: {e}")),
         }
     }
