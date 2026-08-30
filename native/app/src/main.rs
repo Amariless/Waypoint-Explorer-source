@@ -187,11 +187,17 @@ enum AppMsg {
     NewTab,
     SwitchTab(usize),
     CloseTab(usize),
+    TearOutTab(usize, String),
 }
 
 #[relm4::component]
 impl SimpleComponent for AppModel {
-    type Init = ();
+    /// Carpeta donde arrancar (None = Inicio) — viene del primer
+    /// argumento de línea de comandos (ver main(), abajo del todo), lo
+    /// que deja tanto abrir esta app apuntando a una carpeta puntual
+    /// (asociación de mimetype "inode/directory") como "arrancar" una
+    /// pestaña en una ventana nueva de verdad (ver ContextTearOutTab).
+    type Init = Option<String>;
     type Input = AppMsg;
     type Output = ();
 
@@ -512,7 +518,7 @@ impl SimpleComponent for AppModel {
         }
     }
 
-    fn init(_init: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
+    fn init(init_path: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         preferences::apply_theme(&preferences::load().theme);
         // CSS mínimo propio — por ahora solo la medallita de "archivos
         // agrupados" (ver entry_row.rs/grid_entry_row.rs). Usa colores del
@@ -528,6 +534,9 @@ impl SimpleComponent for AppModel {
         }
         let dirs = explorador_core::user_dirs::get_user_dirs();
         let home = dirs.home.clone();
+        // Carpeta real donde arranca ESTA ventana — si vino un argumento
+        // de línea de comandos válido, esa; si no (o no existe más), Inicio.
+        let start_path = init_path.filter(|p| std::path::Path::new(p).is_dir()).unwrap_or_else(|| home.clone());
 
         let sidebar = SidebarModel::builder()
             .launch(dirs)
@@ -556,11 +565,11 @@ impl SimpleComponent for AppModel {
         let mut model = AppModel {
             sidebar,
             entries,
-            current_path: home.clone(),
+            current_path: start_path.clone(),
             error: None,
             back: Vec::new(),
             forward: Vec::new(),
-            tabs: vec![TabState { path: home.clone(), back: Vec::new(), forward: Vec::new() }],
+            tabs: vec![TabState { path: start_path.clone(), back: Vec::new(), forward: Vec::new() }],
             active_tab: 0,
             tab_bar_host: gtk::Box::new(gtk::Orientation::Horizontal, 2),
             context_popover,
@@ -588,7 +597,7 @@ impl SimpleComponent for AppModel {
         // como referencia (entry_list/trash_list, usados más abajo hasta
         // el final de esta función) — load() necesita &mut model, no
         // puede correr después sin chocar con ese préstamo.
-        model.load(&home, &sender);
+        model.load(&start_path, &sender);
 
         let entry_list = model.entries.widget();
         let trash_list = model.trash_entries.widget();
@@ -1066,6 +1075,27 @@ impl SimpleComponent for AppModel {
                     }
                 }
             }
+            AppMsg::TearOutTab(idx, path) => {
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = std::process::Command::new(exe).arg(&path).spawn();
+                }
+                // Si era la única pestaña no hay de dónde "sacarla" — la
+                // ventana nueva queda igual, esta se queda como estaba.
+                if self.tabs.len() > 1 && idx < self.tabs.len() {
+                    self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
+                    self.tabs.remove(idx);
+                    if idx == self.active_tab {
+                        self.active_tab = idx.min(self.tabs.len() - 1);
+                        let t = self.tabs[self.active_tab].clone();
+                        self.back = t.back;
+                        self.forward = t.forward;
+                        self.load(&t.path, &sender);
+                    } else if idx < self.active_tab {
+                        self.active_tab -= 1;
+                        self.rebuild_tab_bar(&sender);
+                    }
+                }
+            }
             AppMsg::OpenAppearance => {
                 preferences::show_picker(&self.window);
             }
@@ -1409,6 +1439,34 @@ impl AppModel {
             }
             let s = sender.clone();
             select_btn.connect_clicked(move |_| s.input(AppMsg::SwitchTab(i)));
+            // Clic derecho: "arrancar" esta pestaña como ventana nueva de
+            // verdad (relanza el binario apuntando a esa carpeta) — no es
+            // arrastre interactivo como en la versión web (eso necesitaba
+            // toda una lógica de releaseToken para no dejar el drag
+            // pegado, ver tab-bar.ts), pero logra el mismo resultado
+            // visible con muchísimo menos riesgo.
+            let gesture = gtk::GestureClick::new();
+            gesture.set_button(3);
+            let s2 = sender.clone();
+            let tab_path = tab.path.clone();
+            gesture.connect_pressed(move |g, _, _, _| {
+                let popover = gtk::Popover::new();
+                let tear_btn = gtk::Button::builder().label("Abrir en ventana nueva").css_classes(["flat"]).build();
+                popover.set_child(Some(&tear_btn));
+                let s3 = s2.clone();
+                let path = tab_path.clone();
+                let popover_ref = popover.clone();
+                let idx = i;
+                tear_btn.connect_clicked(move |_| {
+                    popover_ref.popdown();
+                    s3.input(AppMsg::TearOutTab(idx, path.clone()));
+                });
+                if let Some(w) = g.widget() {
+                    popover.set_parent(&w);
+                    popover.popup();
+                }
+            });
+            select_btn.add_controller(gesture);
             btn.append(&select_btn);
 
             if self.tabs.len() > 1 {
@@ -1470,6 +1528,18 @@ fn rebuild_installed_section(host: &gtk::Box, window: &gtk::Window) {
 }
 
 fn main() {
-    let app = RelmApp::new("com.explorador.gtk");
-    app.run::<AppModel>(());
+    // Primer argumento (si vino uno) = carpeta donde arrancar esta
+    // ventana — usado tanto para "abrir con Explorador" desde afuera
+    // (asociación de mimetype) como para "arrancar" una pestaña en una
+    // ventana nueva de verdad (ver ContextTearOutTab, que relanza este
+    // mismo binario con la ruta de esa pestaña).
+    let start_path = std::env::args().nth(1);
+    // `with_args(vec![])`: sin esto, GLib intenta interpretar nuestro
+    // argumento de ruta como un archivo para "abrir" con su propio
+    // mecanismo (GApplication no declara HANDLES_OPEN) y tira
+    // "This application can not open files." — bug real, no cosmético:
+    // el proceso se caía antes de llegar a levantar la ventana siquiera.
+    // Como el argumento ya lo leemos a mano arriba, GTK no necesita verlo.
+    let app = RelmApp::new("com.explorador.gtk").with_args(vec![]);
+    app.run::<AppModel>(start_path);
 }
