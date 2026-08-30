@@ -1,20 +1,21 @@
 // Barra lateral — Inicio separado del resto, Escritorio antes que
 // Descargas, separador antes de Papelera (mismo orden que le pedimos a la
-// versión Tauri). Las filas se arman a mano en `init` en vez de en el
-// `view!` declarativo porque Marcadores y Unidades son de tamaño variable
-// — más directo así que forzándolo dentro de la macro.
+// versión Tauri). Las filas se arman a mano (no en el `view!`
+// declarativo) porque Marcadores y Unidades son de tamaño variable Y
+// pueden cambiar en caliente (agregar un marcador desde el menú
+// contextual del listado) — `rebuild()` las vuelve a armar de cero cada
+// vez, se llama tanto en `init` como cuando llega `SidebarMsg::Refresh`.
 //
 // Pendiente de una próxima pasada: íconos reales del tema (ahora mismo
 // todo usa el genérico "folder" de GTK) y arrastrar-soltar archivos sobre
 // una fila para mover/copiar, que en la versión web sí tenemos.
-use explorador_core::{bookmarks::Bookmark, fs_ops::DriveInfo, user_dirs::UserDirs};
+use explorador_core::user_dirs::UserDirs;
 use gtk::prelude::*;
 use relm4::prelude::*;
 
 pub struct SidebarModel {
     dirs: UserDirs,
-    bookmarks: Vec<Bookmark>,
-    drives: Vec<DriveInfo>,
+    rows_box: gtk::Box,
 }
 
 #[derive(Debug)]
@@ -27,11 +28,13 @@ pub enum SidebarOutput {
 pub enum SidebarMsg {
     Clicked(String),
     ClickedTrash,
+    Refresh,
+    RemoveBookmark(String),
 }
 
 #[relm4::component(pub)]
 impl SimpleComponent for SidebarModel {
-    type Init = (UserDirs, Vec<Bookmark>, Vec<DriveInfo>);
+    type Init = UserDirs;
     type Input = SidebarMsg;
     type Output = SidebarOutput;
 
@@ -50,10 +53,35 @@ impl SimpleComponent for SidebarModel {
         }
     }
 
-    fn init(init: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
-        let (dirs, bookmarks, drives) = init;
-        let model = SidebarModel { dirs, bookmarks, drives };
+    fn init(dirs: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         let widgets = view_output!();
+        let mut model = SidebarModel { dirs, rows_box: widgets.rows.clone() };
+        model.rebuild(&sender);
+        ComponentParts { model, widgets }
+    }
+
+    fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
+        match msg {
+            SidebarMsg::Clicked(path) => {
+                let _ = sender.output(SidebarOutput::Navigate(path));
+            }
+            SidebarMsg::ClickedTrash => {
+                let _ = sender.output(SidebarOutput::OpenTrash);
+            }
+            SidebarMsg::Refresh => self.rebuild(&sender),
+            SidebarMsg::RemoveBookmark(id) => {
+                let _ = explorador_core::bookmarks::remove_bookmark(id);
+                self.rebuild(&sender);
+            }
+        }
+    }
+}
+
+impl SidebarModel {
+    fn rebuild(&mut self, sender: &ComponentSender<Self>) {
+        while let Some(child) = self.rows_box.first_child() {
+            self.rows_box.remove(&child);
+        }
 
         let add_row = |label: &str, icon: &str, path: String| {
             let btn = gtk::Button::builder().css_classes(["flat"]).build();
@@ -67,13 +95,35 @@ impl SimpleComponent for SidebarModel {
             btn.set_halign(gtk::Align::Fill);
             let s = sender.clone();
             btn.connect_clicked(move |_| s.input(SidebarMsg::Clicked(path.clone())));
-            widgets.rows.append(&btn);
+            self.rows_box.append(&btn);
+            btn
+        };
+        // Los marcadores además se pueden quitar con clic derecho — mismo
+        // patrón que ya usa el menú del listado principal (Popover propio,
+        // no un menú de sistema).
+        let add_removable_row = |label: &str, icon: &str, path: String, bookmark_id: String| {
+            let btn = add_row(label, icon, path);
+            let popover = gtk::Popover::new();
+            popover.set_parent(&btn);
+            let remove_btn = gtk::Button::builder().label("Quitar marcador").css_classes(["flat"]).build();
+            popover.set_child(Some(&remove_btn));
+            let s = sender.clone();
+            let popover_ref = popover.clone();
+            remove_btn.connect_clicked(move |_| {
+                popover_ref.popdown();
+                s.input(SidebarMsg::RemoveBookmark(bookmark_id.clone()));
+            });
+            let gesture = gtk::GestureClick::new();
+            gesture.set_button(3);
+            let popover_for_gesture = popover.clone();
+            gesture.connect_pressed(move |_, _, _, _| popover_for_gesture.popup());
+            btn.add_controller(gesture);
         };
         let add_sep = || {
             let sep = gtk::Separator::new(gtk::Orientation::Horizontal);
             sep.set_margin_top(4);
             sep.set_margin_bottom(4);
-            widgets.rows.append(&sep);
+            self.rows_box.append(&sep);
         };
         let add_section_title = |label: &str| {
             let lbl = gtk::Label::new(Some(label));
@@ -82,27 +132,27 @@ impl SimpleComponent for SidebarModel {
             lbl.add_css_class("caption");
             lbl.set_margin_top(6);
             lbl.set_margin_start(6);
-            widgets.rows.append(&lbl);
+            self.rows_box.append(&lbl);
         };
 
-        add_row("Inicio", "user-home", model.dirs.home.clone());
+        add_row("Inicio", "user-home", self.dirs.home.clone());
         add_sep();
-        if let Some(p) = &model.dirs.desktop {
+        if let Some(p) = &self.dirs.desktop {
             add_row("Escritorio", "user-desktop", p.clone());
         }
-        if let Some(p) = &model.dirs.download {
+        if let Some(p) = &self.dirs.download {
             add_row("Descargas", "folder-download", p.clone());
         }
-        if let Some(p) = &model.dirs.documents {
+        if let Some(p) = &self.dirs.documents {
             add_row("Documentos", "folder-documents", p.clone());
         }
-        if let Some(p) = &model.dirs.pictures {
+        if let Some(p) = &self.dirs.pictures {
             add_row("Imágenes", "folder-pictures", p.clone());
         }
-        if let Some(p) = &model.dirs.music {
+        if let Some(p) = &self.dirs.music {
             add_row("Música", "folder-music", p.clone());
         }
-        if let Some(p) = &model.dirs.videos {
+        if let Some(p) = &self.dirs.videos {
             add_row("Vídeos", "folder-videos", p.clone());
         }
         add_sep();
@@ -117,32 +167,24 @@ impl SimpleComponent for SidebarModel {
             btn.set_child(Some(&inner));
             let s = sender.clone();
             btn.connect_clicked(move |_| s.input(SidebarMsg::ClickedTrash));
-            widgets.rows.append(&btn);
+            self.rows_box.append(&btn);
         }
 
-        if !model.bookmarks.is_empty() {
+        // Se releen de disco cada vez (no hace falta cachearlos en el
+        // modelo) — son listas chicas, y así "Refresh" siempre muestra lo
+        // último de verdad sin arrastrar estado viejo.
+        let bookmarks = explorador_core::bookmarks::list_bookmarks();
+        if !bookmarks.is_empty() {
             add_section_title("Marcadores");
-            for bm in &model.bookmarks {
-                add_row(&bm.name, "folder", bm.path.clone());
+            for bm in &bookmarks {
+                add_removable_row(&bm.name, "folder", bm.path.clone(), bm.id.clone());
             }
         }
-        if !model.drives.is_empty() {
+        let drives = explorador_core::fs_ops::list_drives().unwrap_or_default();
+        if !drives.is_empty() {
             add_section_title("Unidades");
-            for d in &model.drives {
+            for d in &drives {
                 add_row(&d.label, "drive-harddisk", d.mount_point.clone());
-            }
-        }
-
-        ComponentParts { model, widgets }
-    }
-
-    fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
-        match msg {
-            SidebarMsg::Clicked(path) => {
-                let _ = sender.output(SidebarOutput::Navigate(path));
-            }
-            SidebarMsg::ClickedTrash => {
-                let _ = sender.output(SidebarOutput::OpenTrash);
             }
         }
     }

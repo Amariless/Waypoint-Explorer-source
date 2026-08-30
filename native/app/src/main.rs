@@ -60,6 +60,11 @@ struct AppModel {
     // que la versión web: cortar/copiar archivos es un estado interno,
     // "copiar ruta" (texto) sí usa el portapapeles real del sistema.
     clipboard: Option<(ClipMode, Vec<String>)>,
+    // Vacío = sin buscar. Sin campo de widget guardado en el modelo (no
+    // hace falta arrastrarlo a mano como `list_widget`/`context_popover` —
+    // este SÍ se puede declarar 100% dentro del view!, no necesita que
+    // `update()` le pregunte nada al widget en sí).
+    search_query: String,
 }
 
 #[derive(Debug, Clone)]
@@ -90,6 +95,8 @@ enum AppMsg {
     CopySelected,
     CutSelected,
     Paste,
+    SearchChanged(String),
+    ContextAddBookmark,
 }
 
 #[relm4::component]
@@ -177,6 +184,15 @@ impl SimpleComponent for AppModel {
                             set_margin_start: 8,
                         },
 
+                        #[name(search_entry)]
+                        gtk::SearchEntry {
+                            set_placeholder_text: Some("Buscar en esta carpeta…"),
+                            set_width_request: 180,
+                            connect_search_changed[sender] => move |e| {
+                                sender.input(AppMsg::SearchChanged(e.text().to_string()));
+                            }
+                        },
+
                         gtk::ToggleButton {
                             set_icon_name: "view-conceal-symbolic",
                             set_tooltip_text: Some("Mostrar ocultos (Ctrl+H)"),
@@ -240,12 +256,10 @@ impl SimpleComponent for AppModel {
 
     fn init(_init: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         let dirs = explorador_core::user_dirs::get_user_dirs();
-        let bookmarks = explorador_core::bookmarks::list_bookmarks();
-        let drives = explorador_core::fs_ops::list_drives().unwrap_or_default();
         let home = dirs.home.clone();
 
         let sidebar = SidebarModel::builder()
-            .launch((dirs, bookmarks, drives))
+            .launch(dirs)
             .forward(sender.input_sender(), |out| match out {
                 SidebarOutput::Navigate(p) => AppMsg::Navigate(p),
                 SidebarOutput::OpenTrash => AppMsg::OpenTrash,
@@ -279,6 +293,7 @@ impl SimpleComponent for AppModel {
             window: root.clone(),
             show_hidden: false,
             clipboard: None,
+            search_query: String::new(),
         };
         model.load(&home);
 
@@ -312,11 +327,13 @@ impl SimpleComponent for AppModel {
         let open_btn = mk_item("Abrir", &[]);
         let copy_btn = mk_item("Copiar ruta", &[]);
         let rename_btn = mk_item("Renombrar", &[]);
+        let bookmark_btn = mk_item("Agregar a marcadores", &[]);
         let props_btn = mk_item("Propiedades", &[]);
         let delete_btn = mk_item("Eliminar (a la papelera)", &["destructive-action"]);
         menu_box.append(&open_btn);
         menu_box.append(&copy_btn);
         menu_box.append(&rename_btn);
+        menu_box.append(&bookmark_btn);
         menu_box.append(&props_btn);
         menu_box.append(&delete_btn);
 
@@ -327,6 +344,7 @@ impl SimpleComponent for AppModel {
             (&open_btn, AppMsg::ContextOpen),
             (&copy_btn, AppMsg::ContextCopyPath),
             (&rename_btn, AppMsg::ContextRename),
+            (&bookmark_btn, AppMsg::ContextAddBookmark),
             (&props_btn, AppMsg::ContextProperties),
             (&delete_btn, AppMsg::ContextDelete),
         ] {
@@ -493,6 +511,19 @@ impl SimpleComponent for AppModel {
                     self.clipboard = Some((ClipMode::Cut, paths));
                 }
             }
+            AppMsg::ContextAddBookmark => {
+                if let Some(entry) = self.context_entry() {
+                    if entry.is_dir {
+                        let _ = explorador_core::bookmarks::add_bookmark(entry.name, entry.path);
+                        self.sidebar.emit(sidebar::SidebarMsg::Refresh);
+                    }
+                }
+            }
+            AppMsg::SearchChanged(q) => {
+                self.search_query = q;
+                let cur = self.current_path.clone();
+                self.load(&cur);
+            }
             AppMsg::Paste => {
                 if let Some((mode, paths)) = self.clipboard.clone() {
                     let dest = self.current_path.clone();
@@ -584,7 +615,12 @@ impl AppModel {
 
     fn load(&mut self, path: &str) {
         self.mode = Mode::Folder;
-        match fs_ops::list_dir(path.to_string()) {
+        let result = if self.search_query.trim().is_empty() {
+            fs_ops::list_dir(path.to_string())
+        } else {
+            fs_ops::search_dir(path.to_string(), self.search_query.clone(), true, false)
+        };
+        match result {
             Ok(list) => {
                 self.current_path = path.to_string();
                 self.error = None;
