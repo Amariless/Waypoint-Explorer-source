@@ -169,18 +169,29 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
     } else {
         crate::file_icons::get_icon_sync(&key)
     };
-    // El ícono elegido a mano manda siempre; si no hay, ícono REAL del
-    // tema del sistema resuelto por tipo (carpeta especial > mimetype) —
-    // nunca un archivo de 0 ni un glifo inventado por esta app.
-    let icon_path = custom_icon.clone().or_else(|| {
-        if is_dir {
-            let name = special_folder_icon_name(path, dirs).unwrap_or("folder");
-            crate::icon_resolve::resolve(name, 48)
-        } else {
-            let name = crate::icon_resolve::icon_name_for_mime(mime.as_deref().unwrap_or(""));
-            crate::icon_resolve::resolve(&name, 48)
-        }
-    });
+    // Orden: ícono elegido a mano PARA ESTE archivo/carpeta puntual (nunca
+    // se pisa) > el tema de íconos activo (si el usuario armó uno y define
+    // algo para este slot/extensión) > ícono real del tema del sistema
+    // resuelto por tipo (carpeta especial > mimetype) — nunca un archivo
+    // de 0 ni un glifo inventado por esta app.
+    let icon_path = custom_icon.clone()
+        .or_else(|| {
+            if is_dir {
+                let slot = special_folder_icon_name(path, dirs).unwrap_or("folder");
+                crate::icon_themes::active_folder_icon(slot)
+            } else {
+                extension.as_deref().and_then(crate::icon_themes::active_extension_icon)
+            }
+        })
+        .or_else(|| {
+            if is_dir {
+                let name = special_folder_icon_name(path, dirs).unwrap_or("folder");
+                crate::icon_resolve::resolve(name, 48)
+            } else {
+                let name = crate::icon_resolve::icon_name_for_mime(mime.as_deref().unwrap_or(""));
+                crate::icon_resolve::resolve(&name, 48)
+            }
+        });
     Some(EntryMeta {
         name: name.clone(),
         path: path.to_string_lossy().to_string(),

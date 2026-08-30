@@ -96,7 +96,13 @@ impl SidebarModel {
         let add_row = |label: &str, icon: &str, path: String| {
             let btn = gtk::Button::builder().css_classes(["flat"]).build();
             let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            inner.append(&gtk::Image::from_icon_name(icon));
+            // El tema de íconos activo manda si define algo para este slot
+            // ("user-home", "folder-download"...) — si no, el genérico de
+            // siempre (ícono del tema GTK instalado por nombre).
+            match explorador_core::icon_themes::active_folder_icon(icon) {
+                Some(path) => inner.append(&gtk::Image::from_file(path)),
+                None => inner.append(&gtk::Image::from_icon_name(icon)),
+            }
             let lbl = gtk::Label::new(Some(label));
             lbl.set_halign(gtk::Align::Start);
             lbl.set_hexpand(true);

@@ -6,6 +6,7 @@
 // aviso en vez de inventar contenido.
 mod dialogs;
 mod entry_row;
+mod icon_theme_dialog;
 mod sidebar;
 mod trash_row;
 
@@ -104,6 +105,7 @@ enum AppMsg {
     Paste,
     SearchChanged(String),
     ContextAddBookmark,
+    OpenIconThemes,
 }
 
 #[relm4::component]
@@ -224,6 +226,24 @@ impl SimpleComponent for AppModel {
                             #[watch]
                             set_sensitive: model.clipboard.is_some(),
                             connect_clicked[sender] => move |_| sender.input(AppMsg::Paste),
+                        },
+                        gtk::MenuButton {
+                            set_icon_name: "open-menu-symbolic",
+                            set_tooltip_text: Some("Preferencias"),
+                            #[wrap(Some)]
+                            set_popover = &gtk::Popover {
+                                gtk::Box {
+                                    set_orientation: gtk::Orientation::Vertical,
+                                    set_spacing: 2,
+                                    set_margin_all: 4,
+
+                                    gtk::Button {
+                                        set_label: "Temas de íconos…",
+                                        add_css_class: "flat",
+                                        connect_clicked[sender] => move |_| sender.input(AppMsg::OpenIconThemes),
+                                    },
+                                }
+                            },
                         },
                     },
 
@@ -546,6 +566,14 @@ impl SimpleComponent for AppModel {
                         self.sidebar.emit(sidebar::SidebarMsg::Refresh);
                     }
                 }
+            }
+            AppMsg::OpenIconThemes => {
+                let s = sender.clone();
+                let sidebar_sender = self.sidebar.sender().clone();
+                icon_theme_dialog::show_icon_theme_manager(&self.window, move || {
+                    s.input(AppMsg::Refresh);
+                    sidebar_sender.emit(sidebar::SidebarMsg::Refresh);
+                });
             }
             AppMsg::SearchChanged(q) => {
                 self.search_query = q;

@@ -6,4 +6,4 @@ edition = "2021"
 [dependencies]
 explorador-core = { path = "../core" }
 relm4 = "0.9"
-gtk = { version = "0.9", package = "gtk4" }
+gtk = { version = "0.9", package = "gtk4", features = ["v4_10"] }
