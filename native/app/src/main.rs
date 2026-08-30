@@ -115,6 +115,7 @@ struct AppModel {
     simple_mode: bool,
     downloads_dir: Option<String>,
     installed_apps_host: gtk::Box,
+    installed_apps_host_grid: gtk::Box,
     // Portapapeles PROPIO de la app (no el del sistema) — mismo criterio
     // que la versión web: cortar/copiar archivos es un estado interno,
     // "copiar ruta" (texto) sí usa el portapapeles real del sistema.
@@ -476,22 +477,38 @@ impl SimpleComponent for AppModel {
                         #[watch]
                         set_visible: model.mode == Mode::Folder && model.view_mode == ViewMode::Grid,
 
-                        #[local_ref]
-                        grid_widget -> gtk::FlowBox {
-                            set_valign: gtk::Align::Start,
-                            set_selection_mode: gtk::SelectionMode::None,
-                            set_activate_on_single_click: false,
-                            set_homogeneous: true,
-                            connect_child_activated[sender] => move |_, child| {
-                                sender.input(AppMsg::EntryActivatedIndex(child.index()));
-                            },
-                            add_controller = gtk::GestureClick {
-                                set_button: 3,
-                                connect_pressed[sender] => move |gesture, _, x, y| {
-                                    let Some(flow) = gesture.widget().and_then(|w| w.downcast::<gtk::FlowBox>().ok()) else { return };
-                                    let Some(child) = flow.child_at_pos(x as i32, y as i32) else { return };
-                                    sender.input(AppMsg::ContextMenuAt(child.index(), x, y));
+                        gtk::Box {
+                            set_orientation: gtk::Orientation::Vertical,
+
+                            #[local_ref]
+                            grid_widget -> gtk::FlowBox {
+                                set_valign: gtk::Align::Start,
+                                set_selection_mode: gtk::SelectionMode::None,
+                                set_activate_on_single_click: false,
+                                set_homogeneous: true,
+                                connect_child_activated[sender] => move |_, child| {
+                                    sender.input(AppMsg::EntryActivatedIndex(child.index()));
+                                },
+                                add_controller = gtk::GestureClick {
+                                    set_button: 3,
+                                    connect_pressed[sender] => move |gesture, _, x, y| {
+                                        let Some(flow) = gesture.widget().and_then(|w| w.downcast::<gtk::FlowBox>().ok()) else { return };
+                                        let Some(child) = flow.child_at_pos(x as i32, y as i32) else { return };
+                                        sender.input(AppMsg::ContextMenuAt(child.index(), x, y));
+                                    }
                                 }
+                            },
+
+                            // Mismo host de vista simple que ya cuelga
+                            // debajo de la lista (ver installed_apps_host)
+                            // pero para cuando la vista activa es la
+                            // grilla — refresh_installed_apps llena los
+                            // dos a la vez, nunca los dos con contenido al
+                            // mismo tiempo (uno de los dos Box entero
+                            // queda oculto por el #[watch] de más arriba).
+                            #[name(installed_apps_host_grid)]
+                            gtk::Box {
+                                set_orientation: gtk::Orientation::Vertical,
                             }
                         }
                     },
@@ -590,6 +607,7 @@ impl SimpleComponent for AppModel {
             simple_mode: false,
             downloads_dir: explorador_core::user_dirs::get_user_dirs().download,
             installed_apps_host: gtk::Box::new(gtk::Orientation::Vertical, 0),
+            installed_apps_host_grid: gtk::Box::new(gtk::Orientation::Vertical, 0),
             clipboard: None,
             search_query: String::new(),
         };
@@ -609,6 +627,7 @@ impl SimpleComponent for AppModel {
         // Inicio con vista simple apagada, así que no habría nada que
         // mostrar todavía de cualquier forma.
         model.installed_apps_host = widgets.installed_apps_host.clone();
+        model.installed_apps_host_grid = widgets.installed_apps_host_grid.clone();
         model.tab_bar_host = widgets.tab_bar_host.clone();
         model.rebuild_tab_bar(&sender);
 
@@ -1482,12 +1501,19 @@ impl AppModel {
     }
 
     fn refresh_installed_apps(&mut self) {
-        while let Some(c) = self.installed_apps_host.first_child() {
-            self.installed_apps_host.remove(&c);
+        for host in [&self.installed_apps_host, &self.installed_apps_host_grid] {
+            while let Some(c) = host.first_child() {
+                host.remove(&c);
+            }
         }
         let is_downloads = self.downloads_dir.as_deref() == Some(self.current_path.as_str());
         if self.simple_mode && is_downloads && self.mode == Mode::Folder {
+            // Vale para las dos vistas (lista/grilla) a la vez — el
+            // #[watch] de arriba se encarga de que solo una de las dos
+            // esté visible en cada momento, no hace falta elegir cuál
+            // llenar acá.
             rebuild_installed_section(&self.installed_apps_host, &self.window);
+            rebuild_installed_section(&self.installed_apps_host_grid, &self.window);
         }
     }
 
