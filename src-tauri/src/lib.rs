@@ -26,6 +26,23 @@ mod watch;
 use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::ShortcutState;
 
+/// Normaliza el argumento con el que otro programa nos pide abrir una
+/// carpeta puntual. El .desktop que instala install.sh declara `Exec=...
+/// %U`, que por spec (freedesktop Desktop Entry) entrega URIs, no rutas
+/// crudas — bug real reportado: "Explorar archivos locales" de Steam (y
+/// en general xdg-open/GIO pidiendo abrir una carpeta) mandan
+/// `file:///home/usuario/...` en vez de `/home/usuario/...`, y como
+/// tratábamos ese valor como ruta tal cual, `list_dir` fallaba en
+/// silencio y la app terminaba mostrando el Inicio en vez de la carpeta
+/// pedida. Si NO viene con ese esquema, se devuelve tal cual (compatible
+/// con quien ya nos pasaba una ruta cruda).
+fn normalize_open_arg(raw: &str) -> String {
+    match raw.strip_prefix("file://") {
+        Some(rest) => percent_encoding::percent_decode_str(rest).decode_utf8_lossy().into_owned(),
+        None => raw.to_string(),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Mismo parche que en Sonora (ver memoria del proyecto
@@ -59,7 +76,7 @@ pub fn run() {
                     let _ = window.show();
                     let _ = window.set_focus();
                 }
-                let _ = app.emit("open-path-requested", path.clone());
+                let _ = app.emit("open-path-requested", normalize_open_arg(path));
             } else {
                 let label = format!("win-{}", uuid::Uuid::new_v4().simple());
                 let result = tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App("index.html".into()))
@@ -102,7 +119,7 @@ pub fn run() {
             let args: Vec<String> = std::env::args().collect();
             if let Some(path) = args.get(1) {
                 let handle = app.handle().clone();
-                let path = path.clone();
+                let path = normalize_open_arg(path);
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(400));
                     let _ = handle.emit("open-path-requested", path);
@@ -208,3 +225,4 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error corriendo la app");
 }
+

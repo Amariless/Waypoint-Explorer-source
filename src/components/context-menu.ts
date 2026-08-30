@@ -5,14 +5,40 @@ export type MenuEntry =
   | { type: "submenu"; label: string; iconName?: IconName; getEntries: () => MenuEntry[] | Promise<MenuEntry[]> }
   | { type: "sep" };
 
+// Se guarda a nivel de módulo (sobrevive entre llamadas a showContextMenu)
+// para dos cosas: (1) poder cerrar el menú abierto desde AFUERA sin que
+// quien lo abrió tenga que guardarse nada (ver closeContextMenu, usado por
+// la barra de título para cerrar el "⋮" al arrastrar la ventana), y (2)
+// que un botón que dispara un menú pueda "apagarlo" haciéndole clic de
+// nuevo en vez de cerrarlo-y-reabrirlo (bug real reportado: clic en el
+// mismo botón de "⋮" no lo cerraba — el mousedown de ese segundo clic ya
+// disparaba el cierre por "afuera" ANTES de que el click del botón volviera
+// a abrirlo, así que a los ojos del usuario no pasaba nada).
+let openAnchor: Element | null = null;
+let closeCurrent: (() => void) | null = null;
+
+/** Cierra el menú contextual abierto ahora mismo, si hay uno. */
+export function closeContextMenu() {
+  closeCurrent?.();
+}
+
 // Soporta submenús de verdad (ver "Abrir con…" en open-with.ts) — se abren
 // con el mouse encima (después de un instante) O con un clic, pegados al
 // costado del ítem, SIN cerrar el menú de atrás. `allMenus[i]` es el menú
 // abierto en la profundidad `i`; hover en un hermano del mismo nivel corta
 // cualquier submenú más profundo que hubiera quedado abierto, como
 // cualquier menú de sistema de verdad.
-export function showContextMenu(x: number, y: number, entries: MenuEntry[]) {
+//
+// `anchorEl` es opcional: pasalo cuando el menú lo dispara un botón fijo
+// (no un clic derecho en un punto cualquiera) para que un segundo clic en
+// ESE MISMO botón cierre el menú en vez de reabrirlo.
+export function showContextMenu(x: number, y: number, entries: MenuEntry[], anchorEl?: Element) {
+  const togglingOff = anchorEl !== undefined && openAnchor === anchorEl && document.querySelector(".context-menu");
   document.querySelectorAll(".context-menu").forEach((el) => el.remove());
+  closeCurrent = null;
+  openAnchor = null;
+  if (togglingOff) return;
+
   const allMenus: HTMLElement[] = [];
   let hoverTimer: number | undefined;
 
@@ -22,6 +48,8 @@ export function showContextMenu(x: number, y: number, entries: MenuEntry[]) {
     allMenus.length = 0;
     document.removeEventListener("mousedown", onOutside);
     document.removeEventListener("keydown", onKey);
+    if (closeCurrent === closeAll) closeCurrent = null;
+    if (openAnchor === anchorEl) openAnchor = null;
   }
   function onOutside(e: MouseEvent) {
     if (allMenus.some((m) => m.contains(e.target as Node))) return;
@@ -104,6 +132,8 @@ export function showContextMenu(x: number, y: number, entries: MenuEntry[]) {
   }
 
   renderMenu(entries, x, y, 0);
+  closeCurrent = closeAll;
+  openAnchor = anchorEl ?? null;
   setTimeout(() => {
     document.addEventListener("mousedown", onOutside);
     document.addEventListener("keydown", onKey);

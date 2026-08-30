@@ -85,6 +85,12 @@ pub fn read_icon_data_url(path: String) -> Result<String, String> {
         "image/png"
     } else if lower.ends_with(".xpm") {
         "image/x-xpixmap"
+    } else if lower.ends_with(".ico") {
+        // "image/x-icon" (no el "image/vnd.microsoft.icon" oficial de IANA)
+        // es el que todos los motores de renderizado reconocen de verdad
+        // para decodificar un .ico en un <img> — confirmado que WebKit lo
+        // soporta nativo, no hace falta convertir a PNG en el backend.
+        "image/x-icon"
     } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
         "image/jpeg"
     } else if lower.ends_with(".gif") {
@@ -147,3 +153,5 @@ pub fn icon_name_for_mime(mime: &str) -> String {
     }
     .to_string()
 }
+
+

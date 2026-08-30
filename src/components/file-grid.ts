@@ -60,7 +60,7 @@ const ROOT_SYSTEM_DIRS = new Set([
 // thumbnails de freedesktop (sin caché en disco, se recalcula cada vez que
 // se lista la carpeta) — para carpetas con cientas de fotos eso sería el
 // paso siguiente si hace falta, ver ROADMAP.md.
-const THUMBNAIL_EXTENSIONS = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif", "svg"];
+const THUMBNAIL_EXTENSIONS = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif", "svg", "ico"];
 
 // Miniaturas/portadas se sirven como data: URL (ver icon-data-cache.ts) —
 // para no mandar por IPC una foto de 40MB en base64 solo para mostrarla de

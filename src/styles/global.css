@@ -246,6 +246,7 @@ select option {
   padding: 10px 6px;
 }
 .sidebar-section { margin-bottom: 14px; }
+.sidebar-sep { height: 1px; background: var(--border); margin: 6px 8px 10px; }
 .sidebar-title {
   font-size: 11px;
   text-transform: uppercase;
@@ -669,6 +670,15 @@ select option {
 .rule-row .rule-icon { flex-shrink: 0; color: var(--accent); }
 .rule-row .rule-name { flex: 1; }
 .rule-row .rule-meta { font-size: 11px; color: var(--text-dim); }
+.cascade-options { display: flex; flex-direction: column; gap: 6px; }
+/* min-width:0 en el <span> es lo que de verdad arregla el bug: sin eso un
+   hijo de flex no se encoge por debajo de su ancho "natural" (todo el
+   texto en una sola línea) — en WebKitGTK ni siquiera envuelve, se derrama
+   afuera del label entero. Con flex:1 + min-width:0 el texto SÍ puede
+   angostarse y hacer wrap normal dentro del ancho disponible. */
+.cascade-option { display: flex; align-items: flex-start; gap: 6px; font-size: 13px; color: var(--text); }
+.cascade-option input[type="checkbox"] { flex-shrink: 0; margin-top: 2px; }
+.cascade-option span { flex: 1; min-width: 0; }
 
 /* --- Entrada de cajas (chip-input.ts) --- */
 .chip-input {

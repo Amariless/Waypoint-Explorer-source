@@ -1147,6 +1147,7 @@ dependencies = [
  "mime_guess",
  "notify",
  "open",
+ "percent-encoding",
  "serde",
  "serde_json",
  "sha1",

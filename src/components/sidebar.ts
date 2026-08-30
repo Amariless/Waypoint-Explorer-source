@@ -38,7 +38,13 @@ export function createSidebar(): HTMLElement {
 
   async function resolveSpecialIcons() {
     const entries = Object.entries(SPECIAL_THEME_ICON);
-    const resolved = await Promise.all(entries.map(([key, name]) => api.resolveIcon(name, 24).catch(() => null)));
+    // 16, no 24: Breeze declara tamaños fijos 16/22/32/64 para "devices"
+    // pero NO 24 — pedir 24 hacía que la unidad de disco resolviera al
+    // ícono "Scalable" de 64px (con gradientes, sin viewBox), que el
+    // webview no reescala bien a un ícono chico y termina viéndose como un
+    // cuadrado en blanco (bug real reportado). 16 es un tamaño fijo
+    // declarado en TODAS las categorías que usamos acá, sin ambigüedad.
+    const resolved = await Promise.all(entries.map(([key, name]) => api.resolveIcon(name, 16).catch(() => null)));
     const paths: string[] = [];
     entries.forEach(([key], i) => {
       const p = resolved[i];
@@ -129,17 +135,35 @@ export function createSidebar(): HTMLElement {
   function render() {
     el.innerHTML = "";
 
+    // Inicio solo, separado del resto (a pedido) — y Escritorio pasa a ser
+    // el primero de las carpetas especiales, antes que Descargas.
+    const home = document.createElement("div");
+    home.className = "sidebar-section";
+    home.appendChild(item("Inicio", "home", env.home, { themeKey: "home" }));
+    el.appendChild(home);
+
+    const sep1 = document.createElement("div");
+    sep1.className = "sidebar-sep";
+    el.appendChild(sep1);
+
     const quick = document.createElement("div");
     quick.className = "sidebar-section";
-    quick.appendChild(item("Inicio", "home", env.home, { themeKey: "home" }));
+    if (env.userDirs?.desktop) quick.appendChild(item("Escritorio", "monitor", env.userDirs.desktop, { themeKey: "desktop" }));
     if (env.userDirs?.download) quick.appendChild(item("Descargas", "folderDown", env.userDirs.download, { themeKey: "download" }));
     if (env.userDirs?.documents) quick.appendChild(item("Documentos", "fileText", env.userDirs.documents, { themeKey: "documents" }));
     if (env.userDirs?.pictures) quick.appendChild(item("Imágenes", "image", env.userDirs.pictures, { themeKey: "pictures" }));
     if (env.userDirs?.music) quick.appendChild(item("Música", "music", env.userDirs.music, { themeKey: "music" }));
     if (env.userDirs?.videos) quick.appendChild(item("Vídeos", "video", env.userDirs.videos, { themeKey: "videos" }));
-    if (env.userDirs?.desktop) quick.appendChild(item("Escritorio", "monitor", env.userDirs.desktop, { themeKey: "desktop" }));
-    quick.appendChild(item("Papelera", "trash2", TRASH_VIEW_PATH, { themeKey: "trash" }));
     el.appendChild(quick);
+
+    const sep2 = document.createElement("div");
+    sep2.className = "sidebar-sep";
+    el.appendChild(sep2);
+
+    const trash = document.createElement("div");
+    trash.className = "sidebar-section";
+    trash.appendChild(item("Papelera", "trash2", TRASH_VIEW_PATH, { themeKey: "trash" }));
+    el.appendChild(trash);
 
     const bmSection = document.createElement("div");
     bmSection.className = "sidebar-section";

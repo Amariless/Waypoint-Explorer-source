@@ -3,7 +3,7 @@ import type { EntryMeta } from "../lib/types";
 import { api } from "../lib/invoke";
 import { openModal } from "./dialogs";
 
-const IMAGE_EXT = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif"];
+const IMAGE_EXT = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif", "ico"];
 const AUDIO_EXT = ["mp3", "wav", "flac", "ogg", "m4a", "opus", "aac"];
 const VIDEO_EXT = ["mp4", "webm", "mkv", "mov", "avi"];
 const TEXT_EXT = ["txt", "md", "json", "toml", "yaml", "yml", "xml", "log", "csv", "ini", "conf", "sh", "js", "ts", "rs", "py", "html", "css"];

@@ -29,8 +29,22 @@ export async function showRulesManager() {
   async function render() {
     list.innerHTML = "";
     const rules = await api.listRelationRules();
+    // Pedido explícito: "asegurate que todas las relaciones si o si esten
+    // listadas" — antes, si UNA regla tenía una forma inesperada,
+    // ruleRow() tiraba y el for cortaba ahí mismo, dejando el resto de la
+    // lista (todo lo que venía después) invisible sin ningún aviso. Cada
+    // fila ahora se arma aislada: si una falla, se ve como fila rota en
+    // vez de tapar a las demás.
     for (const rule of rules) {
-      list.appendChild(ruleRow(rule));
+      try {
+        list.appendChild(ruleRow(rule));
+      } catch (err) {
+        console.error("No se pudo mostrar la regla", rule, err);
+        const broken = document.createElement("div");
+        broken.className = "rule-row";
+        broken.innerHTML = `<div class="rule-name"><div>${escapeHtml(rule?.name ?? rule?.id ?? "(sin nombre)")}</div><div class="rule-meta">Esta regla tiene un formato inesperado y no se pudo mostrar bien — revisala.</div></div>`;
+        list.appendChild(broken);
+      }
     }
   }
 
@@ -172,20 +186,35 @@ export async function showRulesManager() {
       chipHandle = mountChips();
     });
 
+    // Bug real reportado: acá abajo iban dos <label> con un textNode crudo
+    // como hijo de flex ("display:flex" en el label mismo) — Chromium lo
+    // banca (el texto envuelve solo), pero WebKitGTK (el motor real acá en
+    // Linux, ver el comentario grande de "-webkit-user-select" en
+    // global.css para el mismo patrón de bug) NO envuelve un textNode
+    // suelto dentro de un flex item: el label queda angosto (del ancho del
+    // checkbox nomás) y el texto entero se derrama afuera de la caja, sin
+    // wrap y sin recortar → ilegible. Fix: el texto va en un <span> propio
+    // con la clase .cascade-option (min-width:0 + flex:1 en global.css),
+    // que es el override estándar para que un hijo de flex SÍ pueda
+    // encogerse/envolver en vez de imponer su ancho completo.
     const cascadeField = document.createElement("div");
-    cascadeField.className = "field";
+    cascadeField.className = "field cascade-options";
     const cascadeDeleteLabel = document.createElement("label");
-    cascadeDeleteLabel.style.cssText = "display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text);";
+    cascadeDeleteLabel.className = "cascade-option";
     const cascadeDeleteCheck = document.createElement("input");
     cascadeDeleteCheck.type = "checkbox";
     cascadeDeleteCheck.checked = existing?.cascade_delete ?? false;
-    cascadeDeleteLabel.append(cascadeDeleteCheck, document.createTextNode("Eliminar los secundarios junto con el principal"));
+    const cascadeDeleteText = document.createElement("span");
+    cascadeDeleteText.textContent = "Eliminar los secundarios junto con el principal";
+    cascadeDeleteLabel.append(cascadeDeleteCheck, cascadeDeleteText);
     const cascadeMoveLabel = document.createElement("label");
-    cascadeMoveLabel.style.cssText = "display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text); margin-top:4px;";
+    cascadeMoveLabel.className = "cascade-option";
     const cascadeMoveCheck = document.createElement("input");
     cascadeMoveCheck.type = "checkbox";
     cascadeMoveCheck.checked = existing?.cascade_move ?? true;
-    cascadeMoveLabel.append(cascadeMoveCheck, document.createTextNode("Mover/copiar los secundarios junto con el principal"));
+    const cascadeMoveText = document.createElement("span");
+    cascadeMoveText.textContent = "Mover/copiar los secundarios junto con el principal";
+    cascadeMoveLabel.append(cascadeMoveCheck, cascadeMoveText);
     cascadeField.append(cascadeDeleteLabel, cascadeMoveLabel);
     form.appendChild(cascadeField);
 

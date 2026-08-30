@@ -8,7 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { icon, type IconName } from "../lib/icons";
 import { api } from "../lib/invoke";
 import { activeTab, getState, pathLabel, setViewMode, subscribe, toggleShowHidden, toggleSimpleMode } from "../lib/store";
-import { showContextMenu } from "./context-menu";
+import { closeContextMenu, showContextMenu } from "./context-menu";
 import { showRulesManager } from "./rules-manager";
 import { showAppsManager } from "./apps-manager";
 import { showDevUpdaterDialog } from "./dev-updater-dialog";
@@ -55,6 +55,12 @@ export function createTitleBar(tabBarEl: HTMLElement): HTMLElement {
   drag.className = "title-bar-drag";
   drag.setAttribute("data-tauri-drag-region", "");
   drag.addEventListener("dblclick", () => win.toggleMaximize());
+  // Bug real reportado: clic en la barra de título (esta franja de
+  // arrastre) no cerraba el menú de "⋮"/Preferencias que hubiera quedado
+  // abierto. `data-tauri-drag-region` le entrega el gesto al gestor de
+  // ventanas para el arrastre y closeContextMenu, poniendo mousedown en vez
+  // de click, alcanza a correr antes de que eso pase.
+  drag.addEventListener("mousedown", () => closeContextMenu());
 
   const actions = document.createElement("div");
   actions.className = "title-bar-actions";
@@ -94,7 +100,7 @@ export function createTitleBar(tabBarEl: HTMLElement): HTMLElement {
         iconName: "list",
         onClick: () => setViewMode("list"),
       },
-    ]);
+    ], viewMenuBtn);
   });
   const settingsBtn = mkActionBtn("settings", "Preferencias", () => {
     const rect = settingsBtn.getBoundingClientRect();
@@ -107,7 +113,7 @@ export function createTitleBar(tabBarEl: HTMLElement): HTMLElement {
       { type: "item", label: "Apariencia (tema, íconos de carpetas)…", iconName: "image", onClick: () => showAppearanceSettingsDialog() },
       { type: "item", label: "Preferencias generales (atajo, explorador predeterminado)…", iconName: "slidersHorizontal", onClick: () => showGeneralSettingsDialog() },
       { type: "item", label: "Actualizar desde desarrollo…", iconName: "refreshCw", onClick: () => showDevUpdaterDialog() },
-    ]);
+    ], settingsBtn);
   });
   actions.append(viewMenuBtn, settingsBtn);
 
