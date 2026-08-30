@@ -6,13 +6,21 @@
 // aviso en vez de inventar contenido.
 mod entry_row;
 mod sidebar;
+mod trash_row;
 
 use entry_row::EntryRow;
-use explorador_core::fs_ops;
+use explorador_core::fs_ops::{self, TrashEntry};
 use gtk::prelude::*;
 use relm4::factory::FactoryVecDeque;
 use relm4::prelude::*;
 use sidebar::{SidebarModel, SidebarOutput};
+use trash_row::{TrashRow, TrashRowOutput};
+
+#[derive(PartialEq, Eq, Clone, Copy, Debug)]
+enum Mode {
+    Folder,
+    Trash,
+}
 
 struct AppModel {
     sidebar: Controller<SidebarModel>,
@@ -35,6 +43,8 @@ struct AppModel {
     // `update()` puede preguntar "¿qué fila está seleccionada ahora?" para
     // Supr sin tener que ir arrastrando el índice a mano por mensajes.
     list_widget: gtk::ListBox,
+    mode: Mode,
+    trash_entries: FactoryVecDeque<TrashRow>,
 }
 
 #[derive(Debug)]
@@ -51,6 +61,7 @@ enum AppMsg {
     ContextDelete,
     Refresh,
     DeleteSelected,
+    RestoreTrashItem(TrashEntry),
 }
 
 #[relm4::component]
@@ -129,6 +140,8 @@ impl SimpleComponent for AppModel {
 
                     gtk::ScrolledWindow {
                         set_vexpand: true,
+                        #[watch]
+                        set_visible: model.mode == Mode::Folder,
 
                         #[local_ref]
                         entry_list -> gtk::ListBox {
@@ -144,6 +157,15 @@ impl SimpleComponent for AppModel {
                                 }
                             }
                         }
+                    },
+
+                    gtk::ScrolledWindow {
+                        set_vexpand: true,
+                        #[watch]
+                        set_visible: model.mode == Mode::Trash,
+
+                        #[local_ref]
+                        trash_list -> gtk::ListBox {}
                     }
                 }
             }
@@ -164,6 +186,11 @@ impl SimpleComponent for AppModel {
             });
 
         let entries: FactoryVecDeque<EntryRow> = FactoryVecDeque::builder().launch(gtk::ListBox::new()).detach();
+        let trash_entries: FactoryVecDeque<TrashRow> = FactoryVecDeque::builder()
+            .launch(gtk::ListBox::new())
+            .forward(sender.input_sender(), |out| match out {
+                TrashRowOutput::Restore(entry) => AppMsg::RestoreTrashItem(entry),
+            });
         let context_popover = gtk::Popover::new();
         context_popover.set_has_arrow(true);
         let list_widget: gtk::ListBox = entries.widget().clone();
@@ -178,10 +205,13 @@ impl SimpleComponent for AppModel {
             context_popover,
             context_idx: None,
             list_widget,
+            mode: Mode::Folder,
+            trash_entries,
         };
         model.load(&home);
 
         let entry_list = model.entries.widget();
+        let trash_list = model.trash_entries.widget();
         let widgets = view_output!();
 
         // El popover se arma acá (a mano, no en el view! declarativo — no
@@ -240,9 +270,9 @@ impl SimpleComponent for AppModel {
         match msg {
             AppMsg::Navigate(path) => self.navigate(path),
             AppMsg::OpenTrash => {
+                self.mode = Mode::Trash;
                 self.current_path = "Papelera".to_string();
-                self.error = Some("La vista de Papelera todavía no está portada a GTK — usá la versión Tauri por ahora.".to_string());
-                self.entries.guard().clear();
+                self.reload_trash();
             }
             AppMsg::EntryActivatedIndex(idx) => {
                 if let Some(row) = self.entries.get(idx as usize) {
@@ -312,6 +342,12 @@ impl SimpleComponent for AppModel {
                     }
                 }
             }
+            AppMsg::RestoreTrashItem(entry) => {
+                if let Err(e) = fs_ops::restore_trash_item(entry.name, entry.original_path) {
+                    self.error = Some(format!("No se pudo restaurar: {e}"));
+                }
+                self.reload_trash();
+            }
         }
     }
 }
@@ -348,6 +384,7 @@ impl AppModel {
     }
 
     fn load(&mut self, path: &str) {
+        self.mode = Mode::Folder;
         match fs_ops::list_dir(path.to_string()) {
             Ok(list) => {
                 self.current_path = path.to_string();
@@ -360,6 +397,22 @@ impl AppModel {
             }
             Err(e) => {
                 self.error = Some(format!("No se pudo abrir '{path}': {e}"));
+            }
+        }
+    }
+
+    fn reload_trash(&mut self) {
+        let mut guard = self.trash_entries.guard();
+        guard.clear();
+        match fs_ops::list_trash() {
+            Ok(items) => {
+                self.error = None;
+                for item in items {
+                    guard.push_back(item);
+                }
+            }
+            Err(e) => {
+                self.error = Some(format!("No se pudo leer la papelera: {e}"));
             }
         }
     }
