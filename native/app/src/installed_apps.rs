@@ -1,0 +1,142 @@
+// Sección de "Apps y juegos instalados" que vista simple agrega debajo
+// del listado real de Descargas — arma un Gtk::Box con un encabezado y
+// una fila por app/juego de cada fuente (Steam/Heroic/Flatpak/AppImage),
+// doble clic lanza, clic derecho ofrece Abrir/Abrir ubicación/Eliminar.
+// Widget puro (sin factory de relm4): se reconstruye entero cada vez que
+// hace falta, como sidebar.rs.
+use explorador_core::downloads_view::{self, AppGroup};
+use gtk::prelude::*;
+use relm4::RelmWidgetExt;
+
+pub fn build_section(window: &gtk::Window, groups: &[AppGroup], on_changed: impl Fn() + 'static + Clone) -> gtk::Box {
+    let section = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    section.set_margin_all(10);
+
+    if groups.iter().all(|g| g.items.is_empty()) {
+        return section;
+    }
+
+    section.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    section.append(&gtk::Label::builder().label("Apps y juegos instalados").halign(gtk::Align::Start).css_classes(["heading"]).build());
+
+    for group in groups {
+        if group.items.is_empty() {
+            continue;
+        }
+        section.append(&gtk::Label::builder().label(&group.source).halign(gtk::Align::Start).css_classes(["dim-label", "caption"]).build());
+        let flow = gtk::FlowBox::new();
+        flow.set_selection_mode(gtk::SelectionMode::None);
+        flow.set_max_children_per_line(8);
+        flow.set_row_spacing(6);
+        flow.set_column_spacing(6);
+        for item in &group.items {
+            let cell = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            cell.set_width_request(90);
+            let icon = match &item.icon_path {
+                Some(p) => gtk::Image::from_file(p),
+                None => gtk::Image::from_icon_name("application-x-executable"),
+            };
+            icon.set_pixel_size(48);
+            cell.append(&icon);
+            let lbl = gtk::Label::new(Some(&item.name));
+            lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            lbl.set_max_width_chars(12);
+            lbl.set_justify(gtk::Justification::Center);
+            cell.append(&lbl);
+
+            let btn = gtk::Button::new();
+            btn.set_child(Some(&cell));
+            btn.add_css_class("flat");
+
+            let source = group.source.clone();
+            let path = item.path.clone();
+            let app_id = item.app_id.clone();
+            btn.connect_clicked({
+                let source = source.clone();
+                let path = path.clone();
+                let app_id = app_id.clone();
+                move |_| {
+                    let _ = downloads_view::launch_installed_item(source.clone(), path.clone(), app_id.clone());
+                }
+            });
+
+            let gesture = gtk::GestureClick::new();
+            gesture.set_button(3);
+            let window = window.clone();
+            let on_changed = on_changed.clone();
+            let name = item.name.clone();
+            gesture.connect_pressed(move |gesture, _, x, y| {
+                let popover = gtk::Popover::new();
+                popover.set_has_arrow(true);
+                let menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
+                let open_btn = gtk::Button::builder().label("Abrir").css_classes(["flat"]).build();
+                let loc_btn = gtk::Button::builder().label("Abrir ubicación").css_classes(["flat"]).build();
+                let del_btn = gtk::Button::builder().label("Eliminar…").css_classes(["flat", "destructive-action"]).build();
+                menu.append(&open_btn);
+                menu.append(&loc_btn);
+                menu.append(&del_btn);
+                popover.set_child(Some(&menu));
+
+                {
+                    let source = source.clone();
+                    let path = path.clone();
+                    let app_id = app_id.clone();
+                    let popover = popover.clone();
+                    open_btn.connect_clicked(move |_| {
+                        popover.popdown();
+                        let _ = downloads_view::launch_installed_item(source.clone(), path.clone(), app_id.clone());
+                    });
+                }
+                {
+                    let path = path.clone();
+                    let popover = popover.clone();
+                    loc_btn.connect_clicked(move |_| {
+                        popover.popdown();
+                        let _ = explorador_core::fs_ops::open_path(path.clone());
+                    });
+                }
+                {
+                    let source = source.clone();
+                    let path = path.clone();
+                    let app_id = app_id.clone();
+                    let name = name.clone();
+                    let window = window.clone();
+                    let on_changed = on_changed.clone();
+                    let popover = popover.clone();
+                    del_btn.connect_clicked(move |_| {
+                        popover.popdown();
+                        let source = source.clone();
+                        let path = path.clone();
+                        let app_id = app_id.clone();
+                        let on_changed = on_changed.clone();
+                        crate::dialogs::confirm(
+                            &window,
+                            "Eliminar",
+                            &format!("¿Eliminar '{name}'? Esto puede borrar la app de verdad, no solo un acceso directo."),
+                            "Eliminar",
+                            true,
+                            move || {
+                                let _ = downloads_view::uninstall_installed_item(source.clone(), path.clone(), app_id.clone());
+                                on_changed();
+                            },
+                        );
+                    });
+                }
+
+                // Sin `set_pointing_to` con coordenadas reales: como cada
+                // ícono es su propio botón chico, alcanza con centrarlo en
+                // el botón mismo (comportamiento por defecto del Popover).
+                let _ = (x, y);
+                if let Some(w) = gesture.widget() {
+                    popover.set_parent(&w);
+                    popover.popup();
+                }
+            });
+            btn.add_controller(gesture);
+
+            flow.insert(&btn, -1);
+        }
+        section.append(&flow);
+    }
+    section
+}

@@ -7,6 +7,7 @@
 mod dialogs;
 mod entry_row;
 mod icon_theme_dialog;
+mod installed_apps;
 mod sidebar;
 mod trash_row;
 mod utility_dialogs;
@@ -18,6 +19,11 @@ use relm4::factory::FactoryVecDeque;
 use relm4::prelude::*;
 use sidebar::{SidebarModel, SidebarOutput};
 use trash_row::{TrashRow, TrashRowOutput};
+
+// Restos de descargas a medio bajar — vista simple los esconde en
+// CUALQUIER carpeta, no solo en Descargas (mismo criterio que la
+// versión web).
+const NOISE_EXTENSIONS: &[&str] = &["part", "crdownload", "download"];
 
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 enum Mode {
@@ -63,6 +69,9 @@ struct AppModel {
     // (renombrar, nueva carpeta, propiedades, confirmar borrado).
     window: gtk::Window,
     show_hidden: bool,
+    simple_mode: bool,
+    downloads_dir: Option<String>,
+    installed_apps_host: gtk::Box,
     // Portapapeles PROPIO de la app (no el del sistema) — mismo criterio
     // que la versión web: cortar/copiar archivos es un estado interno,
     // "copiar ruta" (texto) sí usa el portapapeles real del sistema.
@@ -107,6 +116,7 @@ enum AppMsg {
     PerformNewFolder(String),
     PerformNewFile(String),
     ToggleHidden,
+    ToggleSimpleMode,
     CopySelected,
     CutSelected,
     Paste,
@@ -222,6 +232,14 @@ impl SimpleComponent for AppModel {
                             set_active: model.show_hidden,
                             connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleHidden) @hidden_toggle_handler,
                         },
+                        gtk::ToggleButton {
+                            set_icon_name: "view-grid-symbolic",
+                            set_tooltip_text: Some("Vista simple (esconde ruido en Descargas, agrega apps/juegos instalados)"),
+                            #[watch]
+                            #[block_signal(simple_toggle_handler)]
+                            set_active: model.simple_mode,
+                            connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleSimpleMode) @simple_toggle_handler,
+                        },
                         gtk::Button {
                             set_icon_name: "folder-new",
                             set_tooltip_text: Some("Nueva carpeta"),
@@ -274,18 +292,32 @@ impl SimpleComponent for AppModel {
                         #[watch]
                         set_visible: model.mode == Mode::Folder,
 
-                        #[local_ref]
-                        entry_list -> gtk::ListBox {
-                            connect_row_activated[sender] => move |_, row| {
-                                sender.input(AppMsg::EntryActivatedIndex(row.index()));
-                            },
-                            add_controller = gtk::GestureClick {
-                                set_button: 3,
-                                connect_pressed[sender] => move |gesture, _, x, y| {
-                                    let Some(list) = gesture.widget().and_then(|w| w.downcast::<gtk::ListBox>().ok()) else { return };
-                                    let Some(row) = list.row_at_y(y as i32) else { return };
-                                    sender.input(AppMsg::ContextMenuAt(row.index(), x, y));
+                        gtk::Box {
+                            set_orientation: gtk::Orientation::Vertical,
+
+                            #[local_ref]
+                            entry_list -> gtk::ListBox {
+                                connect_row_activated[sender] => move |_, row| {
+                                    sender.input(AppMsg::EntryActivatedIndex(row.index()));
+                                },
+                                add_controller = gtk::GestureClick {
+                                    set_button: 3,
+                                    connect_pressed[sender] => move |gesture, _, x, y| {
+                                        let Some(list) = gesture.widget().and_then(|w| w.downcast::<gtk::ListBox>().ok()) else { return };
+                                        let Some(row) = list.row_at_y(y as i32) else { return };
+                                        sender.input(AppMsg::ContextMenuAt(row.index(), x, y));
+                                    }
                                 }
+                            },
+
+                            // Vista simple: acá se cuelga la sección de
+                            // "apps y juegos instalados" cuando corresponde
+                            // (armada a mano en refresh_installed_apps, ver
+                            // installed_apps.rs) — vacío el resto del
+                            // tiempo, no ocupa nada.
+                            #[name(installed_apps_host)]
+                            gtk::Box {
+                                set_orientation: gtk::Orientation::Vertical,
                             }
                         }
                     },
@@ -346,14 +378,27 @@ impl SimpleComponent for AppModel {
             trash_entries,
             window: root.clone(),
             show_hidden: false,
+            simple_mode: false,
+            downloads_dir: explorador_core::user_dirs::get_user_dirs().download,
+            installed_apps_host: gtk::Box::new(gtk::Orientation::Vertical, 0),
             clipboard: None,
             search_query: String::new(),
         };
+        // Antes de tomar prestado `model.entries`/`model.trash_entries`
+        // como referencia (entry_list/trash_list, usados más abajo hasta
+        // el final de esta función) — load() necesita &mut model, no
+        // puede correr después sin chocar con ese préstamo.
         model.load(&home);
 
         let entry_list = model.entries.widget();
         let trash_list = model.trash_entries.widget();
         let widgets = view_output!();
+        // Reemplaza el Box vacío del struct literal (placeholder, nunca se
+        // llegó a mostrar) por el de verdad que armó el view! — no hace
+        // falta recalcular la sección de instalados de nuevo: arranca en
+        // Inicio con vista simple apagada, así que no habría nada que
+        // mostrar todavía de cualquier forma.
+        model.installed_apps_host = widgets.installed_apps_host.clone();
 
         // El popover se arma acá (a mano, no en el view! declarativo — no
         // hace falta que se reconstruya en cada render) y queda pegado al
@@ -571,6 +616,11 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ToggleHidden => {
                 self.show_hidden = !self.show_hidden;
+                let cur = self.current_path.clone();
+                self.load(&cur);
+            }
+            AppMsg::ToggleSimpleMode => {
+                self.simple_mode = !self.simple_mode;
                 let cur = self.current_path.clone();
                 self.load(&cur);
             }
@@ -831,17 +881,44 @@ impl AppModel {
                 self.current_path = path.to_string();
                 self.error = None;
                 let show_hidden = self.show_hidden;
+                let simple_mode = self.simple_mode;
                 let mut guard = self.entries.guard();
                 guard.clear();
                 for entry in list {
-                    if show_hidden || (!entry.dotfile_hidden && !entry.app_hidden) {
-                        guard.push_back(entry);
+                    if !(show_hidden || (!entry.dotfile_hidden && !entry.app_hidden)) {
+                        continue;
                     }
+                    // Vista simple: resto de descargas a medio bajar, en
+                    // CUALQUIER carpeta (mismo criterio que la versión
+                    // web) — no solo en Descargas.
+                    if simple_mode {
+                        if let Some(ext) = &entry.extension {
+                            if NOISE_EXTENSIONS.contains(&ext.to_lowercase().as_str()) {
+                                continue;
+                            }
+                        }
+                    }
+                    guard.push_back(entry);
                 }
             }
             Err(e) => {
                 self.error = Some(format!("No se pudo abrir '{path}': {e}"));
             }
+        }
+        self.refresh_installed_apps();
+    }
+
+    /// Reconstruye la sección de "apps y juegos instalados" que vista
+    /// simple cuelga debajo del listado — solo cuando corresponde (vista
+    /// simple prendida, parado en la carpeta de Descargas de verdad,
+    /// mirando una carpeta real y no la Papelera).
+    fn refresh_installed_apps(&mut self) {
+        while let Some(c) = self.installed_apps_host.first_child() {
+            self.installed_apps_host.remove(&c);
+        }
+        let is_downloads = self.downloads_dir.as_deref() == Some(self.current_path.as_str());
+        if self.simple_mode && is_downloads && self.mode == Mode::Folder {
+            rebuild_installed_section(&self.installed_apps_host, &self.window);
         }
     }
 
@@ -860,6 +937,25 @@ impl AppModel {
             }
         }
     }
+}
+
+// Función libre (no método) A PROPÓSITO — así se puede volver a llamar a
+// sí misma después de lanzar/eliminar una app instalada sin pelear con el
+// límite de Rust de que un closure no puede capturarse a sí mismo sin
+// vueltas (Rc<RefCell<Option<Rc<dyn Fn()>>>>, ver el comentario grande en
+// icon_theme_dialog.rs para el mismo problema resuelto distinto). Una
+// función común y corriente sí puede llamarse a sí misma por nombre.
+fn rebuild_installed_section(host: &gtk::Box, window: &gtk::Window) {
+    while let Some(c) = host.first_child() {
+        host.remove(&c);
+    }
+    let view = explorador_core::downloads_view::get_simple_view();
+    let host2 = host.clone();
+    let window2 = window.clone();
+    let section = installed_apps::build_section(window, &view.installed, move || {
+        rebuild_installed_section(&host2, &window2);
+    });
+    host.append(&section);
 }
 
 fn main() {
