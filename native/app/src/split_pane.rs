@@ -19,6 +19,10 @@ pub struct SplitPaneModel {
     back: Vec<String>,
     error: Option<String>,
     entries: FactoryVecDeque<EntryRow>,
+    // Fijo, sin cabecera/resize propios acá (este panel es chico y no
+    // tiene la fila de columnas del principal) — solo hace falta para
+    // que EntryRow tenga algo que leer al construirse.
+    column_widths: entry_row::ColumnWidths,
 }
 
 #[derive(Debug)]
@@ -95,7 +99,8 @@ impl SimpleComponent for SplitPaneModel {
 
     fn init(home: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         let entries: FactoryVecDeque<EntryRow> = FactoryVecDeque::builder().launch(gtk::ListBox::new()).detach();
-        let mut model = SplitPaneModel { current_path: home.clone(), back: Vec::new(), error: None, entries };
+        let column_widths: entry_row::ColumnWidths = std::rc::Rc::new(std::cell::Cell::new((140, 110, 80)));
+        let mut model = SplitPaneModel { current_path: home.clone(), back: Vec::new(), error: None, entries, column_widths };
         model.load(&home);
 
         let entry_list = model.entries.widget();
@@ -169,7 +174,7 @@ impl SplitPaneModel {
                 guard.clear();
                 for entry in list {
                     if !entry.dotfile_hidden && !entry.app_hidden {
-                        guard.push_back(entry_row::EntryInit { entry, secondary_count: 0 });
+                        guard.push_back(entry_row::EntryInit { entry, secondary_count: 0, column_widths: self.column_widths.clone() });
                     }
                 }
             }

@@ -16,6 +16,17 @@ use explorador_core::fs_ops::EntryMeta;
 use gtk::prelude::*;
 use relm4::factory::{DynamicIndex, FactoryComponent, FactorySender};
 use relm4::prelude::*;
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// Ancho (en píxeles) de las columnas "Modificado"/"Tipo"/"Tamaño" en
+/// vista de lista — compartido de verdad (mismo Rc) entre el modelo
+/// principal (que lo actualiza al arrastrar una manija de la cabecera,
+/// ver main.rs) y cada fila (que lo lee al construirse). Se elige
+/// reconstruir TODA la factory al soltar el arrastre (populate_active_
+/// factory) en vez de mandarle un mensaje en vivo a cada fila ya
+/// existente — más simple, y de sobra para algo que no pasa muy seguido.
+pub type ColumnWidths = Rc<Cell<(i32, i32, i32)>>;
 
 /// Lo que hace falta para armar una fila: la entrada más cuántos archivos
 /// quedaron agrupados debajo (relations::compute_groups) — 0 = no hay
@@ -23,12 +34,16 @@ use relm4::prelude::*;
 pub struct EntryInit {
     pub entry: EntryMeta,
     pub secondary_count: usize,
+    pub column_widths: ColumnWidths,
 }
 
 pub struct EntryRow {
     pub entry: EntryMeta,
     icon_file: Option<String>,
     secondary_count: usize,
+    date_str: String,
+    kind_str: String,
+    column_widths: ColumnWidths,
 }
 
 /// Si el widget que empezó a arrastrarse (`row_box`, nuestro Box raíz) es
@@ -133,20 +148,70 @@ impl FactoryComponent for EntryRow {
                 set_tooltip_text: self.entry.note.as_deref(),
             },
 
+            // Columnas "a la Windows" — mismo ancho que la cabecera de
+            // main.rs (self.column_widths, compartido de verdad), con un
+            // separador vertical entre cada una para que se note que son
+            // columnas y no texto suelto.
+            gtk::Separator { set_orientation: gtk::Orientation::Vertical },
             gtk::Label {
-                #[watch]
+                set_label: &self.date_str,
+                set_halign: gtk::Align::Start,
+                set_ellipsize: gtk::pango::EllipsizeMode::End,
+                set_width_request: self.column_widths.get().0,
+                add_css_class: "dim-label",
+            },
+            gtk::Separator { set_orientation: gtk::Orientation::Vertical },
+            gtk::Label {
+                set_label: &self.kind_str,
+                set_halign: gtk::Align::Start,
+                set_ellipsize: gtk::pango::EllipsizeMode::End,
+                set_width_request: self.column_widths.get().1,
+                add_css_class: "dim-label",
+            },
+            gtk::Separator { set_orientation: gtk::Orientation::Vertical },
+            gtk::Label {
                 set_label: &human_size(&self.entry),
                 set_halign: gtk::Align::End,
+                set_width_request: self.column_widths.get().2,
                 add_css_class: "dim-label",
             },
         }
     }
 
     fn init_model(init: Self::Init, _index: &DynamicIndex, _sender: FactorySender<Self>) -> Self {
-        let EntryInit { entry, secondary_count } = init;
+        let EntryInit { entry, secondary_count, column_widths } = init;
         let icon_file = entry.icon_path.clone().or_else(|| fallback_icon_file(entry.is_dir));
-        Self { entry, icon_file, secondary_count }
+        let date_str = format_modified(entry.modified);
+        let kind_str = kind_label(&entry);
+        Self { entry, icon_file, secondary_count, date_str, kind_str, column_widths }
     }
+}
+
+/// "Carpeta" o "Archivo EXT" — mismo criterio simple que la columna
+/// "Tipo" de Windows Explorer, sin ir a resolver la descripción larga del
+/// mimetype (eso ya se ve en Propiedades si hace falta).
+pub fn kind_label(entry: &EntryMeta) -> String {
+    if entry.is_dir {
+        return "Carpeta".to_string();
+    }
+    match &entry.extension {
+        Some(ext) if !ext.is_empty() => format!("Archivo {}", ext.to_uppercase()),
+        _ => "Archivo".to_string(),
+    }
+}
+
+/// Fecha corta para la columna "Modificado" — sin dependencia de chrono
+/// (no la trae esta crate), alcanza con glib (ya viene con gtk4-rs).
+pub fn format_modified(unix_ms: i64) -> String {
+    if unix_ms <= 0 {
+        return String::new();
+    }
+    let secs = unix_ms / 1000;
+    gtk::glib::DateTime::from_unix_local(secs)
+        .ok()
+        .and_then(|d| d.format("%d/%m/%Y %H:%M").ok())
+        .map(|s| s.to_string())
+        .unwrap_or_default()
 }
 
 fn human_size(entry: &EntryMeta) -> String {

@@ -68,7 +68,7 @@ impl FactoryComponent for GridEntryRow {
     }
 
     fn init_model(init: Self::Init, _index: &DynamicIndex, _sender: FactorySender<Self>) -> Self {
-        let EntryInit { entry, secondary_count } = init;
+        let EntryInit { entry, secondary_count, .. } = init;
         let icon_file = entry.icon_path.clone().or_else(|| fallback_icon_file(entry.is_dir));
         Self { entry, icon_file, secondary_count }
     }

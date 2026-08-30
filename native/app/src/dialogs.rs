@@ -129,6 +129,10 @@ pub fn confirm(parent: &gtk::Window, title: &str, message: &str, confirm_label: 
 pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl Fn() + 'static) {
     let win = modal_window(parent, &format!("Propiedades — {}", props.name));
     win.set_default_width(400);
+    // Rc porque hace falta llamarlo desde DOS lugares (Cambiar ícono y
+    // Cerrar) — mismo criterio que ya usa prompt_text más abajo en este
+    // archivo.
+    let on_changed = std::rc::Rc::new(on_changed);
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
     body.set_margin_all(16);
@@ -159,6 +163,36 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
     body.append(&row("Dueño:", format!("{} : {}", props.owner, props.group)));
     body.append(&row("Modificado:", format_ts(props.modified)));
     body.append(&row("Accedido:", format_ts(props.accessed)));
+
+    // "Cambiar ícono…" vivía en el menú contextual — pedido real: no
+    // hacía falta ahí, tiene más sentido acá adentro con el resto de
+    // "propiedades" del archivo/carpeta. Sin ícono actual precargado (a
+    // diferencia del menú contextual, acá no tenemos el EntryMeta
+    // completo con custom_icon a mano, solo Properties) — no es grave,
+    // el diálogo de elegir ícono simplemente arranca sin nada preseleccionado.
+    let icon_btn = gtk::Button::with_label("Cambiar ícono…");
+    icon_btn.set_halign(gtk::Align::Start);
+    {
+        let win = win.clone();
+        let path = props.path.clone();
+        let is_dir = props.is_dir;
+        let on_changed = on_changed.clone();
+        icon_btn.connect_clicked(move |_| {
+            let path = path.clone();
+            let on_changed = on_changed.clone();
+            crate::icon_theme_dialog::choose_icon_dialog(&win, None, move |chosen| {
+                let result = match (is_dir, chosen) {
+                    (true, Some(p)) => explorador_core::apps::set_folder_icon(path.clone(), p),
+                    (true, None) => explorador_core::apps::clear_folder_icon(path.clone()),
+                    (false, Some(p)) => explorador_core::file_icons::set_file_icon(path.clone(), p),
+                    (false, None) => explorador_core::file_icons::clear_file_icon(path.clone()),
+                };
+                let _ = result;
+                on_changed();
+            });
+        });
+    }
+    body.append(&icon_btn);
 
     // --- Permisos: grilla de checkboxes, se aplican con "Guardar" ---
     body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
