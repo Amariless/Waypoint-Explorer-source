@@ -883,7 +883,8 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::DroppedFromSplit(path) => {
                 let dest = self.current_path.clone();
-                if fs_ops::move_paths(vec![path], dest).is_ok() {
+                let paths: Vec<String> = path.split('\n').map(str::to_string).collect();
+                if fs_ops::move_paths(paths, dest).is_ok() {
                     let cur = self.current_path.clone();
                     self.load(&cur, &sender);
                 }

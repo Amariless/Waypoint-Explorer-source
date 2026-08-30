@@ -119,7 +119,11 @@ impl SidebarModel {
             let s = sender.clone();
             drop.connect_drop(move |_, value, _, _| {
                 let Ok(dragged) = value.get::<String>() else { return false };
-                if explorador_core::fs_ops::move_paths(vec![dragged], path.clone()).is_ok() {
+                // Payload separado por saltos de línea si se arrastró una
+                // selección múltiple (ver selected_paths_if_multi en
+                // entry_row.rs) — una sola ruta si no.
+                let paths: Vec<String> = dragged.split('\n').map(str::to_string).collect();
+                if explorador_core::fs_ops::move_paths(paths, path.clone()).is_ok() {
                     s.input(SidebarMsg::FilesDropped);
                     true
                 } else {
@@ -203,7 +207,8 @@ impl SidebarModel {
             let s = sender.clone();
             drop.connect_drop(move |_, value, _, _| {
                 let Ok(dragged) = value.get::<String>() else { return false };
-                if explorador_core::fs_ops::delete_to_trash(vec![dragged]).is_ok() {
+                let paths: Vec<String> = dragged.split('\n').map(str::to_string).collect();
+                if explorador_core::fs_ops::delete_to_trash(paths).is_ok() {
                     s.input(SidebarMsg::FilesDropped);
                     true
                 } else {

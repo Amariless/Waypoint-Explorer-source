@@ -31,6 +31,29 @@ pub struct EntryRow {
     secondary_count: usize,
 }
 
+/// Si el widget que empezó a arrastrarse (`row_box`, nuestro Box raíz) es
+/// parte de una selección múltiple en su ListBox padre, arma un payload
+/// con TODAS las rutas seleccionadas (una por línea). None si no hay
+/// selección múltiple, o si esta fila en particular no es una de las
+/// seleccionadas (se arrastró una fila suelta con otras ya resaltadas al
+/// lado) — en ambos casos el llamador se queda con la ruta de esta fila
+/// sola.
+fn selected_paths_if_multi(row_box: &gtk::Widget) -> Option<String> {
+    let row = row_box.parent()?; // GtkListBoxRow que relm4 arma solo alrededor de este Box
+    let list = row.parent()?.downcast::<gtk::ListBox>().ok()?;
+    let selected = list.selected_rows();
+    if selected.len() < 2 {
+        return None;
+    }
+    let my_name = row_box.widget_name();
+    let is_mine_selected = selected.iter().any(|r| r.child().map(|c| c.widget_name() == my_name).unwrap_or(false));
+    if !is_mine_selected {
+        return None;
+    }
+    let paths: Vec<String> = selected.iter().filter_map(|r| r.child().map(|c| c.widget_name().to_string())).collect();
+    Some(paths.join("\n"))
+}
+
 fn fallback_icon_file(is_dir: bool) -> Option<String> {
     let display = gtk::gdk::Display::default()?;
     let theme = gtk::IconTheme::for_display(&display);
@@ -60,16 +83,27 @@ impl FactoryComponent for EntryRow {
             set_margin_bottom: 4,
             set_margin_start: 8,
             set_margin_end: 8,
+            // Guarda la ruta de ESTA fila en el nombre del widget — un
+            // truco (el nombre normalmente es para selectores CSS "#tal",
+            // acá se reusa nada más como "casillero" legible sin líos de
+            // unsafe/generics) que le permite al DragSource de más abajo
+            // reconstruir "cuáles filas están seleccionadas ahora" sin
+            // tener que preguntarle nada al modelo de relm4.
+            set_widget_name: &self.entry.path,
 
             // Arrastrar esta fila afuera — a una carpeta de la barra
-            // lateral, por ejemplo. Contenido "propio" (un String con la
-            // ruta) porque el único consumidor por ahora es esta misma
-            // ventana; alcanza sobre selección múltiple (arrastra solo
-            // ESTA fila, no las demás resaltadas) y arrastrar a otra
-            // ventana/app quedan pendientes de una pasada aparte.
+            // lateral, al otro panel de pantalla dividida, etc. Si la fila
+            // arrastrada es parte de una selección múltiple, se arrastran
+            // TODAS las seleccionadas (rutas separadas por salto de línea,
+            // formato "propio" — el único consumidor por ahora es esta
+            // misma ventana); si no, solo esta fila sola.
             add_controller = gtk::DragSource {
-                connect_prepare[path = self.entry.path.clone()] => move |_, _, _| {
-                    Some(gtk::gdk::ContentProvider::for_value(&path.to_value()))
+                connect_prepare[path = self.entry.path.clone()] => move |src, _, _| {
+                    let payload = src
+                        .widget()
+                        .and_then(|w| selected_paths_if_multi(&w))
+                        .unwrap_or_else(|| path.clone());
+                    Some(gtk::gdk::ContentProvider::for_value(&payload.to_value()))
                 }
             },
 
