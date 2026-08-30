@@ -45,6 +45,11 @@ struct AppModel {
     // listado actual se hizo clic derecho la última vez.
     context_popover: gtk::Popover,
     context_idx: Option<i32>,
+    // Se reconstruye cada vez ("Abrir con…" depende del mimetype de CADA
+    // entrada) pero el Popover en sí es el mismo de siempre — evita ir
+    // creando y desechando Popovers reales cada clic.
+    open_with_popover: gtk::Popover,
+    context_pos: (f64, f64),
     // Clon del mismo widget que ya tiene `entries` (GObject: clonarlo es
     // barato, es una referencia con conteo, no una copia de verdad) — así
     // `update()` puede preguntar "¿qué fila está seleccionada ahora?" para
@@ -84,6 +89,8 @@ enum AppMsg {
     RestoreTrashItem(TrashEntry),
     PerformDelete(Vec<String>),
     ContextRename,
+    ContextOpenWith,
+    OpenWithApp(String, String),
     ContextProperties,
     RenameSelected,
     PerformRename(String, String),
@@ -273,6 +280,8 @@ impl SimpleComponent for AppModel {
             });
         let context_popover = gtk::Popover::new();
         context_popover.set_has_arrow(true);
+        let open_with_popover = gtk::Popover::new();
+        open_with_popover.set_has_arrow(true);
         let list_widget: gtk::ListBox = entries.widget().clone();
         // Selección múltiple de fábrica — Ctrl+clic/Shift+clic ya andan
         // solos, GtkListBox se encarga (no hay que reinventar nada de eso).
@@ -287,6 +296,8 @@ impl SimpleComponent for AppModel {
             forward: Vec::new(),
             context_popover,
             context_idx: None,
+            open_with_popover,
+            context_pos: (0.0, 0.0),
             list_widget,
             mode: Mode::Folder,
             trash_entries,
@@ -307,6 +318,7 @@ impl SimpleComponent for AppModel {
         // hace aparecer justo donde se hizo clic derecho, como cualquier
         // menú contextual de verdad.
         model.context_popover.set_parent(entry_list);
+        model.open_with_popover.set_parent(entry_list);
         let menu_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         menu_box.set_margin_top(4);
         menu_box.set_margin_bottom(4);
@@ -326,11 +338,13 @@ impl SimpleComponent for AppModel {
         };
         let open_btn = mk_item("Abrir", &[]);
         let copy_btn = mk_item("Copiar ruta", &[]);
+        let open_with_btn = mk_item("Abrir con…", &[]);
         let rename_btn = mk_item("Renombrar", &[]);
         let bookmark_btn = mk_item("Agregar a marcadores", &[]);
         let props_btn = mk_item("Propiedades", &[]);
         let delete_btn = mk_item("Eliminar (a la papelera)", &["destructive-action"]);
         menu_box.append(&open_btn);
+        menu_box.append(&open_with_btn);
         menu_box.append(&copy_btn);
         menu_box.append(&rename_btn);
         menu_box.append(&bookmark_btn);
@@ -342,6 +356,7 @@ impl SimpleComponent for AppModel {
         // sender por botón), es más claro que armar un helper genérico acá.
         for (btn, msg) in [
             (&open_btn, AppMsg::ContextOpen),
+            (&open_with_btn, AppMsg::ContextOpenWith),
             (&copy_btn, AppMsg::ContextCopyPath),
             (&rename_btn, AppMsg::ContextRename),
             (&bookmark_btn, AppMsg::ContextAddBookmark),
@@ -399,6 +414,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ContextMenuAt(idx, x, y) => {
                 self.context_idx = Some(idx);
+                self.context_pos = (x, y);
                 let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
                 self.context_popover.set_pointing_to(Some(&rect));
                 self.context_popover.popup();
@@ -511,6 +527,17 @@ impl SimpleComponent for AppModel {
                     self.clipboard = Some((ClipMode::Cut, paths));
                 }
             }
+            AppMsg::ContextOpenWith => {
+                if let Some(entry) = self.context_entry() {
+                    self.show_open_with(entry, &sender);
+                }
+            }
+            AppMsg::OpenWithApp(exec, path) => {
+                self.open_with_popover.popdown();
+                if let Err(e) = explorador_core::apps::open_with(exec, path) {
+                    self.error = Some(format!("No se pudo abrir con esa app: {e}"));
+                }
+            }
             AppMsg::ContextAddBookmark => {
                 if let Some(entry) = self.context_entry() {
                     if entry.is_dir {
@@ -604,6 +631,37 @@ impl AppModel {
         dialogs::prompt_text(&self.window, "Renombrar", "Nuevo nombre:", &entry.name, move |new_name| {
             s.input(AppMsg::PerformRename(path.clone(), new_name));
         });
+    }
+
+    fn show_open_with(&mut self, entry: EntryMeta, sender: &ComponentSender<Self>) {
+        self.context_popover.popdown();
+        let apps = entry.mime.as_deref().map(|m| explorador_core::apps::list_apps_for_mime(m.to_string())).unwrap_or_default();
+
+        let list_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        list_box.set_margin_all(4);
+        if apps.is_empty() {
+            let lbl = gtk::Label::new(Some("No hay otra app asociada a este tipo de archivo."));
+            lbl.add_css_class("dim-label");
+            lbl.set_margin_all(8);
+            list_box.append(&lbl);
+        } else {
+            for app in apps {
+                let btn = gtk::Button::builder().label(&app.name).css_classes(["flat"]).build();
+                btn.set_halign(gtk::Align::Fill);
+                btn.child().unwrap().set_halign(gtk::Align::Start);
+                let s = sender.clone();
+                let exec = app.exec.clone();
+                let path = entry.path.clone();
+                btn.connect_clicked(move |_| s.input(AppMsg::OpenWithApp(exec.clone(), path.clone())));
+                list_box.append(&btn);
+            }
+        }
+        self.open_with_popover.set_child(Some(&list_box));
+
+        let (x, y) = self.context_pos;
+        let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
+        self.open_with_popover.set_pointing_to(Some(&rect));
+        self.open_with_popover.popup();
     }
 
     fn show_properties(&mut self, path: String) {
