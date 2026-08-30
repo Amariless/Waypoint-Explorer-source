@@ -10,6 +10,7 @@ mod grid_entry_row;
 mod icon_theme_dialog;
 mod installed_apps;
 mod preferences;
+mod rules_dialog;
 mod sidebar;
 mod trash_row;
 mod utility_dialogs;
@@ -172,6 +173,7 @@ enum AppMsg {
     OpenDuplicates,
     OpenAppearance,
     OpenDefaultAppSettings,
+    OpenRulesManager,
     NewTab,
     SwitchTab(usize),
     CloseTab(usize),
@@ -372,6 +374,11 @@ impl SimpleComponent for AppModel {
                                         set_label: "Explorador predeterminado / Meta+E…",
                                         add_css_class: "flat",
                                         connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDefaultAppSettings),
+                                    },
+                                    gtk::Button {
+                                        set_label: "Reglas de relación entre archivos…",
+                                        add_css_class: "flat",
+                                        connect_clicked[sender] => move |_| sender.input(AppMsg::OpenRulesManager),
                                     },
                                 }
                             },
@@ -987,6 +994,10 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::OpenDefaultAppSettings => {
                 preferences::show_default_app_settings(&self.window);
+            }
+            AppMsg::OpenRulesManager => {
+                let s = sender.clone();
+                rules_dialog::show_rules_manager(&self.window, move || s.input(AppMsg::Refresh));
             }
             AppMsg::SearchChanged(q) => {
                 self.search_query = q;

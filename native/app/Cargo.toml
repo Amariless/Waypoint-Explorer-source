@@ -8,3 +8,4 @@ explorador-core = { path = "../core" }
 relm4 = "0.9"
 gtk = { version = "0.9", package = "gtk4", features = ["v4_10"] }
 serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["v4"] }

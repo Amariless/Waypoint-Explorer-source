@@ -252,6 +252,7 @@ dependencies = [
  "gtk4",
  "relm4",
  "serde",
+ "uuid",
 ]
 
 [[package]]
