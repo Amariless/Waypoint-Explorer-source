@@ -38,6 +38,20 @@ enum ClipMode {
     Cut,
 }
 
+/// Estado propio de UNA pestaña — se guarda/restaura entero al cambiar de
+/// pestaña. La UI (listado, popover, atajos...) es UNA sola compartida por
+/// todas las pestañas, que se repinta con el estado de la que esté activa
+/// — no hay N copias de todo el árbol de widgets, solo N registros de
+/// "dónde estaba parada cada una". Pantalla dividida (dos pestañas visibles
+/// A LA VEZ, lado a lado) queda pendiente — esto es "pestañas" en el
+/// sentido de Windows Explorer/Dolphin, cambiables de a una.
+#[derive(Clone, Debug)]
+struct TabState {
+    path: String,
+    back: Vec<String>,
+    forward: Vec<String>,
+}
+
 struct AppModel {
     sidebar: Controller<SidebarModel>,
     entries: FactoryVecDeque<EntryRow>,
@@ -49,6 +63,9 @@ struct AppModel {
     // atrás/adelante) vacía `forward`, como en cualquier navegador.
     back: Vec<String>,
     forward: Vec<String>,
+    tabs: Vec<TabState>,
+    active_tab: usize,
+    tab_bar_host: gtk::Box,
     // Menú de clic derecho: se arma UNA vez (no uno por fila) y se
     // reposiciona/rellena cada vez — `context_idx` es sobre qué fila del
     // listado actual se hizo clic derecho la última vez.
@@ -131,6 +148,9 @@ enum AppMsg {
     OpenDuplicates,
     OpenAppearance,
     OpenDefaultAppSettings,
+    NewTab,
+    SwitchTab(usize),
+    CloseTab(usize),
 }
 
 #[relm4::component]
@@ -183,6 +203,28 @@ impl SimpleComponent for AppModel {
                 #[wrap(Some)]
                 set_end_child = &gtk::Box {
                     set_orientation: gtk::Orientation::Vertical,
+
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Horizontal,
+                        set_spacing: 4,
+                        set_margin_start: 6,
+                        set_margin_end: 6,
+                        set_margin_top: 4,
+
+                        #[name(tab_bar_host)]
+                        gtk::Box {
+                            set_orientation: gtk::Orientation::Horizontal,
+                            set_spacing: 2,
+                            set_hexpand: true,
+                        },
+
+                        gtk::Button {
+                            set_icon_name: "list-add",
+                            set_tooltip_text: Some("Nueva pestaña"),
+                            add_css_class: "flat",
+                            connect_clicked[sender] => move |_| sender.input(AppMsg::NewTab),
+                        },
+                    },
 
                     gtk::Box {
                         set_orientation: gtk::Orientation::Horizontal,
@@ -383,6 +425,9 @@ impl SimpleComponent for AppModel {
             error: None,
             back: Vec::new(),
             forward: Vec::new(),
+            tabs: vec![TabState { path: home.clone(), back: Vec::new(), forward: Vec::new() }],
+            active_tab: 0,
+            tab_bar_host: gtk::Box::new(gtk::Orientation::Horizontal, 2),
             context_popover,
             context_idx: None,
             open_with_popover,
@@ -402,7 +447,7 @@ impl SimpleComponent for AppModel {
         // como referencia (entry_list/trash_list, usados más abajo hasta
         // el final de esta función) — load() necesita &mut model, no
         // puede correr después sin chocar con ese préstamo.
-        model.load(&home);
+        model.load(&home, &sender);
 
         let entry_list = model.entries.widget();
         let trash_list = model.trash_entries.widget();
@@ -413,6 +458,8 @@ impl SimpleComponent for AppModel {
         // Inicio con vista simple apagada, así que no habría nada que
         // mostrar todavía de cualquier forma.
         model.installed_apps_host = widgets.installed_apps_host.clone();
+        model.tab_bar_host = widgets.tab_bar_host.clone();
+        model.rebuild_tab_bar(&sender);
 
         // El popover se arma acá (a mano, no en el view! declarativo — no
         // hace falta que se reconstruya en cada render) y queda pegado al
@@ -494,7 +541,7 @@ impl SimpleComponent for AppModel {
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
         match msg {
-            AppMsg::Navigate(path) => self.navigate(path),
+            AppMsg::Navigate(path) => self.navigate(path, &sender),
             AppMsg::OpenTrash => {
                 self.mode = Mode::Trash;
                 self.current_path = "Papelera".to_string();
@@ -504,7 +551,7 @@ impl SimpleComponent for AppModel {
                 if let Some(row) = self.entries.get(idx as usize) {
                     if row.entry.is_dir {
                         let path = row.entry.path.clone();
-                        self.navigate(path);
+                        self.navigate(path, &sender);
                     } else {
                         let _ = fs_ops::open_path(row.entry.path.clone());
                     }
@@ -513,20 +560,20 @@ impl SimpleComponent for AppModel {
             AppMsg::GoBack => {
                 if let Some(prev) = self.back.pop() {
                     self.forward.push(self.current_path.clone());
-                    self.load(&prev);
+                    self.load(&prev, &sender);
                 }
             }
             AppMsg::GoForward => {
                 if let Some(next) = self.forward.pop() {
                     self.back.push(self.current_path.clone());
-                    self.load(&next);
+                    self.load(&next, &sender);
                 }
             }
             AppMsg::GoUp => {
                 if let Some(parent) = std::path::Path::new(&self.current_path).parent() {
                     let parent = parent.to_string_lossy().to_string();
                     if !parent.is_empty() {
-                        self.navigate(parent);
+                        self.navigate(parent, &sender);
                     }
                 }
             }
@@ -540,7 +587,7 @@ impl SimpleComponent for AppModel {
             AppMsg::ContextOpen => {
                 if let Some(entry) = self.context_entry() {
                     if entry.is_dir {
-                        self.navigate(entry.path);
+                        self.navigate(entry.path, &sender);
                     } else {
                         let _ = fs_ops::open_path(entry.path);
                     }
@@ -560,7 +607,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::Refresh => {
                 let path = self.current_path.clone();
-                self.load(&path);
+                self.load(&path, &sender);
             }
             AppMsg::DeleteSelected => {
                 let paths = self.selected_entries().into_iter().map(|e| e.path).collect::<Vec<_>>();
@@ -568,7 +615,7 @@ impl SimpleComponent for AppModel {
                     self.confirm_delete(paths, &sender);
                 }
             }
-            AppMsg::PerformDelete(paths) => self.delete_paths(paths),
+            AppMsg::PerformDelete(paths) => self.delete_paths(paths, &sender),
             AppMsg::RestoreTrashItem(entry) => {
                 if let Err(e) = fs_ops::restore_trash_item(entry.name, entry.original_path) {
                     self.error = Some(format!("No se pudo restaurar: {e}"));
@@ -590,7 +637,7 @@ impl SimpleComponent for AppModel {
                     self.error = Some(format!("No se pudo renombrar: {e}"));
                 }
                 let cur = self.current_path.clone();
-                self.load(&cur);
+                self.load(&cur, &sender);
             }
             AppMsg::ContextProperties => {
                 if let Some(entry) = self.context_entry() {
@@ -612,7 +659,7 @@ impl SimpleComponent for AppModel {
                     self.error = Some(format!("No se pudo crear la carpeta: {e}"));
                 }
                 let cur = self.current_path.clone();
-                self.load(&cur);
+                self.load(&cur, &sender);
             }
             AppMsg::NewFile => {
                 let s = sender.clone();
@@ -626,17 +673,17 @@ impl SimpleComponent for AppModel {
                     self.error = Some(format!("No se pudo crear el archivo: {e}"));
                 }
                 let cur = self.current_path.clone();
-                self.load(&cur);
+                self.load(&cur, &sender);
             }
             AppMsg::ToggleHidden => {
                 self.show_hidden = !self.show_hidden;
                 let cur = self.current_path.clone();
-                self.load(&cur);
+                self.load(&cur, &sender);
             }
             AppMsg::ToggleSimpleMode => {
                 self.simple_mode = !self.simple_mode;
                 let cur = self.current_path.clone();
-                self.load(&cur);
+                self.load(&cur, &sender);
             }
             AppMsg::CopySelected => {
                 let paths = self.selected_entries().into_iter().map(|e| e.path).collect::<Vec<_>>();
@@ -667,7 +714,7 @@ impl SimpleComponent for AppModel {
                         self.error = Some(format!("No se pudo duplicar: {e}"));
                     }
                     let cur = self.current_path.clone();
-                    self.load(&cur);
+                    self.load(&cur, &sender);
                 }
             }
             AppMsg::ContextRunInTerminal => {
@@ -697,7 +744,7 @@ impl SimpleComponent for AppModel {
                     self.error = Some(format!("No se pudo guardar la nota: {e}"));
                 }
                 let cur = self.current_path.clone();
-                self.load(&cur);
+                self.load(&cur, &sender);
             }
             AppMsg::ContextOpenWith => {
                 if let Some(entry) = self.context_entry() {
@@ -724,7 +771,7 @@ impl SimpleComponent for AppModel {
                         self.error = Some(format!("No se pudo extraer: {e}"));
                     }
                     let cur = self.current_path.clone();
-                    self.load(&cur);
+                    self.load(&cur, &sender);
                 }
             }
             AppMsg::ContextShareEmail => {
@@ -758,6 +805,41 @@ impl SimpleComponent for AppModel {
                     s.input(AppMsg::Refresh);
                 });
             }
+            AppMsg::NewTab => {
+                self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
+                let home = explorador_core::user_dirs::get_user_dirs().home;
+                self.tabs.push(TabState { path: home.clone(), back: Vec::new(), forward: Vec::new() });
+                self.active_tab = self.tabs.len() - 1;
+                self.back.clear();
+                self.forward.clear();
+                self.load(&home, &sender);
+            }
+            AppMsg::SwitchTab(idx) => {
+                if idx != self.active_tab && idx < self.tabs.len() {
+                    self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
+                    self.active_tab = idx;
+                    let t = self.tabs[idx].clone();
+                    self.back = t.back;
+                    self.forward = t.forward;
+                    self.load(&t.path, &sender);
+                }
+            }
+            AppMsg::CloseTab(idx) => {
+                if self.tabs.len() > 1 && idx < self.tabs.len() {
+                    self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
+                    self.tabs.remove(idx);
+                    if idx == self.active_tab {
+                        self.active_tab = idx.min(self.tabs.len() - 1);
+                        let t = self.tabs[self.active_tab].clone();
+                        self.back = t.back;
+                        self.forward = t.forward;
+                        self.load(&t.path, &sender);
+                    } else if idx < self.active_tab {
+                        self.active_tab -= 1;
+                        self.rebuild_tab_bar(&sender);
+                    }
+                }
+            }
             AppMsg::OpenAppearance => {
                 preferences::show_picker(&self.window);
             }
@@ -767,7 +849,7 @@ impl SimpleComponent for AppModel {
             AppMsg::SearchChanged(q) => {
                 self.search_query = q;
                 let cur = self.current_path.clone();
-                self.load(&cur);
+                self.load(&cur, &sender);
             }
             AppMsg::Paste => {
                 if let Some((mode, paths)) = self.clipboard.clone() {
@@ -782,7 +864,7 @@ impl SimpleComponent for AppModel {
                         self.clipboard = None;
                     }
                     let cur = self.current_path.clone();
-                    self.load(&cur);
+                    self.load(&cur, &sender);
                 }
             }
         }
@@ -794,12 +876,12 @@ impl AppModel {
     /// pinta), esta además mete la carpeta actual en el historial y vacía
     /// "adelante" (como cualquier navegador: ir a algo nuevo invalida el
     /// "adelante" que hubiera quedado de una vuelta atrás anterior).
-    fn navigate(&mut self, path: String) {
+    fn navigate(&mut self, path: String, sender: &ComponentSender<Self>) {
         if path == self.current_path {
             return;
         }
         let previous = self.current_path.clone();
-        self.load(&path);
+        self.load(&path, sender);
         if self.error.is_none() {
             self.back.push(previous);
             self.forward.clear();
@@ -819,12 +901,12 @@ impl AppModel {
         });
     }
 
-    fn delete_paths(&mut self, paths: Vec<String>) {
+    fn delete_paths(&mut self, paths: Vec<String>, sender: &ComponentSender<Self>) {
         if let Err(e) = fs_ops::delete_to_trash(paths) {
             self.error = Some(format!("No se pudo eliminar: {e}"));
         } else {
             let path = self.current_path.clone();
-            self.load(&path);
+            self.load(&path, sender);
         }
     }
 
@@ -892,7 +974,7 @@ impl AppModel {
         }
     }
 
-    fn load(&mut self, path: &str) {
+    fn load(&mut self, path: &str, sender: &ComponentSender<Self>) {
         self.mode = Mode::Folder;
         let result = if self.search_query.trim().is_empty() {
             fs_ops::list_dir(path.to_string())
@@ -929,12 +1011,54 @@ impl AppModel {
             }
         }
         self.refresh_installed_apps();
+        self.rebuild_tab_bar(sender);
     }
 
     /// Reconstruye la sección de "apps y juegos instalados" que vista
     /// simple cuelga debajo del listado — solo cuando corresponde (vista
     /// simple prendida, parado en la carpeta de Descargas de verdad,
     /// mirando una carpeta real y no la Papelera).
+    /// Reconstruye la fila de pestañas de arriba — un botón por pestaña
+    /// (nombre corto de la carpeta + "x" para cerrar, la activa resaltada)
+    /// más el "+" que ya vive fijo en el view!. Se llama al final de
+    /// cualquier `load()` (para que el nombre se actualice solo al
+    /// navegar) y al crear/cerrar/cambiar de pestaña.
+    fn rebuild_tab_bar(&self, sender: &ComponentSender<Self>) {
+        while let Some(c) = self.tab_bar_host.first_child() {
+            self.tab_bar_host.remove(&c);
+        }
+        let home = explorador_core::user_dirs::get_user_dirs().home;
+        for (i, tab) in self.tabs.iter().enumerate() {
+            let path = if i == self.active_tab { &self.current_path } else { &tab.path };
+            let label_text = if path == &home {
+                "Inicio".to_string()
+            } else {
+                std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone())
+            };
+
+            let btn = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+            btn.add_css_class("linked");
+            let select_btn = gtk::Button::with_label(&label_text);
+            select_btn.add_css_class("flat");
+            if i == self.active_tab {
+                select_btn.add_css_class("suggested-action");
+            }
+            let s = sender.clone();
+            select_btn.connect_clicked(move |_| s.input(AppMsg::SwitchTab(i)));
+            btn.append(&select_btn);
+
+            if self.tabs.len() > 1 {
+                let close_btn = gtk::Button::from_icon_name("window-close");
+                close_btn.add_css_class("flat");
+                let s = sender.clone();
+                close_btn.connect_clicked(move |_| s.input(AppMsg::CloseTab(i)));
+                btn.append(&close_btn);
+            }
+
+            self.tab_bar_host.append(&btn);
+        }
+    }
+
     fn refresh_installed_apps(&mut self) {
         while let Some(c) = self.installed_apps_host.first_child() {
             self.installed_apps_host.remove(&c);
