@@ -79,6 +79,7 @@ struct AppModel {
     // listado actual se hizo clic derecho la última vez.
     context_popover: gtk::Popover,
     context_idx: Option<i32>,
+    secondary_menu_host: gtk::Box,
     // Se reconstruye cada vez ("Abrir con…" depende del mimetype de CADA
     // entrada) pero el Popover en sí es el mismo de siempre — evita ir
     // creando y desechando Popovers reales cada clic.
@@ -91,6 +92,11 @@ struct AppModel {
     list_widget: gtk::ListBox,
     grid_entries: FactoryVecDeque<GridEntryRow>,
     view_mode: ViewMode,
+    // En el mismo orden que `entries`/`grid_entries` — el grupo de la fila
+    // `i` es `groups[i]` (mismo índice que ya usan EntryActivatedIndex/
+    // ContextMenuAt). Filas SIN nada agrupado igual tienen su FileGroup
+    // acá (con `secondary` vacío), no solo las agrupadas.
+    groups: Vec<explorador_core::relations::FileGroup>,
     mode: Mode,
     trash_entries: FactoryVecDeque<TrashRow>,
     // Ventana raíz — hace falta como "padre" de los diálogos modales
@@ -120,6 +126,7 @@ enum AppMsg {
     GoForward,
     GoUp,
     ContextMenuAt(i32, f64, f64),
+    OpenSecondary(String),
     ContextOpen,
     ContextCopyPath,
     ContextDelete,
@@ -487,11 +494,13 @@ impl SimpleComponent for AppModel {
             tab_bar_host: gtk::Box::new(gtk::Orientation::Horizontal, 2),
             context_popover,
             context_idx: None,
+            secondary_menu_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             open_with_popover,
             context_pos: (0.0, 0.0),
             list_widget,
             grid_entries,
             view_mode: ViewMode::List,
+            groups: Vec::new(),
             mode: Mode::Folder,
             trash_entries,
             window: root.clone(),
@@ -534,6 +543,12 @@ impl SimpleComponent for AppModel {
         menu_box.set_margin_start(4);
         menu_box.set_margin_end(4);
         model.context_popover.set_child(Some(&menu_box));
+        // Se llena/vacía en cada ContextMenuAt con "Abrir también: X" por
+        // cada archivo agrupado con el que se clickeó (ver
+        // self.groups) — vacío (no ocupa nada) cuando no hay nada
+        // agrupado con esa fila.
+        menu_box.append(&model.secondary_menu_host);
+        menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
 
         let mk_item = |label: &str, css: &[&str]| {
             let btn = gtk::Button::builder().label(label).build();
@@ -648,9 +663,13 @@ impl SimpleComponent for AppModel {
             AppMsg::ContextMenuAt(idx, x, y) => {
                 self.context_idx = Some(idx);
                 self.context_pos = (x, y);
+                self.fill_secondary_menu(idx, &sender);
                 let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
                 self.context_popover.set_pointing_to(Some(&rect));
                 self.context_popover.popup();
+            }
+            AppMsg::OpenSecondary(path) => {
+                let _ = fs_ops::open_path(path);
             }
             AppMsg::ContextOpen => {
                 if let Some(entry) = self.context_entry() {
@@ -1033,6 +1052,30 @@ impl AppModel {
         }
     }
 
+    /// "Abrir también: X" por cada archivo agrupado con la fila `idx`
+    /// (ver relations.rs/compute_groups) — vacío si esa fila no tiene
+    /// nada agrupado, tope de 5 para no reventar el menú si algún día
+    /// hay una regla rara que agrupe 30 archivos.
+    fn fill_secondary_menu(&self, idx: i32, sender: &ComponentSender<Self>) {
+        while let Some(c) = self.secondary_menu_host.first_child() {
+            self.secondary_menu_host.remove(&c);
+        }
+        let Some(group) = self.groups.get(idx as usize) else { return };
+        for sec in group.secondary.iter().take(5) {
+            let btn = gtk::Button::builder().label(&format!("Abrir también: {}", sec.name)).css_classes(["flat"]).build();
+            btn.set_halign(gtk::Align::Fill);
+            btn.child().unwrap().set_halign(gtk::Align::Start);
+            let s = sender.clone();
+            let popover_ref = self.context_popover.clone();
+            let path = sec.path.clone();
+            btn.connect_clicked(move |_| {
+                popover_ref.popdown();
+                s.input(AppMsg::OpenSecondary(path.clone()));
+            });
+            self.secondary_menu_host.append(&btn);
+        }
+    }
+
     fn context_entry(&self) -> Option<EntryMeta> {
         let idx = self.context_idx?;
         self.entries.get(idx as usize).map(|row| row.entry.clone())
@@ -1195,30 +1238,47 @@ impl AppModel {
                 self.error = None;
                 let show_hidden = self.show_hidden;
                 let simple_mode = self.simple_mode;
+                let filtered: Vec<EntryMeta> = list
+                    .into_iter()
+                    .filter(|entry| {
+                        if !(show_hidden || (!entry.dotfile_hidden && !entry.app_hidden)) {
+                            return false;
+                        }
+                        // Vista simple: resto de descargas a medio bajar, en
+                        // CUALQUIER carpeta (mismo criterio que la versión
+                        // web) — no solo en Descargas.
+                        if simple_mode {
+                            if let Some(ext) = &entry.extension {
+                                if NOISE_EXTENSIONS.contains(&ext.to_lowercase().as_str()) {
+                                    return false;
+                                }
+                            }
+                        }
+                        true
+                    })
+                    .collect();
+
+                // Agrupamiento (blend+backups, texturas PBR...): solo se
+                // muestra el "principal" de cada grupo, los "fantasmas"
+                // quedan colgados en self.groups (accesibles desde el
+                // menú contextual como "Abrir también") en vez de ocupar
+                // su propia fila — no se buscó/portó nada en la Papelera
+                // ni en búsquedas raras, solo el listado normal de carpeta.
+                let rules = explorador_core::relations::list_relation_rules();
+                self.groups = explorador_core::relations::compute_groups(&filtered, &rules);
+
                 let mut guard = self.entries.guard();
                 let mut grid_guard = self.grid_entries.guard();
                 guard.clear();
                 grid_guard.clear();
-                for entry in list {
-                    if !(show_hidden || (!entry.dotfile_hidden && !entry.app_hidden)) {
-                        continue;
-                    }
-                    // Vista simple: resto de descargas a medio bajar, en
-                    // CUALQUIER carpeta (mismo criterio que la versión
-                    // web) — no solo en Descargas.
-                    if simple_mode {
-                        if let Some(ext) = &entry.extension {
-                            if NOISE_EXTENSIONS.contains(&ext.to_lowercase().as_str()) {
-                                continue;
-                            }
-                        }
-                    }
+                for group in &self.groups {
                     // Las dos listas quedan siempre en el mismo orden — el
                     // índice de un clic en la grilla vale igual que en la
                     // lista (EntryActivatedIndex/ContextMenuAt no
-                    // distinguen de cuál vista vino el clic).
-                    grid_guard.push_back(entry.clone());
-                    guard.push_back(entry);
+                    // distinguen de cuál vista vino el clic), y también
+                    // vale como índice en self.groups.
+                    grid_guard.push_back(group.primary.clone());
+                    guard.push_back(group.primary.clone());
                 }
             }
             Err(e) => {
