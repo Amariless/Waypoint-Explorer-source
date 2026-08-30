@@ -9,6 +9,7 @@ mod entry_row;
 mod icon_theme_dialog;
 mod sidebar;
 mod trash_row;
+mod utility_dialogs;
 
 use entry_row::EntryRow;
 use explorador_core::fs_ops::{self, EntryMeta, TrashEntry};
@@ -115,6 +116,8 @@ enum AppMsg {
     ContextShareEmail,
     ContextShareBluetooth,
     OpenIconThemes,
+    OpenDiskUsage,
+    OpenDuplicates,
 }
 
 #[relm4::component]
@@ -250,6 +253,16 @@ impl SimpleComponent for AppModel {
                                         set_label: "Temas de íconos…",
                                         add_css_class: "flat",
                                         connect_clicked[sender] => move |_| sender.input(AppMsg::OpenIconThemes),
+                                    },
+                                    gtk::Button {
+                                        set_label: "Analizar espacio en disco…",
+                                        add_css_class: "flat",
+                                        connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDiskUsage),
+                                    },
+                                    gtk::Button {
+                                        set_label: "Buscar duplicados…",
+                                        add_css_class: "flat",
+                                        connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDuplicates),
                                     },
                                 }
                             },
@@ -670,6 +683,15 @@ impl SimpleComponent for AppModel {
                 icon_theme_dialog::show_icon_theme_manager(&self.window, move || {
                     s.input(AppMsg::Refresh);
                     sidebar_sender.emit(sidebar::SidebarMsg::Refresh);
+                });
+            }
+            AppMsg::OpenDiskUsage => {
+                utility_dialogs::show_disk_usage(&self.window, self.current_path.clone());
+            }
+            AppMsg::OpenDuplicates => {
+                let s = sender.clone();
+                utility_dialogs::show_duplicates(&self.window, self.current_path.clone(), move || {
+                    s.input(AppMsg::Refresh);
                 });
             }
             AppMsg::SearchChanged(q) => {
