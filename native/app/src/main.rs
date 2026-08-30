@@ -8,6 +8,7 @@ mod dialogs;
 mod entry_row;
 mod icon_theme_dialog;
 mod installed_apps;
+mod preferences;
 mod sidebar;
 mod trash_row;
 mod utility_dialogs;
@@ -128,6 +129,8 @@ enum AppMsg {
     OpenIconThemes,
     OpenDiskUsage,
     OpenDuplicates,
+    OpenAppearance,
+    OpenDefaultAppSettings,
 }
 
 #[relm4::component]
@@ -282,6 +285,16 @@ impl SimpleComponent for AppModel {
                                         add_css_class: "flat",
                                         connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDuplicates),
                                     },
+                                    gtk::Button {
+                                        set_label: "Apariencia…",
+                                        add_css_class: "flat",
+                                        connect_clicked[sender] => move |_| sender.input(AppMsg::OpenAppearance),
+                                    },
+                                    gtk::Button {
+                                        set_label: "Explorador predeterminado / Meta+E…",
+                                        add_css_class: "flat",
+                                        connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDefaultAppSettings),
+                                    },
                                 }
                             },
                         },
@@ -336,6 +349,7 @@ impl SimpleComponent for AppModel {
     }
 
     fn init(_init: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
+        preferences::apply_theme(&preferences::load().theme);
         let dirs = explorador_core::user_dirs::get_user_dirs();
         let home = dirs.home.clone();
 
@@ -743,6 +757,12 @@ impl SimpleComponent for AppModel {
                 utility_dialogs::show_duplicates(&self.window, self.current_path.clone(), move || {
                     s.input(AppMsg::Refresh);
                 });
+            }
+            AppMsg::OpenAppearance => {
+                preferences::show_picker(&self.window);
+            }
+            AppMsg::OpenDefaultAppSettings => {
+                preferences::show_default_app_settings(&self.window);
             }
             AppMsg::SearchChanged(q) => {
                 self.search_query = q;

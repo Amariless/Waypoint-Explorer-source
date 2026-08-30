@@ -251,6 +251,7 @@ dependencies = [
  "explorador-core",
  "gtk4",
  "relm4",
+ "serde",
 ]
 
 [[package]]
