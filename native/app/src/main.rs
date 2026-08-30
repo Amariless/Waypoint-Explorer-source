@@ -6,6 +6,7 @@
 // aviso en vez de inventar contenido.
 mod dialogs;
 mod entry_row;
+mod grid_entry_row;
 mod icon_theme_dialog;
 mod installed_apps;
 mod preferences;
@@ -14,6 +15,7 @@ mod trash_row;
 mod utility_dialogs;
 
 use entry_row::EntryRow;
+use grid_entry_row::GridEntryRow;
 use explorador_core::fs_ops::{self, EntryMeta, TrashEntry};
 use gtk::prelude::*;
 use relm4::factory::FactoryVecDeque;
@@ -30,6 +32,12 @@ const NOISE_EXTENSIONS: &[&str] = &["part", "crdownload", "download"];
 enum Mode {
     Folder,
     Trash,
+}
+
+#[derive(PartialEq, Eq, Clone, Copy, Debug)]
+enum ViewMode {
+    List,
+    Grid,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -81,6 +89,8 @@ struct AppModel {
     // `update()` puede preguntar "¿qué fila está seleccionada ahora?" para
     // Supr sin tener que ir arrastrando el índice a mano por mensajes.
     list_widget: gtk::ListBox,
+    grid_entries: FactoryVecDeque<GridEntryRow>,
+    view_mode: ViewMode,
     mode: Mode,
     trash_entries: FactoryVecDeque<TrashRow>,
     // Ventana raíz — hace falta como "padre" de los diálogos modales
@@ -135,6 +145,7 @@ enum AppMsg {
     PerformNewFile(String),
     ToggleHidden,
     ToggleSimpleMode,
+    ToggleViewMode,
     CopySelected,
     CutSelected,
     Paste,
@@ -278,12 +289,19 @@ impl SimpleComponent for AppModel {
                             connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleHidden) @hidden_toggle_handler,
                         },
                         gtk::ToggleButton {
-                            set_icon_name: "view-grid-symbolic",
+                            set_icon_name: "starred-symbolic",
                             set_tooltip_text: Some("Vista simple (esconde ruido en Descargas, agrega apps/juegos instalados)"),
                             #[watch]
                             #[block_signal(simple_toggle_handler)]
                             set_active: model.simple_mode,
                             connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleSimpleMode) @simple_toggle_handler,
+                        },
+                        gtk::Button {
+                            #[watch]
+                            set_icon_name: if model.view_mode == ViewMode::List { "view-grid-symbolic" } else { "view-list-symbolic" },
+                            #[watch]
+                            set_tooltip_text: Some(if model.view_mode == ViewMode::List { "Vista de grilla" } else { "Vista de lista" }),
+                            connect_clicked[sender] => move |_| sender.input(AppMsg::ToggleViewMode),
                         },
                         gtk::Button {
                             set_icon_name: "folder-new",
@@ -345,7 +363,7 @@ impl SimpleComponent for AppModel {
                     gtk::ScrolledWindow {
                         set_vexpand: true,
                         #[watch]
-                        set_visible: model.mode == Mode::Folder,
+                        set_visible: model.mode == Mode::Folder && model.view_mode == ViewMode::List,
 
                         gtk::Box {
                             set_orientation: gtk::Orientation::Vertical,
@@ -369,10 +387,37 @@ impl SimpleComponent for AppModel {
                             // "apps y juegos instalados" cuando corresponde
                             // (armada a mano en refresh_installed_apps, ver
                             // installed_apps.rs) — vacío el resto del
-                            // tiempo, no ocupa nada.
+                            // tiempo, no ocupa nada. Pendiente: en vista de
+                            // grilla esta sección no aparece todavía (vive
+                            // solo acá, colgada de la vista de lista).
                             #[name(installed_apps_host)]
                             gtk::Box {
                                 set_orientation: gtk::Orientation::Vertical,
+                            }
+                        }
+                    },
+
+                    gtk::ScrolledWindow {
+                        set_vexpand: true,
+                        #[watch]
+                        set_visible: model.mode == Mode::Folder && model.view_mode == ViewMode::Grid,
+
+                        #[local_ref]
+                        grid_widget -> gtk::FlowBox {
+                            set_valign: gtk::Align::Start,
+                            set_selection_mode: gtk::SelectionMode::None,
+                            set_activate_on_single_click: false,
+                            set_homogeneous: true,
+                            connect_child_activated[sender] => move |_, child| {
+                                sender.input(AppMsg::EntryActivatedIndex(child.index()));
+                            },
+                            add_controller = gtk::GestureClick {
+                                set_button: 3,
+                                connect_pressed[sender] => move |gesture, _, x, y| {
+                                    let Some(flow) = gesture.widget().and_then(|w| w.downcast::<gtk::FlowBox>().ok()) else { return };
+                                    let Some(child) = flow.child_at_pos(x as i32, y as i32) else { return };
+                                    sender.input(AppMsg::ContextMenuAt(child.index(), x, y));
+                                }
                             }
                         }
                     },
@@ -404,6 +449,7 @@ impl SimpleComponent for AppModel {
             });
 
         let entries: FactoryVecDeque<EntryRow> = FactoryVecDeque::builder().launch(gtk::ListBox::new()).detach();
+        let grid_entries: FactoryVecDeque<GridEntryRow> = FactoryVecDeque::builder().launch(gtk::FlowBox::new()).detach();
         let trash_entries: FactoryVecDeque<TrashRow> = FactoryVecDeque::builder()
             .launch(gtk::ListBox::new())
             .forward(sender.input_sender(), |out| match out {
@@ -433,6 +479,8 @@ impl SimpleComponent for AppModel {
             open_with_popover,
             context_pos: (0.0, 0.0),
             list_widget,
+            grid_entries,
+            view_mode: ViewMode::List,
             mode: Mode::Folder,
             trash_entries,
             window: root.clone(),
@@ -451,6 +499,7 @@ impl SimpleComponent for AppModel {
 
         let entry_list = model.entries.widget();
         let trash_list = model.trash_entries.widget();
+        let grid_widget = model.grid_entries.widget();
         let widgets = view_output!();
         // Reemplaza el Box vacío del struct literal (placeholder, nunca se
         // llegó a mostrar) por el de verdad que armó el view! — no hace
@@ -684,6 +733,9 @@ impl SimpleComponent for AppModel {
                 self.simple_mode = !self.simple_mode;
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
+            }
+            AppMsg::ToggleViewMode => {
+                self.view_mode = if self.view_mode == ViewMode::List { ViewMode::Grid } else { ViewMode::List };
             }
             AppMsg::CopySelected => {
                 let paths = self.selected_entries().into_iter().map(|e| e.path).collect::<Vec<_>>();
@@ -988,7 +1040,9 @@ impl AppModel {
                 let show_hidden = self.show_hidden;
                 let simple_mode = self.simple_mode;
                 let mut guard = self.entries.guard();
+                let mut grid_guard = self.grid_entries.guard();
                 guard.clear();
+                grid_guard.clear();
                 for entry in list {
                     if !(show_hidden || (!entry.dotfile_hidden && !entry.app_hidden)) {
                         continue;
@@ -1003,6 +1057,11 @@ impl AppModel {
                             }
                         }
                     }
+                    // Las dos listas quedan siempre en el mismo orden — el
+                    // índice de un clic en la grilla vale igual que en la
+                    // lista (EntryActivatedIndex/ContextMenuAt no
+                    // distinguen de cuál vista vino el clic).
+                    grid_guard.push_back(entry.clone());
                     guard.push_back(entry);
                 }
             }
