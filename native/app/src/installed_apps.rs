@@ -71,9 +71,11 @@ pub fn build_section(window: &gtk::Window, groups: &[AppGroup], on_changed: impl
                 let menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
                 let open_btn = gtk::Button::builder().label("Abrir").css_classes(["flat"]).build();
                 let loc_btn = gtk::Button::builder().label("Abrir ubicación").css_classes(["flat"]).build();
+                let rename_btn = gtk::Button::builder().label("Cambiar nombre…").css_classes(["flat"]).build();
                 let del_btn = gtk::Button::builder().label("Eliminar…").css_classes(["flat", "destructive-action"]).build();
                 menu.append(&open_btn);
                 menu.append(&loc_btn);
+                menu.append(&rename_btn);
                 menu.append(&del_btn);
                 popover.set_child(Some(&menu));
 
@@ -93,6 +95,30 @@ pub fn build_section(window: &gtk::Window, groups: &[AppGroup], on_changed: impl
                     loc_btn.connect_clicked(move |_| {
                         popover.popdown();
                         let _ = explorador_core::fs_ops::open_path(path.clone());
+                    });
+                }
+                {
+                    // Nombre personalizado — cosmético nada más, guardado
+                    // aparte por ruta (installed_overrides.rs). Steam/
+                    // Heroic/AppImage casi nunca tienen un .desktop real
+                    // que apps::rename_app pudiera pisar (ese mecanismo es
+                    // para las aplicaciones instaladas de verdad, no para
+                    // estos juegos/apps detectados) — así que esto no toca
+                    // nada del juego/app real, no puede afectar ninguna
+                    // actualización.
+                    let path = path.clone();
+                    let name = name.clone();
+                    let window = window.clone();
+                    let on_changed = on_changed.clone();
+                    let popover = popover.clone();
+                    rename_btn.connect_clicked(move |_| {
+                        popover.popdown();
+                        let path = path.clone();
+                        let on_changed = on_changed.clone();
+                        crate::dialogs::prompt_text(&window, "Cambiar nombre", "Nombre:", &name, move |new_name| {
+                            let _ = explorador_core::installed_overrides::set(path.clone(), new_name);
+                            on_changed();
+                        });
                     });
                 }
                 {

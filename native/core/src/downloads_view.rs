@@ -310,21 +310,33 @@ pub fn get_simple_view() -> SimpleView {
     // si no puede canonicalizarlo, así que funciona igual).
     let hidden = crate::hidden::hidden_set();
     let not_hidden = |item: &InstalledItem| !hidden.contains(&crate::sidecar::canon_key(&item.path));
+    // Nombre personalizado (clic derecho > "Cambiar nombre") — cosmético
+    // nada más, guardado aparte por ruta (ver installed_overrides.rs): la
+    // mayoría de estos ítems (Steam/Heroic/AppImage) ni siquiera TIENEN un
+    // .desktop real para pisar como sí hace apps::rename_app con las
+    // aplicaciones instaladas de verdad, así que no toca nada del
+    // juego/app real ni puede llegar a afectar una actualización.
+    let apply_override = |mut item: InstalledItem| {
+        if let Some(custom) = crate::installed_overrides::get(&item.path) {
+            item.name = custom;
+        }
+        item
+    };
 
     let mut installed = Vec::new();
-    let steam: Vec<_> = steam_games().into_iter().filter(not_hidden).collect();
+    let steam: Vec<_> = steam_games().into_iter().filter(not_hidden).map(apply_override).collect();
     if !steam.is_empty() {
         installed.push(AppGroup { source: "Steam".into(), items: steam });
     }
-    let heroic: Vec<_> = heroic_games().into_iter().filter(not_hidden).collect();
+    let heroic: Vec<_> = heroic_games().into_iter().filter(not_hidden).map(apply_override).collect();
     if !heroic.is_empty() {
         installed.push(AppGroup { source: "Heroic (Epic/GOG)".into(), items: heroic });
     }
-    let flatpak: Vec<_> = flatpak_apps().into_iter().filter(not_hidden).collect();
+    let flatpak: Vec<_> = flatpak_apps().into_iter().filter(not_hidden).map(apply_override).collect();
     if !flatpak.is_empty() {
         installed.push(AppGroup { source: "Flatpak".into(), items: flatpak });
     }
-    let appimg: Vec<_> = appimages().into_iter().filter(not_hidden).collect();
+    let appimg: Vec<_> = appimages().into_iter().filter(not_hidden).map(apply_override).collect();
     if !appimg.is_empty() {
         installed.push(AppGroup { source: "AppImage".into(), items: appimg });
     }

@@ -19,6 +19,7 @@ pub mod file_icons;
 pub mod fs_ops;
 pub mod hidden;
 pub mod icon_resolve;
+pub mod installed_overrides;
 pub mod icon_themes;
 pub mod metadata_migrate;
 pub mod notes;
