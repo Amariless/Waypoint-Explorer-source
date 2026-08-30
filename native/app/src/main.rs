@@ -1149,7 +1149,7 @@ impl AppModel {
         }
         let Some(group) = self.groups.get(idx as usize) else { return };
         for sec in group.secondary.iter().take(5) {
-            let btn = gtk::Button::builder().label(&format!("Abrir también: {}", sec.name)).css_classes(["flat"]).build();
+            let btn = gtk::Button::builder().label(format!("Abrir también: {}", sec.name)).css_classes(["flat"]).build();
             btn.set_halign(gtk::Align::Fill);
             btn.child().unwrap().set_halign(gtk::Align::Start);
             let s = sender.clone();
@@ -1236,7 +1236,7 @@ impl AppModel {
             }
             Ok(items) => {
                 for item in items.into_iter().filter(|e| !e.is_dir) {
-                    let btn = gtk::Button::builder().label(&format!("Nuevo: {}", item.name)).css_classes(["flat"]).build();
+                    let btn = gtk::Button::builder().label(format!("Nuevo: {}", item.name)).css_classes(["flat"]).build();
                     btn.set_halign(gtk::Align::Fill);
                     btn.child().unwrap().set_halign(gtk::Align::Start);
                     let s = sender.clone();

@@ -655,8 +655,8 @@ fn disk_space(path: &str) -> (u64, u64) {
         let mut stat: MaybeUninit<libc::statvfs> = MaybeUninit::zeroed();
         if libc::statvfs(cpath.as_ptr(), stat.as_mut_ptr()) == 0 {
             let s = stat.assume_init();
-            let total = s.f_blocks as u64 * s.f_frsize as u64;
-            let free = s.f_bavail as u64 * s.f_frsize as u64;
+            let total = s.f_blocks * s.f_frsize;
+            let free = s.f_bavail * s.f_frsize;
             (total, free)
         } else {
             (0, 0)

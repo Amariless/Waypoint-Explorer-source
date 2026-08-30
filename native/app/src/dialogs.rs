@@ -8,14 +8,14 @@ use gtk::prelude::*;
 use relm4::RelmWidgetExt;
 
 fn modal_window(parent: &gtk::Window, title: &str) -> gtk::Window {
-    let win = gtk::Window::builder()
+    
+    gtk::Window::builder()
         .transient_for(parent)
         .modal(true)
         .title(title)
         .default_width(360)
         .resizable(false)
-        .build();
-    win
+        .build()
 }
 
 /// Pide un texto (nombre nuevo, nombre de carpeta/archivo...) — Enter en
