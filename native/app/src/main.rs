@@ -514,6 +514,18 @@ impl SimpleComponent for AppModel {
 
     fn init(_init: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         preferences::apply_theme(&preferences::load().theme);
+        // CSS mínimo propio — por ahora solo la medallita de "archivos
+        // agrupados" (ver entry_row.rs/grid_entry_row.rs). Usa colores del
+        // tema activo (@accent_color/@accent_fg_color, named colors que
+        // trae GTK4 de fábrica) en vez de un color fijo, para no
+        // desentonar en cualquier tema/paleta del sistema.
+        let css = gtk::CssProvider::new();
+        css.load_from_data(
+            ".relation-badge { background: @accent_bg_color; color: @accent_fg_color; border-radius: 999px; min-width: 14px; min-height: 14px; font-size: 9px; padding: 0 3px; margin: 2px; }",
+        );
+        if let Some(display) = gtk::gdk::Display::default() {
+            gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        }
         let dirs = explorador_core::user_dirs::get_user_dirs();
         let home = dirs.home.clone();
 
@@ -1352,8 +1364,9 @@ impl AppModel {
                     // lista (EntryActivatedIndex/ContextMenuAt no
                     // distinguen de cuál vista vino el clic), y también
                     // vale como índice en self.groups.
-                    grid_guard.push_back(group.primary.clone());
-                    guard.push_back(group.primary.clone());
+                    let secondary_count = group.secondary.len();
+                    grid_guard.push_back(entry_row::EntryInit { entry: group.primary.clone(), secondary_count });
+                    guard.push_back(entry_row::EntryInit { entry: group.primary.clone(), secondary_count });
                 }
             }
             Err(e) => {

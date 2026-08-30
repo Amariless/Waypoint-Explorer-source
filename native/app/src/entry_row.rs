@@ -17,9 +17,18 @@ use gtk::prelude::*;
 use relm4::factory::{DynamicIndex, FactoryComponent, FactorySender};
 use relm4::prelude::*;
 
+/// Lo que hace falta para armar una fila: la entrada más cuántos archivos
+/// quedaron agrupados debajo (relations::compute_groups) — 0 = no hay
+/// nada agrupado, no se muestra ninguna medallita.
+pub struct EntryInit {
+    pub entry: EntryMeta,
+    pub secondary_count: usize,
+}
+
 pub struct EntryRow {
     pub entry: EntryMeta,
     icon_file: Option<String>,
+    secondary_count: usize,
 }
 
 fn fallback_icon_file(is_dir: bool) -> Option<String> {
@@ -32,7 +41,7 @@ fn fallback_icon_file(is_dir: bool) -> Option<String> {
 
 #[relm4::factory(pub)]
 impl FactoryComponent for EntryRow {
-    type Init = EntryMeta;
+    type Init = EntryInit;
     type Input = ();
     // La activación (doble clic/Enter) se maneja en el ListBox del padre
     // (ver "connect_row_activated" en main.rs, que mapea el índice de la
@@ -64,9 +73,22 @@ impl FactoryComponent for EntryRow {
                 }
             },
 
-            gtk::Image {
-                set_pixel_size: 20,
-                set_from_file: self.icon_file.as_deref(),
+            gtk::Overlay {
+                #[wrap(Some)]
+                set_child = &gtk::Image {
+                    set_pixel_size: 20,
+                    set_from_file: self.icon_file.as_deref(),
+                },
+                // Medallita con la cantidad de archivos agrupados debajo
+                // (ej. un .blend con 2 backups muestra "2") — nada si no
+                // hay ninguno agrupado con esta fila.
+                add_overlay = &gtk::Label {
+                    set_label: &self.secondary_count.to_string(),
+                    set_visible: self.secondary_count > 0,
+                    set_halign: gtk::Align::End,
+                    set_valign: gtk::Align::End,
+                    add_css_class: "relation-badge",
+                },
             },
 
             gtk::Label {
@@ -86,9 +108,10 @@ impl FactoryComponent for EntryRow {
         }
     }
 
-    fn init_model(entry: Self::Init, _index: &DynamicIndex, _sender: FactorySender<Self>) -> Self {
+    fn init_model(init: Self::Init, _index: &DynamicIndex, _sender: FactorySender<Self>) -> Self {
+        let EntryInit { entry, secondary_count } = init;
         let icon_file = entry.icon_path.clone().or_else(|| fallback_icon_file(entry.is_dir));
-        Self { entry, icon_file }
+        Self { entry, icon_file, secondary_count }
     }
 }
 

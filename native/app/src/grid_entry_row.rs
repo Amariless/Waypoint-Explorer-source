@@ -3,6 +3,7 @@
 // activación (doble clic) y el clic derecho se manejan en el FlowBox del
 // padre (main.rs), igual que ya se hace para la lista — mismo patrón,
 // mismo motivo (mapear posición → índice → EntryMeta desde afuera).
+use crate::entry_row::EntryInit;
 use explorador_core::fs_ops::EntryMeta;
 use gtk::prelude::*;
 use relm4::factory::{DynamicIndex, FactoryComponent, FactorySender};
@@ -11,6 +12,7 @@ use relm4::prelude::*;
 pub struct GridEntryRow {
     pub entry: EntryMeta,
     icon_file: Option<String>,
+    secondary_count: usize,
 }
 
 fn fallback_icon_file(is_dir: bool) -> Option<String> {
@@ -23,7 +25,7 @@ fn fallback_icon_file(is_dir: bool) -> Option<String> {
 
 #[relm4::factory(pub)]
 impl FactoryComponent for GridEntryRow {
-    type Init = EntryMeta;
+    type Init = EntryInit;
     type Input = ();
     type Output = ();
     type CommandOutput = ();
@@ -38,9 +40,20 @@ impl FactoryComponent for GridEntryRow {
             set_width_request: 96,
             set_tooltip_text: self.entry.note.as_deref(),
 
-            gtk::Image {
-                set_pixel_size: 48,
-                set_from_file: self.icon_file.as_deref(),
+            gtk::Overlay {
+                set_halign: gtk::Align::Center,
+                #[wrap(Some)]
+                set_child = &gtk::Image {
+                    set_pixel_size: 48,
+                    set_from_file: self.icon_file.as_deref(),
+                },
+                add_overlay = &gtk::Label {
+                    set_label: &self.secondary_count.to_string(),
+                    set_visible: self.secondary_count > 0,
+                    set_halign: gtk::Align::End,
+                    set_valign: gtk::Align::End,
+                    add_css_class: "relation-badge",
+                },
             },
 
             gtk::Label {
@@ -54,8 +67,9 @@ impl FactoryComponent for GridEntryRow {
         }
     }
 
-    fn init_model(entry: Self::Init, _index: &DynamicIndex, _sender: FactorySender<Self>) -> Self {
+    fn init_model(init: Self::Init, _index: &DynamicIndex, _sender: FactorySender<Self>) -> Self {
+        let EntryInit { entry, secondary_count } = init;
         let icon_file = entry.icon_path.clone().or_else(|| fallback_icon_file(entry.is_dir));
-        Self { entry, icon_file }
+        Self { entry, icon_file, secondary_count }
     }
 }
