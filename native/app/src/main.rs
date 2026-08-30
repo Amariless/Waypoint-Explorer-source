@@ -146,6 +146,7 @@ enum AppMsg {
     PerformNewFile(String),
     PerformNewFromTemplate(String, String),
     ContextAddAsTemplate,
+    ContextCreateShortcut,
     ToggleHidden,
     ToggleSimpleMode,
     ToggleViewMode,
@@ -556,6 +557,7 @@ impl SimpleComponent for AppModel {
         let bookmark_btn = mk_item("Agregar a marcadores", &[]);
         let custom_icon_btn = mk_item("Cambiar ícono…", &[]);
         let template_btn = mk_item("Agregar como plantilla", &[]);
+        let shortcut_btn = mk_item("Crear acceso directo aquí", &[]);
         let extract_btn = mk_item("Extraer aquí", &[]);
         let share_mail_btn = mk_item("Compartir por correo", &[]);
         let share_bt_btn = mk_item("Compartir por Bluetooth", &[]);
@@ -564,7 +566,7 @@ impl SimpleComponent for AppModel {
         let delete_btn = mk_item("Eliminar (a la papelera)", &["destructive-action"]);
         for b in [
             &open_btn, &open_with_btn, &copy_btn, &cut_btn, &copy_path_btn, &dup_btn, &rename_btn,
-            &terminal_btn, &note_btn, &bookmark_btn, &custom_icon_btn, &template_btn, &extract_btn, &share_mail_btn, &share_bt_btn,
+            &terminal_btn, &note_btn, &bookmark_btn, &custom_icon_btn, &template_btn, &shortcut_btn, &extract_btn, &share_mail_btn, &share_bt_btn,
             &share_kde_btn, &props_btn, &delete_btn,
         ] {
             menu_box.append(b);
@@ -586,6 +588,7 @@ impl SimpleComponent for AppModel {
             (&bookmark_btn, AppMsg::ContextAddBookmark),
             (&custom_icon_btn, AppMsg::ContextCustomIcon),
             (&template_btn, AppMsg::ContextAddAsTemplate),
+            (&shortcut_btn, AppMsg::ContextCreateShortcut),
             (&extract_btn, AppMsg::ContextExtract),
             (&share_mail_btn, AppMsg::ContextShareEmail),
             (&share_bt_btn, AppMsg::ContextShareBluetooth),
@@ -756,6 +759,16 @@ impl SimpleComponent for AppModel {
                     let s = sender.clone();
                     dialogs::prompt_text(&self.window, "Agregar como plantilla", "Nombre de la plantilla:", &entry.name, move |name| {
                         let _ = explorador_core::user_dirs::add_template(entry.path.clone(), name);
+                        s.input(AppMsg::Refresh);
+                    });
+                }
+            }
+            AppMsg::ContextCreateShortcut => {
+                if let Some(entry) = self.context_entry() {
+                    let s = sender.clone();
+                    let dest_dir = self.current_path.clone();
+                    dialogs::prompt_text(&self.window, "Crear acceso directo", "Nombre:", &entry.name, move |name| {
+                        let _ = explorador_core::apps::create_shortcut(entry.path.clone(), name, dest_dir.clone());
                         s.input(AppMsg::Refresh);
                     });
                 }
