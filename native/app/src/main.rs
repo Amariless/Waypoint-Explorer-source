@@ -12,11 +12,13 @@ mod installed_apps;
 mod preferences;
 mod rules_dialog;
 mod sidebar;
+mod split_pane;
 mod trash_row;
 mod utility_dialogs;
 
 use entry_row::EntryRow;
 use grid_entry_row::GridEntryRow;
+use split_pane::SplitPaneModel;
 use explorador_core::fs_ops::{self, EntryMeta, TrashEntry};
 use gtk::prelude::*;
 use relm4::factory::FactoryVecDeque;
@@ -98,6 +100,12 @@ struct AppModel {
     // ContextMenuAt). Filas SIN nada agrupado igual tienen su FileGroup
     // acá (con `secondary` vacío), no solo las agrupadas.
     groups: Vec<explorador_core::relations::FileGroup>,
+    // Pantalla dividida: panel navegable propio (no comparte estado con
+    // el principal). Se crea UNA sola vez al arrancar (no cada vez que se
+    // prende el toggle) — así su navegación no se pierde al apagar y
+    // volver a prender el split.
+    split_pane: Controller<SplitPaneModel>,
+    split_view: bool,
     mode: Mode,
     trash_entries: FactoryVecDeque<TrashRow>,
     // Ventana raíz — hace falta como "padre" de los diálogos modales
@@ -158,6 +166,8 @@ enum AppMsg {
     ToggleHidden,
     ToggleSimpleMode,
     ToggleViewMode,
+    ToggleSplitView,
+    DroppedFromSplit(String),
     CopySelected,
     CutSelected,
     Paste,
@@ -318,6 +328,14 @@ impl SimpleComponent for AppModel {
                             set_tooltip_text: Some(if model.view_mode == ViewMode::List { "Vista de grilla" } else { "Vista de lista" }),
                             connect_clicked[sender] => move |_| sender.input(AppMsg::ToggleViewMode),
                         },
+                        gtk::ToggleButton {
+                            set_icon_name: "view-dual-symbolic",
+                            set_tooltip_text: Some("Pantalla dividida"),
+                            #[watch]
+                            #[block_signal(split_toggle_handler)]
+                            set_active: model.split_view,
+                            connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleSplitView) @split_toggle_handler,
+                        },
                         gtk::Button {
                             set_icon_name: "folder-new",
                             set_tooltip_text: Some("Nueva carpeta"),
@@ -385,6 +403,18 @@ impl SimpleComponent for AppModel {
                         },
                     },
 
+                    #[name(content_paned)]
+                    gtk::Paned {
+                        set_orientation: gtk::Orientation::Horizontal,
+                        set_vexpand: true,
+                        set_shrink_start_child: false,
+                        set_shrink_end_child: false,
+                        set_resize_start_child: true,
+
+                    #[wrap(Some)]
+                    set_start_child = &gtk::Box {
+                        set_orientation: gtk::Orientation::Vertical,
+
                     gtk::ScrolledWindow {
                         set_vexpand: true,
                         #[watch]
@@ -404,6 +434,19 @@ impl SimpleComponent for AppModel {
                                         let Some(list) = gesture.widget().and_then(|w| w.downcast::<gtk::ListBox>().ok()) else { return };
                                         let Some(row) = list.row_at_y(y as i32) else { return };
                                         sender.input(AppMsg::ContextMenuAt(row.index(), x, y));
+                                    }
+                                },
+                                // Soltar acá (arrastrado desde el panel de
+                                // pantalla dividida) mueve el archivo a
+                                // ESTA carpeta — misma idea que el
+                                // DropTarget que ya tiene split_pane.rs.
+                                add_controller = gtk::DropTarget {
+                                    set_actions: gtk::gdk::DragAction::MOVE,
+                                    set_types: &[gtk::glib::types::Type::STRING],
+                                    connect_drop[sender] => move |_, value, _, _| {
+                                        let Ok(path) = value.get::<String>() else { return false };
+                                        sender.input(AppMsg::DroppedFromSplit(path));
+                                        true
                                     }
                                 }
                             },
@@ -455,6 +498,15 @@ impl SimpleComponent for AppModel {
                         #[local_ref]
                         trash_list -> gtk::ListBox {}
                     }
+                    }, // cierra el Box de start_child
+
+                    // Sin end_child (None) cuando split_view está apagado
+                    // — así el Paned queda sin partir nada, ancho completo
+                    // para el panel principal (nada de una manija de
+                    // resize fantasma ocupando espacio de más).
+                    #[watch]
+                    set_end_child: if model.split_view { Some(model.split_pane.widget()) } else { None },
+                    } // cierra content_paned
                 }
             }
         }
@@ -508,6 +560,8 @@ impl SimpleComponent for AppModel {
             grid_entries,
             view_mode: ViewMode::List,
             groups: Vec::new(),
+            split_pane: SplitPaneModel::builder().launch(home.clone()).detach(),
+            split_view: false,
             mode: Mode::Folder,
             trash_entries,
             window: root.clone(),
@@ -811,6 +865,16 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ToggleViewMode => {
                 self.view_mode = if self.view_mode == ViewMode::List { ViewMode::Grid } else { ViewMode::List };
+            }
+            AppMsg::ToggleSplitView => {
+                self.split_view = !self.split_view;
+            }
+            AppMsg::DroppedFromSplit(path) => {
+                let dest = self.current_path.clone();
+                if fs_ops::move_paths(vec![path], dest).is_ok() {
+                    let cur = self.current_path.clone();
+                    self.load(&cur, &sender);
+                }
             }
             AppMsg::CopySelected => {
                 let paths = self.selected_entries().into_iter().map(|e| e.path).collect::<Vec<_>>();
