@@ -1,0 +1,9 @@
+[package]
+name = "explorador-gtk"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+explorador-core = { path = "../core" }
+relm4 = "0.9"
+gtk = { version = "0.9", package = "gtk4" }
