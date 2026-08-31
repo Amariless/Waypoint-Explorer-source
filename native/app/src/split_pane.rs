@@ -174,7 +174,7 @@ impl SplitPaneModel {
                 guard.clear();
                 for entry in list {
                     if !entry.dotfile_hidden && !entry.app_hidden {
-                        guard.push_back(entry_row::EntryInit { entry, secondary_count: 0, column_widths: self.column_widths.clone() });
+                        guard.push_back(entry_row::EntryInit { entry, secondary_count: 0, column_widths: self.column_widths.clone(), icon_size: 20 });
                     }
                 }
             }

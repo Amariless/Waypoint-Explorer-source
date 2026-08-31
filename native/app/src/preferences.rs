@@ -27,15 +27,47 @@ pub fn save(prefs: &AppPrefs) {
     let _ = sidecar::save(FILE, prefs);
 }
 
-/// Aplica el tema elegido — sin libadwaita de por medio, esto es
-/// simplemente pedirle al tema GTK del sistema (Breeze/Breeze-Dark en
-/// KDE) su variante oscura o clara. "system" no toca nada: se queda con
-/// lo que ya esté configurado en KDE.
+/// ¿Existe una variante instalada de este tema? Busca la carpeta
+/// gtk-4.0 correspondiente en los mismos sitios donde GTK busca temas.
+fn theme_variant_exists(name: &str) -> bool {
+    let mut dirs = vec!["/usr/share/themes".to_string(), "/usr/local/share/themes".to_string()];
+    if let Ok(home) = std::env::var("HOME") {
+        dirs.push(format!("{home}/.themes"));
+        dirs.push(format!("{home}/.local/share/themes"));
+    }
+    dirs.iter().any(|d| std::path::Path::new(d).join(name).join("gtk-4.0").is_dir())
+}
+
+/// Aplica el tema elegido. Sin libadwaita de por medio, así que no
+/// alcanza con pedirle al tema activo su variante oscura vía
+/// "prefer-dark-theme" — bajo KDE el tema GTK real (Breeze) no siempre
+/// reacciona solo a esa propiedad (bug real reportado: "los temas en
+/// apariencia no parecen cambiar nada"; KDE mismo resuelve esto
+/// cambiando el NOMBRE del tema entre "Breeze"/"Breeze-Dark" vía
+/// kde-gtk-config, no solo la propiedad). Mismo criterio acá: si existe
+/// una variante -dark/-Dark instalada del tema base actual, se cambia el
+/// nombre del tema directo. "system" no toca nada: se queda con lo que
+/// ya esté configurado.
 pub fn apply_theme(theme: &str) {
     let Some(settings) = gtk::Settings::default() else { return };
+    let current = settings.gtk_theme_name().map(|s| s.to_string()).unwrap_or_default();
+    let base = current.strip_suffix("-dark").or_else(|| current.strip_suffix("-Dark")).unwrap_or(&current).to_string();
     match theme {
-        "dark" => settings.set_gtk_application_prefer_dark_theme(true),
-        "light" => settings.set_gtk_application_prefer_dark_theme(false),
+        "dark" => {
+            settings.set_gtk_application_prefer_dark_theme(true);
+            for candidate in [format!("{base}-dark"), format!("{base}-Dark")] {
+                if theme_variant_exists(&candidate) {
+                    settings.set_gtk_theme_name(Some(&candidate));
+                    break;
+                }
+            }
+        }
+        "light" => {
+            settings.set_gtk_application_prefer_dark_theme(false);
+            if theme_variant_exists(&base) {
+                settings.set_gtk_theme_name(Some(&base));
+            }
+        }
         _ => {}
     }
 }

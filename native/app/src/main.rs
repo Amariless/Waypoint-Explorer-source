@@ -34,6 +34,28 @@ use trash_row::{TrashRow, TrashRowOutput};
 // versión web).
 const NOISE_EXTENSIONS: &[&str] = &["part", "crdownload", "download"];
 
+/// Índice de la fila más cercana a la coordenada Y dada (dentro de
+/// entry_list) — a diferencia de `ListBox::row_at_y`, no devuelve `None`
+/// cuando `y` cae ANTES de la primera fila o DESPUÉS de la última (que es
+/// justo lo que pasa todo el tiempo arrastrando una selección "por goma
+/// elástica" más allá del contenido real) — en esos casos se queda con el
+/// borde más cercano en vez de no seleccionar nada.
+fn row_index_near(list: &gtk::ListBox, y: i32) -> Option<i32> {
+    if let Some(row) = list.row_at_y(y) {
+        return Some(row.index());
+    }
+    let mut last = None;
+    let mut idx = 0;
+    while let Some(row) = list.row_at_index(idx) {
+        last = Some(row.index());
+        idx += 1;
+    }
+    if last.is_none() {
+        return None; // lista vacía
+    }
+    if y <= 0 { Some(0) } else { last }
+}
+
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 enum Mode {
     Folder,
@@ -169,6 +191,17 @@ struct AppModel {
     // verdad con cada EntryRow (ver entry_row::ColumnWidths) y con las
     // manijas de arrastre de la cabecera (en el view!, más abajo).
     column_widths: ColumnWidths,
+    // Tamaño de ícono "continuo" — Ctrl+rueda lo mueve de a pasos; a
+    // partir de cierto umbral cambia solo entre lista/grilla (pedido
+    // real: "entrar/salir del modo lista si llego al tamaño mínimo").
+    icon_size: i32,
+    // Popover de renombrar in-line — un solo widget reusado, reposicionado
+    // contra la fila/ítem que corresponda cada vez (mismo criterio que
+    // context_popover) en vez de un diálogo aparte (pedido real: "el
+    // renombrar no debe abrirse como una caja nueva").
+    rename_popover: gtk::Popover,
+    rename_entry: gtk::Entry,
+    renaming_path: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -197,7 +230,6 @@ enum AppMsg {
     OpenWithApp(String, String),
     ContextProperties,
     RenameSelected,
-    PerformRename(String, String),
     NewFolder,
     NewFile,
     NewFromTemplate,
@@ -234,6 +266,10 @@ enum AppMsg {
     SetSort(SortField),
     ResizeColumnEnd,
     Noop,
+    DeselectAll,
+    SelectRowRange(i32, i32),
+    ZoomStep(f64),
+    PerformRenamePopover(String),
 }
 
 #[relm4::component]
@@ -413,6 +449,34 @@ impl SimpleComponent for AppModel {
                     }
                 }
             },
+            // Botones de los costados del mouse (atrás/adelante) —
+            // pedido real, no hacían nada todavía. GDK los reporta como
+            // botones 8 y 9 (BUTTON_BACK/BUTTON_FORWARD) — a nivel
+            // ventana, para que funcionen tenga el foco quien lo tenga.
+            add_controller = gtk::GestureClick {
+                set_button: 8,
+                connect_pressed[sender] => move |_, _, _, _| sender.input(AppMsg::GoBack),
+            },
+            add_controller = gtk::GestureClick {
+                set_button: 9,
+                connect_pressed[sender] => move |_, _, _, _| sender.input(AppMsg::GoForward),
+            },
+            // Ctrl+rueda del mouse: acercar/alejar íconos (ver
+            // AppMsg::ZoomStep) — en fase Capture para ganarle a
+            // cualquier ScrolledWindow de más adentro y que Ctrl+rueda no
+            // termine ADEMÁS haciendo scroll normal.
+            add_controller = gtk::EventControllerScroll {
+                set_flags: gtk::EventControllerScrollFlags::VERTICAL,
+                set_propagation_phase: gtk::PropagationPhase::Capture,
+                connect_scroll[sender] => move |controller, _, dy| {
+                    if controller.current_event_state().contains(gtk::gdk::ModifierType::CONTROL_MASK) {
+                        sender.input(AppMsg::ZoomStep(-dy));
+                        gtk::glib::Propagation::Stop
+                    } else {
+                        gtk::glib::Propagation::Proceed
+                    }
+                }
+            },
 
             gtk::Paned {
                 set_orientation: gtk::Orientation::Horizontal,
@@ -575,14 +639,22 @@ impl SimpleComponent for AppModel {
                     gtk::Box {
                         set_orientation: gtk::Orientation::Horizontal,
                         set_spacing: 0,
-                        set_margin_start: 32,
-                        set_margin_end: 32,
+                        // 32 (mismo margen que entry_list) + 8 (margen
+                        // propio de cada fila, ver entry_row.rs) — sin
+                        // sumar ese segundo 8 acá, el título de cada
+                        // columna quedaba corrido a la izquierda respecto
+                        // de su contenido real (pedido real: "los títulos
+                        // de las columnas no están arriba de su
+                        // respectiva columna").
+                        set_margin_start: 40,
+                        set_margin_end: 40,
                         set_margin_top: 4,
                         #[watch]
                         set_visible: model.mode == Mode::Folder && model.view_mode == ViewMode::List,
 
                         gtk::Button {
                             add_css_class: "flat",
+                            add_css_class: "column-header-btn",
                             set_hexpand: true,
                             #[wrap(Some)]
                             set_child = &gtk::Box {
@@ -608,14 +680,17 @@ impl SimpleComponent for AppModel {
                         // widget (cada [captura = expr] se evalúa aparte).
                         // Se conectan a mano en init(), después de
                         // view_output!() — ver "Manijas de resize de
-                        // columnas" ahí.
+                        // columnas" ahí. Sin resaltado al pasar el mouse
+                        // (pedido real) — solo el cursor cambia.
                         #[name(resize_date)]
                         gtk::Box {
+                            add_css_class: "col-resize-handle",
                             set_width_request: 6,
                             set_cursor_from_name: Some("col-resize"),
                         },
                         gtk::Button {
                             add_css_class: "flat",
+                            add_css_class: "column-header-btn",
                             #[watch]
                             set_width_request: model.column_widths.get().0,
                             #[wrap(Some)]
@@ -634,11 +709,13 @@ impl SimpleComponent for AppModel {
 
                         #[name(resize_kind)]
                         gtk::Box {
+                            add_css_class: "col-resize-handle",
                             set_width_request: 6,
                             set_cursor_from_name: Some("col-resize"),
                         },
                         gtk::Button {
                             add_css_class: "flat",
+                            add_css_class: "column-header-btn",
                             #[watch]
                             set_width_request: model.column_widths.get().1,
                             #[wrap(Some)]
@@ -657,11 +734,13 @@ impl SimpleComponent for AppModel {
 
                         #[name(resize_size)]
                         gtk::Box {
+                            add_css_class: "col-resize-handle",
                             set_width_request: 6,
                             set_cursor_from_name: Some("col-resize"),
                         },
                         gtk::Button {
                             add_css_class: "flat",
+                            add_css_class: "column-header-btn",
                             #[watch]
                             set_width_request: model.column_widths.get().2,
                             #[wrap(Some)]
@@ -684,7 +763,9 @@ impl SimpleComponent for AppModel {
                         #[watch]
                         set_visible: model.mode == Mode::Folder && model.view_mode == ViewMode::List,
 
-                        gtk::Box {
+                        gtk::Overlay {
+                        #[wrap(Some)]
+                        set_child = &gtk::Box {
                             set_orientation: gtk::Orientation::Vertical,
                             // Clic derecho en el margen lateral de
                             // entry_list (más abajo) cae ACÁ, no en la
@@ -703,6 +784,58 @@ impl SimpleComponent for AppModel {
                                     sender.input(AppMsg::BackgroundMenuAt(tx, ty));
                                 }
                             },
+                            // Clic izquierdo en el margen — deseleccionar
+                            // todo (pedido real: "no puedo hacer clic en
+                            // un espacio vacío para quitar el
+                            // seleccionado"). Sin gesture.set_state acá:
+                            // clicks REALES sobre una fila ni siquiera
+                            // llegan a esta Box (entry_list los consume
+                            // antes al ser el widget más específico).
+                            add_controller = gtk::GestureClick {
+                                set_button: 1,
+                                connect_pressed[sender] => move |_, _, _, _| {
+                                    sender.input(AppMsg::DeselectAll);
+                                }
+                            },
+                            // Selección "por goma elástica" — arrastrar
+                            // desde una zona vacía (el margen, o entry_list
+                            // debajo de la última fila) dibuja un
+                            // rectángulo y selecciona las filas que toca.
+                            // Si el press cae sobre una fila de verdad, se
+                            // deniega (Denied) para que la fila conserve
+                            // su propio clic/arrastre (selección
+                            // simple, DragSource) sin pelearse con esto.
+                            add_controller = gtk::GestureDrag {
+                                set_button: 1,
+                                connect_drag_begin[entry_list = entry_list.clone()] => move |gesture, x, y| {
+                                    let Some(widget) = gesture.widget() else { return };
+                                    if let Some((_, ty)) = widget.translate_coordinates(&entry_list, x, y) {
+                                        if entry_list.row_at_y(ty as i32).is_some() {
+                                            gesture.set_state(gtk::EventSequenceState::Denied);
+                                        }
+                                    }
+                                },
+                                connect_drag_update[sender, entry_list = entry_list.clone(), rubber_band] => move |gesture, offset_x, offset_y| {
+                                    let Some(widget) = gesture.widget() else { return };
+                                    let Some((sx, sy)) = gesture.start_point() else { return };
+                                    let (cx, cy) = (sx + offset_x, sy + offset_y);
+                                    let (left, top) = (sx.min(cx), sy.min(cy));
+                                    let (w, h) = ((cx - sx).abs(), (cy - sy).abs());
+                                    rubber_band.set_margin_start(left as i32);
+                                    rubber_band.set_margin_top(top as i32);
+                                    rubber_band.set_size_request(w as i32, h as i32);
+                                    rubber_band.set_visible(true);
+
+                                    let top_row = widget.translate_coordinates(&entry_list, left, top).and_then(|(_, ty)| row_index_near(&entry_list, ty as i32));
+                                    let bottom_row = widget.translate_coordinates(&entry_list, left, top + h).and_then(|(_, ty)| row_index_near(&entry_list, ty as i32));
+                                    if let (Some(a), Some(b)) = (top_row, bottom_row) {
+                                        sender.input(AppMsg::SelectRowRange(a.min(b), a.max(b)));
+                                    }
+                                },
+                                connect_drag_end[rubber_band] => move |_, _, _| {
+                                    rubber_band.set_visible(false);
+                                },
+                            },
 
                             #[local_ref]
                             entry_list -> gtk::ListBox {
@@ -717,6 +850,13 @@ impl SimpleComponent for AppModel {
                                 set_margin_start: 32,
                                 set_margin_end: 32,
                                 set_margin_top: 8,
+                                // Pedido real: abrir con UN clic, no dos.
+                                // Ctrl/Shift+clic siguen sin activar nada
+                                // (GTK ya distingue "clic con modificador"
+                                // de "clic para activar" solo) — así
+                                // multi-selección y abrir conviven sin
+                                // pelearse.
+                                set_activate_on_single_click: true,
                                 connect_row_activated[sender] => move |_, row| {
                                     sender.input(AppMsg::EntryActivatedIndex(row.index()));
                                 },
@@ -779,6 +919,19 @@ impl SimpleComponent for AppModel {
                             gtk::Box {
                                 set_orientation: gtk::Orientation::Vertical,
                             }
+                        },
+                        // Rectángulo de la selección "por goma elástica" —
+                        // posicionado a mano (margin_start/margin_top +
+                        // size_request) desde el GestureDrag de arriba,
+                        // invisible el resto del tiempo.
+                        #[name(rubber_band)]
+                        add_overlay = &gtk::Box {
+                            add_css_class: "rubber-band",
+                            set_halign: gtk::Align::Start,
+                            set_valign: gtk::Align::Start,
+                            set_visible: false,
+                            set_can_target: false,
+                        },
                         }
                     },
 
@@ -805,7 +958,7 @@ impl SimpleComponent for AppModel {
                                 set_valign: gtk::Align::Start,
                                 set_halign: gtk::Align::Center,
                                 set_selection_mode: gtk::SelectionMode::None,
-                                set_activate_on_single_click: false,
+                                set_activate_on_single_click: true,
                                 set_homogeneous: true,
                                 set_margin_start: 32,
                                 set_margin_end: 32,
@@ -900,7 +1053,31 @@ impl SimpleComponent for AppModel {
             Ahora es solo una línea abajo + negrita, se nota cuál es la
             pestaña activa sin parecerse a 'archivo seleccionado'. */
             .tab-pill.active-tab { border-bottom-color: @accent_bg_color; }
-            .tab-pill.active-tab button { font-weight: bold; }
+            .tab-pill.active-tab label { font-weight: bold; }
+            /* Rectángulo de selección 'por goma elástica' (arrastrar
+            desde una zona vacía) — semitransparente, con el color de
+            acento, para que se note pero sin tapar lo que hay debajo. */
+            .rubber-band {
+                background-color: alpha(@accent_bg_color, 0.25);
+                border: 1px solid @accent_bg_color;
+            }
+            /* Manijas de resize de columna: sin resaltado al pasar el
+            mouse (pedido real) — el único indicio es que el cursor
+            cambia a una flecha de resize (ver set_cursor_from_name). */
+            .col-resize-handle, .col-resize-handle:hover { background: transparent; }
+            /* Botones de cabecera de columna: mismo padding que una
+            Label suelta (0), para que el texto quede arriba de su
+            columna de verdad y no corrido por el padding que trae un
+            botón normal (pedido real: 'los títulos de las columnas no
+            están arriba de su respectiva columna'). */
+            .column-header-btn { padding: 2px 0; }
+            /* Pedido real: 'todavía está la caja negra donde están los
+            archivos'. GtkListBox/GtkFlowBox traen su propio nodo CSS
+            'view'/'background' que en algunos temas se pinta con un
+            color fijo (a veces negro) en vez de heredar el fondo real de
+            la ventana — forzarlo a transparente hace que se vea la MISMA
+            superficie que el resto de la app detrás. */
+            list, flowbox { background-color: transparent; }
             ",
         );
         if let Some(display) = gtk::gdk::Display::default() {
@@ -975,6 +1152,10 @@ impl SimpleComponent for AppModel {
             sort_field: SortField::Name,
             sort_ascending: true,
             column_widths: Rc::new(Cell::new((140, 110, 80))),
+            icon_size: 20,
+            rename_popover: gtk::Popover::new(),
+            rename_entry: gtk::Entry::new(),
+            renaming_path: None,
         };
         // Antes de tomar prestado `model.entries`/`model.trash_entries`
         // como referencia (entry_list/trash_list, usados más abajo hasta
@@ -1033,8 +1214,16 @@ impl SimpleComponent for AppModel {
                 }
                 handle.add_controller(drag);
             };
-            connect_resize(&widgets.resize_date, |w| w.0, |w, v| w.0 = v, 60, 400, false);
-            connect_resize(&widgets.resize_kind, |w| w.1, |w, v| w.1 = v, 60, 300, false);
+            // invert:true en las tres — bug real reportado ("arrastra al
+            // lado contrario al que se mueve"): Nombre es la ÚNICA
+            // columna flexible (hexpand), así que agrandar CUALQUIER otra
+            // columna la ACHICA a ella, lo que corre la manija hacia la
+            // IZQUIERDA aunque el mouse se mueva a la derecha. Para que
+            // la manija seguí al cursor de verdad, arrastrar a la derecha
+            // tiene que ACHICAR la columna que le toca a esa manija (así
+            // Nombre crece y la manija avanza con el mouse).
+            connect_resize(&widgets.resize_date, |w| w.0, |w, v| w.0 = v, 60, 400, true);
+            connect_resize(&widgets.resize_kind, |w| w.1, |w, v| w.1 = v, 60, 300, true);
             connect_resize(&widgets.resize_size, |w| w.2, |w, v| w.2 = v, 50, 200, true);
         }
 
@@ -1047,6 +1236,26 @@ impl SimpleComponent for AppModel {
         model.open_with_popover.set_parent(entry_list);
         model.background_popover.set_parent(entry_list);
         model.background_popover.set_has_arrow(false);
+
+        // Renombrar in-line — pedido real: "no debe abrirse como una caja
+        // nueva, sino dentro del mismo nombre que ahí está". Un Popover
+        // SIN flecha, pegado justo sobre la fila/ítem (set_pointing_to
+        // con su rectángulo, ver start_rename), con nada más que un
+        // Entry adentro — visualmente queda mucho más "encima del
+        // nombre" que un diálogo modal aparte en otro lado de la
+        // pantalla. Enter confirma; Escape/clic afuera cancela solo
+        // (autohide de fábrica del Popover, no hace falta cablearlo).
+        model.rename_popover.set_parent(entry_list);
+        model.rename_popover.set_has_arrow(false);
+        model.rename_popover.set_autohide(true);
+        model.rename_entry.set_width_chars(20);
+        model.rename_popover.set_child(Some(&model.rename_entry));
+        {
+            let s = sender.clone();
+            model.rename_entry.connect_activate(move |e| {
+                s.input(AppMsg::PerformRenamePopover(e.text().to_string()));
+            });
+        }
         {
             let bg_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
             bg_box.set_margin_all(4);
@@ -1308,20 +1517,25 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ContextRename => {
                 if let Some(entry) = self.context_entry() {
-                    self.start_rename(entry, &sender);
+                    self.start_rename(entry);
                 }
             }
             AppMsg::RenameSelected => {
                 if let Some(entry) = self.selected_entries().into_iter().next() {
-                    self.start_rename(entry, &sender);
+                    self.start_rename(entry);
                 }
             }
-            AppMsg::PerformRename(path, new_name) => {
-                if let Err(e) = fs_ops::rename_path(path, new_name) {
-                    self.error = Some(format!("No se pudo renombrar: {e}"));
+            AppMsg::PerformRenamePopover(new_name) => {
+                self.rename_popover.popdown();
+                if let Some(path) = self.renaming_path.take() {
+                    if !new_name.trim().is_empty() {
+                        if let Err(e) = fs_ops::rename_path(path, new_name) {
+                            self.error = Some(format!("No se pudo renombrar: {e}"));
+                        }
+                    }
+                    let cur = self.current_path.clone();
+                    self.load(&cur, &sender);
                 }
-                let cur = self.current_path.clone();
-                self.load(&cur, &sender);
             }
             AppMsg::ContextProperties => {
                 if let Some(entry) = self.context_entry() {
@@ -1401,6 +1615,11 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::SetViewMode(mode) => {
                 self.view_mode = mode;
+                // Tamaño de ícono a un valor prolijo de cada modo —
+                // sin esto, cambiar acá después de haber hecho zoom con
+                // Ctrl+rueda (ver AppMsg::ZoomStep) dejaba un tamaño raro
+                // a medio camino entre lista y grilla.
+                self.icon_size = if mode == ViewMode::List { 20 } else { 48 };
                 // Sin releer la carpeta — self.groups ya tiene todo,
                 // populate_active_factory arma la vista que corresponda
                 // sola a partir de ahí.
@@ -1426,6 +1645,37 @@ impl SimpleComponent for AppModel {
                 self.populate_active_factory();
             }
             AppMsg::Noop => {}
+            AppMsg::DeselectAll => {
+                self.list_widget.unselect_all();
+            }
+            AppMsg::SelectRowRange(lo, hi) => {
+                self.list_widget.unselect_all();
+                for i in lo..=hi {
+                    if let Some(row) = self.list_widget.row_at_index(i) {
+                        self.list_widget.select_row(Some(&row));
+                    }
+                }
+            }
+            AppMsg::ZoomStep(delta) => {
+                // Paso fijo por "muesca" de rueda — pedido real: Ctrl+
+                // rueda agranda/achica los íconos, y cruzar el umbral
+                // mínimo/máximo entra o sale del modo lista sola, de
+                // forma continua (mismo self.icon_size maneja las dos
+                // vistas, populate_active_factory arma la que
+                // corresponda). Reconstruye la factory entera en cada
+                // paso — barato para carpetas de tamaño normal, se
+                // podría volver un mensaje en vivo por fila si algún día
+                // hace falta más fluidez en carpetas enormes.
+                const STEP: i32 = 6;
+                const THRESHOLD: i32 = 34; // <= esto es lista, > esto es grilla
+                let step = if delta > 0.0 { STEP } else { -STEP };
+                let new_size = (self.icon_size + step).clamp(16, 128);
+                if new_size != self.icon_size {
+                    self.icon_size = new_size;
+                    self.view_mode = if self.icon_size <= THRESHOLD { ViewMode::List } else { ViewMode::Grid };
+                    self.populate_active_factory();
+                }
+            }
             AppMsg::ToggleSplitView => {
                 self.split_view = !self.split_view;
                 // Que el panel de split arranque en la MISMA carpeta que
@@ -1731,12 +1981,34 @@ impl AppModel {
             .collect()
     }
 
-    fn start_rename(&self, entry: EntryMeta, sender: &ComponentSender<Self>) {
-        let s = sender.clone();
-        let path = entry.path.clone();
-        dialogs::prompt_text(&self.window, "Renombrar", "Nuevo nombre:", &entry.name, move |new_name| {
-            s.input(AppMsg::PerformRename(path.clone(), new_name));
+    /// In-line, sobre la fila/ítem de verdad — pedido real: "el renombrar
+    /// no debe abrirse como una caja nueva, sino dentro del mismo nombre
+    /// que ahí está". Reusa rename_popover (armado una vez en init())
+    /// reposicionándolo contra la fila que corresponda, mismo criterio
+    /// que context_popover.
+    fn start_rename(&mut self, entry: EntryMeta) {
+        self.renaming_path = Some(entry.path.clone());
+        self.rename_entry.set_text(&entry.name);
+        match entry.name.rfind('.').filter(|&dot| dot > 0) {
+            Some(dot) => self.rename_entry.select_region(0, dot as i32),
+            None => self.rename_entry.select_region(0, -1),
+        }
+
+        self.reparent_popover_to_active_view(&self.rename_popover.clone());
+        let idx = self.groups.iter().position(|g| g.primary.path == entry.path);
+        let rect = idx.and_then(|i| match self.view_mode {
+            ViewMode::List => self.list_widget.row_at_index(i as i32).map(|row| {
+                let (x, y) = row.translate_coordinates(&self.list_widget, 0.0, 0.0).unwrap_or((0.0, 0.0));
+                gtk::gdk::Rectangle::new(x as i32, y as i32, row.allocated_width(), row.allocated_height())
+            }),
+            ViewMode::Grid => self.grid_widget.child_at_index(i as i32).map(|child| {
+                let (x, y) = child.translate_coordinates(&self.grid_widget, 0.0, 0.0).unwrap_or((0.0, 0.0));
+                gtk::gdk::Rectangle::new(x as i32, y as i32, child.allocated_width(), child.allocated_height())
+            }),
         });
+        self.rename_popover.set_pointing_to(rect.as_ref());
+        self.rename_popover.popup();
+        self.rename_entry.grab_focus();
     }
 
     fn show_open_with(&mut self, entry: EntryMeta, sender: &ComponentSender<Self>) {
@@ -1962,6 +2234,7 @@ impl AppModel {
                         entry: group.primary.clone(),
                         secondary_count: group.secondary.len(),
                         column_widths: self.column_widths.clone(),
+                        icon_size: self.icon_size,
                     });
                 }
                 self.grid_entries.guard().clear();
@@ -1974,6 +2247,7 @@ impl AppModel {
                         entry: group.primary.clone(),
                         secondary_count: group.secondary.len(),
                         column_widths: self.column_widths.clone(),
+                        icon_size: self.icon_size,
                     });
                 }
                 self.entries.guard().clear();
@@ -2055,8 +2329,8 @@ impl AppModel {
                 } else {
                     std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone())
                 };
-                if let Some(select_btn) = pill.first_child().and_then(|w| w.downcast::<gtk::Button>().ok()) {
-                    select_btn.set_label(&label_text);
+                if let Some(select_lbl) = pill.first_child().and_then(|w| w.downcast::<gtk::Label>().ok()) {
+                    select_lbl.set_label(&label_text);
                 }
                 if i == self.active_tab {
                     pill.add_css_class("active-tab");
@@ -2088,10 +2362,32 @@ impl AppModel {
             if i == self.active_tab {
                 btn.add_css_class("active-tab");
             }
-            let select_btn = gtk::Button::with_label(&label_text);
-            select_btn.add_css_class("flat");
+            btn.set_cursor_from_name(Some("pointer"));
+            // Antes esto era un gtk::Button — bug real reportado: "los
+            // botones de la pestaña solo funcionan en el texto, no en el
+            // botón en sí, además se sigue resaltando el texto" (el foco
+            // que GTK le deja a un botón "flat" después de clickearlo se
+            // veía como un resaltado pegado al texto que no se iba). Una
+            // Label no toma foco ni dibuja ese resaltado, y el clic real
+            // se maneja acá abajo sobre TODA la pastilla (btn), no solo
+            // sobre un botón interno que podía terminar con un área de
+            // clic más chica que lo que se ve pintado.
+            let select_lbl = gtk::Label::new(Some(&label_text));
+            select_lbl.set_margin_start(10);
+            select_lbl.set_margin_end(10);
+            select_lbl.set_margin_top(4);
+            select_lbl.set_margin_bottom(4);
+            btn.append(&select_lbl);
+
+            let click = gtk::GestureClick::new();
+            click.set_button(1);
             let s = sender.clone();
-            select_btn.connect_clicked(move |_| s.input(AppMsg::SwitchTab(i)));
+            click.connect_pressed(move |g, _, _, _| {
+                g.set_state(gtk::EventSequenceState::Claimed);
+                s.input(AppMsg::SwitchTab(i));
+            });
+            btn.add_controller(click);
+
             // Clic derecho: "arrancar" esta pestaña como ventana nueva de
             // verdad (relanza el binario apuntando a esa carpeta) — no es
             // arrastre interactivo como en la versión web (eso necesitaba
@@ -2103,6 +2399,7 @@ impl AppModel {
             let s2 = sender.clone();
             let tab_path = tab.path.clone();
             gesture.connect_pressed(move |g, _, _, _| {
+                g.set_state(gtk::EventSequenceState::Claimed);
                 let popover = gtk::Popover::new();
                 let tear_btn = gtk::Button::builder().label("Abrir en ventana nueva").css_classes(["flat"]).build();
                 popover.set_child(Some(&tear_btn));
@@ -2119,7 +2416,7 @@ impl AppModel {
                     popover.popup();
                 }
             });
-            select_btn.add_controller(gesture);
+            btn.add_controller(gesture);
             // Clic con la rueda del mouse: cerrar directo — pedido real,
             // no existía ninguna forma de hacerlo así todavía (solo la
             // "x"). Sin gating por self.tabs.len() > 1 acá: si es la
@@ -2133,7 +2430,6 @@ impl AppModel {
                 s4.input(AppMsg::CloseTab(i));
             });
             btn.add_controller(middle_gesture);
-            btn.append(&select_btn);
 
             if self.tabs.len() > 1 {
                 let close_btn = gtk::Button::from_icon_name("window-close-symbolic");

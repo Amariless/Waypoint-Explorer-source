@@ -35,12 +35,18 @@ pub struct EntryInit {
     pub entry: EntryMeta,
     pub secondary_count: usize,
     pub column_widths: ColumnWidths,
+    // Ctrl+rueda del mouse lo cambia (ver AppMsg::ZoomStep en main.rs) —
+    // acá nomás un valor plano copiado al construirse: a diferencia del
+    // ancho de columnas, cambiarlo YA reconstruye toda la factory, así
+    // que no hace falta el Rc<Cell<...>> compartido.
+    pub icon_size: i32,
 }
 
 pub struct EntryRow {
     pub entry: EntryMeta,
     icon_file: Option<String>,
     secondary_count: usize,
+    icon_size: i32,
     date_str: String,
     kind_str: String,
     column_widths: ColumnWidths,
@@ -93,7 +99,13 @@ impl FactoryComponent for EntryRow {
         #[root]
         gtk::Box {
             set_orientation: gtk::Orientation::Horizontal,
-            set_spacing: 10,
+            // Sin spacing acá — los espacios entre columnas los ponen
+            // spacers de ancho fijo más abajo, para calzar exacto con las
+            // manijas de 6px de la cabecera (ver main.rs). Con
+            // set_spacing tirado a lo bruto, el hueco real terminaba
+            // siendo distinto al de la cabecera y las columnas se veían
+            // desalineadas.
+            set_spacing: 0,
             set_margin_top: 4,
             set_margin_bottom: 4,
             set_margin_start: 8,
@@ -125,7 +137,7 @@ impl FactoryComponent for EntryRow {
             gtk::Overlay {
                 #[wrap(Some)]
                 set_child = &gtk::Image {
-                    set_pixel_size: 20,
+                    set_pixel_size: self.icon_size,
                     set_from_file: self.icon_file.as_deref(),
                 },
                 // Medallita con la cantidad de archivos agrupados debajo
@@ -139,6 +151,7 @@ impl FactoryComponent for EntryRow {
                     add_css_class: "relation-badge",
                 },
             },
+            gtk::Box { set_width_request: 10 }, // ícono -> nombre
 
             gtk::Label {
                 set_label: &self.entry.name,
@@ -148,30 +161,40 @@ impl FactoryComponent for EntryRow {
                 set_tooltip_text: self.entry.note.as_deref(),
             },
 
-            // Columnas "a la Windows" — mismo ancho que la cabecera de
-            // main.rs (self.column_widths, compartido de verdad), con un
-            // separador vertical entre cada una para que se note que son
-            // columnas y no texto suelto.
-            gtk::Separator { set_orientation: gtk::Orientation::Vertical },
+            // Columnas "a la Windows" — mismo ancho Y mismo hueco entre
+            // columnas que la cabecera de main.rs (self.column_widths,
+            // compartido de verdad, y spacers de 6px que calzan con las
+            // manijas de resize) — sin separador visible acá: pedido
+            // real, "el separador de columnas debe estar en el título de
+            // la columna, no en todos los archivos al lado de cada
+            // columna". set_max_width_chars (no solo width_request, que
+            // es apenas un MÍNIMO) es lo que de verdad evita que un tipo
+            // de archivo largo ("Archivo APPIMAGE") empuje la fila entera
+            // más ancha que la cabecera y la desalinee.
+            gtk::Box { set_width_request: 6 },
             gtk::Label {
                 set_label: &self.date_str,
                 set_halign: gtk::Align::Start,
                 set_ellipsize: gtk::pango::EllipsizeMode::End,
+                set_max_width_chars: 1,
                 set_width_request: self.column_widths.get().0,
                 add_css_class: "dim-label",
             },
-            gtk::Separator { set_orientation: gtk::Orientation::Vertical },
+            gtk::Box { set_width_request: 6 },
             gtk::Label {
                 set_label: &self.kind_str,
                 set_halign: gtk::Align::Start,
                 set_ellipsize: gtk::pango::EllipsizeMode::End,
+                set_max_width_chars: 1,
                 set_width_request: self.column_widths.get().1,
                 add_css_class: "dim-label",
             },
-            gtk::Separator { set_orientation: gtk::Orientation::Vertical },
+            gtk::Box { set_width_request: 6 },
             gtk::Label {
                 set_label: &human_size(&self.entry),
                 set_halign: gtk::Align::End,
+                set_ellipsize: gtk::pango::EllipsizeMode::End,
+                set_max_width_chars: 1,
                 set_width_request: self.column_widths.get().2,
                 add_css_class: "dim-label",
             },
@@ -179,11 +202,11 @@ impl FactoryComponent for EntryRow {
     }
 
     fn init_model(init: Self::Init, _index: &DynamicIndex, _sender: FactorySender<Self>) -> Self {
-        let EntryInit { entry, secondary_count, column_widths } = init;
+        let EntryInit { entry, secondary_count, column_widths, icon_size } = init;
         let icon_file = entry.icon_path.clone().or_else(|| fallback_icon_file(entry.is_dir));
         let date_str = format_modified(entry.modified);
         let kind_str = kind_label(&entry);
-        Self { entry, icon_file, secondary_count, date_str, kind_str, column_widths }
+        Self { entry, icon_file, secondary_count, icon_size, date_str, kind_str, column_widths }
     }
 }
 

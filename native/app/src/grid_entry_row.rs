@@ -13,6 +13,7 @@ pub struct GridEntryRow {
     pub entry: EntryMeta,
     icon_file: Option<String>,
     secondary_count: usize,
+    icon_size: i32,
 }
 
 fn fallback_icon_file(is_dir: bool) -> Option<String> {
@@ -37,14 +38,14 @@ impl FactoryComponent for GridEntryRow {
             set_orientation: gtk::Orientation::Vertical,
             set_spacing: 4,
             set_margin_all: 8,
-            set_width_request: 96,
+            set_width_request: (self.icon_size + 48).max(96),
             set_tooltip_text: self.entry.note.as_deref(),
 
             gtk::Overlay {
                 set_halign: gtk::Align::Center,
                 #[wrap(Some)]
                 set_child = &gtk::Image {
-                    set_pixel_size: 48,
+                    set_pixel_size: self.icon_size,
                     set_from_file: self.icon_file.as_deref(),
                 },
                 add_overlay = &gtk::Label {
@@ -68,8 +69,8 @@ impl FactoryComponent for GridEntryRow {
     }
 
     fn init_model(init: Self::Init, _index: &DynamicIndex, _sender: FactorySender<Self>) -> Self {
-        let EntryInit { entry, secondary_count, .. } = init;
+        let EntryInit { entry, secondary_count, icon_size, .. } = init;
         let icon_file = entry.icon_path.clone().or_else(|| fallback_icon_file(entry.is_dir));
-        Self { entry, icon_file, secondary_count }
+        Self { entry, icon_file, secondary_count, icon_size }
     }
 }
