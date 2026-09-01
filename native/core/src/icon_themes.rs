@@ -115,6 +115,21 @@ pub fn set_folder_icon(theme_id: String, slot: String, path: Option<String>) {
     persist(&cfg);
 }
 
+/// Reemplaza el tema COMPLETO de una sola vez — pedido real: los botones
+/// "Guardar"/"Activar tema" del editor (ver icon_theme_dialog.rs) juntan
+/// los cambios de íconos en una copia de trabajo en memoria en vez de
+/// escribir a disco en cada click individual, y recién acá se persisten
+/// todos juntos al apretar "Guardar".
+pub fn save_theme(theme: IconTheme) {
+    let mut cfg = store().lock().unwrap();
+    if let Some(t) = cfg.themes.iter_mut().find(|t| t.id == theme.id) {
+        *t = theme;
+    } else {
+        cfg.themes.push(theme);
+    }
+    persist(&cfg);
+}
+
 pub fn set_extension_icon(theme_id: String, ext: String, path: Option<String>) {
     let mut cfg = store().lock().unwrap();
     if let Some(t) = cfg.themes.iter_mut().find(|t| t.id == theme_id) {

@@ -27,7 +27,7 @@ fn human_size(bytes: u64) -> String {
 pub fn show_disk_usage(parent: &gtk::Window, start_path: String) {
     let win = gtk::Window::builder()
         .transient_for(parent)
-        .modal(true)
+        .modal(true).icon_name("explorador-gtk")
         .title("Espacio en disco")
         .default_width(480)
         .default_height(420)
@@ -118,7 +118,7 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_changed: impl
     let on_changed = Rc::new(on_changed);
     let win = gtk::Window::builder()
         .transient_for(parent)
-        .modal(true)
+        .modal(true).icon_name("explorador-gtk")
         .title("Archivos duplicados")
         .default_width(560)
         .default_height(440)

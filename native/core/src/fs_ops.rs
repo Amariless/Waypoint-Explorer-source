@@ -170,11 +170,31 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
         crate::file_icons::get_icon_sync(&key)
     };
     // Orden: ícono elegido a mano PARA ESTE archivo/carpeta puntual (nunca
-    // se pisa) > el tema de íconos activo (si el usuario armó uno y define
-    // algo para este slot/extensión) > ícono real del tema del sistema
-    // resuelto por tipo (carpeta especial > mimetype) — nunca un archivo
-    // de 0 ni un glifo inventado por esta app.
+    // se pisa) > miniatura REAL para imágenes (ver abajo) > el tema de
+    // íconos activo (si el usuario armó uno y define algo para este
+    // slot/extensión) > ícono real del tema del sistema resuelto por tipo
+    // (carpeta especial > mimetype) — nunca un archivo de 0 ni un glifo
+    // inventado por esta app.
     let icon_path = custom_icon.clone()
+        .or_else(|| {
+            // Miniatura REAL del contenido para imágenes — pedido real:
+            // "los pngs, icos, pdfs, etc. tienen un ícono por defecto en
+            // vez de mostrar el contenido real". Con imágenes alcanza con
+            // apuntar directo al archivo: gtk::Image ya sabe decodificarlas
+            // y escalarlas sola (mismo set_from_file que ya usan
+            // entry_row.rs/grid_entry_row.rs para cualquier ícono), no
+            // hace falta generar ni cachear nada aparte. La decodificación
+            // de verdad es perezosa — recién cuando GTK dibuja el widget,
+            // no acá — así que esto no vuelve más lenta la lectura de la
+            // carpeta. PDFs quedan pendientes (esos si necesitan un motor
+            // de render aparte, no hay forma de mostrar su contenido con
+            // un simple set_from_file) — no entró en esta vuelta.
+            if !is_dir && mime.as_deref().map(|m| m.starts_with("image/")).unwrap_or(false) {
+                Some(path.to_string_lossy().to_string())
+            } else {
+                None
+            }
+        })
         .or_else(|| {
             if is_dir {
                 let slot = special_folder_icon_name(path, dirs).unwrap_or("folder");
@@ -184,12 +204,20 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
             }
         })
         .or_else(|| {
+            // 128 (no 48) — pedido real: "los íconos predeterminados...
+            // tienen una resolución demasiado baja, se nota mucho en la
+            // vista de grilla" (que ahora además llega hasta 128px con
+            // Ctrl+rueda, ver AppMsg::ZoomStep en main.rs). Pedir un
+            // tamaño más grande de una hace que freedesktop_icons elija
+            // el SVG escalable o el raster más grande del tema en vez del
+            // de 48px estirado — la vista de lista igual lo achica sin
+            // problema, achicar no pixela como agrandar.
             if is_dir {
                 let name = special_folder_icon_name(path, dirs).unwrap_or("folder");
-                crate::icon_resolve::resolve(name, 48)
+                crate::icon_resolve::resolve(name, 128)
             } else {
                 let name = crate::icon_resolve::icon_name_for_mime(mime.as_deref().unwrap_or(""));
-                crate::icon_resolve::resolve(&name, 48)
+                crate::icon_resolve::resolve(&name, 128)
             }
         });
     Some(EntryMeta {
@@ -229,6 +257,62 @@ pub fn list_dir(path: String) -> Result<Vec<EntryMeta>, String> {
         _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
     });
     Ok(out)
+}
+
+/// Igual que list_dir, pero entrega los resultados de a TANDAS por
+/// `on_batch` en vez de una sola lista gigante al final — pedido real:
+/// "que cargue de manera progresiva y en orden" para carpetas grandes o
+/// lentas (red, discos externos) donde antes la ventana se quedaba sin
+/// mostrar nada hasta que TODO terminaba de leerse.
+///
+/// El orden final es el mismo que list_dir (carpetas primero, después
+/// alfabético) — se puede ordenar ANTES de lo caro (stat completo,
+/// sniffing de mimetype, resolución de ícono) porque el nombre y si es
+/// carpeta salen casi gratis del propio read_dir: `DirEntry::file_type()`
+/// lee el d_type que la mayoría de los filesystems de Linux (ext4, btrfs,
+/// xfs...) ya trae en el propio directorio, sin pegarle un stat aparte a
+/// cada archivo. Única salvedad: para un symlink esto mira el tipo del
+/// symlink, no el del destino (al revés que is_dir en EntryMeta, que sí
+/// seguiría el destino) — como mucho un symlink a carpeta puede terminar
+/// una tanda más tarde de lo que le tocaría, no es un dato que se muestre
+/// mal, solo un orden de llegada ligeramente distinto en ese caso puntual.
+pub fn list_dir_progressive(path: String, mut on_batch: impl FnMut(Vec<EntryMeta>)) -> Result<(), String> {
+    let dir = PathBuf::from(&path);
+    let read = fs::read_dir(&dir).map_err(|e| format!("No se pudo abrir '{path}': {e}"))?;
+    let hidden_set = crate::hidden::hidden_set();
+    let dirs = crate::user_dirs::get_user_dirs();
+
+    let mut candidates: Vec<(PathBuf, bool)> = read
+        .flatten()
+        .map(|e| {
+            let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            (e.path(), is_dir)
+        })
+        .collect();
+    candidates.sort_by(|a, b| match (a.1, b.1) {
+        (true, false) => std::cmp::Ordering::Less,
+        (false, true) => std::cmp::Ordering::Greater,
+        _ => {
+            let na = a.0.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let nb = b.0.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            na.cmp(&nb)
+        }
+    });
+
+    const BATCH_SIZE: usize = 40;
+    let mut batch = Vec::with_capacity(BATCH_SIZE);
+    for (p, _) in candidates {
+        if let Some(m) = build_entry(&p, &hidden_set, &dirs) {
+            batch.push(m);
+        }
+        if batch.len() >= BATCH_SIZE {
+            on_batch(std::mem::take(&mut batch));
+        }
+    }
+    if !batch.is_empty() {
+        on_batch(batch);
+    }
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -375,9 +459,12 @@ fn unique_dest(dest_dir: &Path, name: &str) -> PathBuf {
     let ext = p.extension().map(|e| e.to_string_lossy().to_string());
     let mut i = 1;
     loop {
+        // Pedido real: "cambia eso a que simplemente ponga un 1, 2, etc.
+        // al frente, sin el 'copia' o los paréntesis" — antes era
+        // "nombre (copia 1).ext".
         let new_name = match &ext {
-            Some(e) => format!("{stem} (copia {i}).{e}"),
-            None => format!("{stem} (copia {i})"),
+            Some(e) => format!("{stem} {i}.{e}"),
+            None => format!("{stem} {i}"),
         };
         candidate = dest_dir.join(new_name);
         if !candidate.exists() {
@@ -385,6 +472,18 @@ fn unique_dest(dest_dir: &Path, name: &str) -> PathBuf {
         }
         i += 1;
     }
+}
+
+/// Nombre único para CREAR algo nuevo en `dir` a partir de `base_name` —
+/// mismo criterio de colisión que unique_dest ("Carpeta nueva", "Carpeta
+/// nueva 2"...). Expuesto para el flujo de creación (ver AppMsg::NewFolder/
+/// NewFile en main.rs): crear ya con un nombre único, en vez de preguntar
+/// el nombre antes por un diálogo aparte — pedido real: "al crear una
+/// carpeta... todavía sale una caja externa en vez de modificar el nombre
+/// ahí mismo" (ahora se crea de una con este nombre y se entra en el
+/// renombrado in-line de siempre para que el usuario lo termine de poner).
+pub fn unique_create_name(dir: &str, base_name: &str) -> String {
+    unique_dest(Path::new(dir), base_name).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| base_name.to_string())
 }
 
 pub fn copy_paths(paths: Vec<String>, dest_dir: String) -> Result<(), String> {
@@ -402,6 +501,14 @@ pub fn move_paths(paths: Vec<String>, dest_dir: String) -> Result<(), String> {
     let dest = PathBuf::from(&dest_dir);
     for path in paths {
         let src = PathBuf::from(&path);
+        // Soltar un archivo en la MISMA carpeta en la que ya está (pasa
+        // fácil arrastrando sin querer, o al soltar sobre la pestaña que
+        // ya tenía esa carpeta abierta) no debería hacer nada — antes
+        // unique_dest lo veía como un choque de nombre CONSIGO MISMO y lo
+        // renombraba a "nombre (copia 1)" — bug real reportado.
+        if src.parent() == Some(dest.as_path()) {
+            continue;
+        }
         let name = src.file_name().ok_or("Nombre inválido")?.to_string_lossy().to_string();
         let target = unique_dest(&dest, &name);
         let old_key = sidecar::canon_key(&path);

@@ -5,10 +5,12 @@
 use explorador_core::relations::{self, RelationRule, RuleKind};
 use gtk::prelude::*;
 use relm4::RelmWidgetExt;
+use std::cell::RefCell;
+use std::rc::Rc;
 use uuid::Uuid;
 
 pub fn show_rules_manager(parent: &gtk::Window, on_changed: impl Fn() + 'static + Clone + 'static) {
-    let win = gtk::Window::builder().transient_for(parent).modal(true).title("Reglas de relación entre archivos").default_width(480).default_height(420).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("explorador-gtk").title("Reglas de relación entre archivos").default_width(480).default_height(420).build();
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
     root.set_margin_all(12);
@@ -152,7 +154,7 @@ fn rule_row(parent: &gtk::Window, rule: RelationRule, on_changed: impl Fn() + 's
 /// andando bien.
 fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_saved: impl Fn() + 'static) {
     let is_suffix_default = matches!(existing.as_ref().map(|r| &r.kind), Some(RuleKind::SuffixGroup { .. }));
-    let win = gtk::Window::builder().transient_for(parent).modal(true).title(if existing.is_some() { "Editar regla" } else { "Nueva regla" }).default_width(380).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("explorador-gtk").title(if existing.is_some() { "Editar regla" } else { "Nueva regla" }).default_width(380).build();
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
     body.set_margin_all(16);
@@ -174,29 +176,106 @@ fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_sav
     body.append(&kind_group);
     body.append(&kind_suffix);
 
-    let list_label = gtk::Label::new(Some("Extensiones (separadas por coma, sin el punto):"));
+    // Pedido real: "en vez de separar las extensiones por una ',', pon una
+    // caja que tenga 'file.' en gris al inicio, y frente a el uno escribe
+    // la extension, y que sean 2 cajas de predeterminado pero uno puede
+    // poner un + abajo para añadir mas". Una fila por extensión/sufijo, en
+    // vez de un solo Entry con comas — el prefijo gris (label, no
+    // editable) cambia solo según el tipo de regla elegido arriba.
+    let list_label = gtk::Label::new(Some("Extensiones:"));
     list_label.set_halign(gtk::Align::Start);
     list_label.set_margin_top(6);
     body.append(&list_label);
-    {
+
+    let items_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    body.append(&items_box);
+
+    fn prefix_text(suffix_mode: bool) -> &'static str {
+        if suffix_mode {
+            "archivo_"
+        } else {
+            "archivo."
+        }
+    }
+
+    // (label del prefijo, entry de la extensión/sufijo) por fila — hace
+    // falta la lista para poder actualizar el prefijo de TODAS las filas
+    // ya creadas cuando se cambia entre "extensión" y "sufijo" arriba.
+    let rows: Rc<RefCell<Vec<(gtk::Label, gtk::Entry)>>> = Rc::new(RefCell::new(Vec::new()));
+
+    let add_row: Rc<dyn Fn(&str)> = {
+        let items_box = items_box.clone();
+        let rows = rows.clone();
         let kind_suffix = kind_suffix.clone();
+        Rc::new(move |initial: &str| {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+            let prefix = gtk::Label::new(Some(prefix_text(kind_suffix.is_active())));
+            prefix.add_css_class("dim-label");
+            let entry = gtk::Entry::new();
+            entry.set_text(initial);
+            entry.set_hexpand(true);
+            let remove_btn = gtk::Button::from_icon_name("edit-delete-symbolic");
+            remove_btn.add_css_class("flat");
+            remove_btn.set_tooltip_text(Some("Quitar"));
+            row.append(&prefix);
+            row.append(&entry);
+            row.append(&remove_btn);
+            items_box.append(&row);
+            rows.borrow_mut().push((prefix, entry.clone()));
+
+            {
+                let items_box = items_box.clone();
+                let rows = rows.clone();
+                let row = row.clone();
+                remove_btn.connect_clicked(move |_| {
+                    items_box.remove(&row);
+                    rows.borrow_mut().retain(|(_, e)| e != &entry);
+                });
+            }
+        })
+    };
+
+    let initial_items: Vec<String> = match existing.as_ref().map(|r| &r.kind) {
+        Some(RuleKind::SameStem { extensions }) => extensions.clone(),
+        Some(RuleKind::SuffixGroup { strip_suffixes }) => strip_suffixes.clone(),
+        None => Vec::new(),
+    };
+    if initial_items.is_empty() {
+        // 2 cajas de predeterminado — pedido real.
+        add_row("");
+        add_row("");
+    } else {
+        for item in &initial_items {
+            add_row(item);
+        }
+    }
+
+    let add_item_btn = gtk::Button::with_label("+ Extensión");
+    add_item_btn.set_halign(gtk::Align::Start);
+    add_item_btn.set_margin_top(2);
+    body.append(&add_item_btn);
+    {
+        let add_row = add_row.clone();
+        add_item_btn.connect_clicked(move |_| add_row(""));
+    }
+
+    // Cambiar entre "mismo nombre"/"sufijo agrupado" actualiza la
+    // etiqueta, el texto del botón "+" y el prefijo gris de CADA fila ya
+    // armada — todos leen el mismo criterio (prefix_text) así quedan
+    // siempre consistentes entre sí.
+    {
         let list_label = list_label.clone();
+        let add_item_btn = add_item_btn.clone();
+        let rows = rows.clone();
         kind_suffix.connect_toggled(move |c| {
-            list_label.set_label(if c.is_active() {
-                "Sufijos a agrupar (separados por coma, con el _ si corresponde):"
-            } else {
-                "Extensiones (separadas por coma, sin el punto):"
-            });
+            let suffix_mode = c.is_active();
+            list_label.set_label(if suffix_mode { "Sufijos a agrupar:" } else { "Extensiones:" });
+            add_item_btn.set_label(if suffix_mode { "+ Sufijo" } else { "+ Extensión" });
+            for (prefix, _) in rows.borrow().iter() {
+                prefix.set_label(prefix_text(suffix_mode));
+            }
         });
     }
-    let list_entry = gtk::Entry::new();
-    let initial_list = match existing.as_ref().map(|r| &r.kind) {
-        Some(RuleKind::SameStem { extensions }) => extensions.join(", "),
-        Some(RuleKind::SuffixGroup { strip_suffixes }) => strip_suffixes.join(", "),
-        None => String::new(),
-    };
-    list_entry.set_text(&initial_list);
-    body.append(&list_entry);
 
     let cascade_delete = gtk::CheckButton::with_label("Eliminar los agrupados junto con el principal");
     cascade_delete.set_active(existing.as_ref().map(|r| r.cascade_delete).unwrap_or(false));
@@ -225,12 +304,13 @@ fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_sav
     {
         let win = win.clone();
         let existing_id = existing.map(|r| r.id);
+        let rows = rows.clone();
         save_btn.connect_clicked(move |_| {
             let name = name_entry.text().to_string();
             if name.trim().is_empty() {
                 return;
             }
-            let items: Vec<String> = list_entry.text().split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+            let items: Vec<String> = rows.borrow().iter().map(|(_, e)| e.text().trim().to_string()).filter(|s| !s.is_empty()).collect();
             let kind = if kind_suffix.is_active() {
                 RuleKind::SuffixGroup { strip_suffixes: items }
             } else {

@@ -40,6 +40,20 @@ pub struct EntryInit {
     // ancho de columnas, cambiarlo YA reconstruye toda la factory, así
     // que no hace falta el Rc<Cell<...>> compartido.
     pub icon_size: i32,
+    // Marcado para "Cortar" — pedido real: "no está implementado lo de
+    // al darle cortar a un archivo, este se pone gris para indicar eso".
+    pub cut: bool,
+}
+
+/// Pedido real: "no puedo mover nada a ninguna carpeta" — antes NINGUNA
+/// fila (ni de lista ni de grilla) aceptaba que soltaran un archivo
+/// arrastrado encima para moverlo adentro (solo la barra lateral y el
+/// panel de pantalla dividida sí tenían esto armado). `Refresh` es lo
+/// único que hace falta pedirle al padre — la fila misma ya ejecuta el
+/// move_paths de verdad, ver el DropTarget más abajo.
+#[derive(Debug)]
+pub enum EntryRowOutput {
+    Refresh,
 }
 
 pub struct EntryRow {
@@ -50,6 +64,12 @@ pub struct EntryRow {
     date_str: String,
     kind_str: String,
     column_widths: ColumnWidths,
+    // Coordenadas del último press "reclamado" (ver el GestureClick de
+    // más abajo, "clic vs arrastre sobre una selección múltiple") — solo
+    // vive el instante entre pressed y released, no hace falta que sea
+    // compartido con nada más allá de esta fila.
+    press_pos: Rc<Cell<Option<(f64, f64)>>>,
+    cut: bool,
 }
 
 /// Si el widget que empezó a arrastrarse (`row_box`, nuestro Box raíz) es
@@ -89,9 +109,10 @@ impl FactoryComponent for EntryRow {
     type Input = ();
     // La activación (doble clic/Enter) se maneja en el ListBox del padre
     // (ver "connect_row_activated" en main.rs, que mapea el índice de la
-    // fila de vuelta a la entrada) — no hace falta que cada fila emita su
-    // propio output todavía.
-    type Output = ();
+    // fila de vuelta a la entrada). El único output real es Refresh, tras
+    // soltar un archivo arrastrado encima de una fila-carpeta (ver el
+    // DropTarget más abajo).
+    type Output = EntryRowOutput;
     type CommandOutput = ();
     type ParentWidget = gtk::ListBox;
 
@@ -110,6 +131,10 @@ impl FactoryComponent for EntryRow {
             set_margin_bottom: 4,
             set_margin_start: 8,
             set_margin_end: 8,
+            // Atenuado si está marcado para "Cortar" — mismo criterio
+            // que Windows/Nautilus (el original se ve "fantasma" hasta
+            // que se pega en otro lado o se corta/copia otra cosa).
+            set_opacity: if self.cut { 0.45 } else { 1.0 },
             // Guarda la ruta de ESTA fila en el nombre del widget — un
             // truco (el nombre normalmente es para selectores CSS "#tal",
             // acá se reusa nada más como "casillero" legible sin líos de
@@ -125,13 +150,158 @@ impl FactoryComponent for EntryRow {
             // formato "propio" — el único consumidor por ahora es esta
             // misma ventana); si no, solo esta fila sola.
             add_controller = gtk::DragSource {
+                // Explícito — pedido real: "sigo sin poder poner nada en
+                // ninguna carpeta". Sin esto, el DragSource se queda con
+                // el valor por defecto de GTK (no necesariamente incluye
+                // MOVE), y CUALQUIER destino que solo acepte
+                // DragAction::MOVE (todos los de esta app: filas-carpeta,
+                // barra lateral, pantalla dividida) rechaza el drop en
+                // silencio sin que connect_drop llegue a dispararse nunca
+                // — coincide con "el ícono sí se arrastra pero soltar no
+                // hace nada en ningún lado".
+                set_actions: gtk::gdk::DragAction::MOVE,
                 connect_prepare[path = self.entry.path.clone()] => move |src, _, _| {
                     let payload = src
                         .widget()
                         .and_then(|w| selected_paths_if_multi(&w))
                         .unwrap_or_else(|| path.clone());
                     Some(gtk::gdk::ContentProvider::for_value(&payload.to_value()))
+                },
+                // Ícono de arrastre = SOLO ícono + nombre, al tamaño de
+                // zoom actual — pedido real (esta vuelta): "al arrastrar
+                // un archivo también se arrastran todas las columnas
+                // (tipo, tamaño, modificado), solo debe ser el ícono de
+                // la carpeta y el nombre". Antes se usaba un
+                // WidgetPaintable de la FILA ENTERA (con columnas y
+                // todo) — acá se arma un widgetcito aparte, nunca
+                // insertado en ningún padre real, con nada más que el
+                // ícono y el nombre.
+                connect_drag_begin[icon_file = self.icon_file.clone(), name = self.entry.name.clone(), icon_size = self.icon_size] => move |_src, drag| {
+                    let mini = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                    mini.set_margin_all(4);
+                    let img = gtk::Image::new();
+                    match &icon_file {
+                        Some(f) => img.set_from_file(Some(f)),
+                        None => img.set_icon_name(Some("text-x-generic")),
+                    }
+                    img.set_pixel_size(icon_size);
+                    mini.append(&img);
+                    let lbl = gtk::Label::new(Some(&name));
+                    lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                    lbl.set_max_width_chars(20);
+                    mini.append(&lbl);
+                    let icon_widget = gtk::DragIcon::for_drag(drag);
+                    icon_widget.set_child(Some(&mini));
+                },
+            },
+
+            // Soltar un archivo arrastrado ENCIMA de esta fila la mueve
+            // adentro, si es una carpeta — pedido real: "no puedo mover
+            // nada a ninguna carpeta". Antes solo la barra lateral y el
+            // panel de pantalla dividida aceptaban esto; ninguna fila del
+            // listado principal lo hacía.
+            add_controller = gtk::DropTarget {
+                set_actions: gtk::gdk::DragAction::MOVE,
+                // Pedido real: "al arrastrar un archivo sobre otro al
+                // que no lo puedo meter, que no consiga una caja verde
+                // también". Dos intentos anteriores (apagar el resaltado
+                // nativo por CSS, primero contra "row", después contra
+                // "box") no cambiaron nada — el resaltado ":drop(active)"
+                // de GTK aparentemente se prende con solo mirar si el
+                // TIPO declarado en set_types es compatible con lo que se
+                // está arrastrando, sin importar lo que devuelva
+                // connect_enter. La única forma segura de que una fila
+                // que NO es carpeta directamente no se ilumine es que su
+                // DropTarget no declare ningún tipo aceptado — sin nada
+                // en la lista, GTK ni siquiera la considera candidata.
+                set_types: if self.entry.is_dir { &[gtk::glib::types::Type::STRING] } else { &[] },
+                // El resaltado nativo (":drop(active)") quedó apagado
+                // del todo por CSS (pintaba con el color de acento del
+                // tema, verde en este caso — pedido real: "quita el
+                // verde"). Sin ESTO en cambio no queda ningún indicio de
+                // que la carpeta acepta — pedido real: "ahora ya no
+                // muestra nada, pon que se marque la CAJA con el blanco
+                // de antes". .drop-ok (blanco fijo, ver el CSS en
+                // main.rs) se prende en el PADRE (el row/flowboxchild —
+                // la "caja" entera, el botón seleccionable), no en la
+                // Box de adentro ni en el Label del nombre solo.
+                connect_enter => move |target, _, _| {
+                    if let Some(row) = target.widget().and_then(|w| w.parent()) {
+                        row.add_css_class("drop-ok");
+                    }
+                    gtk::gdk::DragAction::MOVE
+                },
+                connect_leave => move |target| {
+                    if let Some(row) = target.widget().and_then(|w| w.parent()) {
+                        row.remove_css_class("drop-ok");
+                    }
+                },
+                connect_drop[sender, is_dir = self.entry.is_dir, dest = self.entry.path.clone()] => move |target, value, _, _| {
+                    if let Some(row) = target.widget().and_then(|w| w.parent()) {
+                        row.remove_css_class("drop-ok");
+                    }
+                    if !is_dir {
+                        return false;
+                    }
+                    let Ok(dragged) = value.get::<String>() else { return false };
+                    let paths: Vec<String> = dragged.split('\n').map(str::to_string).collect();
+                    // No dejar que una carpeta se mueva adentro de sí misma.
+                    if paths.iter().any(|p| p == &dest) {
+                        return false;
+                    }
+                    if explorador_core::fs_ops::move_paths(paths, dest.clone()).is_ok() {
+                        let _ = sender.output(EntryRowOutput::Refresh);
+                        true
+                    } else {
+                        false
+                    }
                 }
+            },
+
+            // Bug real reportado: "si selecciono varios archivos
+            // arrastrando la herramienta de selección, después no puedo
+            // arrastrarlos ni hacer clic derecho en masa con ellos". La
+            // causa: GtkListBox, por su cuenta, colapsa CUALQUIER
+            // selección múltiple al primer clic SIN modificador sobre
+            // cualquiera de sus filas (aunque esa fila ya estuviera
+            // seleccionada) — eso pasaba ANTES de que el DragSource o el
+            // clic derecho de más arriba (main.rs) llegaran a enterarse
+            // de que había una selección múltiple para usar. Este gesto,
+            // en fase CAPTURE (antes que el manejo interno de ListBox,
+            // que corre en Bubble), reclama el clic SOLO cuando la fila
+            // ya está seleccionada y hay más de una seleccionada — así
+            // el clic no llega a colapsar nada. Recién si SUELTA sin
+            // haberse movido (clic de verdad, no un arrastre) se colapsa
+            // la selección acá mismo, a mano.
+            add_controller = gtk::GestureClick {
+                set_button: 1,
+                set_propagation_phase: gtk::PropagationPhase::Capture,
+                connect_pressed[press_pos = self.press_pos.clone()] => move |gesture, _, x, y| {
+                    let Some(widget) = gesture.widget() else { return };
+                    let Some(row) = widget.parent().and_then(|p| p.downcast::<gtk::ListBoxRow>().ok()) else { return };
+                    let Some(list) = row.parent().and_then(|p| p.downcast::<gtk::ListBox>().ok()) else { return };
+                    let modifiers = gesture.current_event_state();
+                    let plain = !modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK) && !modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK);
+                    if plain && row.is_selected() && list.selected_rows().len() > 1 {
+                        gesture.set_state(gtk::EventSequenceState::Claimed);
+                        press_pos.set(Some((x, y)));
+                    } else {
+                        press_pos.set(None);
+                    }
+                },
+                connect_released[press_pos = self.press_pos.clone()] => move |gesture, _, x, y| {
+                    let Some((sx, sy)) = press_pos.get() else { return };
+                    press_pos.set(None);
+                    let moved = ((x - sx).powi(2) + (y - sy).powi(2)).sqrt();
+                    if moved >= 4.0 {
+                        return; // fue un arrastre, no un clic — dejar la selección como está
+                    }
+                    let Some(widget) = gesture.widget() else { return };
+                    let Some(row) = widget.parent().and_then(|p| p.downcast::<gtk::ListBoxRow>().ok()) else { return };
+                    let Some(list) = row.parent().and_then(|p| p.downcast::<gtk::ListBox>().ok()) else { return };
+                    list.unselect_all();
+                    list.select_row(Some(&row));
+                },
             },
 
             gtk::Overlay {
@@ -202,11 +372,11 @@ impl FactoryComponent for EntryRow {
     }
 
     fn init_model(init: Self::Init, _index: &DynamicIndex, _sender: FactorySender<Self>) -> Self {
-        let EntryInit { entry, secondary_count, column_widths, icon_size } = init;
+        let EntryInit { entry, secondary_count, column_widths, icon_size, cut } = init;
         let icon_file = entry.icon_path.clone().or_else(|| fallback_icon_file(entry.is_dir));
         let date_str = format_modified(entry.modified);
         let kind_str = kind_label(&entry);
-        Self { entry, icon_file, secondary_count, icon_size, date_str, kind_str, column_widths }
+        Self { entry, icon_file, secondary_count, icon_size, date_str, kind_str, column_widths, press_pos: Rc::new(Cell::new(None)), cut }
     }
 }
 

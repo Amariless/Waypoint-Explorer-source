@@ -8,6 +8,20 @@ use explorador_core::downloads_view::{self, AppGroup};
 use gtk::prelude::*;
 use relm4::RelmWidgetExt;
 
+/// Ícono representativo de cada categoría — pedido real: "que cada
+/// categoría tenga su propio ícono". Nombres genéricos de la spec de
+/// íconos (no específicos de marca, tipo "steam") porque no hay garantía
+/// de que el tema activo (Breeze acá) traiga el logo puntual de cada
+/// launcher — con un nombre genérico, si no existe, GTK cae solo a un
+/// ícono roto/vacío en vez de romper nada.
+fn category_icon_name(source: &str) -> &'static str {
+    match source {
+        "Steam" | "Heroic (Epic/GOG)" => "applications-games",
+        "Flatpak" | "AppImage" => "package-x-generic",
+        _ => "applications-utilities",
+    }
+}
+
 pub fn build_section(window: &gtk::Window, groups: &[AppGroup], on_changed: impl Fn() + 'static + Clone) -> gtk::Box {
     let section = gtk::Box::new(gtk::Orientation::Vertical, 8);
     section.set_margin_all(10);
@@ -23,7 +37,21 @@ pub fn build_section(window: &gtk::Window, groups: &[AppGroup], on_changed: impl
         if group.items.is_empty() {
             continue;
         }
-        section.append(&gtk::Label::builder().label(&group.source).halign(gtk::Align::Start).css_classes(["dim-label", "caption"]).build());
+        // Encabezado de categoría clicable — contrae/expande la fila de
+        // íconos de abajo (Revealer) y gira el chevron. Pedido real:
+        // "permite hacer clic en dicha categoría para que se contraiga,
+        // además de que cada categoría tenga su propio ícono".
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        header.set_cursor_from_name(Some("pointer"));
+        let chevron = gtk::Image::from_icon_name("pan-down-symbolic");
+        let cat_icon = gtk::Image::from_icon_name(category_icon_name(&group.source));
+        cat_icon.set_pixel_size(14);
+        let cat_label = gtk::Label::builder().label(&group.source).halign(gtk::Align::Start).css_classes(["dim-label", "caption"]).build();
+        header.append(&chevron);
+        header.append(&cat_icon);
+        header.append(&cat_label);
+        section.append(&header);
+
         let flow = gtk::FlowBox::new();
         flow.set_selection_mode(gtk::SelectionMode::None);
         flow.set_max_children_per_line(8);
@@ -98,25 +126,37 @@ pub fn build_section(window: &gtk::Window, groups: &[AppGroup], on_changed: impl
                     });
                 }
                 {
-                    // Nombre personalizado — cosmético nada más, guardado
-                    // aparte por ruta (installed_overrides.rs). Steam/
-                    // Heroic/AppImage casi nunca tienen un .desktop real
-                    // que apps::rename_app pudiera pisar (ese mecanismo es
-                    // para las aplicaciones instaladas de verdad, no para
-                    // estos juegos/apps detectados) — así que esto no toca
-                    // nada del juego/app real, no puede afectar ninguna
-                    // actualización.
+                    // "Aplicaciones" (apps.rs, .desktop real): pisa el
+                    // .desktop de verdad (apps::rename_app) — el nombre
+                    // nuevo se ve en CUALQUIER lado que lea ese archivo
+                    // (buscador de KDE, "Abrir con..."), no solo acá.
+                    // Pedido real: "que el cambiar nombre afecte cómo se
+                    // ve la app en todos lados, no solo en esa vista".
+                    // Steam/Heroic/AppImage casi nunca tienen un .desktop
+                    // real que pisar — para esos sigue siendo cosmético
+                    // nada más, guardado aparte por ruta
+                    // (installed_overrides.rs).
+                    let source = source.clone();
                     let path = path.clone();
+                    let app_id = app_id.clone();
                     let name = name.clone();
                     let window = window.clone();
                     let on_changed = on_changed.clone();
                     let popover = popover.clone();
                     rename_btn.connect_clicked(move |_| {
                         popover.popdown();
+                        let source = source.clone();
                         let path = path.clone();
+                        let app_id = app_id.clone();
                         let on_changed = on_changed.clone();
                         crate::dialogs::prompt_text(&window, "Cambiar nombre", "Nombre:", &name, move |new_name| {
-                            let _ = explorador_core::installed_overrides::set(path.clone(), new_name);
+                            if source == "Aplicaciones" {
+                                if let Some(id) = app_id.clone() {
+                                    let _ = explorador_core::apps::rename_app(id, new_name);
+                                }
+                            } else {
+                                let _ = explorador_core::installed_overrides::set(path.clone(), new_name);
+                            }
                             on_changed();
                         });
                     });
@@ -162,7 +202,20 @@ pub fn build_section(window: &gtk::Window, groups: &[AppGroup], on_changed: impl
 
             flow.insert(&btn, -1);
         }
-        section.append(&flow);
+
+        let revealer = gtk::Revealer::new();
+        revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+        revealer.set_reveal_child(true);
+        revealer.set_child(Some(&flow));
+        section.append(&revealer);
+
+        let click = gtk::GestureClick::new();
+        click.connect_pressed(move |_, _, _, _| {
+            let now_open = !revealer.reveals_child();
+            revealer.set_reveal_child(now_open);
+            chevron.set_icon_name(Some(if now_open { "pan-down-symbolic" } else { "pan-end-symbolic" }));
+        });
+        header.add_controller(click);
     }
     section
 }

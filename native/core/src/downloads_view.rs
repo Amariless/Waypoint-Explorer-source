@@ -253,6 +253,29 @@ fn flatpak_apps() -> Vec<InstalledItem> {
     }
 }
 
+/// El resto de las apps instaladas de verdad (.desktop real en
+/// /usr/share/applications y afines) — pedido real: "todavía no se ven
+/// muchas apps, solo las de flatpak y juegos" (Android Studio, la
+/// calculadora, el editor de texto, el gestor de contraseñas...). Reusa
+/// apps::list_apps() completo (mismo listado que ya alimenta "Abrir
+/// con..."), sacando las que YA aparecen en la categoría Flatpak de acá
+/// arriba (is_flatpak) para no duplicarlas con otro ícono/mecanismo.
+///
+/// A diferencia de Steam/Heroic/AppImage, estas SÍ tienen un .desktop real
+/// — por eso su `app_id` es el id de ESE archivo (ver apps::rename_app):
+/// renombrar desde acá reescribe el .desktop de verdad (override local en
+/// ~/.local/share/applications), así que el nombre nuevo se ve en
+/// CUALQUIER lugar que lea ese .desktop (buscador de KDE, "Abrir con...",
+/// etc.), no solo en esta vista — pedido real: "que el cambiar nombre
+/// afecte cómo se ve la app en todos lados, no solo en esa vista".
+fn installed_regular_apps() -> Vec<InstalledItem> {
+    crate::apps::list_apps()
+        .into_iter()
+        .filter(|a| !a.is_flatpak)
+        .map(|a| InstalledItem { name: a.name, path: a.path, icon_path: a.icon_path, app_id: Some(a.id) })
+        .collect()
+}
+
 fn appimages() -> Vec<InstalledItem> {
     let mut out = Vec::new();
     for dir in [home().join("Applications"), home().join(".local/bin")] {
@@ -340,6 +363,14 @@ pub fn get_simple_view() -> SimpleView {
     if !appimg.is_empty() {
         installed.push(AppGroup { source: "AppImage".into(), items: appimg });
     }
+    // Nombre personalizado NO se aplica acá (apply_override, cosmético
+    // nada más) — estas apps ya tienen su propio nombre real reescrito de
+    // verdad por apps::rename_app si el usuario lo cambió, no hace falta
+    // ni corresponde superponer otro mecanismo encima.
+    let apps: Vec<_> = installed_regular_apps().into_iter().filter(not_hidden).collect();
+    if !apps.is_empty() {
+        installed.push(AppGroup { source: "Aplicaciones".into(), items: apps });
+    }
 
     SimpleView {
         downloads_dir: dl_dir.map(|d| d.to_string_lossy().to_string()),
@@ -378,6 +409,11 @@ pub fn launch_installed_item(source: String, path: String, app_id: Option<String
                 .map_err(|e| e.to_string())
         }
         "AppImage" => std::process::Command::new(&path).spawn().map(|_| ()).map_err(|e| e.to_string()),
+        "Aplicaciones" => {
+            let id = app_id.ok_or("No se pudo identificar la app")?;
+            let exec = crate::apps::list_apps().into_iter().find(|a| a.id == id).map(|a| a.exec).ok_or("No se encontró la app")?;
+            crate::apps::launch_app(exec)
+        }
         _ => Err(format!("Origen desconocido: {source}")),
     }
 }
@@ -408,6 +444,14 @@ pub fn uninstall_installed_item(source: String, path: String, app_id: Option<Str
         "Heroic (Epic/GOG)" | "AppImage" => {
             crate::fs_ops::delete_to_trash(vec![path])?;
             Ok("Enviado a la papelera.".into())
+        }
+        // Reusa el mismo mecanismo que ya tiene el resto de la app para
+        // desinstalar una app "de verdad" (ver apps::uninstall_app) —
+        // pacman abre una terminal con el comando listo y pide su propia
+        // confirmación, nunca corre nada con privilegios solo.
+        "Aplicaciones" => {
+            let id = app_id.ok_or("No se pudo identificar la app")?;
+            crate::apps::uninstall_app(id, false)
         }
         _ => Err(format!("Origen desconocido: {source}")),
     }

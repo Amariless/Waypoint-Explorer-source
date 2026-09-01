@@ -23,6 +23,16 @@ pub struct SplitPaneModel {
     // tiene la fila de columnas del principal) — solo hace falta para
     // que EntryRow tenga algo que leer al construirse.
     column_widths: entry_row::ColumnWidths,
+    // Misma carga progresiva + "requestId" que el panel principal (ver
+    // main.rs, fn load) — pedido real: "lo mismo para cuando se hace eso
+    // [abrir de una con spinner] al abrir una pantalla dividida". Antes
+    // este panel leía la carpeta DIRECTO en el hilo de GTK (sin hilo
+    // aparte ni progresivo) — carpeta lenta acá sí trababa la ventana de
+    // verdad.
+    load_gen: u64,
+    load_gen_cleared: u64,
+    loading: bool,
+    pending_history_push: Option<String>,
 }
 
 #[derive(Debug)]
@@ -33,6 +43,8 @@ pub enum SplitPaneMsg {
     EntryActivated(i32),
     Dropped(String),
     Refresh,
+    DirLoadBatch(u64, Vec<fs_ops::EntryMeta>),
+    DirLoadDone(u64, String, Result<(), String>),
 }
 
 #[relm4::component(pub)]
@@ -69,6 +81,12 @@ impl SimpleComponent for SplitPaneModel {
                     set_halign: gtk::Align::Start,
                     set_margin_start: 6,
                 },
+                gtk::Spinner {
+                    #[watch]
+                    set_visible: model.loading,
+                    #[watch]
+                    set_spinning: model.loading,
+                },
             },
 
             gtk::ScrolledWindow {
@@ -98,39 +116,48 @@ impl SimpleComponent for SplitPaneModel {
     }
 
     fn init(home: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
-        let entries: FactoryVecDeque<EntryRow> = FactoryVecDeque::builder().launch(gtk::ListBox::new()).detach();
+        // .forward (no .detach): soltar un archivo arrastrado encima de
+        // una fila-carpeta acá (ver el DropTarget nuevo en entry_row.rs)
+        // ahora también refresca este panel.
+        let entries: FactoryVecDeque<EntryRow> = FactoryVecDeque::builder().launch(gtk::ListBox::new()).forward(sender.input_sender(), |out| match out {
+            entry_row::EntryRowOutput::Refresh => SplitPaneMsg::Refresh,
+        });
         let column_widths: entry_row::ColumnWidths = std::rc::Rc::new(std::cell::Cell::new((140, 110, 80)));
-        let mut model = SplitPaneModel { current_path: home.clone(), back: Vec::new(), error: None, entries, column_widths };
-        model.load(&home);
+        let mut model = SplitPaneModel {
+            current_path: home.clone(),
+            back: Vec::new(),
+            error: None,
+            entries,
+            column_widths,
+            load_gen: 0,
+            load_gen_cleared: 0,
+            loading: false,
+            pending_history_push: None,
+        };
+        model.load(&home, &sender);
 
         let entry_list = model.entries.widget();
         let widgets = view_output!();
         ComponentParts { model, widgets }
     }
 
-    fn update(&mut self, msg: Self::Input, _sender: ComponentSender<Self>) {
+    fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
         match msg {
             SplitPaneMsg::Navigate(path) => {
-                let prev = self.current_path.clone();
-                self.load(&path);
-                if self.error.is_none() {
-                    self.back.push(prev);
-                }
+                self.pending_history_push = Some(self.current_path.clone());
+                self.load(&path, &sender);
             }
             SplitPaneMsg::GoBack => {
                 if let Some(p) = self.back.pop() {
-                    self.load(&p);
+                    self.load(&p, &sender);
                 }
             }
             SplitPaneMsg::GoUp => {
                 if let Some(parent) = std::path::Path::new(&self.current_path).parent() {
                     let parent = parent.to_string_lossy().to_string();
                     if !parent.is_empty() {
-                        let prev = self.current_path.clone();
-                        self.load(&parent);
-                        if self.error.is_none() {
-                            self.back.push(prev);
-                        }
+                        self.pending_history_push = Some(self.current_path.clone());
+                        self.load(&parent, &sender);
                     }
                 }
             }
@@ -138,11 +165,8 @@ impl SimpleComponent for SplitPaneModel {
                 if let Some(row) = self.entries.get(idx as usize) {
                     if row.entry.is_dir {
                         let path = row.entry.path.clone();
-                        let prev = self.current_path.clone();
-                        self.load(&path);
-                        if self.error.is_none() {
-                            self.back.push(prev);
-                        }
+                        self.pending_history_push = Some(self.current_path.clone());
+                        self.load(&path, &sender);
                     } else {
                         let _ = fs_ops::open_path(row.entry.path.clone());
                     }
@@ -153,34 +177,68 @@ impl SimpleComponent for SplitPaneModel {
                 let paths: Vec<String> = path.split('\n').map(str::to_string).collect();
                 if fs_ops::move_paths(paths, dest).is_ok() {
                     let cur = self.current_path.clone();
-                    self.load(&cur);
+                    self.load(&cur, &sender);
                 }
             }
             SplitPaneMsg::Refresh => {
                 let cur = self.current_path.clone();
-                self.load(&cur);
+                self.load(&cur, &sender);
+            }
+            SplitPaneMsg::DirLoadBatch(gen, batch) => {
+                if gen != self.load_gen {
+                    return; // tanda vieja
+                }
+                let mut guard = self.entries.guard();
+                if self.load_gen_cleared != gen {
+                    guard.clear();
+                    self.load_gen_cleared = gen;
+                }
+                for entry in batch {
+                    if !entry.dotfile_hidden && !entry.app_hidden {
+                        guard.push_back(entry_row::EntryInit { entry, secondary_count: 0, column_widths: self.column_widths.clone(), icon_size: 20, cut: false });
+                    }
+                }
+            }
+            SplitPaneMsg::DirLoadDone(gen, path, result) => {
+                if gen != self.load_gen {
+                    return; // resultado viejo
+                }
+                self.loading = false;
+                match result {
+                    Ok(()) => {
+                        if let Some(prev) = self.pending_history_push.take() {
+                            self.back.push(prev);
+                        }
+                    }
+                    Err(e) => {
+                        self.error = Some(format!("No se pudo abrir '{path}': {e}"));
+                        self.pending_history_push = None;
+                    }
+                }
             }
         }
     }
 }
 
 impl SplitPaneModel {
-    fn load(&mut self, path: &str) {
-        match fs_ops::list_dir(path.to_string()) {
-            Ok(list) => {
-                self.current_path = path.to_string();
-                self.error = None;
-                let mut guard = self.entries.guard();
-                guard.clear();
-                for entry in list {
-                    if !entry.dotfile_hidden && !entry.app_hidden {
-                        guard.push_back(entry_row::EntryInit { entry, secondary_count: 0, column_widths: self.column_widths.clone(), icon_size: 20 });
-                    }
-                }
-            }
-            Err(e) => {
-                self.error = Some(format!("No se pudo abrir '{path}': {e}"));
-            }
-        }
+    /// Ver el comentario grande junto a `load_gen` arriba — carga en otro
+    /// hilo, en tandas, y "entra" a la carpeta (current_path) de una,
+    /// antes de que termine de leer nada.
+    fn load(&mut self, path: &str, sender: &ComponentSender<Self>) {
+        self.load_gen += 1;
+        let gen = self.load_gen;
+        self.loading = true;
+        self.current_path = path.to_string();
+        self.error = None;
+
+        let path_owned = path.to_string();
+        let s = sender.clone();
+        std::thread::spawn(move || {
+            let batch_sender = s.clone();
+            let result = fs_ops::list_dir_progressive(path_owned.clone(), |batch| {
+                batch_sender.input(SplitPaneMsg::DirLoadBatch(gen, batch));
+            });
+            s.input(SplitPaneMsg::DirLoadDone(gen, path_owned, result));
+        });
     }
 }

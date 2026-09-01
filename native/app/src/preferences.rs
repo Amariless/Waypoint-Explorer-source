@@ -77,7 +77,7 @@ pub fn apply_theme(theme: &str) {
 /// selector de tema de sistema).
 pub fn show_picker(parent: &gtk::Window) {
     let current = load().theme;
-    let win = gtk::Window::builder().transient_for(parent).modal(true).title("Apariencia").default_width(280).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("explorador-gtk").title("Apariencia").default_width(280).build();
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
     body.set_margin_all(16);
     body.append(&gtk::Label::builder().label("Tema").halign(gtk::Align::Start).css_classes(["heading"]).build());
@@ -113,7 +113,7 @@ pub fn show_picker(parent: &gtk::Window) {
 pub fn show_default_app_settings(parent: &gtk::Window) {
     use explorador_core::default_app;
 
-    let win = gtk::Window::builder().transient_for(parent).modal(true).title("Explorador predeterminado").default_width(420).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("explorador-gtk").title("Explorador predeterminado").default_width(420).build();
     let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
     body.set_margin_all(16);
 

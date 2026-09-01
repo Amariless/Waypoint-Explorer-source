@@ -12,6 +12,12 @@ fn modal_window(parent: &gtk::Window, title: &str) -> gtk::Window {
     gtk::Window::builder()
         .transient_for(parent)
         .modal(true)
+        // Sin esto, KWin le dibuja el ícono genérico de GTK arriba a la
+        // izquierda en vez del de la app — pedido real: "las ventanas
+        // extra... siguen teniendo el ícono arriba a la izquierda
+        // predeterminado, no de la app". Mismo nombre que ya instala
+        // app_icon::install_taskbar_icon_best_effort() al arrancar.
+        .icon_name("explorador-gtk")
         .title(title)
         .default_width(360)
         .resizable(false)
