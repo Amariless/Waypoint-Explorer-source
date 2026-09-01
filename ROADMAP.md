@@ -7,100 +7,84 @@ Wayland** (Cachy OS) — confirmado a mano (Dolphin instalado,
 Eso importa porque varios mecanismos de integración son específicos de
 GNOME o de KDE — no hay un solo camino que sirva para los dos.
 
+La app se reescribió por completo en GTK4 + relm4 (Rust puro, sin
+webview) — la versión original en Tauri 2 + TypeScript se retiró del
+repositorio (recuperable del historial de git). Este documento describe
+la versión GTK4 actual.
+
 ## Ya implementado
 
-**Núcleo**: explorar, pestañas, atrás/adelante, breadcrumb editable (clic
-para escribir/pegar una ruta), abrir/eliminar (papelera real)/renombrar/
-cambiar extensión, propiedades con permisos editables, vista previa
-(imagen/audio/video/PDF/texto), copiar/cortar/pegar, buscar, marcadores,
-unidades montadas (deduplicadas por dispositivo — no una por cada
-subvolumen Btrfs), atajos de teclado, auto-refresh por filesystem watch.
+**Núcleo**: explorar, pestañas (arrastrables a ventana propia y de
+vuelta), atrás/adelante, breadcrumb editable, abrir/eliminar (papelera
+real)/renombrar in-line (con confirmación al cambiar la extensión)/
+cambiar extensión, propiedades, vista previa, copiar/cortar/pegar
+(con atenuado visual de lo cortado), buscar (por nombre y por
+contenido), marcadores, unidades montadas, atajos de teclado, carga
+progresiva de carpetas grandes (en tandas, sin trabar la ventana).
 
-**Notas y organización**: notas por archivo (tooltip) y carpeta (banner),
-reglas de relación entre archivos configurables (`.blend`/`.blend1`,
-texturas PBR) con agrupamiento visual tipo "fantasma", ocultar archivos a
-mano + toggle general, vista simple (toggle global, no una pestaña
-aparte) que decluttera cualquier carpeta y agrega la sección de apps/
-juegos instalados debajo de Descargas.
+**Arrastrar y soltar**: arrastrar archivos (lista y grilla, ícono de
+arrastre propio) hacia otra carpeta del mismo listado, la barra lateral,
+una pestaña, u otra ventana/panel de pantalla dividida — con resaltado
+visual solo sobre destinos válidos.
 
-**Íconos**: por extensión (categorías propias, no el tema del sistema —
-ver "Fase 3" el porqué), especiales para Descargas/Escritorio/Imágenes/
-Música/Vídeos, miniaturas reales para imágenes, y **personalizados de
-verdad** tanto para carpetas (`.directory`, cross-explorador) como para
-archivos sueltos (sidecar propio — Linux no tiene un mecanismo estándar
-tipo `desktop.ini` para archivos individuales, así que ese caso solo se
-ve dentro de esta app, está documentado en el propio menú).
+**Selección**: clic simple/Ctrl/Shift + selección "por goma elástica"
+(arrastrar desde espacio vacío), en lista y grilla.
 
-**Aplicaciones**: listar, renombrar y cambiar el ícono de apps instaladas
-(override local, no toca el paquete), lanzarlas con un clic, organizarlas
-en **carpetas propias** (Preferencias → Aplicaciones instaladas — esta es
-la alternativa real y funcionando a "reemplazar el menú de Windows", ver
-el porqué de no tocar Kickoff más abajo), crear accesos directos.
+**Vista dividida (dual-pane)**: dos paneles lado a lado, cada uno con su
+propia navegación, para arrastrar entre carpetas sin ida y vuelta —
+implementado (antes listado como pendiente en "Fase 3").
 
-**Integración con el sistema, como acciones explícitas** (nunca se
-aplican solas al arrancar — las dispara el usuario a mano desde
-Preferencias, porque cambian algo fuera de la ventana de la app):
-- Atajo global configurable para abrir/enfocar la app (default
-  `Ctrl+Alt+E` — vía `tauri-plugin-global-shortcut`, que en Wayland muy
-  probablemente no dispara nunca porque usa `XGrabKey` de X11 por debajo;
-  documentado como limitación conocida, no una promesa vacía).
-- Botón para ponerla como explorador de archivos predeterminado del
-  sistema (`xdg-mime default ... inode/directory` — con esto, tanto
-  "Abrir con" de Dolphin como cualquier app que pida abrir una carpeta
-  usan esta app) — el mismo botón AHORA TAMBIÉN le saca a Dolphin el
-  atajo real de KWin "Win+E" (Meta+E) y se lo asigna a esta app, vía la
-  misma API de D-Bus que usa "Atajos personalizados > Lanzar aplicación"
-  de Configuración del Sistema (`kglobalaccel`, acción `_launch` —
-  ver `default_app.rs::take_over_win_e_shortcut`). Esto SÍ se pudo
-  confirmar de verdad: simulando el atajo vía D-Bus
-  (`invokeShortcut`) lanza este binario en vez de Dolphin. La tecla Meta
-  SOLA sigue siendo otra historia (ver Kickoff más abajo) — Meta+E es un
-  atajo normal como cualquier otro, sin nada especial que lo bloquee.
+**Notas y organización**: notas por archivo/carpeta, reglas de relación
+entre archivos configurables (`.blend`/`.blend1`, texturas PBR) con
+agrupamiento visual tipo "fantasma", ocultar archivos a mano + toggle
+general, vista simple (toggle global) con la sección de apps/juegos
+instalados debajo de Descargas.
 
-**Extra**: buscador de archivos duplicados (agrupa por tamaño, hashea
-sha256 en streaming), "Abrir terminal acá" en el menú contextual.
+**Íconos**: resueltos contra el tema REAL instalado del sistema (Breeze)
+vía freedesktop icon naming spec — no categorías propias (implementado,
+antes listado como pendiente en "Fase 3"). Miniaturas reales para
+imágenes (el archivo se usa directo como ícono, sin generar/cachear
+nada aparte). Temas de íconos propios (crear/editar/activar, con tema
+"Predeterminado" no borrable). Personalizados de verdad para carpetas
+(`.directory`, cross-explorador) y archivos sueltos (sidecar propio).
+
+**Aplicaciones**: listar/renombrar/lanzar apps instaladas (override
+local, no toca el paquete), detección de juegos/apps de Steam/Heroic/
+Flatpak/AppImage además del resto de apps `.desktop` normales, categorías
+colapsables con ícono propio, crear accesos directos.
+
+**Integración con el sistema**: botón para ponerla como explorador
+predeterminado (`xdg-mime default ... inode/directory`) que además le
+saca a Dolphin el atajo real de KWin Meta+E y se lo asigna a esta app vía
+D-Bus (`kglobalaccel`, acción `_launch`) — confirmado de verdad
+simulando el atajo.
+
+**Extra**: buscador de duplicados (agrupa por tamaño, hashea sha256),
+analizador de espacio en disco, "Abrir terminal acá".
 
 **Build/instalación**: `build.sh` / `install.sh` / `uninstall.sh` —
 instalación per-user real (sin sudo), registrada en el menú de
-aplicaciones de KDE con ícono propio. Actualizador de desarrollo integrado
-(Preferencias → "Actualizar desde desarrollo…").
+aplicaciones de KDE con ícono propio. Actualizador de desarrollo
+integrado (botón ⚙ → "Actualizar desde build…").
 
 ## Lo que queda pendiente de verdad
 
-### Reemplazar el menú de "Windows" (Kickoff/launcher de KDE) — literal
-
-Esto sigue **sin recomendarse** tal como se pidió originalmente: KDE no
-tiene un mecanismo soportado para que una app de terceros reemplace
-Kickoff al apretar la tecla Meta — los reemplazos que existen se instalan
-como *widget de Plasma* (`plasmoid`, QML/C++ sobre las APIs de Plasma),
-un tipo de proyecto totalmente distinto a esta app Tauri. Lo que SÍ se
-armó y cumple el espíritu del pedido sin tocar el shell del sistema: la
-vista de "Aplicaciones instaladas" (Preferencias) con carpetas propias +
-lanzar apps con un clic, más el atajo global configurable — juntos hacen
-de "menú personalizado" sin pisar Kickoff.
-
-## Fase 3 — ideas no pedidas explícitamente, quedan anotadas
-
-- **Analizador de espacio en disco** (treemap tipo Baobab/WizTree).
-- **Vista dividida (dual-pane)**: dos paneles lado a lado para arrastrar
-  entre carpetas sin ida y vuelta, tipo Total Commander.
-- **Íconos reales del tema del sistema (Breeze)** en vez de las
-  categorías propias actuales — resolver por mimetype vía freedesktop
-  icon naming spec. Evaluado y pospuesto a propósito: requiere mapear
-  mimetype → nombre de ícono genérico (spec de shared-mime-info) y
-  resolverlo contra el tema instalado, con fallbacks que pueden fallar o
-  verse inconsistentes entre sí — el set actual (por categoría, siempre
-  consistente) cubre el pedido original ("detectar la extensión y poner
-  su ícono") sin ese riesgo. Si en algún momento se nota que Explorador
-  se ve "distinto" al resto de las apps KDE, retomar esto.
+- **Desplegable "Nuevo" con tipos de archivo** (vacío, texto, HTML,
+  docx...) reemplazando el actual "Nuevo archivo" simple, más gestión de
+  plantillas desde ahí mismo.
+- **Color de carpeta predeterminada** en Propiedades (recolor del ícono
+  de carpeta base, no un ícono custom entero).
+- **Renombrado in-line + F2** para "Apps y juegos instalados" (hoy usa
+  todavía un diálogo aparte — esa sección es un sistema de widgets
+  distinto al de las filas normales).
 - **Caché de miniaturas en disco** (spec de thumbnails freedesktop,
-  `~/.cache/thumbnails`) — hoy las miniaturas de imagen se recalculan al
-  listar la carpeta; para carpetas con cientos/miles de fotos, cachear
-  evitaría releerlas cada vez.
+  `~/.cache/thumbnails`) — hoy se decodifica la imagen al vuelo cada vez
+  que se dibuja; para carpetas con cientos/miles de fotos, cachear
+  evitaría relecturas.
+- **Miniaturas de PDF** — necesitan un motor de render aparte (no hay
+  forma de mostrar el contenido de un PDF con un simple `set_from_file`
+  como sí funciona con imágenes).
 - **Etiquetas de color** (tipo Finder) además de las notas de texto.
 - **Historial "recientes"** cruzando todas las pestañas.
-- **Sistema de plugins**: la mayoría de los módulos de Rust ya están
-  separados por responsabilidad (`fs_ops`, `relations`, `apps`,
-  `downloads_view`, `duplicates`...) — un plugin system real requeriría
-  definir una interfaz estable antes de que crezca más, vale la pena
-  pensarlo temprano si esto va a seguir creciendo.
+- **Atajo global para abrir/enfocar la app** (más allá de Meta+E, que ya
+  funciona) — pendiente de evaluar un mecanismo real bajo KWin/Wayland.

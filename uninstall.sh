@@ -3,10 +3,10 @@
 # .desktop y los íconos que se copiaron, nada más.
 set -euo pipefail
 
-rm -f "$HOME/.local/bin/explorador"
+rm -f "$HOME/.local/bin/explorador-gtk"
 rm -f "$HOME/.local/share/applications/com.explorador.app.desktop"
 for size in 32x32 128x128 256x256 512x512; do
-  rm -f "$HOME/.local/share/icons/hicolor/$size/apps/explorador.png"
+  rm -f "$HOME/.local/share/icons/hicolor/$size/apps/explorador-gtk.png"
 done
 
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true

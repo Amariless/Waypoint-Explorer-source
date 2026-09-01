@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = ["core", "app"]
+
+# GTK4 + relm4 (ver CLAUDE.md) — reemplazó a la versión anterior hecha con
+# Tauri 2 + TypeScript, que vivía en src-tauri/+src/ (borrada; se puede
+# recuperar del historial de git si hiciera falta). `core/` es la lógica
+# de sistema de archivos sin nada de UI (fs_ops, sidecar, relations,
+# downloads_view...); `app/` es la interfaz GTK4 sobre esa lógica.

@@ -1,11 +1,10 @@
-// Ícono real de la app — el mismo PNG que ya usa la versión Tauri
-// (src-tauri/icons/), incrustado en el binario con include_bytes! así no
-// depende de ninguna ruta en disco (funciona corrido desde cualquier
-// carpeta, instalado o no). Se usa para: el botón de arriba a la
-// izquierda (barra de título propia) y, mejor esfuerzo, la barra de
-// tareas (instalando una copia en el tema de íconos del usuario, ver
-// install_taskbar_icon_best_effort).
-const ICON_BYTES: &[u8] = include_bytes!("../../../src-tauri/icons/128x128.png");
+// Ícono real de la app — icons/128x128.png en la raíz del repo,
+// incrustado en el binario con include_bytes! así no depende de ninguna
+// ruta en disco (funciona corrido desde cualquier carpeta, instalado o
+// no). Se usa para: el botón de arriba a la izquierda (barra de título
+// propia) y, mejor esfuerzo, la barra de tareas (instalando una copia en
+// el tema de íconos del usuario, ver install_taskbar_icon_best_effort).
+const ICON_BYTES: &[u8] = include_bytes!("../../icons/128x128.png");
 
 pub fn texture() -> gtk::gdk::Texture {
     let bytes = gtk::glib::Bytes::from_static(ICON_BYTES);

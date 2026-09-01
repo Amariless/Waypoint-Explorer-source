@@ -282,6 +282,7 @@ enum AppMsg {
     OpenAppearance,
     OpenDefaultAppSettings,
     OpenRulesManager,
+    OpenDevUpdater,
     NewTab,
     SwitchTab(usize),
     CloseTab(usize),
@@ -391,6 +392,12 @@ impl SimpleComponent for AppModel {
                                 set_label: "Reglas de relación entre archivos…",
                                 add_css_class: "flat",
                                 connect_clicked[sender] => move |_| sender.input(AppMsg::OpenRulesManager),
+                            },
+                            gtk::Separator { set_orientation: gtk::Orientation::Horizontal },
+                            gtk::Button {
+                                set_label: "Actualizar desde build…",
+                                add_css_class: "flat",
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDevUpdater),
                             },
                         }
                     },
@@ -2277,6 +2284,9 @@ impl SimpleComponent for AppModel {
             AppMsg::OpenRulesManager => {
                 let s = sender.clone();
                 rules_dialog::show_rules_manager(&self.window, move || s.input(AppMsg::Refresh));
+            }
+            AppMsg::OpenDevUpdater => {
+                preferences::show_dev_updater(&self.window);
             }
             AppMsg::SearchChanged(q) => {
                 self.search_query = q;
