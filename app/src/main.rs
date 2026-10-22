@@ -3450,21 +3450,15 @@ impl SimpleComponent for AppModel {
                                 }
                             },
 
-                            // Apps y juegos instalados (vista simple en Descargas): panel
-                            // propio debajo de la grilla, con divisor arrastrable (no cabe
-                            // como una celda más). Se oculta si no hay apps.
-                            gtk::Paned {
+                            // Dos formas de mostrar la grilla (ver show_grid_apps_panel): normal,
+                            // virtualizada dentro de su propio ScrolledWindow; o, cuando hay
+                            // "Apps y juegos instalados" (vista simple en Descargas), la grilla
+                            // se muda a un ScrolledWindow que la comparte con las apps de abajo
+                            // y todo se desplaza junto (sin virtualizar, como antes).
+                            gtk::Box {
                                 set_orientation: gtk::Orientation::Vertical,
-                                set_wide_handle: true,
                                 set_vexpand: true,
-                                set_resize_start_child: true,
-                                set_shrink_start_child: false,
-                                set_resize_end_child: true,
-                                set_shrink_end_child: false,
-
-                                #[wrap(Some)]
-                                set_start_child = &gtk::Box {
-                                    set_orientation: gtk::Orientation::Vertical,
+                                    #[name(grid_scroller_plain)]
                                     gtk::ScrolledWindow {
                                         set_vexpand: true,
                                         set_hscrollbar_policy: gtk::PolicyType::Never,
@@ -3509,15 +3503,20 @@ impl SimpleComponent for AppModel {
                                         },
                                     },
 
-                                },
-                                #[wrap(Some)]
-                                set_end_child = &gtk::ScrolledWindow {
+                                #[name(grid_scroller_apps)]
+                                gtk::ScrolledWindow {
+                                    set_vexpand: true,
                                     set_hscrollbar_policy: gtk::PolicyType::Never,
                                     set_visible: false,
 
-                                    #[name(installed_apps_host_grid)]
+                                    #[name(grid_apps_box)]
                                     gtk::Box {
                                         set_orientation: gtk::Orientation::Vertical,
+
+                                        #[name(installed_apps_host_grid)]
+                                        gtk::Box {
+                                            set_orientation: gtk::Orientation::Vertical,
+                                        }
                                     }
                                 },
                             },
@@ -8952,45 +8951,29 @@ impl AppModel {
         self.show_grid_apps_panel(true);
     }
 
-    /// Muestra u oculta el panel de apps instaladas de la vista de grilla (el
-    /// divisor arrastrable que está debajo de la grilla). Al mostrarlo por
-    /// primera vez le da ~45 % del alto, y el usuario lo mueve a gusto.
+    /// Apps instaladas en la vista de grilla: con apps, la grilla se muda al
+    /// mismo ScrolledWindow que las apps (grilla arriba, apps abajo, todo se
+    /// desplaza junto, como antes; sin virtualizar mientras tanto, es la carpeta
+    /// Descargas). Sin apps, vuelve a su propio ScrolledWindow virtualizado.
     fn show_grid_apps_panel(&self, show: bool) {
-        let Some(scroller) = self.installed_apps_host_grid.ancestor(gtk::ScrolledWindow::static_type()) else { return };
-        if scroller.is_visible() == show {
+        let Some(apps_box) = self.installed_apps_host_grid.parent().and_then(|p| p.downcast::<gtk::Box>().ok()) else { return };
+        let Some(apps_scroller) = apps_box.ancestor(gtk::ScrolledWindow::static_type()).and_then(|w| w.downcast::<gtk::ScrolledWindow>().ok()) else { return };
+        let Some(plain_scroller) = apps_scroller.prev_sibling().and_then(|w| w.downcast::<gtk::ScrolledWindow>().ok()) else { return };
+        if apps_scroller.is_visible() == show {
             return;
         }
-        scroller.set_visible(show);
-        if !show {
-            return;
+        let grid = self.grid_list.widget().clone();
+        if show {
+            plain_scroller.set_child(None::<&gtk::Widget>);
+            apps_box.prepend(&grid);
+            plain_scroller.set_visible(false);
+            apps_scroller.set_visible(true);
+        } else {
+            apps_box.remove(&grid);
+            plain_scroller.set_child(Some(&grid));
+            apps_scroller.set_visible(false);
+            plain_scroller.set_visible(true);
         }
-        let Some(paned) = scroller.parent().and_then(|p| p.downcast::<gtk::Paned>().ok()) else { return };
-        let host = self.installed_apps_host_grid.clone();
-        // El divisor sigue al contenido del panel (plegado = poco alto, desplegado
-        // = hasta 60 % del alto) mientras el usuario no lo haya movido a mano.
-        let last_set = std::rc::Rc::new(Cell::new(-1));
-        let user_moved = std::rc::Rc::new(Cell::new(false));
-        paned.add_tick_callback(move |paned, _| {
-            if !scroller.is_visible() {
-                return gtk::glib::ControlFlow::Break;
-            }
-            let h = paned.height();
-            if h <= 0 || user_moved.get() {
-                return gtk::glib::ControlFlow::Continue;
-            }
-            if last_set.get() >= 0 && (paned.position() - last_set.get()).abs() > 2 {
-                user_moved.set(true);
-                return gtk::glib::ControlFlow::Continue;
-            }
-            let (_, natural, _, _) = host.measure(gtk::Orientation::Vertical, host.width().max(1));
-            let apps_h = (natural + 8).min(h * 60 / 100).max(40);
-            let pos = h - apps_h - paned.is_wide_handle().then_some(12).unwrap_or(0);
-            if pos != last_set.get() {
-                last_set.set(pos);
-                paned.set_position(pos);
-            }
-            gtk::glib::ControlFlow::Continue
-        });
     }
 
     fn reload_trash(&mut self) {
