@@ -610,7 +610,8 @@ const APP_CSS: &str = "
             no una sombra apenas perceptible. */
             .sidebar-row-active {
                 background-color: alpha(@explorador_accent, 0.32);
-                border-left-color: @explorador_accent;
+                /* Sin barrita propia en el borde: la marca de carpeta activa ahora es la
+                barrita animada de la barra lateral (.sidebar-indicator, ver sidebar.rs). */
                 font-weight: 700;
             }
             .sidebar-row-active:hover { background-color: alpha(@explorador_accent, 0.4); }
