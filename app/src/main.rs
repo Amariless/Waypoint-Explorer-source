@@ -4387,7 +4387,12 @@ impl SimpleComponent for AppModel {
                 drop.finish(gtk::gdk::DragAction::empty());
                 true
             });
-            root.add_controller(window_drop);
+            // Se engancha al CONTENIDO de la ventana, no a la ventana: el CSS global
+            // `*:drop(active)` deja el fondo transparente y, aplicado a la ventana,
+            // hacía desaparecer el fondo detrás de los archivos mientras se arrastra.
+            if let Some(content) = root.child() {
+                content.add_controller(window_drop);
+            }
         }
         // Reemplaza el Box vacío del struct literal (placeholder, nunca se
         // llegó a mostrar) por el de verdad que armó el view! — no hace
