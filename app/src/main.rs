@@ -308,7 +308,8 @@ const APP_CSS: &str = "
             Ahora es solo una línea abajo + negrita, se nota cuál es la
             pestaña activa sin parecerse a 'archivo seleccionado'. */
             /* La línea de la pestaña activa la dibuja .tab-indicator (se desliza). */
-            .tab-scroll-btn { min-width: 20px; min-height: 20px; padding: 0; border-radius: 6px; margin: 0 1px; }
+            .tab-scroll-btn { min-width: 20px; min-height: 20px; padding: 0 4px; border-radius: 6px; margin: 0 1px; }
+            .tab-hidden-count { font-size: 11px; font-weight: 700; color: @explorador_accent; }
             .tab-indicator { background-color: @explorador_accent; border-radius: 2px 2px 0 0; }
             .tab-pill.active-tab label { font-weight: bold; }
             /* Rectángulo de selección 'por goma elástica' (arrastrar
@@ -1951,11 +1952,18 @@ impl SimpleComponent for AppModel {
                     // barra de scroll, que se montaba sobre la línea de la pestaña activa).
                     #[name(tab_left)]
                     gtk::Button {
-                        set_icon_name: "pan-start-symbolic",
                         add_css_class: "flat",
                         add_css_class: "tab-scroll-btn",
                         set_valign: gtk::Align::Center,
                         set_visible: false,
+                        #[wrap(Some)]
+                        set_child = &gtk::Box {
+                            set_spacing: 2,
+                            gtk::Image { set_icon_name: Some("pan-start-symbolic") },
+                            // Cuántas pestañas quedan ocultas hacia este lado.
+                            #[name(tab_left_lbl)]
+                            gtk::Label { add_css_class: "tab-hidden-count", set_visible: false },
+                        },
                     },
 
                     #[name(tab_scroller)]
@@ -1995,11 +2003,17 @@ impl SimpleComponent for AppModel {
 
                     #[name(tab_right)]
                     gtk::Button {
-                        set_icon_name: "pan-end-symbolic",
                         add_css_class: "flat",
                         add_css_class: "tab-scroll-btn",
                         set_valign: gtk::Align::Center,
                         set_visible: false,
+                        #[wrap(Some)]
+                        set_child = &gtk::Box {
+                            set_spacing: 2,
+                            #[name(tab_right_lbl)]
+                            gtk::Label { add_css_class: "tab-hidden-count", set_visible: false },
+                            gtk::Image { set_icon_name: Some("pan-end-symbolic") },
+                        },
                     },
 
                     gtk::Button {
@@ -4466,12 +4480,35 @@ impl SimpleComponent for AppModel {
             let adj = scroller.hadjustment();
             let update_arrows = {
                 let (left, right, adj) = (left.clone(), right.clone(), adj.clone());
+                let (left_lbl, right_lbl) = (widgets.tab_left_lbl.clone(), widgets.tab_right_lbl.clone());
+                let host = widgets.tab_bar_host.clone();
                 move || {
                     let overflow = adj.upper() > adj.page_size() + 1.0;
                     left.set_visible(overflow);
                     right.set_visible(overflow);
                     left.set_sensitive(adj.value() > 1.0);
                     right.set_sensitive(adj.value() + adj.page_size() < adj.upper() - 1.0);
+                    // Pestañas que quedan por completo fuera de la vista, a cada lado.
+                    let (mut hidden_l, mut hidden_r) = (0, 0);
+                    if overflow {
+                        let (lo, hi) = (adj.value(), adj.value() + adj.page_size());
+                        let mut child = host.first_child();
+                        while let Some(c) = child {
+                            let a = c.allocation();
+                            let (x0, x1) = (a.x() as f64, (a.x() + a.width()) as f64);
+                            if x1 <= lo + 1.0 {
+                                hidden_l += 1;
+                            } else if x0 >= hi - 1.0 {
+                                hidden_r += 1;
+                            }
+                            child = c.next_sibling();
+                        }
+                    }
+                    for (btn, lbl, n, word) in [(&left, &left_lbl, hidden_l, "a la izquierda"), (&right, &right_lbl, hidden_r, "a la derecha")] {
+                        lbl.set_visible(n > 0);
+                        lbl.set_label(&n.to_string());
+                        btn.set_tooltip_text(Some(&if n > 0 { format!("{n} pestaña(s) oculta(s) {word}") } else { "Desplazar pestañas".to_string() }));
+                    }
                 }
             };
             {
@@ -4500,6 +4537,18 @@ impl SimpleComponent for AppModel {
             {
                 let adj = adj.clone();
                 right.connect_clicked(move |_| scroll_by(adj.clone(), 180.0));
+            }
+            // Rueda del mouse sobre las pestañas: desplaza de lado (la rueda es vertical).
+            {
+                let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
+                wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
+                let adj = adj.clone();
+                wheel.connect_scroll(move |_, dx, dy| {
+                    let d = if dx.abs() > dy.abs() { dx } else { dy };
+                    adj.set_value((adj.value() + d * 70.0).clamp(0.0, (adj.upper() - adj.page_size()).max(0.0)));
+                    gtk::glib::Propagation::Stop
+                });
+                scroller.add_controller(wheel);
             }
             let last = Cell::new((0, false));
             let left_vis = left.clone();
