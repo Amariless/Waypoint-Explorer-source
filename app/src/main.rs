@@ -1401,6 +1401,8 @@ struct AppModel {
     force_tab_rebuild: Rc<Cell<bool>>,
     /// Un arrastre de pestaña terminó reordenando acá mismo (no hay que cerrarla al soltar).
     tab_reordered: bool,
+    /// La pestaña arrastrada se soltó sobre esta misma ventana (sin reordenar).
+    tab_dropped_here: bool,
     /// Solo para medir (EXPLORADOR_DEBUG_TIMING=1): cuándo arrancó la carga en curso.
     load_started: std::time::Instant,
     /// Archivos secundarios que el usuario puso temporalmente como principal de su grupo
@@ -1742,7 +1744,11 @@ enum AppMsg {
     /// Arrastre de pestañas: mover la pestaña `from` a la posición `to`.
     ReorderTab(usize, usize),
     /// Terminó un arrastre de la pestaña `idx`; `moved` = otro destino la aceptó (hay que cerrarla acá).
-    TabDragEnded(usize, bool),
+    TabDragEnded(usize, String),
+    /// Se soltó una pestaña sobre esta ventana, fuera de una pastilla: no se hace nada.
+    TabDroppedOnOwnWindow,
+    /// Pasó el tiempo de espera del aviso de la otra ventana (nonce): cerrar acá o sacar a ventana nueva.
+    TabHandshake(usize, String),
     /// Otra app pidió mostrar rutas (D-Bus FileManager1): pestaña nueva por cada una.
     ExternalShow(Vec<String>, bool),
     SwitchTab(usize),
@@ -4277,6 +4283,7 @@ impl SimpleComponent for AppModel {
             tab_paths: Rc::new(RefCell::new(Vec::new())),
             force_tab_rebuild: Rc::new(Cell::new(false)),
             tab_reordered: false,
+            tab_dropped_here: false,
             load_started: std::time::Instant::now(),
             swapped_primaries: std::collections::HashSet::new(),
             folders_first: startup_prefs.folders_first,
@@ -4367,6 +4374,21 @@ impl SimpleComponent for AppModel {
         let list_press_on_entry: std::rc::Rc<std::cell::Cell<bool>> = std::rc::Rc::new(std::cell::Cell::new(false));
         let grid_press_on_entry: std::rc::Rc<std::cell::Cell<bool>> = std::rc::Rc::new(std::cell::Cell::new(false));
         let widgets = view_output!();
+        // Una pestaña soltada sobre cualquier parte de ESTA ventana que no sea una pastilla
+        // no hace nada (y evita que se interprete como "soltada afuera").
+        {
+            let window_drop = gtk::DropTargetAsync::new(Some(gtk::gdk::ContentFormats::new(&[dnd::TAB_MIME])), gtk::gdk::DragAction::MOVE);
+            window_drop.connect_accept(|_, _| true);
+            window_drop.connect_drag_enter(|_, _, _, _| gtk::gdk::DragAction::MOVE);
+            window_drop.connect_drag_motion(|_, _, _, _| gtk::gdk::DragAction::MOVE);
+            let s = sender.clone();
+            window_drop.connect_drop(move |_, drop, _, _| {
+                s.input(AppMsg::TabDroppedOnOwnWindow);
+                drop.finish(gtk::gdk::DragAction::empty());
+                true
+            });
+            root.add_controller(window_drop);
+        }
         // Reemplaza el Box vacío del struct literal (placeholder, nunca se
         // llegó a mostrar) por el de verdad que armó el view! — no hace
         // falta recalcular la sección de instalados de nuevo: arranca en
@@ -6570,18 +6592,37 @@ impl SimpleComponent for AppModel {
                 self.force_tab_rebuild.set(true);
                 self.rebuild_tab_bar(&sender);
             }
-            AppMsg::TabDragEnded(idx, moved) => {
+            AppMsg::TabDragEnded(idx, nonce) => {
                 if self.tab_reordered {
                     self.tab_reordered = false;
                     return;
                 }
-                if moved {
-                    // Otra ventana aceptó la pestaña: acá se cierra (o la ventana entera si era la única).
+                if self.tab_dropped_here {
+                    self.tab_dropped_here = false;
+                    return;
+                }
+                // Se soltó afuera de esta ventana: se espera un instante el aviso de otra
+                // ventana de Explorador que la haya aceptado; si no llega, se abre en una nueva.
+                let s = sender.clone();
+                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(350), move || {
+                    s.input(AppMsg::TabHandshake(idx, nonce));
+                });
+            }
+            AppMsg::TabDroppedOnOwnWindow => {
+                self.tab_dropped_here = true;
+            }
+            AppMsg::TabHandshake(idx, nonce) => {
+                let marker = dnd::tab_accept_marker(&nonce);
+                if marker.exists() {
+                    let _ = std::fs::remove_file(&marker);
+                    // Otra ventana la aceptó: acá se cierra (o la ventana entera si era la única).
                     if self.tabs.len() > 1 {
                         sender.input(AppMsg::CloseTab(idx));
                     } else {
                         self.window.close();
                     }
+                } else {
+                    sender.input(AppMsg::TearOutTab(idx));
                 }
             }
             AppMsg::NavigateInNewTab(path) => {
@@ -8968,40 +9009,31 @@ impl AppModel {
                     let Some(path) = tab_paths.borrow().get(i).cloned() else { return };
                     let Some(device) = g.device() else { return };
                     let Some(surface) = btn_drag.native().and_then(|n| n.surface()) else { return };
-                    let payload = dnd::tab_payload(std::process::id(), i, &path);
+                    let nonce = dnd::new_nonce();
+                    let payload = dnd::tab_payload(std::process::id(), i, &nonce, &path);
                     // Tipo propio (no texto): así el escritorio u otras apps no lo aceptan
                     // como una nota o un texto suelto.
                     let content = gtk::gdk::ContentProvider::for_bytes(dnd::TAB_MIME, &gtk::glib::Bytes::from(payload.as_bytes()));
                     let Some(drag) = gtk::gdk::Drag::begin(&surface, &device, &content, gtk::gdk::DragAction::MOVE, 0.0, 0.0) else { return };
                     let paintable = gtk::WidgetPaintable::new(Some(&btn_drag));
                     gtk::DragIcon::set_from_paintable(&drag, &paintable, 0, 0);
-                    // Fin del arrastre: si otro destino aceptó la pestaña (MOVE), se cierra acá.
+                    // Fin del arrastre (aceptado o no): si se soltó afuera de esta ventana se
+                    // espera el aviso de otra ventana de Explorador (archivo marcador); si no
+                    // llega, la pestaña se abre en una ventana nueva. Esc no hace nada.
                     {
                         let s = s.clone();
-                        drag.connect_dnd_finished(move |d| {
-                            s.input(AppMsg::TabDragEnded(i, d.selected_action().contains(gtk::gdk::DragAction::MOVE)));
+                        let nonce = nonce.clone();
+                        drag.connect_dnd_finished(move |_| {
+                            s.input(AppMsg::TabDragEnded(i, nonce.clone()));
                         });
                     }
-                    // Soltada sin destino: si el puntero quedó FUERA de la ventana, esa pestaña
-                    // se abre en una ventana nueva; si no se puede saber dónde quedó, no pasa nada.
                     {
                         let s = s.clone();
-                        let btn_pos = btn_drag.clone();
-                        drag.connect_cancel(move |d, reason| {
+                        let nonce = nonce.clone();
+                        drag.connect_cancel(move |_, reason| {
                             if reason != gtk::gdk::DragCancelReason::UserCancelled {
-                                let outside = btn_pos
-                                    .native()
-                                    .and_then(|n| n.surface())
-                                    .map(|surface| match surface.device_position(&d.device()) {
-                                        Some((x, y, _)) => x < 0.0 || y < 0.0 || x > surface.width() as f64 || y > surface.height() as f64,
-                                        None => true,
-                                    })
-                                    .unwrap_or(false);
-                                if outside {
-                                    s.input(AppMsg::TearOutTab(i));
-                                }
+                                s.input(AppMsg::TabDragEnded(i, nonce.clone()));
                             }
-                            s.input(AppMsg::TabDragEnded(i, false));
                         });
                     }
                 });
@@ -9031,18 +9063,10 @@ impl AppModel {
             // modificador en vivo con un mecanismo aparte.
             let drop = gtk::DropTarget::new(gtk::glib::types::Type::STRING, gtk::gdk::DragAction::MOVE);
             let s2 = sender.clone();
-            let own_pid = std::process::id();
             drop.connect_drop(move |_, value, _, _| {
                 let Ok(dragged) = value.get::<String>() else { return false };
-                if let Some((pid, from, path)) = dnd::parse_tab(&dragged) {
-                    if pid == own_pid {
-                        s2.input(AppMsg::ReorderTab(from, i));
-                    } else {
-                        // Pestaña de OTRA ventana de Explorador: se abre acá y la ventana
-                        // de origen la cierra al ver que el destino la aceptó.
-                        s2.input(AppMsg::NewTabAt(path));
-                    }
-                    return true;
+                if dnd::is_tab_payload(&dragged) {
+                    return false; // las pestañas viajan con su tipo propio (ver DropTargetAsync)
                 }
                 s2.input(AppMsg::DroppedOnTab(i, dragged));
                 true
@@ -9102,11 +9126,13 @@ impl AppModel {
                         };
                         let raw = String::from_utf8_lossy(&bytes).to_string();
                         match dnd::parse_tab(&raw) {
-                            Some((pid, from, path)) => {
+                            Some((pid, from, nonce, path)) => {
                                 if pid == own_pid {
                                     s7.input(AppMsg::ReorderTab(from, i));
                                 } else {
                                     s7.input(AppMsg::NewTabAt(path));
+                                    // Aviso para la ventana de origen: ya la tengo, podés cerrarla.
+                                    let _ = std::fs::write(dnd::tab_accept_marker(&nonce), b"ok");
                                 }
                                 drop.finish(gtk::gdk::DragAction::MOVE);
                             }

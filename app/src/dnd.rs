@@ -13,27 +13,41 @@ use explorador_core::{archive, fs_ops};
 
 pub const COPY_PREFIX: &str = "explorador-copy:";
 
-/// Payload de arrastre de una PESTAÑA: `explorador-tab:<pid>:<índice>:<ruta>`.
+/// Payload de arrastre de una PESTAÑA: `explorador-tab:<pid>:<índice>:<nonce>:<ruta>`.
 pub const TAB_PREFIX: &str = "explorador-tab:";
 /// Tipo de contenido propio de las pestañas arrastradas (no es texto: el escritorio no lo acepta).
 pub const TAB_MIME: &str = "application/x-explorador-tab";
 
-pub fn tab_payload(pid: u32, idx: usize, path: &str) -> String {
-    format!("{TAB_PREFIX}{pid}:{idx}:{path}")
+pub fn tab_payload(pid: u32, idx: usize, nonce: &str, path: &str) -> String {
+    format!("{TAB_PREFIX}{pid}:{idx}:{nonce}:{path}")
 }
 
 pub fn is_tab_payload(raw: &str) -> bool {
     raw.starts_with(TAB_PREFIX)
 }
 
-/// (pid de la ventana de origen, índice de la pestaña, ruta) de un payload de pestaña.
-pub fn parse_tab(raw: &str) -> Option<(u32, usize, String)> {
+/// (pid de la ventana de origen, índice de la pestaña, nonce, ruta) de un payload de pestaña.
+pub fn parse_tab(raw: &str) -> Option<(u32, usize, String, String)> {
     let rest = raw.strip_prefix(TAB_PREFIX)?;
-    let mut it = rest.splitn(3, ':');
+    let mut it = rest.splitn(4, ':');
     let pid = it.next()?.parse().ok()?;
     let idx = it.next()?.parse().ok()?;
+    let nonce = it.next()?.to_string();
     let path = it.next()?.to_string();
-    Some((pid, idx, path))
+    Some((pid, idx, nonce, path))
+}
+
+/// Archivo que la ventana DESTINO crea al aceptar una pestaña de otra ventana:
+/// es la forma de avisarle a la ventana de origen que puede cerrarla (los
+/// procesos son independientes y GDK no informa de forma confiable si
+/// alguien aceptó la soltada).
+pub fn tab_accept_marker(nonce: &str) -> std::path::PathBuf {
+    let base = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    base.join(format!("explorador-tab-{nonce}.ok"))
+}
+
+pub fn new_nonce() -> String {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_micros().to_string()).unwrap_or_else(|_| "0".to_string())
 }
 
 pub fn tag(payload: String, copy: bool) -> String {
@@ -75,9 +89,9 @@ mod tests {
 
     #[test]
     fn tab_payload_roundtrip_and_is_not_files() {
-        let raw = tab_payload(42, 3, "/home/a:b/c");
+        let raw = tab_payload(42, 3, "999", "/home/a:b/c");
         assert!(is_tab_payload(&raw));
-        assert_eq!(parse_tab(&raw), Some((42, 3, "/home/a:b/c".to_string())));
+        assert_eq!(parse_tab(&raw), Some((42, 3, "999".to_string(), "/home/a:b/c".to_string())));
         assert_eq!(parse(&raw), (Vec::new(), false));
     }
 
