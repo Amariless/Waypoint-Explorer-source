@@ -308,6 +308,7 @@ const APP_CSS: &str = "
             Ahora es solo una línea abajo + negrita, se nota cuál es la
             pestaña activa sin parecerse a 'archivo seleccionado'. */
             /* La línea de la pestaña activa la dibuja .tab-indicator (se desliza). */
+            .tab-scroll-btn { min-width: 20px; min-height: 20px; padding: 0; border-radius: 6px; margin: 0 1px; }
             .tab-indicator { background-color: @explorador_accent; border-radius: 2px 2px 0 0; }
             .tab-pill.active-tab label { font-weight: bold; }
             /* Rectángulo de selección 'por goma elástica' (arrastrar
@@ -1946,9 +1947,20 @@ impl SimpleComponent for AppModel {
                     // arriba) — con esto, a partir de cierto ancho
                     // aparece un scroll horizontal en vez de seguir
                     // creciendo.
+                    // Flechas para desplazar las pestañas cuando no caben (reemplazan a la
+                    // barra de scroll, que se montaba sobre la línea de la pestaña activa).
+                    #[name(tab_left)]
+                    gtk::Button {
+                        set_icon_name: "pan-start-symbolic",
+                        add_css_class: "flat",
+                        add_css_class: "tab-scroll-btn",
+                        set_valign: gtk::Align::Center,
+                        set_visible: false,
+                    },
+
                     #[name(tab_scroller)]
                     gtk::ScrolledWindow {
-                        set_hscrollbar_policy: gtk::PolicyType::Automatic,
+                        set_hscrollbar_policy: gtk::PolicyType::External,
                         set_vscrollbar_policy: gtk::PolicyType::Never,
                         set_propagate_natural_width: true,
                         // Sin esto, el ScrolledWindow no le pedía a la caja
@@ -1979,6 +1991,15 @@ impl SimpleComponent for AppModel {
                                 set_visible: false,
                             },
                         },
+                    },
+
+                    #[name(tab_right)]
+                    gtk::Button {
+                        set_icon_name: "pan-end-symbolic",
+                        add_css_class: "flat",
+                        add_css_class: "tab-scroll-btn",
+                        set_valign: gtk::Align::Center,
+                        set_visible: false,
                     },
 
                     gtk::Button {
@@ -4438,16 +4459,58 @@ impl SimpleComponent for AppModel {
         model.tab_bar_host = widgets.tab_bar_host.clone();
         model.tab_indicator = widgets.tab_indicator.clone();
         // Ancho máximo de las pestañas: casi hasta los botones de la ventana, dejando un
-        // hueco para arrastrar la ventana (antes era un tope fijo de 480 px).
+        // hueco para arrastrar la ventana. Si no caben, aparecen flechas a los lados.
         {
             let scroller = widgets.tab_scroller.clone();
-            let last = Cell::new(0);
+            let (left, right) = (widgets.tab_left.clone(), widgets.tab_right.clone());
+            let adj = scroller.hadjustment();
+            let update_arrows = {
+                let (left, right, adj) = (left.clone(), right.clone(), adj.clone());
+                move || {
+                    let overflow = adj.upper() > adj.page_size() + 1.0;
+                    left.set_visible(overflow);
+                    right.set_visible(overflow);
+                    left.set_sensitive(adj.value() > 1.0);
+                    right.set_sensitive(adj.value() + adj.page_size() < adj.upper() - 1.0);
+                }
+            };
+            {
+                let u = update_arrows.clone();
+                adj.connect_changed(move |_| u());
+                let u = update_arrows.clone();
+                adj.connect_value_changed(move |_| u());
+            }
+            // Desplazamiento suave (~150 ms) en vez de un salto.
+            let scroll_by = |adj: gtk::Adjustment, delta: f64| {
+                let from = adj.value();
+                let to = (from + delta).clamp(0.0, (adj.upper() - adj.page_size()).max(0.0));
+                let steps = 10;
+                let mut i = 0;
+                gtk::glib::timeout_add_local(std::time::Duration::from_millis(15), move || {
+                    i += 1;
+                    let t = i as f64 / steps as f64;
+                    adj.set_value(from + (to - from) * (1.0 - (1.0 - t).powi(3)));
+                    if i >= steps { gtk::glib::ControlFlow::Break } else { gtk::glib::ControlFlow::Continue }
+                });
+            };
+            {
+                let adj = adj.clone();
+                left.connect_clicked(move |_| scroll_by(adj.clone(), -180.0));
+            }
+            {
+                let adj = adj.clone();
+                right.connect_clicked(move |_| scroll_by(adj.clone(), 180.0));
+            }
+            let last = Cell::new((0, false));
+            let left_vis = left.clone();
             root.add_tick_callback(move |win, _| {
                 let w = win.width();
-                if w != last.get() && w > 0 {
-                    last.set(w);
-                    // Reserva: ícono, "+", botones de ventana y ~70 px libres para arrastrar.
-                    scroller.set_max_content_width((w - 320).max(200));
+                let overflow = left_vis.is_visible();
+                if (w, overflow) != last.get() && w > 0 {
+                    last.set((w, overflow));
+                    // Reserva: ícono, "+", botones de ventana y ~50 px libres para arrastrar
+                    // (y las dos flechas cuando aparecen).
+                    scroller.set_max_content_width((w - 235 - if overflow { 56 } else { 0 }).max(200));
                 }
                 gtk::glib::ControlFlow::Continue
             });
