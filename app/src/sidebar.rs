@@ -83,6 +83,8 @@ pub struct SidebarModel {
     // La fila de Papelera queda registrada con la clave literal
     // "Papelera" (el valor que current_path toma en ese modo).
     row_buttons: Vec<(String, gtk::Button)>,
+    /// Carpetas que muestra hoy la sección Recientes (para repintar solo si cambian).
+    shown_recents: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -165,7 +167,7 @@ impl SimpleComponent for SidebarModel {
 
     fn init(dirs: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         let widgets = view_output!();
-        let mut model = SidebarModel { dirs, rows_box: widgets.rows.clone(), current_path: String::new(), trash_count: 0, drives: Vec::new(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new() };
+        let mut model = SidebarModel { dirs, rows_box: widgets.rows.clone(), current_path: String::new(), trash_count: 0, drives: Vec::new(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new(), shown_recents: Vec::new() };
         model.refresh_data(&sender);
         model.rebuild(&sender);
         ComponentParts { model, widgets }
@@ -214,6 +216,11 @@ impl SimpleComponent for SidebarModel {
                         new_btn.add_css_class("sidebar-row-active");
                     }
                     self.current_path = path;
+                    // La visita ya quedó anotada por main.rs: si la lista de
+                    // Recientes cambió, se repinta (solo entonces).
+                    if self.compute_recents() != self.shown_recents {
+                        self.rebuild(&sender);
+                    }
                 }
             }
             SidebarMsg::DataReady(gen, trash_count, drives) => {
@@ -240,6 +247,18 @@ impl SidebarModel {
             let drives = explorador_core::fs_ops::list_drives().unwrap_or_default();
             s.input(SidebarMsg::DataReady(gen, trash_count, drives));
         });
+    }
+
+    /// Hasta 5 carpetas recientes que no tienen ya fila propia (accesos
+    /// fijos, marcadores, unidades).
+    fn compute_recents(&self) -> Vec<String> {
+        let mut fixed: Vec<String> = vec![self.dirs.home.clone()];
+        for p in [&self.dirs.desktop, &self.dirs.download, &self.dirs.documents, &self.dirs.pictures, &self.dirs.music, &self.dirs.videos].into_iter().flatten() {
+            fixed.push(p.clone());
+        }
+        fixed.extend(explorador_core::bookmarks::list_bookmarks().into_iter().map(|b| b.path));
+        fixed.extend(self.drives.iter().map(|d| d.mount_point.clone()));
+        explorador_core::recents::recent_folders(5, &fixed)
     }
 
     fn rebuild(&mut self, sender: &ComponentSender<Self>) {
@@ -561,6 +580,16 @@ impl SidebarModel {
                 add_removable_row(&bm.name, "folder", bm.path.clone(), bm.id.clone());
             }
         }
+        // Carpetas visitadas hace poco que no tienen fila propia.
+        let recents = self.compute_recents();
+        if !recents.is_empty() {
+            add_section_title("Recientes");
+            for p in &recents {
+                let name = std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.clone());
+                add_row(&name, "folder", p.clone(), None, None);
+            }
+        }
+        self.shown_recents = recents;
         // Unidades cacheadas por refresh_data (hilo de fondo) — ver el
         // comentario en SidebarModel.
         let drives = self.drives.clone();

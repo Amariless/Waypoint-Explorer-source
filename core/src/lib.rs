@@ -22,6 +22,7 @@ pub mod installed_overrides;
 pub mod icon_themes;
 pub mod metadata_migrate;
 pub mod notes;
+pub mod recents;
 pub mod relations;
 pub mod share;
 pub mod sidecar;

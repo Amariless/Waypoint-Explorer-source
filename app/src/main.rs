@@ -7686,6 +7686,7 @@ impl AppModel {
         self.rebuild_breadcrumb(sender);
         // Marca la fila correspondiente en la barra lateral como activa
         // (con transición suave) — ver sidebar.rs::SidebarMsg::SetCurrentPath.
+        explorador_core::recents::record_visit(&self.current_path);
         self.sidebar.emit(sidebar::SidebarMsg::SetCurrentPath(self.current_path.clone()));
 
         // Adentro de un comprimido (ver EntryActivatedIndex/GoUp) —
