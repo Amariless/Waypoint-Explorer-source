@@ -26,7 +26,6 @@ mod utility_dialogs;
 mod vlist;
 
 use entry_row::ColumnWidths;
-use grid_entry_row::GridEntryRow;
 use split_pane::SplitPaneModel;
 use explorador_core::fs_ops::{self, EntryMeta, TrashEntry};
 use gtk::prelude::*;
@@ -47,7 +46,6 @@ pub(crate) const NOISE_EXTENSIONS: &[&str] = &["part", "crdownload", "download"]
 // selección en esos espacios también". El tick callback que recalcula
 // columnas (ver "model.grid_widget = ...") tiene que conocer este mismo
 // número para no pasarse de columnas.
-const GRID_SPACING: i32 = 6;
 /// Margen lateral izquierdo+derecho del FlowBox de la grilla (el mismo
 /// valor va en set_margin_start/set_margin_end del view!) — el cálculo de
 /// columnas del callback de resize lo descuenta de `flow.width()`.
@@ -388,7 +386,7 @@ const APP_CSS: &str = "
             row.vlist-footer, row.vlist-footer:hover:not(:selected), row.vlist-footer:selected {
                 background: none; border-color: transparent; padding: 0; margin: 0; box-shadow: none;
             }
-            row:hover:not(:selected), flowboxchild:hover:not(:selected) {
+            row:hover:not(:selected), flowboxchild:hover:not(:selected), gridview > child:hover:not(:selected) {
                 background-color: alpha(@explorador_accent, 0.14); border-radius: 8px;
                 transition: background-color 120ms ease;
             }
@@ -410,7 +408,7 @@ const APP_CSS: &str = "
             por lo que cuando lo selecciono hace la caja más grande y
             mueve la UI'. Con el mismo ancho de border siempre (0.28 acá,
             0 alpha allá), solo el COLOR cambia — nunca el tamaño. */
-            row, flowboxchild { padding: 3px 0; border: 1px solid transparent; }
+            row, flowboxchild, gridview > child { padding: 3px 0; border: 1px solid transparent; }
             /* Pedido real: 'pon algo de espacio vacío entre archivos
             (modo lista y grilla), pero no mucha, y permite crear el
             espacio de selección en esos espacios también'. margin (no
@@ -439,6 +437,7 @@ const APP_CSS: &str = "
             reemplazan, para no mover ni un píxel el layout. */
             .entry-row-cell { padding: 4px 8px; }
             .grid-entry-cell { padding: 8px; }
+            gridview > child { margin: 3px; }
             /* Pedido real, con captura: 'al seleccionar un archivo... por
             un segundo se ve un delineado blanco'. Es el anillo de foco
             nativo de Breeze (una fila ListBox/FlowBox agarra el foco de
@@ -450,8 +449,8 @@ const APP_CSS: &str = "
             apaga PUNTUAL acá (fila/celda nada más) — el resto de la app
             (botones, campos de texto) conserva su anillo de foco normal,
             esto no es un apagado global de accesibilidad. */
-            row:focus, flowboxchild:focus,
-            row:focus-visible, flowboxchild:focus-visible {
+            row:focus, flowboxchild:focus, gridview > child:focus,
+            row:focus-visible, flowboxchild:focus-visible, gridview > child:focus-visible {
                 outline: none; outline-width: 0; box-shadow: none;
             }
             /* La fila SELECCIONADA en sí — hasta ahora esto nunca se
@@ -466,7 +465,7 @@ const APP_CSS: &str = "
             /* Pedido real, con captura: 'la carpeta seleccionada solo
             debe tener el relleno, no el contorno' — el borde de acento
             que tenía se saca, solo queda el fondo. */
-            row:selected, flowboxchild:selected {
+            row:selected, flowboxchild:selected, gridview > child:selected {
                 background-color: alpha(@explorador_accent, 0.28);
                 background-image: none;
                 border: 1px solid transparent;
@@ -475,7 +474,7 @@ const APP_CSS: &str = "
                 color: inherit;
                 transition: background-color 120ms ease;
             }
-            row:selected:hover, flowboxchild:selected:hover {
+            row:selected:hover, flowboxchild:selected:hover, gridview > child:selected:hover {
                 background-color: alpha(@explorador_accent, 0.36);
             }
             /* Pedido real: 'al arrastrar un archivo sobre otro al que no
@@ -904,24 +903,19 @@ fn within_file_row(w: &gtk::Widget) -> bool {
     false
 }
 
-/// Primer descendiente (recorrido en profundidad) con esta clase CSS —
-/// usado para encontrar las etiquetas Fecha/Tipo/Tamaño de una fila recién
-/// creada (ver populate_active_factory) sin necesitar una referencia con
-/// nombre hacia adentro de la factory de entry_row.rs, que relm4 no expone
-/// hacia afuera.
-fn find_descendant_by_css_class(widget: &gtk::Widget, class: &str) -> Option<gtk::Widget> {
-    if widget.has_css_class(class) {
-        return Some(widget.clone());
-    }
-    let mut child = widget.first_child();
-    while let Some(c) = child {
-        if let Some(found) = find_descendant_by_css_class(&c, class) {
-            return Some(found);
+/// true si `w` es (o vive adentro de) una celda de la grilla principal (la
+/// caja con la clase "grid-entry-cell", ver vlist.rs).
+fn within_grid_cell(w: &gtk::Widget) -> bool {
+    let mut cur = Some(w.clone());
+    while let Some(widget) = cur {
+        if widget.has_css_class("grid-entry-cell") {
+            return true;
         }
-        child = c.next_sibling();
+        cur = widget.parent();
     }
-    None
+    false
 }
+
 
 /// true si `w` vive adentro de la sección de "apps y juegos instalados"
 /// (marcada con la clase "installed-apps-section" en installed_apps.rs).
@@ -1243,8 +1237,7 @@ struct AppModel {
     // contra el widget que esté REALMENTE visible ahora (ver
     // reparent_popovers_for_view), así su posición sale bien tanto en
     // lista como en grilla.
-    grid_widget: gtk::FlowBox,
-    grid_entries: FactoryVecDeque<GridEntryRow>,
+    grid_list: vlist::FileList,
     view_mode: ViewMode,
     // En el mismo orden que `entries`/`grid_entries` — el grupo de la fila
     // `i` es `groups[i]` (mismo índice que ya usan EntryActivatedIndex/
@@ -1318,7 +1311,6 @@ struct AppModel {
     // para que un repoblado NUEVO (que oculta la lista de nuevo) no se
     // pise con la revelación programada de uno VIEJO que ya quedó
     // obsoleto.
-    render_smooth_token: std::rc::Rc<std::cell::Cell<u64>>,
     // Portapapeles PROPIO de la app (no el del sistema) — mismo criterio
     // que la versión web: cortar/copiar archivos es un estado interno,
     // "copiar ruta" (texto) sí usa el portapapeles real del sistema.
@@ -1405,7 +1397,6 @@ struct AppModel {
     load_prev_path: Option<String>,
     /// Claves de las filas que hoy están en la factory activa, para repoblar por diferencias
     /// (borrar un archivo quita su fila sin reconstruir todas: sin parpadeo).
-    rendered_keys: Vec<String>,
     rendered_view: Option<ViewMode>,
     /// load() sobre la MISMA carpeta ya mostrada (borrar/pegar/F5): no se pinta ninguna tanda
     /// parcial, la lista visible se queda tal cual hasta tener el resultado completo.
@@ -1481,7 +1472,6 @@ struct AppModel {
     // EventControllerLegacy `mode_defuser` en init y el comentario en
     // EntryInit): rutas seleccionadas al momento del press, re-seleccionadas
     // por la celda/el arrastre propio después del pase a SINGLE.
-    grid_press_backup: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
     /// Estado del ciclo de selección de F2 dentro del renombrado:
     /// 0 = solo el nombre (sin extensión), 1 = solo la extensión,
     /// 2 = todo. F2 avanza el ciclo (ver el EventControllerKey del
@@ -3367,33 +3357,27 @@ impl SimpleComponent for AppModel {
                         },
                     },
 
-                    gtk::ScrolledWindow {
+                    // Grilla VIRTUALIZADA (vlist.rs, GtkGridView): mismo esquema que la
+                    // lista (ver el comentario de arriba). La sección de apps instaladas
+                    // no puede ser una celda más de la grilla, así que va en un panel
+                    // propio debajo (con tope de alto y scroll propio).
+                    #[name(grid_overlay)]
+                    gtk::Overlay {
                         set_vexpand: true,
                         #[watch]
                         set_visible: model.mode == Mode::Folder && model.view_mode == ViewMode::Grid,
 
-                        #[name(grid_overlay)]
-                        gtk::Overlay {
                         #[wrap(Some)]
                         #[name(grid_wrap_box)]
-                        // VER `reparent_popover_to_active_view`: los popovers
-                        // de la vista de grilla se parentan a ESTA Box —
-                        // NUNCA al grid_widget directamente (un widget
-                        // no-FlowBoxChild dentro del FlowBox puede colgar los
-                        // recorridos while-first_child-remove de GTK: bind_
-                        // model/remove_all/dispose hacen `while first_child
-                        // { remove }` y remove() RECHAZA al no-hijo sin
-                        // sacarlo — bucle infinito, bug real: llenó 32 GB de
-                        // /tmp con el warning "Tried to remove non-child").
+                        // VER `reparent_popover_to_active_view`: los popovers de la vista
+                        // de grilla se parentan a ESTA Box, nunca al GridView.
                         set_child = &gtk::Box {
                             set_orientation: gtk::Orientation::Vertical,
                             add_controller = gtk::GestureClick {
                                 set_button: 3,
                                 connect_pressed[sender, grid_widget = grid_widget.clone()] => move |gesture, _, x, y| {
                                     let widget = gesture.widget();
-                                    // Igual que en la lista: la sección de
-                                    // apps instaladas no abre el menú de
-                                    // fondo del listado.
+                                    // La sección de apps instaladas no abre el menú de fondo.
                                     if widget.as_ref().is_some_and(|w| in_installed_apps_section(w)) {
                                         return;
                                     }
@@ -3403,94 +3387,28 @@ impl SimpleComponent for AppModel {
                                     sender.input(AppMsg::BackgroundMenuAt(tx, ty));
                                 }
                             },
-                            // Mismo criterio que en la lista (ver el
-                            // comentario grande ahí): deselección de
-                            // click simple Y goma elástica en UN solo
-                            // GestureDrag, no dos controladores separados
-                            // peleando por el mismo botón — bug real
-                            // reportado: "desapareció el cuadrado para
-                            // seleccionar múltiples archivos". A
-                            // diferencia de la lista (un solo eje, por
-                            // índice), acá hace falta chequear
-                            // intersección 2D de verdad porque varios
-                            // íconos comparten la misma fila. Se
-                            // selecciona/deselecciona directo sobre
-                            // grid_widget en cada tick del arrastre
-                            // (barato: son unos pocos íconos por pantalla,
-                            // no toda una carpeta grande).
+                            // Clic en vacío: deseleccionar; arrastrar desde vacío: goma
+                            // elástica (misma lógica que la lista; acá se eligen las celdas
+                            // cuyo rectángulo toca el área). La goma NATIVA del GridView está
+                            // apagada: arranca a los 8 px y le gana a un arrastre rápido.
                             add_controller = gtk::GestureDrag {
                                 set_button: 1,
-                                // Bug real reportado (detallado): "al
-                                // empezar a arrastrar cerca de un
-                                // archivo, o incluso desde su centro, se
-                                // selecciona un RANGO en vez de dibujar
-                                // el cuadro/arrastrar el archivo". Causa
-                                // real, confirmada contra la documentación
-                                // de GTK4 (docs.gtk.org/gtk4/class.
-                                // FlowBox.html — 'for rubberband
-                                // selection, a subnode with name
-                                // rubberband is used'): GtkFlowBox trae
-                                // SU PROPIO mecanismo nativo de selección
-                                // por goma elástica, sin ningún toggle
-                                // público para apagarlo — sin querer,
-                                // esto compite con la implementación
-                                // propia de acá. Sin fase explícita, este
-                                // gesto corría en Bubble (el default), que
-                                // procesa de ADENTRO hacia AFUERA — el
-                                // manejo nativo de GtkFlowBox (adentro,
-                                // más cerca del ítem presionado) tenía su
-                                // turno ANTES que este gesto (en el Box
-                                // que ENVUELVE al FlowBox, más afuera en
-                                // la cadena), así que a veces ganaba la
-                                // carrera y aplicaba SU PROPIA selección
-                                // por rango. Capture corre de AFUERA hacia
-                                // ADENTRO — este gesto (en el envoltorio)
-                                // ahora tiene el primer turno, antes de
-                                // que el manejo nativo del FlowBox (más
-                                // adentro) llegue a reaccionar.
-                                set_propagation_phase: gtk::PropagationPhase::Capture,
                                 connect_drag_begin[press_on_entry = grid_press_on_entry.clone()] => move |gesture, x, y| {
                                     let Some(widget) = gesture.widget() else { return };
-                                    // pick() sobre la ENVOLTURA, con ancestros reales: cubre tanto las
-                                    // celdas del FlowBox (incluido el anillo de padding, una vez que la
-                                    // celda usa padding y no margin) como los botones de la sección de
-                                    // apps instaladas de abajo. child_at_pos no alcanzaba: mira SOLO las
-                                    // celdas del FlowBox y este Box envuelve más cosas.
                                     let picked = widget.pick(x, y, gtk::PickFlags::DEFAULT);
-                                    let on_cell = picked.as_ref().is_some_and(|picked| picked.ancestor(gtk::FlowBoxChild::static_type()).is_some());
-                                    // Botones (apps y juegos instalados): ni goma ni claim ahí — el
-                                    // claim de espacio vacío cancelaría (::cancel) el clic nativo del botón.
-                                    let on_control = picked.as_ref().is_some_and(|picked| picked.ancestor(gtk::Button::static_type()).is_some())
-                                        || picked.as_ref().is_some_and(|picked| in_installed_apps_section(picked));
+                                    let on_cell = picked.as_ref().is_some_and(|w| within_grid_cell(w));
+                                    let on_control = picked.as_ref().is_some_and(|w| w.ancestor(gtk::Button::static_type()).is_some() || w.ancestor(gtk::Scrollbar::static_type()).is_some() || in_installed_apps_section(w));
                                     press_on_entry.set(on_cell || on_control);
                                     if press_on_entry.get() {
-                                        // Celda/botón de verdad — se deniega para que la celda conserve
-                                        // su propio clic/arrastre (DragSource, GestureClick de selección).
                                         gesture.set_state(gtk::EventSequenceState::Denied);
                                     } else {
-                                        // Espacio vacío de verdad: RECLAMAR la secuencia. El claim cancela
-                                        // (::cancel) a los gestos DESCENDIENTES — incluida la goma elástica
-                                        // NATIVA de GtkFlowBox, que (verificado en gtkflowbox.c) arranca
-                                        // incluso cuando el press cayó sobre un hijo y reclama a los 32px.
-                                        // La fase Capture sola no alcanzaba para eso: reclamar niega al
-                                        // mismo widget y ancestros, pero la nativa es descendiente — este
-                                        // claim es lo que la silencia de verdad. Resultado: una sola goma,
-                                        // la propia.
                                         gesture.set_state(gtk::EventSequenceState::Claimed);
                                     }
                                 },
-                                connect_drag_update[grid_widget = grid_widget.clone(), rubber_band_grid, backup = grid_press_backup.clone()] => move |gesture, offset_x, offset_y| {
-                                    // Restaurar modo+selección ANTES de la
-                                    // lógica de la goma propia (el
-                                    // `mode_defuser` pasó el FlowBox a
-                                    // SINGLE al presionar para desarmar la
-                                    // goma nativa).
-                                    crate::grid_entry_row::restore_grid_selection(&grid_widget, &backup);
+                                connect_drag_update[grid_list = grid_list.clone(), rubber_band_grid] => move |gesture, offset_x, offset_y| {
                                     let Some(widget) = gesture.widget() else { return };
                                     let Some((sx, sy)) = gesture.start_point() else { return };
-                                    // Recorta el mouse a los bordes de ESTE
-                                    // widget — pedido real: "que se limite
-                                    // hasta los bordes sin salirse".
+                                    // Recorta el mouse a los bordes de este widget.
                                     let (bw, bh) = (widget.width() as f64, widget.height() as f64);
                                     let cx = (sx + offset_x).clamp(0.0, bw);
                                     let cy = (sy + offset_y).clamp(0.0, bh);
@@ -3500,50 +3418,23 @@ impl SimpleComponent for AppModel {
                                     rubber_band_grid.set_margin_top(top as i32);
                                     rubber_band_grid.set_size_request(w as i32, h as i32);
                                     rubber_band_grid.set_visible(true);
-
-                                    let Some((gleft, gtop)) = widget.translate_coordinates(&grid_widget, left, top) else { return };
-                                    let rect = gtk::graphene::Rect::new(gleft as f32, gtop as f32, w as f32, h as f32);
-                                    let mut next = grid_widget.first_child();
-                                    while let Some(c) = next {
-                                        next = c.next_sibling();
-                                        let Some(fb_child) = c.downcast_ref::<gtk::FlowBoxChild>() else { continue };
-                                        let hit = c.compute_bounds(&grid_widget).map(|b| rect.intersection(&b).is_some()).unwrap_or(false);
-                                        if hit {
-                                            grid_widget.select_child(fb_child);
-                                        } else {
-                                            grid_widget.unselect_child(fb_child);
-                                        }
-                                    }
+                                    let Some((gleft, gtop)) = widget.translate_coordinates(grid_list.widget(), left, top) else { return };
+                                    let hits = grid_list.indices_in_rect(gleft, gtop, w, h);
+                                    grid_list.select_only(&hits);
                                 },
-                                connect_drag_end[sender, rubber_band_grid, press_on_entry = grid_press_on_entry.clone(), backup = grid_press_backup.clone(), grid_widget = grid_widget.clone()] => move |_, offset_x, offset_y| {
+                                connect_drag_end[sender, rubber_band_grid, press_on_entry = grid_press_on_entry.clone()] => move |_, offset_x, offset_y| {
                                     rubber_band_grid.set_visible(false);
-                                    // Restaura el modo (el defuse del press
-                                    // dejó el FlowBox en SINGLE; ver el
-                                    // `mode_defuser` arriba) y re-selecciona
-                                    // lo guardado — para un clic en vacío el
-                                    // DeselectAll de abajo lo pisa y queda
-                                    // deseleccionado, como corresponde.
-                                    crate::grid_entry_row::restore_grid_selection(&grid_widget, &backup);
-                                    // SOLO deseleccionar si el press arrancó de verdad en espacio vacío
-                                    // (mismo motivo detallado en el drag_end de la lista: drag-end(0,0)
-                                    // también llega cuando la secuencia se corta, y borrar ahí mata la
-                                    // selección que Ctrl/Shift acababa de hacer).
+                                    // SOLO deseleccionar si el press arrancó en espacio vacío
+                                    // (GTK emite drag-end(0,0) también al cortarse la secuencia).
                                     if !press_on_entry.get() && offset_x.abs() < 4.0 && offset_y.abs() < 4.0 {
                                         sender.input(AppMsg::DeselectAll);
                                     }
                                 },
                             },
 
-                            // Mismo criterio que en la lista: soltar
-                            // ACÁ (arrastrado desde la barra lateral,
-                            // pantalla dividida, u otra carpeta) mueve el
-                            // archivo a ESTA carpeta — en cualquier punto
-                            // del panel, no hacía falta esto en la
-                            // grilla porque no existía en absoluto.
+                            // Soltar un archivo en cualquier punto del panel lo mueve a la
+                            // carpeta actual.
                             add_controller = gtk::DropTarget {
-                                // Solo MOVE — mismo motivo que en la lista
-                                // (revertido, ver el comentario grande
-                                // ahí).
                                 set_actions: gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY,
                                 set_types: &[gtk::glib::types::Type::STRING],
                                 connect_drop[sender] => move |_, value, _, _| {
@@ -3556,144 +3447,62 @@ impl SimpleComponent for AppModel {
                                 }
                             },
 
-                            #[local_ref]
-                            grid_widget -> gtk::FlowBox {
-                                set_valign: gtk::Align::Start,
-                                // Bug real reportado: "el modo grilla está
-                                // completamente roto, los archivos solo
-                                // pueden estar en una sola columna en el
-                                // medio". Era esto: con halign Center, GTK
-                                // calcula el ancho NATURAL/mínimo del
-                                // FlowBox en vez de dejarlo ocupar el ancho
-                                // real disponible — con set_max_children_
-                                // per_line en 64 esa cuenta de "mínimo"
-                                // termina resolviendo a UNA sola columna,
-                                // centrada, sin importar cuánto ancho sobre
-                                // en la ventana. Fill le deja usar el
-                                // ancho real del panel, que es lo que
-                                // necesita para wrappear en varias
-                                // columnas de verdad.
-                                set_halign: gtk::Align::Fill,
-                                // Multiple (no None): pedido real, "todavía
-                                // no puedo dejar hundido el mouse para
-                                // seleccionar varios archivos" — sin esto
-                                // la grilla no trackeaba ninguna selección
-                                // en absoluto, ni con Ctrl/Shift+clic ni
-                                // con la goma elástica de arriba.
-                                set_selection_mode: gtk::SelectionMode::Multiple,
-                                // Doble clic para abrir, igual que la lista
-                                // (ver el mismo comentario ahí).
-                                set_activate_on_single_click: false,
-                                // NO homogéneo — pedido real: "el espaciado
-                                // entre archivos también cambia cuando
-                                // cambio el tamaño de la ventana". Con
-                                // homogeneous=true, el FlowBox ESTIRA cada
-                                // celda hasta repartir el ancho disponible
-                                // (avail/cols): a más ancho de ventana, más
-                                // aire entre archivos. Sin homogeneous,
-                                // cada celda mide su natural (todas iguales
-                                // acá: ícono 64 fijo + label de ancho fijo)
-                                // y el sobrante queda como margen a la
-                                // derecha del grid — separación constante,
-                                // como Windows Explorer/Nautilus. El cálculo
-                                // de columnas del tick callback sigue
-                                // tocando solo max_children_per_line.
-                                set_homogeneous: false,
-                                // min/max: min queda fijo en 1 SIEMPRE (el
-                                // callback de resize solo toca max — ver el
-                                // comentario ahí: min fijo en N anclaba el
-                                // ancho mínimo y la grilla nunca volvía a
-                                // reacomodarse al achicar la ventana).
-                                set_min_children_per_line: 1,
-                                set_max_children_per_line: 64,
-                                // Pedido real: "pon algo de espacio vacío
-                                // entre archivos... permite crear el
-                                // espacio de selección en esos espacios
-                                // también" — sin esto los ítems quedaban
-                                // pegados unos a otros, sin ningún hueco
-                                // real entre ellos donde arrancar la goma
-                                // elástica. El cálculo de columnas del
-                                // tick callback (ver "model.grid_widget =
-                                // ...") ya descuenta este mismo valor.
-                                set_row_spacing: GRID_SPACING as u32,
-                                set_column_spacing: GRID_SPACING as u32,
-                                // Márgenes simétricos — antes top 8 / costados
-                                // 32 / bottom 0: la última fila pegaba contra
-                                // la barra de estado. El valor lateral va por
-                                // constante porque el cálculo de columnas lo
-                                // descuenta de `flow.width()`.
-                                set_margin_start: GRID_MARGIN_SIDES,
-                                set_margin_end: GRID_MARGIN_SIDES,
-                                set_margin_top: 12,
-                                set_margin_bottom: 16,
-                                connect_child_activated[sender] => move |_, child| {
-                                    sender.input(AppMsg::EntryActivatedIndex(child.index()));
-                                },
-                                add_controller = gtk::GestureClick {
-                                    set_button: 3,
-                                    connect_pressed[sender] => move |gesture, _, x, y| {
-                                        let Some(flow) = gesture.widget().and_then(|w| w.downcast::<gtk::FlowBox>().ok()) else { return };
-                                        // Mismo motivo que en entry_list —
-                                        // sin esto el clic también le
-                                        // llegaba a la Box que envuelve a
-                                        // grid_widget (más arriba).
-                                        gesture.set_state(gtk::EventSequenceState::Claimed);
-                                        match flow.child_at_pos(x as i32, y as i32) {
-                                            Some(child) => sender.input(AppMsg::ContextMenuAt(child.index(), x, y)),
-                                            None => sender.input(AppMsg::BackgroundMenuAt(x, y)),
-                                        }
-                                    }
-                                },
-                                // Mismo indicador de panel activo que
-                                // entry_list — ver el comentario grande
-                                // ahí.
-                                add_controller = gtk::EventControllerFocus {
-                                    connect_enter => move |ctrl| {
-                                        if let Some(w) = ctrl.widget() { w.add_css_class("pane-active"); }
+                            gtk::ScrolledWindow {
+                                set_vexpand: true,
+                                set_hscrollbar_policy: gtk::PolicyType::Never,
+
+                                #[local_ref]
+                                grid_widget -> gtk::GridView {
+                                    set_margin_start: GRID_MARGIN_SIDES,
+                                    set_margin_end: GRID_MARGIN_SIDES,
+                                    set_margin_top: 12,
+                                    set_margin_bottom: 16,
+                                    // Doble clic o Enter abren.
+                                    set_single_click_activate: false,
+                                    connect_activate[sender] => move |_, pos| {
+                                        sender.input(AppMsg::EntryActivatedIndex(pos as i32));
                                     },
-                                    connect_leave => move |ctrl| {
-                                        if let Some(w) = ctrl.widget() { w.remove_css_class("pane-active"); }
+                                    // Indicador de panel activo (ver el de la lista).
+                                    add_controller = gtk::EventControllerFocus {
+                                        connect_enter => move |ctrl| {
+                                            if let Some(w) = ctrl.widget() { w.add_css_class("pane-active"); }
+                                        },
+                                        connect_leave => move |ctrl| {
+                                            if let Some(w) = ctrl.widget() { w.remove_css_class("pane-active"); }
+                                        },
                                     },
-                                },
-                                // Mismo autocompletado por letra que
-                                // entry_list — ver el comentario grande
-                                // ahí.
-                                add_controller = gtk::EventControllerKey {
-                                    connect_key_pressed[sender] => move |_, key, _, state| {
-                                        use gtk::gdk::ModifierType;
-                                        if state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK) {
-                                            return gtk::glib::Propagation::Proceed;
-                                        }
-                                        match key.to_unicode() {
-                                            // Espacio NO es type-ahead — se
-                                            // deja pasar para que llegue al
-                                            // atajo global de la ventana
-                                            // (Espacio = vista previa). Sin
-                                            // esto el type-ahead se la
-                                            // comía y la preview nunca
-                                            // abría en lista/grilla.
-                                            Some(' ') => gtk::glib::Propagation::Proceed,
-                                            Some(ch) if !ch.is_control() => {
-                                                sender.input(AppMsg::TypeAhead(ch));
-                                                gtk::glib::Propagation::Stop
+                                    // Autocompletado por letra (ver el de la lista).
+                                    add_controller = gtk::EventControllerKey {
+                                        connect_key_pressed[sender] => move |_, key, _, state| {
+                                            use gtk::gdk::ModifierType;
+                                            if state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK) {
+                                                return gtk::glib::Propagation::Proceed;
                                             }
-                                            _ => gtk::glib::Propagation::Proceed,
+                                            match key.to_unicode() {
+                                                Some(' ') => gtk::glib::Propagation::Proceed,
+                                                Some(ch) if !ch.is_control() => {
+                                                    sender.input(AppMsg::TypeAhead(ch));
+                                                    gtk::glib::Propagation::Stop
+                                                }
+                                                _ => gtk::glib::Propagation::Proceed,
+                                            }
                                         }
-                                    }
+                                    },
                                 },
                             },
 
-                            // Mismo host de vista simple que ya cuelga
-                            // debajo de la lista (ver installed_apps_host)
-                            // pero para cuando la vista activa es la
-                            // grilla — refresh_installed_apps llena los
-                            // dos a la vez, nunca los dos con contenido al
-                            // mismo tiempo (uno de los dos Box entero
-                            // queda oculto por el #[watch] de más arriba).
-                            #[name(installed_apps_host_grid)]
-                            gtk::Box {
-                                set_orientation: gtk::Orientation::Vertical,
-                            }
+                            // Apps y juegos instalados (vista simple en Descargas): panel
+                            // propio debajo de la grilla, con tope de alto.
+                            gtk::ScrolledWindow {
+                                set_hscrollbar_policy: gtk::PolicyType::Never,
+                                set_propagate_natural_height: true,
+                                set_max_content_height: 300,
+
+                                #[name(installed_apps_host_grid)]
+                                gtk::Box {
+                                    set_orientation: gtk::Orientation::Vertical,
+                                }
+                            },
                         },
                         #[name(rubber_band_grid)]
                         add_overlay = &gtk::Box {
@@ -3723,7 +3532,6 @@ impl SimpleComponent for AppModel {
                                 add_css_class: "dim-label",
                             },
                         },
-                        }
                     },
 
                     // Papelera — mismas columnas que las pestañas normales
@@ -4061,6 +3869,28 @@ impl SimpleComponent for AppModel {
         let date_size_group = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
         let kind_size_group = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
         let size_size_group = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
+        let grid_list = {
+            let s_ctx = sender.clone();
+            let s_out = sender.input_sender().clone();
+            vlist::FileList::new(
+                vlist::ListContext {
+                    column_widths: column_widths.clone(),
+                    column_visible: column_visible.clone(),
+                    date_group: gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal),
+                    kind_group: gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal),
+                    size_group: gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal),
+                    on_context: Rc::new(move |pos, x, y| s_ctx.input(AppMsg::ContextMenuAt(pos as i32, x, y))),
+                    on_output: std::sync::Arc::new(move |out| {
+                        let _ = s_out.send(match out {
+                            vlist::RowOutput::Refresh => AppMsg::Refresh,
+                            vlist::RowOutput::Error(e) => AppMsg::DropMoveDone(Err(e)),
+                        });
+                    }),
+                },
+                48,
+                vlist::Kind::Grid,
+            )
+        };
         let list_widget = {
             let s_ctx = sender.clone();
             let s_out = sender.input_sender().clone();
@@ -4080,13 +3910,9 @@ impl SimpleComponent for AppModel {
                     }),
                 },
                 20,
+                vlist::Kind::List,
             )
         };
-        let grid_entries: FactoryVecDeque<GridEntryRow> = FactoryVecDeque::builder().launch(gtk::FlowBox::new()).forward(sender.input_sender(), |out| match out {
-            grid_entry_row::GridEntryRowOutput::Refresh => AppMsg::Refresh,
-            grid_entry_row::GridEntryRowOutput::Error(e) => AppMsg::DropMoveDone(Err(e)),
-            grid_entry_row::GridEntryRowOutput::Activated(path) => AppMsg::EntryActivatedPath(path),
-        });
         let trash_entries: FactoryVecDeque<TrashRow> = FactoryVecDeque::builder()
             .launch(gtk::ListBox::new())
             .forward(sender.input_sender(), |out| match out {
@@ -4108,7 +3934,6 @@ impl SimpleComponent for AppModel {
         // EventControllerLegacy `mode_defuser` más abajo): rutas
         // seleccionadas al momento del press, re-seleccionadas por la
         // celda/el arrastre propio después del pase a SINGLE.
-        let grid_press_backup: std::rc::Rc<std::cell::RefCell<Vec<String>>> = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         // Estado del ciclo F2 del renombrado — Rc compartido entre el
         // controlador de teclado del Entry (init) y start_rename.
         let rename_sel_state: std::rc::Rc<std::cell::Cell<u8>> = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -4141,8 +3966,7 @@ impl SimpleComponent for AppModel {
             context_pos: (0.0, 0.0),
             background_pos: (0.0, 0.0),
             list_widget,
-            grid_widget: gtk::FlowBox::new(), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
-            grid_entries,
+            grid_list,
             // Pedido real: recordar vista simple/ocultos/lista-o-grilla
             // entre sesiones — antes siempre arrancaba en los defaults
             // (ViewMode::List, false, false) sin importar qué había
@@ -4171,7 +3995,6 @@ impl SimpleComponent for AppModel {
             installed_apps_host: gtk::Box::new(gtk::Orientation::Vertical, 0),
             installed_apps_host_grid: gtk::Box::new(gtk::Orientation::Vertical, 0),
             installed_apps_gen: 0,
-            render_smooth_token: std::rc::Rc::new(std::cell::Cell::new(0)),
             clipboard: None,
             last_undo: None,
             search_query: String::new(),
@@ -4190,7 +4013,6 @@ impl SimpleComponent for AppModel {
             last_batch_render: std::time::Instant::now(),
             pending_history_push: None,
             load_prev_path: None,
-            rendered_keys: Vec::new(),
             rendered_view: None,
             reloading_same_path: false,
             tab_paths: Rc::new(RefCell::new(Vec::new())),
@@ -4256,7 +4078,6 @@ impl SimpleComponent for AppModel {
 
             rename_sel_state: rename_sel_state.clone(),
             rename_hidden_label: rename_hidden_label.clone(),
-            grid_press_backup: grid_press_backup.clone(),
             list_wrap_box: gtk::Box::new(gtk::Orientation::Vertical, 0), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
             grid_wrap_box: gtk::Box::new(gtk::Orientation::Vertical, 0), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
             list_overlay: gtk::Overlay::new(), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
@@ -4274,11 +4095,13 @@ impl SimpleComponent for AppModel {
         // puede correr después sin chocar con ese préstamo.
         model.load(&start_path, &sender);
 
-        let entry_list_widget = model.list_widget.widget().clone();
+        let entry_list_widget = model.list_widget.list_view();
         let entry_list = &entry_list_widget;
         let file_list = model.list_widget.clone();
         let trash_list = model.trash_entries.widget();
-        let grid_widget = model.grid_entries.widget();
+        let grid_view_widget = model.grid_list.grid_view();
+        let grid_widget = &grid_view_widget;
+        let grid_list = model.grid_list.clone();
         // Ver connect_drag_begin/drag_end de los dos GestureDrag de la envoltura: true
         // cuando el press de la secuencia cayó sobre una fila/celda (o un botón de apps
         // instaladas) — en ese caso el drag se auto-niega, y GTK emite drag-end(0,0) al
@@ -4409,7 +4232,6 @@ impl SimpleComponent for AppModel {
                 gtk::glib::ControlFlow::Continue
             });
         }
-        model.grid_widget = grid_widget.clone();
         model.list_overlay = widgets.list_overlay.clone();
         model.grid_overlay = widgets.grid_overlay.clone();
 
@@ -4417,98 +4239,8 @@ impl SimpleComponent for AppModel {
         model.list_wrap_box = widgets.list_wrap_box.clone();
         model.grid_wrap_box = widgets.grid_wrap_box.clone();
 
-        // BLOQUEO de todo el manejo nativo de botón 1 del FlowBox de la
-        // grilla — CAUSA RAÍZ del bug "arrastrar desde el centro de un
-        // archivo saca la selección web" (reportado tres veces, dos
-        // "arregladas" sin éxito real): GtkDragSource tiene una valla de
-        // TIEMPO de 100 ms (MIN_TIME_TO_DND en gtkdragsource.c) antes de
-        // poder arrancar el arrastre, pero la goma elástica NATIVA de
-        // GtkFlowBox reclama la secuencia a los 32 px (RUBBERBAND_START_
-        // DISTANCE en gtkflowbox.c) SIN ninguna espera — un arrastre a
-        // velocidad normal cruza 32 px en menos de 100 ms, la nativa gana
-        // la carrera, cancela el DragSource (es su ancestro) y sale la
-        // selección. Ni la fase Capture del gesto propio ni los umbrales
-        // pueden ganarle: la única salida es que los gestos nativos
-        // NUNCA vean un press de botón 1. Este controlador corre en
-        // Bubble sobre el FlowBox — DESPUÉS de los gestos de la celda
-        // (más adentro: DragSource y GestureClick ya procesaron el
-        // evento) y ANTES de los nativos (agregados al crear el widget,
-        // los más viejos van al final) — y corta la propagación de cada
-        // press de botón 1. Las responsabilidades nativas se reimplementan
-        // en la app: selección del clic simple, toggle y doble clic (ver
-        // grid_entry_row.rs), foco al clickear (grab_focus ahí), y la
-        // goma elástica propia (GestureDrag de la envoltura).
-        let block_native_button1 = gtk::EventControllerLegacy::new();
-        block_native_button1.connect_event(move |_, event| {
-            if let Some(btn) = event.downcast_ref::<gtk::gdk::ButtonEvent>() {
-                if btn.button() == 1 {
-                    return gtk::glib::Propagation::Stop;
-                }
-            }
-            gtk::glib::Propagation::Proceed
-        });
-        model.grid_widget.add_controller(block_native_button1);
-
-        // DESARME de la goma elástica NATIVA de GtkFlowBox — la causa raíz
-        // definitiva del bug "arrastrar desde el centro de un archivo saca
-        // la selección web": el gesto de goma nativo corre en fase CAPTURE
-        // sobre el FlowBox (gtkflowbox.c:4016, verificado contra la GTK
-        // instalada, 4.22.5) — mi bloqueador en Bubble llegaba TARDE y el
-        // gesto ya estaba activo. Y no se lo puede ganar por umbral: la
-        // goma reclama a los 32px SIN espera, mientras GtkDragSource tiene
-        // una valla de TIEMPO de 100 ms (MIN_TIME_TO_DND,
-        // gtkdragsource.c) — un arrastre rápido siempre pierde.
-        //
-        // La salida: gtk_flow_box_drag_gesture_begin SE AUTODENIEGA si el
-        // modo de selección no es MULTIPLE (gtkflowbox.c). Este controlador
-        // corre en CAPTURE sobre el FlowBox y, por orden REVERSO de
-        // agregado (gtkwidget.c: event_controllers es g_list_prepend,
-        // iterado desde la cabeza — el último agregado va primero), queda
-        // DELANTE del gesto nativo: al presionar botón 1 guarda la
-        // selección vigente y pasa el FlowBox a SINGLE → la goma nativa se
-        // deniega sola, siempre. El modo y la selección se restauran en los
-        // tres puntos donde sigue el manejo propio de la app (pressed de la
-        // celda, drag_update y drag_end del arrastre propio), vía
-        // grid_press_backup (el backup es necesario porque
-        // set_selection_mode(SINGLE) LIMPIA las marcas — gtkflowbox.c).
-        let mode_defuser = gtk::EventControllerLegacy::new();
-        mode_defuser.set_propagation_phase(gtk::PropagationPhase::Capture);
-        {
-            let grid = model.grid_widget.clone();
-            let backup = grid_press_backup.clone();
-            mode_defuser.connect_event(move |_, event| {
-                if let Some(btn) = event.downcast_ref::<gtk::gdk::ButtonEvent>() {
-                    // SOLO en el press: en el release el manejo propio ya
-                    // restauró el modo (re-defusar en release limpiaría la
-                    // selección de nuevo).
-                    if btn.button() == 1 && event.event_type() == gtk::gdk::EventType::ButtonPress {
-                        // Guarda la selección vigente ANTES de tocar el modo.
-                        let mut saved = Vec::new();
-                        let mut next = grid.first_child();
-                        while let Some(c) = next {
-                            next = c.next_sibling();
-                            if let Some(child) = c.downcast_ref::<gtk::FlowBoxChild>() {
-                                if child.is_selected() {
-                                    if let Some(inner) = child.child() {
-                                        saved.push(inner.widget_name().to_string());
-                                    }
-                                }
-                            }
-                        }
-                        *backup.borrow_mut() = saved;
-                        grid.set_selection_mode(gtk::SelectionMode::Single);
-                    }
-                }
-                gtk::glib::Propagation::Proceed
-            });
-        }
-        model.grid_widget.add_controller(mode_defuser);
-
-        // Ver AppMsg::SelectionChanged — un clic nativo de GTK sobre una
-        // fila/celda no manda ningún AppMsg por su cuenta, así que sin
-        // esto la barra de estado ("archivo(s) seleccionado(s)") se
-        // quedaba siempre en "Ningún elemento seleccionado" pase lo que
-        // pase, más allá de lo que devuelva selection_status_text().
+        // La barra de estado ("N elementos seleccionados") se entera de los
+        // cambios de selección de las dos vistas.
         {
             let s = sender.clone();
             model.list_widget.connect_selection_changed(move || {
@@ -4517,67 +4249,8 @@ impl SimpleComponent for AppModel {
         }
         {
             let s = sender.clone();
-            model.grid_widget.connect_selected_children_changed(move |_| {
+            model.grid_list.connect_selection_changed(move || {
                 s.input(AppMsg::SelectionChanged);
-            });
-        }
-
-        // Contexto histórico del cálculo de columnas: GtkFlowBox homogéneo
-        // con min-children-per-line en 0 (el default) colapsaba a UNA
-        // columna sin importar cuánto ancho sobrara — limitación conocida
-        // de GTK4 con hijos "height-for-width" (nuestro gtk::Picture, ver
-        // grid_entry_row.rs). Por eso el cálculo es manual, con min fijo
-        // en 1 y max dinámico. HISTORIA completa del callback porque costó
-        // encontrarlo: (1) el tick callback ORIGINAL estaba conectado al
-        // placeholder de AppModel — `model.grid_widget` se reemplaza por el
-        // de verdad en `model.grid_widget = grid_widget.clone()` (arriba),
-        // y el callback vivía ANTES de esa línea → nunca corrió, max quedó
-        // en 64 del view!, y las celdas (homogéneas) tomaron el natural del
-        // hijo más ancho: celdas gigantes, íconos "diminutos" y sin
-        // reacomodo nunca. (2) El intento de reemplazarlo por
-        // `connect_notify_local(Some("width"))` también fue silenciosamente
-        // inerte: en GTK 4.22 GtkWidget NO tiene propiedad "width" (ver
-        // gtkwidget.c — no hay ningún PROP_WIDTH; WidgetExt::width() es un
-        // método que lee la asignación, no una propiedad notificable) —
-        // conectar una propiedad inexistente no paniquea, no hace NADA.
-        // (3) La versión que sí funciona: tick callback conectado DESPUÉS
-        // de la asignación de arriba, sobre el widget de verdad. Corre por
-        // frame pero es una resta/división con early-returns.
-        {
-            let last_cols = std::rc::Rc::new(std::cell::Cell::new(0u32));
-            let debug_grid = std::env::var("EXPLORADOR_DEBUG_GRID").is_ok();
-            model.grid_widget.add_tick_callback(move |flow, _clock| {
-                let avail = flow.width();
-                if avail <= 0 {
-                    return gtk::glib::ControlFlow::Continue;
-                }
-                let Some(first) = flow.first_child() else {
-                    return gtk::glib::ControlFlow::Continue;
-                };
-                let (_, nat, _, _) = first.measure(gtk::Orientation::Horizontal, -1);
-                if nat <= 0 {
-                    return gtk::glib::ControlFlow::Continue;
-                }
-                // cols*nat + (cols-1)*spacing <= avail — despejando cols:
-                // (avail + spacing) / (nat + spacing). Los márgenes
-                // laterales (GRID_MARGIN_SIDES, puestos en el view!) se
-                // descuentan: `flow.width()` los incluye y el FlowBox
-                // acomoda columnas solo DESPUÉS de sus márgenes.
-                let avail_inner = (avail - 2 * GRID_MARGIN_SIDES).max(0);
-                let cols = ((avail_inner + GRID_SPACING) / (nat + GRID_SPACING)).max(1) as u32;
-                if debug_grid && cols != last_cols.get() {
-                    eprintln!("[grid-cols] avail={avail} nat={nat} cols={cols}");
-                }
-                if cols != last_cols.get() {
-                    last_cols.set(cols);
-                    // SOLO max — min_children_per_line queda fijo en 1 (el
-                    // view!): min eleva el ancho MÍNIMO del FlowBox a cols
-                    // columnas, y GTK jamás asigna menos que el mínimo —
-                    // con min=max, agrandar la ventana fijaba el mínimo
-                    // nuevo y al ACHICAR la asignación quedaba anclada.
-                    flow.set_max_children_per_line(cols);
-                }
-                gtk::glib::ControlFlow::Continue
             });
         }
 
@@ -4606,53 +4279,6 @@ impl SimpleComponent for AppModel {
             });
             gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(7000), move || {
                 std::process::exit(0);
-            });
-        }
-
-        // SONDA TEMPORAL (EXPLORADOR_DEBUG_GRID=1): mueve el divisor del
-        // panel para cambiar el ancho de la grilla y volca el ancho ASIGNADO
-        // de cada label de la primera fila — diagnostico del bug "los
-        // nombres cambian renglones al redimensionar (uno por fila)".
-        if std::env::var("EXPLORADOR_DEBUG_GRID").is_ok() {
-            let grid = model.grid_widget.clone();
-            let paned = widgets.content_paned.clone();
-            let paned2 = widgets.content_paned.clone();
-            let grid3 = model.grid_widget.clone();
-            let dump = move |tag: &str, grid: &gtk::FlowBox| {
-                let mut out = format!("[labels-{tag}] flow={} ", grid.width());
-                let mut child = grid.first_child();
-                let mut n = 0;
-                while let Some(c) = child {
-                    child = c.next_sibling();
-                    if n >= 10 {
-                        break;
-                    }
-                    let lbl = find_descendant_by_css_class(&c, "grid-name-label");
-                    out.push_str(&format!("{}:cell={},lbl={} | ", n, c.width(), lbl.map(|l| l.width()).unwrap_or(-1)));
-                    n += 1;
-                }
-                eprintln!("{out}");
-            };
-            {
-                let dump = dump.clone();
-                let grid2 = grid.clone();
-                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(2000), move || {
-                    dump("antes", &grid2);
-                    paned.set_position(360);
-                    let dump = dump.clone();
-                    let grid2 = grid2.clone();
-                    gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(800), move || {
-                        dump("achicado", &grid2);
-                    });
-                });
-            }
-            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(3200), move || {
-                paned2.set_position(120);
-                let dump = dump.clone();
-                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(800), move || {
-                    dump("mas-angosto", &grid3);
-                    std::process::exit(0);
-                });
             });
         }
 
@@ -5374,7 +5000,7 @@ impl SimpleComponent for AppModel {
                 // "seleccionado" un archivo de la carpeta anterior que ni
                 // siquiera se ve ahora.
                 self.list_widget.unselect_all();
-                self.grid_widget.unselect_all();
+                self.grid_list.unselect_all();
                 // Bug real reportado: "el nombre de la papelera no se
                 // actualiza en la pestaña" — mismo motivo que los tres
                 // de arriba, rebuild_tab_bar() también solo se llamaba
@@ -5554,7 +5180,7 @@ impl SimpleComponent for AppModel {
                 // llegan vienen en espacio de entry_list/grid_widget.
                 let (wx, wy) = match self.view_mode {
                     ViewMode::List => self.list_widget.widget().translate_coordinates(&self.list_wrap_box, x, y).unwrap_or((x, y)),
-                    ViewMode::Grid => self.grid_widget.translate_coordinates(&self.grid_wrap_box, x, y).unwrap_or((x, y)),
+                    ViewMode::Grid => self.grid_list.widget().translate_coordinates(&self.grid_wrap_box, x, y).unwrap_or((x, y)),
                 };
                 self.context_pos = (wx, wy);
                 // Clic derecho también selecciona — pedido real: "que los
@@ -5570,12 +5196,8 @@ impl SimpleComponent for AppModel {
                         }
                     }
                     ViewMode::Grid => {
-                        let already = self.grid_widget.child_at_index(idx).map(|c| c.is_selected()).unwrap_or(false);
-                        if !already {
-                            self.grid_widget.unselect_all();
-                            if let Some(child) = self.grid_widget.child_at_index(idx) {
-                                self.grid_widget.select_child(&child);
-                            }
+                        if !self.grid_list.is_selected(idx) {
+                            self.grid_list.select_only(&[idx]);
                         }
                     }
                 }
@@ -5609,7 +5231,7 @@ impl SimpleComponent for AppModel {
                 // de entry_list/grid_widget por los gestos del view!.
                 let (wx, wy) = match self.view_mode {
                     ViewMode::List => self.list_widget.widget().translate_coordinates(&self.list_wrap_box, x, y).unwrap_or((x, y)),
-                    ViewMode::Grid => self.grid_widget.translate_coordinates(&self.grid_wrap_box, x, y).unwrap_or((x, y)),
+                    ViewMode::Grid => self.grid_list.widget().translate_coordinates(&self.grid_wrap_box, x, y).unwrap_or((x, y)),
                 };
                 self.background_pos = (wx, wy);
                 self.reparent_popover_to_active_view(&self.background_popover.clone());
@@ -5801,19 +5423,13 @@ impl SimpleComponent for AppModel {
             AppMsg::SelectAll => {
                 match self.view_mode {
                     ViewMode::List => self.list_widget.select_all(),
-                    ViewMode::Grid => self.grid_widget.select_all(),
+                    ViewMode::Grid => self.grid_list.select_all(),
                 }
             }
             AppMsg::InvertSelection => {
                 match self.view_mode {
                     ViewMode::List => self.list_widget.invert_selection(),
-                    ViewMode::Grid => {
-                        let mut i = 0;
-                        while let Some(child) = self.grid_widget.child_at_index(i) {
-                            if child.is_selected() { self.grid_widget.unselect_child(&child) } else { self.grid_widget.select_child(&child) }
-                            i += 1;
-                        }
-                    }
+                    ViewMode::Grid => self.grid_list.invert_selection(),
                 }
             }
             AppMsg::SelectByPatternPrompt => {
@@ -5826,12 +5442,7 @@ impl SimpleComponent for AppModel {
                 let matching: Vec<i32> = self.groups.iter().enumerate().filter(|(_, g)| fs_ops::matches_pattern(&pattern, &g.primary.name)).map(|(i, _)| i as i32).collect();
                 match self.view_mode {
                     ViewMode::List => self.list_widget.select_only(&matching),
-                    ViewMode::Grid => {
-                        self.grid_widget.unselect_all();
-                        for i in &matching {
-                            if let Some(child) = self.grid_widget.child_at_index(*i) { self.grid_widget.select_child(&child); }
-                        }
-                    }
+                    ViewMode::Grid => self.grid_list.select_only(&matching),
                 }
                 sender.input(AppMsg::ShowNotice(format!("{} elemento(s) coinciden con \"{pattern}\"", matching.len())));
             }
@@ -6151,7 +5762,7 @@ impl SimpleComponent for AppModel {
                 // usuario cambia de lista a grilla (o viceversa) sin
                 // deseleccionar antes.
                 self.list_widget.unselect_all();
-                self.grid_widget.unselect_all();
+                self.grid_list.unselect_all();
             }
             AppMsg::SelectRowRange(lo, hi) => {
                 self.list_widget.select_range(lo, hi);
@@ -7265,7 +6876,7 @@ impl AppModel {
         // reselect de más abajo).
         match self.view_mode {
             ViewMode::List => self.list_widget.selected_indices().into_iter().filter_map(|i| self.groups.get(i).map(|g| g.primary.clone())).collect(),
-            ViewMode::Grid => self.grid_widget.selected_children().into_iter().filter_map(|child| self.groups.get(child.index() as usize).map(|g| g.primary.clone())).collect(),
+            ViewMode::Grid => self.grid_list.selected_indices().into_iter().filter_map(|i| self.groups.get(i).map(|g| g.primary.clone())).collect(),
         }
     }
 
@@ -7276,7 +6887,7 @@ impl AppModel {
     fn selected_groups(&self) -> Vec<&explorador_core::relations::FileGroup> {
         match self.view_mode {
             ViewMode::List => self.list_widget.selected_indices().into_iter().filter_map(|i| self.groups.get(i)).collect(),
-            ViewMode::Grid => self.grid_widget.selected_children().into_iter().filter_map(|child| self.groups.get(child.index() as usize)).collect(),
+            ViewMode::Grid => self.grid_list.selected_indices().into_iter().filter_map(|i| self.groups.get(i)).collect(),
         }
     }
 
@@ -7312,7 +6923,7 @@ impl AppModel {
     /// atenuado.
     fn reselect_by_paths(&mut self, paths: &[String]) {
         self.list_widget.unselect_all();
-        self.grid_widget.unselect_all();
+        self.grid_list.unselect_all();
         for (i, group) in self.groups.iter().enumerate() {
             if !paths.iter().any(|p| p == &group.primary.path) {
                 continue;
@@ -7328,9 +6939,9 @@ impl AppModel {
                     self.list_widget.focus_index(i as i32);
                 }
                 ViewMode::Grid => {
-                    if let Some(child) = self.grid_widget.child_at_index(i as i32) {
-                        self.grid_widget.select_child(&child);
-                        child.grab_focus();
+                    {
+                        self.grid_list.select_index(i as i32);
+                        self.grid_list.focus_index(i as i32);
                     }
                 }
             }
@@ -7465,7 +7076,10 @@ impl AppModel {
             // Lista virtualizada: la fila tiene que estar en pantalla para existir.
             list_widget.scroll_to_index(idx as i32);
         }
-        let grid_widget = self.grid_widget.clone();
+        if view_mode == ViewMode::Grid {
+            self.grid_list.scroll_to_index(idx as i32);
+        }
+        let grid_list = self.grid_list.clone();
         let list_overlay = self.list_overlay.clone();
         let grid_overlay = self.grid_overlay.clone();
         let rename_entry = self.rename_entry.clone();
@@ -7517,15 +7131,12 @@ impl AppModel {
             }
             let target = match view_mode {
                 ViewMode::List => list_widget.name_label_at(idx as i32).map(|label| (label, list_overlay_cb.clone())),
-                ViewMode::Grid => grid_widget
-                    .child_at_index(idx as i32)
-                    .and_then(|child| find_descendant_by_css_class(child.upcast_ref(), "grid-name-label"))
-                    .map(|label| (label, grid_overlay_cb.clone())),
+                ViewMode::Grid => grid_list.name_label_at(idx as i32).map(|label| (label, grid_overlay_cb.clone())),
             };
             let Some((label, overlay)) = target else {
                 // En la lista virtualizada la fila puede tardar unos cuadros en
                 // armarse después del scroll_to; el tope de 30 cuadros de arriba corta.
-                return if view_mode == ViewMode::List { gtk::glib::ControlFlow::Continue } else { gtk::glib::ControlFlow::Break };
+                return gtk::glib::ControlFlow::Continue;
             };
             // Filas recién creadas sin asignar: ancho 0/2px — esperar al
             // layout real (tope 30 frames por si la fila nunca llega).
@@ -8121,9 +7732,9 @@ impl AppModel {
                                 }
                             }
                             ViewMode::Grid => {
-                                if let Some(child) = self.grid_widget.child_at_index(clamped) {
-                                    self.grid_widget.select_child(&child);
-                                    child.grab_focus();
+                                {
+                                    self.grid_list.select_index(clamped);
+                                    self.grid_list.focus_index(clamped);
                                 }
                             }
                         }
@@ -8354,167 +7965,46 @@ impl AppModel {
     /// antes, así que gana de verdad.
     fn deselect_all_deferred(&self) {
         let list_widget = self.list_widget.clone();
-        let grid_widget = self.grid_widget.clone();
+        let grid_list = self.grid_list.clone();
         gtk::glib::idle_add_local_once(move || {
             list_widget.unselect_all();
-            grid_widget.unselect_all();
+            grid_list.unselect_all();
         });
     }
 
+    /// Las listas virtualizadas no parpadean (solo arman las filas visibles y
+    /// repintan lo que cambió), así que ya no hace falta ocultar nada.
     fn smooth_repopulate(&mut self, register_size_group: bool) {
-        const SMOOTH_THRESHOLD: usize = 20;
-        // La lista virtualizada no parpadea (solo arma las filas visibles y
-        // repinta lo que cambió): el truco de la opacidad es solo para la grilla.
-        if self.view_mode == ViewMode::List {
-            self.populate_active_factory(register_size_group);
-            return;
-        }
-        // Menos filas que las ya pintadas, misma vista: probablemente un
-        // borrado, que populate_active_factory resuelve quitando solo las
-        // filas sobrantes, sin reconstruir (no hace falta ocultar nada).
-        let probable_removal = self.rendered_view == Some(self.view_mode) && self.groups.len() < self.rendered_keys.len();
-        if self.groups.len() <= SMOOTH_THRESHOLD || probable_removal {
-            self.populate_active_factory(register_size_group);
-            return;
-        }
-        self.render_smooth_token.set(self.render_smooth_token.get().wrapping_add(1));
-        let my_token = self.render_smooth_token.get();
-        self.grid_widget.set_opacity(0.0);
         self.populate_active_factory(register_size_group);
-        let grid_widget = self.grid_widget.clone();
-        let token_cell = self.render_smooth_token.clone();
-        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(90), move || {
-            if token_cell.get() == my_token {
-                grid_widget.set_opacity(1.0);
-            }
-        });
     }
 
+    /// Pone la vista activa al día con `self.groups`. `sync` compara con lo que
+    /// ya hay y toca solo lo que cambió (borrar, agregar, llegó una miniatura,
+    /// "cortar"...), así que se conserva el scroll y la selección de lo que no
+    /// cambió. La vista que no se ve se vacía para no ocupar memoria.
     fn populate_active_factory(&mut self, _register_size_group: bool) {
         let icon_size = self.icon_size;
-        let column_widths = self.column_widths.clone();
-        let column_visible = self.column_visible.clone();
-        let selection_anchor = self.selection_anchor.clone();
         let is_cut = |path: &str| self.is_cut_path(path);
-        let cuts: Vec<bool> = self.groups.iter().map(|g| is_cut(&g.primary.path)).collect();
-
-        // Lista: virtualizada. `sync` compara con lo que ya hay y toca solo lo
-        // que cambió (borrar, agregar, llegó una miniatura, "cortar"...), así
-        // que se conserva el scroll y la selección de lo que no cambió.
-        if self.view_mode == ViewMode::List {
-            let rows: Vec<vlist::RowData> = self
-                .groups
-                .iter()
-                .zip(cuts.iter())
-                .map(|(g, c)| vlist::RowData { entry: g.primary.clone(), secondary_count: g.secondary.len(), cut: *c })
-                .collect();
-            self.list_widget.sync(rows, icon_size);
-            if self.rendered_view == Some(ViewMode::Grid) {
-                self.grid_entries.guard().clear();
-            }
-            self.rendered_keys.clear();
-            self.rendered_view = Some(ViewMode::List);
-            return;
-        }
-
-        // ---- Grilla (todavía GtkFlowBox + factory): repoblado por diferencias.
-        // Si lo único que cambió es que DESAPARECIERON filas (borrar, mover
-        // afuera), se quitan solo esas en vez de vaciar y reconstruir todo
-        // (que parpadea y pierde el scroll). Cualquier otro cambio cae al
-        // repoblado completo.
-        let new_keys: Vec<String> = self
+        let rows: Vec<vlist::RowData> = self
             .groups
             .iter()
-            .zip(cuts.iter())
-            .map(|(g, c)| {
-                let e = &g.primary;
-                format!("{}\u{1}{}|{}|{}|{}|{}|{:?}|{:?}", e.path, e.modified, e.size, g.secondary.len(), c, icon_size, e.icon_path, e.inner_icon_path)
-            })
+            .map(|g| vlist::RowData { entry: g.primary.clone(), secondary_count: g.secondary.len(), cut: is_cut(&g.primary.path) })
             .collect();
-        let same_view = self.rendered_view == Some(ViewMode::Grid);
-        if same_view && new_keys.len() < self.rendered_keys.len() {
-            let mut removed = Vec::new();
-            let mut j = 0;
-            for (i, old) in self.rendered_keys.iter().enumerate() {
-                if j < new_keys.len() && *old == new_keys[j] {
-                    j += 1;
-                } else {
-                    removed.push(i);
+        match self.view_mode {
+            ViewMode::List => {
+                self.list_widget.sync(rows, icon_size);
+                if self.rendered_view == Some(ViewMode::Grid) {
+                    self.grid_list.clear();
                 }
             }
-            if j == new_keys.len() {
-                let mut guard = self.grid_entries.guard();
-                for i in removed.into_iter().rev() {
-                    guard.remove(i);
-                }
-                drop(guard);
-                self.rendered_keys = new_keys;
-                return;
-            }
-        }
-        // Misma lista (mismas rutas, mismo orden) y solo cambiaron algunas
-        // filas — típicamente llegó una miniatura: se reemplazan SOLO esas
-        // filas (conservando scroll y selección) en vez de reconstruir todo.
-        if same_view && new_keys.len() == self.rendered_keys.len() {
-            let path_of = |k: &str| k.split('\u{1}').next().unwrap_or("").to_string();
-            let same_paths = new_keys.iter().zip(self.rendered_keys.iter()).all(|(a, b)| path_of(a) == path_of(b));
-            if same_paths {
-                let changed: Vec<usize> = (0..new_keys.len()).filter(|&i| new_keys[i] != self.rendered_keys[i]).collect();
-                if changed.len() <= 400 {
-                    let was_selected: Vec<bool> = changed.iter().map(|&i| self.grid_widget.child_at_index(i as i32).is_some_and(|c| c.is_selected())).collect();
-                    let inits: Vec<_> = changed
-                        .iter()
-                        .map(|&i| entry_row::EntryInit {
-                            cut: cuts[i],
-                            entry: self.groups[i].primary.clone(),
-                            secondary_count: self.groups[i].secondary.len(),
-                            column_widths: column_widths.clone(),
-                            column_visible: column_visible.clone(),
-                            icon_size,
-                            selection_anchor: selection_anchor.clone(),
-                            grid_press_backup: self.grid_press_backup.clone(),
-                        })
-                        .collect();
-                    {
-                        let mut guard = self.grid_entries.guard();
-                        for (&i, init) in changed.iter().zip(inits) {
-                            guard.remove(i);
-                            guard.insert(i, init);
-                        }
-                    }
-                    for (&i, sel) in changed.iter().zip(was_selected) {
-                        if sel {
-                            if let Some(child) = self.grid_widget.child_at_index(i as i32) {
-                                self.grid_widget.select_child(&child);
-                            }
-                        }
-                    }
-                    self.rendered_keys = new_keys;
-                    return;
+            ViewMode::Grid => {
+                self.grid_list.sync(rows, icon_size);
+                if self.rendered_view == Some(ViewMode::List) {
+                    self.list_widget.clear();
                 }
             }
         }
-        self.rendered_keys = new_keys;
-        self.rendered_view = Some(ViewMode::Grid);
-        let mut grid_guard = self.grid_entries.guard();
-        grid_guard.clear();
-        for (group, cut) in self.groups.iter().zip(cuts.iter()) {
-            grid_guard.push_back(entry_row::EntryInit {
-                cut: *cut,
-                entry: group.primary.clone(),
-                secondary_count: group.secondary.len(),
-                column_widths: column_widths.clone(),
-                // Ignorado del todo por GridEntryRow (no tiene columnas
-                // Modificado/Tipo/Tamaño) — solo hace falta porque comparte
-                // el mismo EntryInit que EntryRow.
-                column_visible: column_visible.clone(),
-                icon_size,
-                selection_anchor: selection_anchor.clone(),
-                grid_press_backup: self.grid_press_backup.clone(),
-            });
-        }
-        drop(grid_guard);
-        self.list_widget.clear();
+        self.rendered_view = Some(self.view_mode);
     }
 
     /// "Copiando… 1.2 GB de 4.0 GB · archivo.iso" para la barra de progreso.

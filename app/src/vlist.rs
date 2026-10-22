@@ -89,6 +89,13 @@ impl RowItem {
     }
 }
 
+/// Disposición de la lista: filas con columnas, o celdas de grilla.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    List,
+    Grid,
+}
+
 /// Lo que una fila le avisa al resto de la app (mismo contenido que
 /// EntryRowOutput de la lista vieja).
 pub enum RowOutput {
@@ -125,10 +132,10 @@ struct RowState {
     count_badge: gtk::Label,
     lock: gtk::Image,
     name_label: gtk::Label,
-    cut_chip: gtk::Label,
-    date: gtk::Label,
-    kind: gtk::Label,
-    size: gtk::Label,
+    cut_chip: Option<gtk::Label>,
+    date: Option<gtk::Label>,
+    kind: Option<gtk::Label>,
+    size: Option<gtk::Label>,
     drop: gtk::DropTarget,
     /// Si la fila contenedora ya tiene la clase de "pie" (ver set_footer_class).
     footer_class: Cell<bool>,
@@ -138,7 +145,8 @@ struct RowState {
 }
 
 struct Inner {
-    view: gtk::ListView,
+    kind: Kind,
+    view: gtk::Widget,
     store: gio::ListStore,
     selection: gtk::MultiSelection,
     ctx: ListContext,
@@ -179,6 +187,9 @@ fn set_picture_file(pic: &gtk::Picture, path: Option<&str>) {
         });
     }
 }
+
+/// Ancho del nombre en la grilla, en caracteres (ver entry_row/grid_entry_row).
+const GRID_NAME_CHARS: i32 = 14;
 
 fn lbl(css: &[&str]) -> gtk::Label {
     let l = gtk::Label::new(None);
@@ -243,39 +254,74 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
     lock.set_valign(gtk::Align::End);
     overlay.add_overlay(&lock);
     chip.append(&overlay);
-    entry_row.append(&chip);
-    entry_row.append(&spacer(10));
+    let (name_label, cut_chip, date, kind, size);
+    match shared.kind {
+        Kind::List => {
+            entry_row.append(&chip);
+            entry_row.append(&spacer(10));
+            let nl = lbl(&["row-name-label"]);
+            nl.set_hexpand(true);
+            nl.set_halign(gtk::Align::Start);
+            nl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            entry_row.append(&nl);
+            let cc = lbl(&["cut-chip"]);
+            cc.set_label("cortado");
+            cc.set_margin_start(4);
+            entry_row.append(&cc);
 
-    let name_label = lbl(&["row-name-label"]);
-    name_label.set_hexpand(true);
-    name_label.set_halign(gtk::Align::Start);
-    name_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    entry_row.append(&name_label);
-    let cut_chip = lbl(&["cut-chip"]);
-    cut_chip.set_label("cortado");
-    cut_chip.set_margin_start(4);
-    entry_row.append(&cut_chip);
-
-    let make_col = |css: &str, align: gtk::Align| {
-        let l = lbl(&["dim-label", "tabular-data", css]);
-        l.set_halign(align);
-        l.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        l.set_max_width_chars(1);
-        l
-    };
-    let date = make_col("row-col-date", gtk::Align::Start);
-    let kind = make_col("row-col-kind", gtk::Align::Start);
-    let size = make_col("row-col-size", gtk::Align::End);
-    entry_row.append(&spacer(6));
-    entry_row.append(&date);
-    entry_row.append(&spacer(6));
-    entry_row.append(&kind);
-    entry_row.append(&spacer(6));
-    entry_row.append(&size);
-    // Alineadas con la cabecera (mismo SizeGroup que sus botones).
-    ctx.date_group.add_widget(&date);
-    ctx.kind_group.add_widget(&kind);
-    ctx.size_group.add_widget(&size);
+            let make_col = |css: &str, align: gtk::Align| {
+                let l = lbl(&["dim-label", "tabular-data", css]);
+                l.set_halign(align);
+                l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                l.set_max_width_chars(1);
+                l
+            };
+            let d = make_col("row-col-date", gtk::Align::Start);
+            let k = make_col("row-col-kind", gtk::Align::Start);
+            let z = make_col("row-col-size", gtk::Align::End);
+            entry_row.append(&spacer(6));
+            entry_row.append(&d);
+            entry_row.append(&spacer(6));
+            entry_row.append(&k);
+            entry_row.append(&spacer(6));
+            entry_row.append(&z);
+            // Alineadas con la cabecera (mismo SizeGroup que sus botones).
+            ctx.date_group.add_widget(&d);
+            ctx.kind_group.add_widget(&k);
+            ctx.size_group.add_widget(&z);
+            name_label = nl;
+            cut_chip = Some(cc);
+            date = Some(d);
+            kind = Some(k);
+            size = Some(z);
+        }
+        Kind::Grid => {
+            // Ícono arriba, nombre centrado abajo (hasta 3 renglones).
+            entry_row.set_orientation(gtk::Orientation::Vertical);
+            entry_row.set_spacing(4);
+            entry_row.remove_css_class("entry-row-cell");
+            entry_row.add_css_class("grid-entry-cell");
+            entry_row.append(&chip);
+            let nl = lbl(&["grid-name-label"]);
+            nl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            nl.set_wrap(true);
+            nl.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+            nl.set_lines(3);
+            // Ancho fijo en caracteres (piso = tope): el bloque de texto no
+            // depende de cuánto se estire la celda ni del largo del nombre.
+            nl.set_width_chars(GRID_NAME_CHARS);
+            nl.set_max_width_chars(GRID_NAME_CHARS);
+            nl.set_halign(gtk::Align::Center);
+            nl.set_valign(gtk::Align::Start);
+            nl.set_justify(gtk::Justification::Center);
+            entry_row.append(&nl);
+            name_label = nl;
+            cut_chip = None;
+            date = None;
+            kind = None;
+            size = None;
+        }
+    }
 
     let current: Rc<RefCell<Option<Rc<RowData>>>> = Rc::new(RefCell::new(None));
 
@@ -308,8 +354,17 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
         let item = item.clone();
         let shared = shared.clone();
         let icon_size_ref = shared.icon_size.clone();
-        drag.connect_drag_begin(move |_, drag| {
+        let is_grid = shared.kind == Kind::Grid;
+        drag.connect_drag_begin(move |src, drag| {
             let Some(cur) = current.borrow().clone() else { return };
+            if is_grid {
+                // Copia visual EXACTA de la celda tal cual se ve ahora.
+                if let Some(widget) = src.widget() {
+                    let paintable = gtk::WidgetPaintable::new(Some(&widget));
+                    src.set_icon(Some(&paintable), widget.width() / 2, widget.height() / 2);
+                }
+                return;
+            }
             let icon_size = icon_size_ref.get();
             let mini = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             mini.set_margin_start(4);
@@ -443,7 +498,8 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
 /// Datos que los controladores de cada fila necesitan consultar en vivo.
 #[derive(Clone)]
 struct Shared {
-    view: gtk::ListView,
+    kind: Kind,
+    view: gtk::Widget,
     store: gio::ListStore,
     selection: gtk::MultiSelection,
     icon_size: Rc<Cell<i32>>,
@@ -528,8 +584,7 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
 
     let e = &d.entry;
     let icon_size = inner.icon_size.get();
-    let (wd, wk, ws) = inner.ctx.column_widths.get();
-    let (vd, vk, vs) = inner.ctx.column_visible.get();
+    let grid = inner.kind == Kind::Grid;
 
     state.entry_row.set_opacity(if d.cut {
         0.45
@@ -554,12 +609,12 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
     state.size_box.set_size_request(icon_size, icon_size);
     let pic = (icon_size - 10).max(12);
     state.icon.set_size_request(pic, pic);
-    let icon_file = e.icon_path.clone().or_else(|| entry_row::fallback_icon_file(e.is_dir));
+    let icon_file = e.icon_path.clone().or_else(|| fallback_icon(e.is_dir, grid));
     set_picture_file(&state.icon, icon_file.as_deref());
 
     let is_video_thumb = e.mime.as_deref().is_some_and(|m| m.starts_with("video/")) && icon_file.as_deref().is_some_and(|p| p.contains("/thumbnails/"));
     state.play_badge.set_visible(is_video_thumb);
-    state.play_icon.set_pixel_size((icon_size / 2).max(10));
+    state.play_icon.set_pixel_size(if grid { (icon_size / 3).max(12) } else { (icon_size / 2).max(10) });
 
     let show_inner = e.is_dir && e.inner_icon_path.is_some();
     state.inner_icon.set_visible(show_inner);
@@ -571,7 +626,7 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
     state.count_badge.set_visible(d.secondary_count > 0);
     if d.secondary_count > 0 {
         state.count_badge.set_label(&d.secondary_count.to_string());
-        let b = (icon_size * 2 / 3).max(10);
+        let b = if grid { (icon_size / 3).max(10) } else { (icon_size * 2 / 3).max(10) };
         state.count_badge.set_size_request(b, b);
     }
     let locked = e.is_dir && !e.accessible;
@@ -587,35 +642,73 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
     } else {
         state.name_label.remove_css_class("row-name-dir");
     }
-    state.cut_chip.set_visible(d.cut);
-
-    state.date.set_label(&entry_row::format_modified(e.modified));
-    state.kind.set_label(&entry_row::kind_label(e));
-    state.size.set_label(&entry_row::human_size(e));
-    state.date.set_width_request(wd);
-    state.kind.set_width_request(wk);
-    state.size.set_width_request(ws);
-    state.date.set_visible(vd);
-    state.kind.set_visible(vk);
-    state.size.set_visible(vs);
+    if grid {
+        // Celda de ancho fijo según el zoom.
+        state.entry_row.set_width_request((icon_size + 64).max(112));
+    } else {
+        let (wd, wk, ws) = inner.ctx.column_widths.get();
+        let (vd, vk, vs) = inner.ctx.column_visible.get();
+        if let Some(c) = &state.cut_chip {
+            c.set_visible(d.cut);
+        }
+        if let (Some(date), Some(kind), Some(size)) = (&state.date, &state.kind, &state.size) {
+            date.set_label(&entry_row::format_modified(e.modified));
+            kind.set_label(&entry_row::kind_label(e));
+            size.set_label(&entry_row::human_size(e));
+            date.set_width_request(wd);
+            kind.set_width_request(wk);
+            size.set_width_request(ws);
+            date.set_visible(vd);
+            kind.set_visible(vk);
+            size.set_visible(vs);
+        }
+    }
 }
 
+/// Ícono genérico del tema para cuando el archivo no trae uno resuelto. La
+/// grilla lo pide a 128 px (llega a ese zoom), la lista a 22.
+fn fallback_icon(is_dir: bool, grid: bool) -> Option<String> {
+    if !grid {
+        return entry_row::fallback_icon_file(is_dir);
+    }
+    let display = gdk::Display::default()?;
+    let theme = gtk::IconTheme::for_display(&display);
+    let name = if is_dir { "folder" } else { "text-x-generic" };
+    let paintable = theme.lookup_icon(name, &[], 128, 1, gtk::TextDirection::None, gtk::IconLookupFlags::empty());
+    paintable.file()?.path().map(|p| p.to_string_lossy().to_string())
+}
+
+#[allow(dead_code)]
 impl FileList {
-    pub fn new(ctx: ListContext, icon_size: i32) -> Self {
+    pub fn new(ctx: ListContext, icon_size: i32, kind: Kind) -> Self {
         let store = gio::ListStore::new::<RowItem>();
         let selection = gtk::MultiSelection::new(Some(store.clone()));
         let factory = gtk::SignalListItemFactory::new();
-        let view = gtk::ListView::new(Some(selection.clone()), Some(factory.clone()));
-        view.set_single_click_activate(false);
         // La goma nativa arranca a los 8 px y le gana a un arrastre rápido
         // desde una fila; se usa la propia (en espacio vacío), ver main.rs.
-        view.set_enable_rubberband(false);
-        view.set_show_separators(false);
+        let view: gtk::Widget = match kind {
+            Kind::List => {
+                let v = gtk::ListView::new(Some(selection.clone()), Some(factory.clone()));
+                v.set_single_click_activate(false);
+                v.set_enable_rubberband(false);
+                v.set_show_separators(false);
+                v.upcast()
+            }
+            Kind::Grid => {
+                let v = gtk::GridView::new(Some(selection.clone()), Some(factory.clone()));
+                v.set_single_click_activate(false);
+                v.set_enable_rubberband(false);
+                v.set_min_columns(1);
+                v.set_max_columns(64);
+                v.upcast()
+            }
+        };
 
         let icon_size_cell = Rc::new(Cell::new(icon_size));
-        let shared = Shared { view: view.clone(), store: store.clone(), selection: selection.clone(), icon_size: icon_size_cell.clone() };
+        let shared = Shared { kind, view: view.clone(), store: store.clone(), selection: selection.clone(), icon_size: icon_size_cell.clone() };
         let states: Rc<RefCell<HashMap<usize, Rc<RowState>>>> = Rc::new(RefCell::new(HashMap::new()));
         let inner = Rc::new(Inner {
+            kind,
             view: view.clone(),
             store,
             selection,
@@ -666,8 +759,39 @@ impl FileList {
         list
     }
 
-    pub fn widget(&self) -> &gtk::ListView {
+    pub fn widget(&self) -> &gtk::Widget {
         &self.0.view
+    }
+
+    /// El ListView (solo si se creó con Kind::List).
+    pub fn list_view(&self) -> gtk::ListView {
+        self.0.view.clone().downcast().expect("FileList no es una lista")
+    }
+
+    /// El GridView (solo si se creó con Kind::Grid).
+    pub fn grid_view(&self) -> gtk::GridView {
+        self.0.view.clone().downcast().expect("FileList no es una grilla")
+    }
+
+    /// Posiciones de las celdas MOSTRADAS cuyo rectángulo toca el área dada
+    /// (coordenadas de la vista) — para la goma elástica de la grilla.
+    pub fn indices_in_rect(&self, x: f64, y: f64, w: f64, h: f64) -> Vec<i32> {
+        let n = self.len();
+        let rect = gtk::graphene::Rect::new(x as f32, y as f32, w as f32, h as f32);
+        let mut out = Vec::new();
+        for (pos, s) in self.realized_positions() {
+            if pos >= n {
+                continue;
+            }
+            let Some(parent) = s.root.parent() else { continue };
+            if parent.height() <= 0 {
+                continue;
+            }
+            if parent.compute_bounds(&self.0.view).is_some_and(|b| rect.intersection(&b).is_some()) {
+                out.push(pos as i32);
+            }
+        }
+        out
     }
 
     /// Cantidad de archivos (sin contar el pie).
@@ -745,18 +869,26 @@ impl FileList {
         }
     }
 
+    fn scroll(&self, pos: u32, flags: gtk::ListScrollFlags) {
+        if let Some(v) = self.0.view.downcast_ref::<gtk::ListView>() {
+            v.scroll_to(pos, flags, None);
+        } else if let Some(v) = self.0.view.downcast_ref::<gtk::GridView>() {
+            v.scroll_to(pos, flags, None);
+        }
+    }
+
     /// Trae la fila a la vista y le pasa el foco (reemplaza a
     /// `row.grab_focus()` de la lista vieja, que hacía scroll como efecto).
     pub fn focus_index(&self, i: i32) {
         if i >= 0 && (i as u32) < self.len() {
-            self.0.view.scroll_to(i as u32, gtk::ListScrollFlags::FOCUS, None);
+            self.scroll(i as u32, gtk::ListScrollFlags::FOCUS);
         }
     }
 
     /// Solo trae la fila a la vista (sin tocar el foco).
     pub fn scroll_to_index(&self, i: i32) {
         if i >= 0 && (i as u32) < self.len() {
-            self.0.view.scroll_to(i as u32, gtk::ListScrollFlags::NONE, None);
+            self.scroll(i as u32, gtk::ListScrollFlags::NONE);
         }
     }
 
@@ -789,11 +921,14 @@ impl FileList {
     /// 1 = tipo, 2 = tamaño) para ajustar su ancho/visibilidad en vivo.
     pub fn for_each_column_label(&self, col: usize, mut f: impl FnMut(&gtk::Label)) {
         for s in self.realized() {
-            f(match col {
+            let l = match col {
                 0 => &s.date,
                 1 => &s.kind,
                 _ => &s.size,
-            });
+            };
+            if let Some(l) = l {
+                f(l);
+            }
         }
     }
 
