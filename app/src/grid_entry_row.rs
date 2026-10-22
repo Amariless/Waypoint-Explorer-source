@@ -235,7 +235,7 @@ impl FactoryComponent for GridEntryRow {
                 // eligiendo COPY como acción por defecto SIN Ctrl —
                 // revertido hasta rastrear el modificador en vivo con un
                 // mecanismo aparte).
-                set_actions: gtk::gdk::DragAction::MOVE,
+                set_actions: gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY,
                 // Ver el comentario grande en entry_row.rs — sin tipos
                 // declarados, esta fila ni siquiera es candidata al
                 // resaltado nativo de GTK si no es carpeta.

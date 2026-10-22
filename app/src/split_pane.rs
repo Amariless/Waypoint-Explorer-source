@@ -259,7 +259,7 @@ impl SimpleComponent for SplitPaneModel {
                         // cuando debería mover") — revertido hasta
                         // rastrear el modificador en vivo con un
                         // mecanismo aparte.
-                        set_actions: gtk::gdk::DragAction::MOVE,
+                        set_actions: gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY,
                         set_types: &[gtk::glib::types::Type::STRING],
                         // Pedido real (revisión de comodidad): "arrastrar
                         // hacia el panel dividido no muestra ningún
@@ -329,7 +329,7 @@ impl SimpleComponent for SplitPaneModel {
                             }
                         },
                         add_controller = gtk::DropTarget {
-                            set_actions: gtk::gdk::DragAction::MOVE,
+                            set_actions: gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY,
                             set_types: &[gtk::glib::types::Type::STRING],
                             connect_enter => move |target, _, _| {
                                 if let Some(w) = target.widget() {

@@ -3288,7 +3288,7 @@ impl SimpleComponent for AppModel {
                                 // mover") — revertido hasta rastrear el
                                 // modificador en vivo con un mecanismo
                                 // aparte.
-                                set_actions: gtk::gdk::DragAction::MOVE,
+                                set_actions: gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY,
                                 set_types: &[gtk::glib::types::Type::STRING],
                                 connect_drop[sender] => move |_, value, _, _| {
                                     let Ok(path) = value.get::<String>() else { return false };
@@ -3652,7 +3652,7 @@ impl SimpleComponent for AppModel {
                                 // Solo MOVE — mismo motivo que en la lista
                                 // (revertido, ver el comentario grande
                                 // ahí).
-                                set_actions: gtk::gdk::DragAction::MOVE,
+                                set_actions: gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY,
                                 set_types: &[gtk::glib::types::Type::STRING],
                                 connect_drop[sender] => move |_, value, _, _| {
                                     let Ok(path) = value.get::<String>() else { return false };
@@ -9071,7 +9071,7 @@ impl AppModel {
             // Ctrl (reportado: "arrastrar un archivo a otra carpeta lo
             // copia, cuando debería mover") — revertido hasta rastrear el
             // modificador en vivo con un mecanismo aparte.
-            let drop = gtk::DropTarget::new(gtk::glib::types::Type::STRING, gtk::gdk::DragAction::MOVE);
+            let drop = gtk::DropTarget::new(gtk::glib::types::Type::STRING, gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY);
             let s2 = sender.clone();
             drop.connect_drop(move |_, value, _, _| {
                 let Ok(dragged) = value.get::<String>() else { return false };

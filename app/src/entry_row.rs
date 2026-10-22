@@ -342,7 +342,7 @@ impl FactoryComponent for EntryRow {
                 // necesitaría rastrear Ctrl en vivo con un mecanismo
                 // aparte. Revertido a MOVE-only (el comportamiento de
                 // siempre) hasta hacerlo bien.
-                set_actions: gtk::gdk::DragAction::MOVE,
+                set_actions: gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY,
                 // Pedido real: "al arrastrar un archivo sobre otro al
                 // que no lo puedo meter, que no consiga una caja verde
                 // también". Dos intentos anteriores (apagar el resaltado
