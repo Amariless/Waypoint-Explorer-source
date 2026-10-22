@@ -6,6 +6,7 @@
 // aviso en vez de inventar contenido.
 mod app_icon;
 mod dbus_filemanager;
+mod dnd;
 mod dialogs;
 mod entry_row;
 mod format;
@@ -6278,7 +6279,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::DroppedFromSplit(path) => {
                 let dest = self.current_path.clone();
-                let paths: Vec<String> = path.split('\n').map(str::to_string).collect();
+                let (paths, copy) = dnd::parse(&path);
                 // Bug real reportado: "arrastrar un archivo y volverlo a
                 // soltar en la misma carpeta (sin cambios) se reinicia
                 // la carpeta igual". `move_paths` (core) ya trataba esto
@@ -6288,7 +6289,7 @@ impl SimpleComponent for AppModel {
                 // se movió algo. Si TODOS los archivos soltados ya
                 // estaban en esta carpeta, ni vale la pena tirar el
                 // hilo — nada va a cambiar.
-                if paths.iter().all(|p| std::path::Path::new(p).parent() == Some(std::path::Path::new(&dest))) {
+                if !copy && paths.iter().all(|p| std::path::Path::new(p).parent() == Some(std::path::Path::new(&dest))) {
                     return;
                 }
                 // Corre en un hilo aparte (revisión a fondo) — antes esto
@@ -6296,7 +6297,7 @@ impl SimpleComponent for AppModel {
                 // avisar nada si fallaba) además de trabar la ventana.
                 let s = sender.clone();
                 std::thread::spawn(move || {
-                    s.input(AppMsg::DropMoveDone(explorador_core::archive::move_paths_smart(paths, dest)));
+                    s.input(AppMsg::DropMoveDone(dnd::transfer(paths, dest, copy)));
                 });
             }
             AppMsg::DroppedOnTab(idx, dragged) => {
@@ -6309,19 +6310,19 @@ impl SimpleComponent for AppModel {
                 if dest.is_empty() {
                     return;
                 }
-                let paths: Vec<String> = dragged.split('\n').map(str::to_string).collect();
-                if paths.iter().any(|p| p == &dest) {
+                let (paths, copy) = dnd::parse(&dragged);
+                if !copy && paths.iter().any(|p| p == &dest) {
                     return; // soltar en la pestaña que ya tiene ESTA carpeta — no-op
                 }
                 // Mismo motivo que DroppedFromSplit — soltar sobre la
                 // pestaña de la carpeta donde YA está el archivo no
                 // debería recargar nada.
-                if paths.iter().all(|p| std::path::Path::new(p).parent() == Some(std::path::Path::new(&dest))) {
+                if !copy && paths.iter().all(|p| std::path::Path::new(p).parent() == Some(std::path::Path::new(&dest))) {
                     return;
                 }
                 let s = sender.clone();
                 std::thread::spawn(move || {
-                    s.input(AppMsg::DropMoveDone(explorador_core::archive::move_paths_smart(paths, dest)));
+                    s.input(AppMsg::DropMoveDone(dnd::transfer(paths, dest, copy)));
                 });
             }
             AppMsg::DropMoveDone(result) => {

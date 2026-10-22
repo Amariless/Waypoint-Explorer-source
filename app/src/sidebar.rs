@@ -391,14 +391,14 @@ impl SidebarModel {
                 // Payload separado por saltos de línea si se arrastró una
                 // selección múltiple (ver selected_paths_if_multi en
                 // entry_row.rs) — una sola ruta si no.
-                let paths: Vec<String> = dragged.split('\n').map(str::to_string).collect();
+                let (paths, copy) = crate::dnd::parse(&dragged);
                 // Acepta YA (true) y mueve de verdad en un hilo aparte —
                 // revisión a fondo: esto corría sincrónico, trabando la
                 // ventana entera con algo pesado. Mismo criterio que
                 // entry_row.rs/grid_entry_row.rs.
                 let s = s.clone();
                 let path = path.clone();
-                std::thread::spawn(move || match explorador_core::archive::move_paths_smart(paths, path) {
+                std::thread::spawn(move || match crate::dnd::transfer(paths, path, copy) {
                     Ok(()) => s.input(SidebarMsg::FilesDropped),
                     Err(e) => s.input(SidebarMsg::DropFailed(e)),
                 });
@@ -555,7 +555,7 @@ impl SidebarModel {
                     w.remove_css_class("drop-ok");
                 }
                 let Ok(dragged) = value.get::<String>() else { return false };
-                let paths: Vec<String> = dragged.split('\n').map(str::to_string).collect();
+                let (paths, _copy) = crate::dnd::parse(&dragged);
                 let s = s.clone();
                 std::thread::spawn(move || match explorador_core::fs_ops::delete_to_trash(paths) {
                     Ok(()) => s.input(SidebarMsg::FilesDropped),

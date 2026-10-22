@@ -265,7 +265,9 @@ impl FactoryComponent for EntryRow {
                     // web...). Sin esto el contenido nunca hablaba un
                     // idioma que algo de AFUERA de esta app pudiera leer,
                     // aunque la acción (arriba) ya estuviera bien.
-                    let internal = gtk::gdk::ContentProvider::for_value(&payload.to_value());
+                    // Ctrl apretado al empezar el arrastre = copiar (ver dnd.rs).
+                    let ctrl = src.current_event_state().contains(gtk::gdk::ModifierType::CONTROL_MASK);
+                    let internal = gtk::gdk::ContentProvider::for_value(&crate::dnd::tag(payload.clone(), ctrl).to_value());
                     let files: Vec<gtk::gio::File> = payload.lines().map(gtk::gio::File::for_path).collect();
                     if files.is_empty() {
                         return Some(internal);
@@ -380,7 +382,7 @@ impl FactoryComponent for EntryRow {
                         return false;
                     }
                     let Ok(dragged) = value.get::<String>() else { return false };
-                    let paths: Vec<String> = dragged.split('\n').map(str::to_string).collect();
+                    let (paths, copy) = crate::dnd::parse(&dragged);
                     // No dejar que una carpeta se mueva adentro de sí misma.
                     if paths.iter().any(|p| p == &dest) {
                         return false;
@@ -394,7 +396,7 @@ impl FactoryComponent for EntryRow {
                     // consigo misma, así que aceptar de una es seguro.
                     let s = sender.clone();
                     let dest = dest.clone();
-                    std::thread::spawn(move || match explorador_core::archive::move_paths_smart(paths, dest) {
+                    std::thread::spawn(move || match crate::dnd::transfer(paths, dest, copy) {
                         Ok(()) => { let _ = s.output(EntryRowOutput::Refresh); }
                         Err(e) => { let _ = s.output(EntryRowOutput::Error(e)); }
                     });

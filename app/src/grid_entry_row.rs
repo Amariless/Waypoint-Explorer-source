@@ -200,7 +200,9 @@ impl FactoryComponent for GridEntryRow {
                         .map(|s| s.to_string())
                         .or_else(|| src.widget().and_then(|w| selected_paths_if_multi(&w)))
                         .unwrap_or_else(|| path.clone());
-                    let internal = gtk::gdk::ContentProvider::for_value(&payload.to_value());
+                    // Ctrl apretado al empezar el arrastre = copiar (ver dnd.rs).
+                    let ctrl = src.current_event_state().contains(gtk::gdk::ModifierType::CONTROL_MASK);
+                    let internal = gtk::gdk::ContentProvider::for_value(&crate::dnd::tag(payload.clone(), ctrl).to_value());
                     let files: Vec<gtk::gio::File> = payload.lines().map(gtk::gio::File::for_path).collect();
                     if files.is_empty() {
                         return Some(internal);
@@ -258,7 +260,7 @@ impl FactoryComponent for GridEntryRow {
                         return false;
                     }
                     let Ok(dragged) = value.get::<String>() else { return false };
-                    let paths: Vec<String> = dragged.split('\n').map(str::to_string).collect();
+                    let (paths, copy) = crate::dnd::parse(&dragged);
                     if paths.iter().any(|p| p == &dest) {
                         return false;
                     }
@@ -267,7 +269,7 @@ impl FactoryComponent for GridEntryRow {
                     // aparte).
                     let s = sender.clone();
                     let dest = dest.clone();
-                    std::thread::spawn(move || match explorador_core::archive::move_paths_smart(paths, dest) {
+                    std::thread::spawn(move || match crate::dnd::transfer(paths, dest, copy) {
                         Ok(()) => { let _ = s.output(GridEntryRowOutput::Refresh); }
                         Err(e) => { let _ = s.output(GridEntryRowOutput::Error(e)); }
                     });

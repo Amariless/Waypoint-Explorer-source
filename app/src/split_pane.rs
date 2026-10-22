@@ -503,14 +503,14 @@ impl SimpleComponent for SplitPaneModel {
             SplitPaneMsg::EntryActivated(idx) => self.activate_entry(idx, &sender),
             SplitPaneMsg::Dropped(path) => {
                 let dest = self.current_path.clone();
-                let paths: Vec<String> = path.split('\n').map(str::to_string).collect();
+                let (paths, copy) = crate::dnd::parse(&path);
                 // Corre en un hilo aparte — esto era move_paths SINCRÓNICO en
                 // el handler: soltar un archivo/carpeta pesado congelaba la
                 // ventana entera (mismo criterio que el panel principal, que
                 // ya hace esto en hilo desde una revisión anterior).
                 let s = sender.clone();
                 std::thread::spawn(move || {
-                    let result = fs_ops::move_paths(paths, dest, fs_ops::ConflictMode::AutoRename).map(|_pairs| ());
+                    let result = crate::dnd::transfer(paths, dest, copy);
                     s.input(SplitPaneMsg::DropMovedDone(result));
                 });
             }
