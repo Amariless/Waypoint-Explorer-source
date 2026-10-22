@@ -1946,6 +1946,7 @@ impl SimpleComponent for AppModel {
                     // arriba) — con esto, a partir de cierto ancho
                     // aparece un scroll horizontal en vez de seguir
                     // creciendo.
+                    #[name(tab_scroller)]
                     gtk::ScrolledWindow {
                         set_hscrollbar_policy: gtk::PolicyType::Automatic,
                         set_vscrollbar_policy: gtk::PolicyType::Never,
@@ -4436,6 +4437,21 @@ impl SimpleComponent for AppModel {
         model.installed_apps_host_grid = widgets.installed_apps_host_grid.clone();
         model.tab_bar_host = widgets.tab_bar_host.clone();
         model.tab_indicator = widgets.tab_indicator.clone();
+        // Ancho máximo de las pestañas: casi hasta los botones de la ventana, dejando un
+        // hueco para arrastrar la ventana (antes era un tope fijo de 480 px).
+        {
+            let scroller = widgets.tab_scroller.clone();
+            let last = Cell::new(0);
+            root.add_tick_callback(move |win, _| {
+                let w = win.width();
+                if w != last.get() && w > 0 {
+                    last.set(w);
+                    // Reserva: ícono, "+", botones de ventana y ~70 px libres para arrastrar.
+                    scroller.set_max_content_width((w - 320).max(200));
+                }
+                gtk::glib::ControlFlow::Continue
+            });
+        }
         model.grid_widget = grid_widget.clone();
         model.list_overlay = widgets.list_overlay.clone();
         model.grid_overlay = widgets.grid_overlay.clone();
@@ -9003,6 +9019,9 @@ impl AppModel {
             // completo sigue en el tooltip de la pastilla.
             select_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
             select_lbl.set_max_width_chars(18);
+            // Piso de ancho: con muchas pestañas el nombre se lee (y aparece el scroll
+            // horizontal) en vez de quedar reducido a "…".
+            select_lbl.set_width_request(84);
             select_lbl.set_single_line_mode(true);
             // Pedido real: "pestañas un poco más chicas verticalmente"
             // (para poder subir el padding de arriba del headerbar sin
@@ -9293,6 +9312,21 @@ impl AppModel {
             found
         };
         Self::move_tab_indicator(self.tab_indicator.clone(), self.tab_ind_pos.clone(), self.tab_ind_gen.clone(), pill.clone(), 0);
+        // Con scroll horizontal, la pestaña activa tiene que quedar a la vista.
+        if let Some(pill) = pill.clone() {
+            let host = self.tab_bar_host.clone();
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(60), move || {
+                let Some(scroller) = host.ancestor(gtk::ScrolledWindow::static_type()).and_then(|w| w.downcast::<gtk::ScrolledWindow>().ok()) else { return };
+                let Some(b) = pill.compute_bounds(&host) else { return };
+                let adj = scroller.hadjustment();
+                let (x, w) = (b.x() as f64, b.width() as f64);
+                if x < adj.value() {
+                    adj.set_value(x);
+                } else if x + w > adj.value() + adj.page_size() {
+                    adj.set_value(x + w - adj.page_size());
+                }
+            });
+        }
         for delay in [150u64, 600] {
             let (ind, pos, gen, pill) = (self.tab_indicator.clone(), self.tab_ind_pos.clone(), self.tab_ind_gen.clone(), pill.clone());
             gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(delay), move || {
