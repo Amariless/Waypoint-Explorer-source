@@ -3934,7 +3934,7 @@ impl SimpleComponent for AppModel {
                                 set_halign: gtk::Align::Start,
                                 set_ellipsize: gtk::pango::EllipsizeMode::Middle,
                                 set_width_chars: 28,
-                                set_max_width_chars: 40,
+                                set_max_width_chars: 90,
                             },
                             gtk::ProgressBar {
                                 set_hexpand: true,
@@ -8504,7 +8504,14 @@ impl AppModel {
         if total == 0 {
             return format!("{verb} {name}");
         }
-        format!("{verb} {} de {} · {name}", format::human_size(done), format::human_size(total))
+        let extra = match p.speed_and_eta() {
+            Some((speed, eta)) => {
+                let eta_text = if eta >= 3600 { format!("{} h {} min", eta / 3600, (eta % 3600) / 60) } else if eta >= 60 { format!("{} min {} s", eta / 60, eta % 60) } else { format!("{eta} s") };
+                format!(" · {}/s · faltan {eta_text}", format::human_size(speed))
+            }
+            None => String::new(),
+        };
+        format!("{verb} {} de {}{extra} · {name}", format::human_size(done), format::human_size(total))
     }
 
     /// Texto de la barra de estado — cantidad de archivos, de carpetas, y

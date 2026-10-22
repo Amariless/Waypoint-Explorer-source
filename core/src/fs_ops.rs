@@ -835,15 +835,41 @@ pub fn new_from_template(template_path: String, dest_dir: String, name: String) 
 
 /// Progreso compartido de una copia/movida larga: la UI lo lee cada tanto
 /// (bytes hechos / total, archivo actual) y puede pedir cancelar.
-#[derive(Default)]
 pub struct OpProgress {
+    pub started: std::time::Instant,
     pub done: std::sync::atomic::AtomicU64,
     pub total: std::sync::atomic::AtomicU64,
     pub cancelled: std::sync::atomic::AtomicBool,
     pub current: std::sync::Mutex<String>,
 }
 
+impl Default for OpProgress {
+    fn default() -> Self {
+        Self {
+            started: std::time::Instant::now(),
+            done: Default::default(),
+            total: Default::default(),
+            cancelled: Default::default(),
+            current: Default::default(),
+        }
+    }
+}
+
 impl OpProgress {
+    /// Velocidad media en bytes/s y segundos estimados restantes (None si
+    /// todavía no hay datos suficientes).
+    pub fn speed_and_eta(&self) -> Option<(u64, u64)> {
+        let secs = self.started.elapsed().as_secs_f64();
+        let done = self.done.load(std::sync::atomic::Ordering::Relaxed);
+        let total = self.total.load(std::sync::atomic::Ordering::Relaxed);
+        if secs < 1.0 || done == 0 || total == 0 {
+            return None;
+        }
+        let speed = done as f64 / secs;
+        let eta = (total.saturating_sub(done) as f64 / speed).round() as u64;
+        Some((speed as u64, eta))
+    }
+
     pub fn fraction(&self) -> f64 {
         let t = self.total.load(std::sync::atomic::Ordering::Relaxed);
         if t == 0 {
