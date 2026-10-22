@@ -28,9 +28,3 @@ pub fn set(path: String, name: String) -> Result<(), String> {
     map.insert(path, name);
     sidecar::save(FILE, &*map).map_err(|e| e.to_string())
 }
-
-pub fn clear(path: String) -> Result<(), String> {
-    let mut map = store().lock().unwrap();
-    map.remove(&path);
-    sidecar::save(FILE, &*map).map_err(|e| e.to_string())
-}

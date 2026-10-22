@@ -11,12 +11,13 @@ use uuid::Uuid;
 
 pub fn show_rules_manager(parent: &gtk::Window, on_changed: impl Fn() + 'static + Clone + 'static) {
     let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("explorador-gtk").title("Reglas de relación entre archivos").default_width(480).default_height(420).build();
+    crate::dialogs::bind_escape_to_close(&win);
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
     root.set_margin_all(12);
     root.append(
         &gtk::Label::builder()
-            .label("Agrupa archivos relacionados (ej. un .blend con sus copias de seguridad, o texturas con su base) — solo se ve el \"principal\", el resto queda como \"Abrir también\" en el menú.")
+            .label("Agrupa archivos relacionados (ej. un .blend con sus copias de seguridad, o texturas con su base), solo se ve el \"principal\", el resto queda como \"Abrir también\" en el menú.")
             .halign(gtk::Align::Start)
             .wrap(true)
             .css_classes(["dim-label", "caption"])
@@ -155,6 +156,7 @@ fn rule_row(parent: &gtk::Window, rule: RelationRule, on_changed: impl Fn() + 's
 fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_saved: impl Fn() + 'static) {
     let is_suffix_default = matches!(existing.as_ref().map(|r| &r.kind), Some(RuleKind::SuffixGroup { .. }));
     let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("explorador-gtk").title(if existing.is_some() { "Editar regla" } else { "Nueva regla" }).default_width(380).build();
+    crate::dialogs::bind_escape_to_close(&win);
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
     body.set_margin_all(16);
@@ -162,6 +164,10 @@ fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_sav
     body.append(&gtk::Label::builder().label("Nombre:").halign(gtk::Align::Start).build());
     let name_entry = gtk::Entry::new();
     name_entry.set_text(existing.as_ref().map(|r| r.name.as_str()).unwrap_or(""));
+    // Pedido real (revisión de comodidad): "Enter no hace nada en el
+    // editor de reglas" — a diferencia de renombrar/renombrar en lote,
+    // que sí confirman con Enter.
+    name_entry.set_activates_default(true);
     body.append(&name_entry);
 
     body.append(&gtk::Label::builder().label("Tipo:").halign(gtk::Align::Start).margin_top(6).build());
@@ -296,6 +302,7 @@ fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_sav
     body.append(&buttons);
 
     win.set_child(Some(&body));
+    win.set_default_widget(Some(&save_btn));
 
     {
         let win = win.clone();

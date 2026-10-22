@@ -13,9 +13,76 @@ use explorador_core::user_dirs::UserDirs;
 use gtk::prelude::*;
 use relm4::prelude::*;
 
+// Prefijo del payload de arrastre cuando lo que se arrastra es un
+// marcador (para reordenar), no un archivo — ver add_removable_row/
+// add_row::connect_drop.
+const BOOKMARK_DRAG_PREFIX: &str = "explorador-bookmark:";
+
+/// Tamaño fijo de TODOS los íconos del panel lateral — el mismo en cada
+/// fila, sin importar el origen (tema de íconos personalizado o ícono
+/// nombrado de GTK).
+const SIDEBAR_ICON_SIZE: i32 = 18;
+
+/// Ícono de fila del panel lateral, SIEMPRE al mismo tamaño y centrado
+/// verticalmente.
+///
+/// Bug real reportado: "las cajas en el panel lateral no están bien
+/// centradas al texto". Causa: las filas cargaban el ícono con
+/// `Image::from_file` (que lo dibuja al tamaño NATURAL del archivo del
+/// tema — los SVG de carpeta de Breeze declaran tamaños distintos: 16,
+/// 22, 48...), mientras la fila de Papelera usaba `from_icon_name`
+/// (que sí respeta el estándar). Cada fila terminaba con un alto distinto
+/// y el texto quedaba desalineado entre filas. Acá los dos caminos
+/// terminan en un área fija de 18x18: los íconos de archivo personalizados
+/// van en una `gtk::Picture` con content-fit Contain + can-shrink (la
+/// misma técnica que entry_row.rs usa por el mismo problema —
+/// `Image::set_pixel_size` NO afecta íconos cargados por archivo), y los
+/// nombrados en una `gtk::Image` con pixel_size.
+fn sidebar_icon(name: &str) -> gtk::Widget {
+    if let Some(path) = explorador_core::icon_themes::active_folder_icon(name) {
+        let pic = gtk::Picture::for_filename(std::path::Path::new(&path));
+        pic.set_content_fit(gtk::ContentFit::Contain);
+        pic.set_can_shrink(true);
+        pic.set_width_request(SIDEBAR_ICON_SIZE);
+        pic.set_height_request(SIDEBAR_ICON_SIZE);
+        pic.set_valign(gtk::Align::Center);
+        pic.upcast()
+    } else {
+        let img = gtk::Image::from_icon_name(name);
+        img.set_pixel_size(SIDEBAR_ICON_SIZE);
+        img.set_valign(gtk::Align::Center);
+        img.upcast()
+    }
+}
+
+use crate::format::human_size;
+
 pub struct SidebarModel {
     dirs: UserDirs,
     rows_box: gtk::Box,
+    // Qué fila resaltar como "activa" — la carpeta que se está viendo
+    // ahora mismo en el panel principal. Pedido real: que la barra
+    // lateral marque dónde estás parado, con una transición suave al
+    // cambiar (ver la clase .sidebar-row en el CSS de main.rs, que
+    // declara `transition` para que activar/desactivar no sea un salto
+    // seco). main.rs manda SetCurrentPath cada vez que navega de verdad.
+    current_path: String,
+    // Conteo de la papelera + unidades — se leen en un HILO DE FONDO: una
+    // papelera con miles de ítems son miles de lecturas de .trashinfo, y
+    // list_drives lee /proc/mounts + statvfs por unidad; síncrono en el
+    // hilo de GTK congelaba la ventana un instante en CADA rebuild (bug
+    // real de rendimiento). rebuild() pinta con la última copia conocida;
+    // DataReady la actualiza y repinta si cambió algo.
+    trash_count: usize,
+    drives: Vec<explorador_core::fs_ops::DriveInfo>,
+    data_gen: std::rc::Rc<std::cell::Cell<u64>>,
+    // Mapa "ruta de la fila → botón" para el resaltado de fila activa
+    // INCREMENTAL: cambiar de carpeta solo prende/apaga la clase CSS en
+    // la fila vieja y la nueva, sin reconstruir el panel entero (que
+    // además relee marcadores de disco). Se repuebla en cada rebuild().
+    // La fila de Papelera queda registrada con la clave literal
+    // "Papelera" (el valor que current_path toma en ese modo).
+    row_buttons: Vec<(String, gtk::Button)>,
 }
 
 #[derive(Debug)]
@@ -28,6 +95,9 @@ pub enum SidebarOutput {
     /// que se ve en la ventana principal lo tiene que refrescar quien lo
     /// esté mostrando, por eso el aviso.
     FilesMoved,
+    // Igual que FilesMoved pero cuando la operación de fondo falló — antes
+    // se tragaba en silencio (.is_ok() nada más).
+    DropFailed(String),
 }
 
 #[derive(Debug)]
@@ -36,7 +106,20 @@ pub enum SidebarMsg {
     ClickedTrash,
     Refresh,
     RemoveBookmark(String),
+    /// (id arrastrado, id del marcador sobre el que se soltó) — ver
+    /// add_removable_row/BOOKMARK_DRAG_PREFIX.
+    ReorderBookmark(String, String),
     FilesDropped,
+    DropFailed(String),
+    /// La carpeta que se está viendo ahora cambió — recalcula cuál fila
+    /// marcar como activa. No confundir con Refresh (que relee marcadores/
+    /// unidades de disco; esto no necesita releer nada de eso, pero
+    /// reconstruye igual porque el resaltado depende de cada fila).
+    SetCurrentPath(String),
+    /// Resultado del escaneo en fondo de papelera+unidades (ver
+    /// refresh_data) — el u64 es la generación que lo pidió, para
+    /// descartar respuestas viejas si entremedio se pidió otra.
+    DataReady(u64, usize, Vec<explorador_core::fs_ops::DriveInfo>),
 }
 
 #[relm4::component(pub)]
@@ -48,21 +131,42 @@ impl SimpleComponent for SidebarModel {
     view! {
         #[root]
         gtk::ScrolledWindow {
-            set_width_request: 220,
+            // Pedido real: "permite cerrar más el panel lateral
+            // izquierdo" — 220 era el piso real (ver también
+            // set_shrink_start_child en main.rs, que antes ni dejaba
+            // arrastrar más allá de esto). Más chico, matcheando la
+            // maqueta (178px), deja MÁS margen real para achicar antes
+            // de tocar este mínimo.
+            set_width_request: 160,
             set_hscrollbar_policy: gtk::PolicyType::Never,
+            // La política "Never" original (para no ver una scrollbar
+            // flotante) tenía un costo real: con suficientes marcadores +
+            // unidades, o una ventana chica, el contenido se CORTA y las
+            // últimas filas quedan inalcanzables — sin scroll no hay forma
+            // de llegar. Automatic deja el mecanismo solo para cuando de
+            // verdad sobra contenido, y con las scrollbars overlay de GTK
+            // (KDE las trae superpuestas de fábrica) no ocupa ancho ni se
+            // ve en reposo — lo mejor de los dos mundos.
+            set_vscrollbar_policy: gtk::PolicyType::Automatic,
+            // Superficie propia (levemente distinta del panel de
+            // archivos) + borde a la derecha — antes la sidebar y el
+            // contenido eran el mismo fondo plano sin ninguna separación
+            // visual entre "acá vas a otro lado" y "esto es lo que hay".
+            add_css_class: "sidebar-panel",
 
             #[name(rows)]
             gtk::Box {
                 set_orientation: gtk::Orientation::Vertical,
                 set_spacing: 2,
-                set_margin_all: 6,
+                set_margin_all: 8,
             }
         }
     }
 
     fn init(dirs: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         let widgets = view_output!();
-        let mut model = SidebarModel { dirs, rows_box: widgets.rows.clone() };
+        let mut model = SidebarModel { dirs, rows_box: widgets.rows.clone(), current_path: String::new(), trash_count: 0, drives: Vec::new(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new() };
+        model.refresh_data(&sender);
         model.rebuild(&sender);
         ComponentParts { model, widgets }
     }
@@ -75,60 +179,211 @@ impl SimpleComponent for SidebarModel {
             SidebarMsg::ClickedTrash => {
                 let _ = sender.output(SidebarOutput::OpenTrash);
             }
-            SidebarMsg::Refresh => self.rebuild(&sender),
+            SidebarMsg::Refresh => {
+                self.refresh_data(&sender);
+                self.rebuild(&sender);
+            }
             SidebarMsg::RemoveBookmark(id) => {
                 let _ = explorador_core::bookmarks::remove_bookmark(id);
                 self.rebuild(&sender);
             }
+            SidebarMsg::ReorderBookmark(dragged_id, target_id) => {
+                let _ = explorador_core::bookmarks::reorder_bookmark_before(&dragged_id, &target_id);
+                self.rebuild(&sender);
+            }
             SidebarMsg::FilesDropped => {
                 let _ = sender.output(SidebarOutput::FilesMoved);
+            }
+            SidebarMsg::DropFailed(e) => {
+                let _ = sender.output(SidebarOutput::DropFailed(e));
+            }
+            SidebarMsg::SetCurrentPath(path) => {
+                if path != self.current_path {
+                    // Resaltado incremental — auditoría UI/UX (B2): antes
+                    // esto reconstruía el panel ENTERO (destruir y recrear
+                    // todas las filas + releer marcadores de disco) solo
+                    // para mover el resaltado de fila activa. Ahora solo
+                    // se intercambian las clases CSS entre la fila vieja y
+                    // la nueva: mismo resultado visual, cero trabajo de
+                    // widgets. La transición CSS (200ms en .sidebar-row)
+                    // sigue animando el cambio igual.
+                    if let Some((_, old_btn)) = self.row_buttons.iter().find(|(p, _)| *p == self.current_path) {
+                        old_btn.remove_css_class("sidebar-row-active");
+                    }
+                    if let Some((_, new_btn)) = self.row_buttons.iter().find(|(p, _)| *p == path) {
+                        new_btn.add_css_class("sidebar-row-active");
+                    }
+                    self.current_path = path;
+                }
+            }
+            SidebarMsg::DataReady(gen, trash_count, drives) => {
+                if gen == self.data_gen.get() && (trash_count != self.trash_count || drives != self.drives) {
+                    self.trash_count = trash_count;
+                    self.drives = drives;
+                    self.rebuild(&sender);
+                }
             }
         }
     }
 }
 
 impl SidebarModel {
+    /// Conteo de papelera + unidades, en un HILO DE FONDO — síncrono en el
+    /// hilo de GTK congelaba la ventana un instante en cada rebuild (ver el
+    /// comentario en SidebarModel).
+    fn refresh_data(&self, sender: &ComponentSender<Self>) {
+        self.data_gen.set(self.data_gen.get() + 1);
+        let gen = self.data_gen.get();
+        let s = sender.clone();
+        std::thread::spawn(move || {
+            let trash_count = explorador_core::fs_ops::list_trash().map(|v| v.len()).unwrap_or(0);
+            let drives = explorador_core::fs_ops::list_drives().unwrap_or_default();
+            s.input(SidebarMsg::DataReady(gen, trash_count, drives));
+        });
+    }
+
     fn rebuild(&mut self, sender: &ComponentSender<Self>) {
         while let Some(child) = self.rows_box.first_child() {
             self.rows_box.remove(&child);
         }
 
-        let add_row = |label: &str, icon: &str, path: String| {
+        // `usage`: Some((bytes_libres, bytes_totales)) para unidades — pedido
+        // real (revisión de comodidad): "las unidades no muestran espacio
+        // libre", relevante justo para decidir dónde copiar algo. El dato
+        // ya lo calculaba fs_ops::list_drives (vía statvfs) desde antes,
+        // solo nunca se mostraba acá. None para el resto de las filas
+        // (Inicio/marcadores/etc. — no tiene sentido ahí).
+        // `bookmark_id`: Some(id) para filas de marcador — habilita
+        // recibir un drop de OTRO marcador arrastrado encima para
+        // reordenar (ver connect_drop más abajo). None para el resto.
+        let row_buttons: std::rc::Rc<std::cell::RefCell<Vec<(String, gtk::Button)>>> = Default::default();
+        let add_row = |label: &str, icon: &str, path: String, usage: Option<(u64, u64)>, bookmark_id: Option<String>| {
             let btn = gtk::Button::builder().css_classes(["flat"]).build();
+            btn.add_css_class("sidebar-row");
+            if path == self.current_path {
+                btn.add_css_class("sidebar-row-active");
+            }
+            // Pedido real (revisión de comodidad): "no se puede ver la
+            // ruta completa de un marcador/unidad sin hacer clic" —
+            // nombres cortos como "Proyecto X" o "Datos" no dicen a dónde
+            // apuntan de verdad.
+            let tooltip = match usage {
+                Some((free, total)) => format!("{path}\n\n{} libres de {}", human_size(free), human_size(total)),
+                None => path.clone(),
+            };
+            btn.set_tooltip_text(Some(&tooltip));
+            let outer = gtk::Box::new(gtk::Orientation::Vertical, 2);
             let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            // Centrado explícito en todo el camino — auditoría 2ª vuelta:
+            // el tema puede darle al botón más alto de lo que pide su
+            // contenido, y sin valign Center en cada nivel el bloque
+            // ícono+texto se pega arriba del botón. Junto con el
+            // min-height: 0 de .sidebar-row en el CSS (el botón abraza a
+            // su contenido en vez de estirarse), no queda espacio extra
+            // ninguno donde descentrarse.
+            inner.set_valign(gtk::Align::Center);
+            inner.set_halign(gtk::Align::Fill);
             // El tema de íconos activo manda si define algo para este slot
             // ("user-home", "folder-download"...) — si no, el genérico de
-            // siempre (ícono del tema GTK instalado por nombre).
-            match explorador_core::icon_themes::active_folder_icon(icon) {
-                Some(path) => inner.append(&gtk::Image::from_file(path)),
-                None => inner.append(&gtk::Image::from_icon_name(icon)),
-            }
+            // siempre (ícono del tema GTK instalado por nombre). En ambos
+            // casos a tamaño fijo y centrado (ver sidebar_icon).
+            inner.append(&sidebar_icon(icon));
             let lbl = gtk::Label::new(Some(label));
             lbl.set_halign(gtk::Align::Start);
+            lbl.set_valign(gtk::Align::Center);
             lbl.set_hexpand(true);
             inner.append(&lbl);
-            btn.set_child(Some(&inner));
+            outer.append(&inner);
+            if let Some((free, total)) = usage {
+                let used_frac = if total > 0 { 1.0 - (free as f64 / total as f64) } else { 0.0 };
+                let bar = gtk::LevelBar::new();
+                bar.set_min_value(0.0);
+                bar.set_max_value(1.0);
+                bar.set_value(used_frac);
+                bar.add_css_class("drive-usage-bar");
+                outer.append(&bar);
+                let sub = gtk::Label::new(Some(&format!("{} libres de {}", human_size(free), human_size(total))));
+                sub.set_halign(gtk::Align::Start);
+                sub.add_css_class("dim-label");
+                sub.add_css_class("caption");
+                outer.append(&sub);
+            }
+            btn.set_child(Some(&outer));
+            outer.set_valign(gtk::Align::Center);
+            outer.set_halign(gtk::Align::Fill);
             btn.set_halign(gtk::Align::Fill);
+            // Resaltado incremental (B2): registrar la fila por ruta.
+            // Antes del DropTarget porque ese closure `move` se lleva
+            // `path` consigo.
+            row_buttons.borrow_mut().push((path.clone(), btn.clone()));
             let s = sender.clone();
             let click_path = path.clone();
             btn.connect_clicked(move |_| s.input(SidebarMsg::Clicked(click_path.clone())));
             // Soltar un archivo arrastrado desde el listado principal
             // encima de esta fila lo mueve a esta carpeta — mismo criterio
             // que ya tiene la versión web para la barra lateral.
+            // Solo MOVE — se intentó sumar COPY con Ctrl (revisión de
+            // comodidad) pero GDK terminaba eligiendo COPY por defecto sin
+            // Ctrl (reportado: "arrastrar un archivo a otra carpeta lo
+            // copia, cuando debería mover") — revertido hasta rastrear el
+            // modificador en vivo con un mecanismo aparte.
             let drop = gtk::DropTarget::new(gtk::glib::types::Type::STRING, gtk::gdk::DragAction::MOVE);
+            // Pedido real (revisión de comodidad): "arrastrar hacia la
+            // barra lateral no muestra ningún indicio visual de que ahí
+            // se puede soltar" — el resaltado nativo de GTK quedó apagado
+            // globalmente (ver el CSS `*:drop(active)` y el comentario
+            // grande en entry_row.rs), y acá nunca se puso el reemplazo
+            // propio (.drop-ok) que las filas del listado SÍ tienen.
+            drop.connect_enter(|target, _, _| {
+                if let Some(w) = target.widget() {
+                    w.add_css_class("drop-ok");
+                }
+                gtk::gdk::DragAction::MOVE
+            });
+            drop.connect_leave(|target| {
+                if let Some(w) = target.widget() {
+                    w.remove_css_class("drop-ok");
+                }
+            });
             let s = sender.clone();
-            drop.connect_drop(move |_, value, _, _| {
+            let own_bookmark_id = bookmark_id.clone();
+            drop.connect_drop(move |target, value, _, _| {
+                if let Some(w) = target.widget() {
+                    w.remove_css_class("drop-ok");
+                }
                 let Ok(dragged) = value.get::<String>() else { return false };
+                // Pedido real (revisión de comodidad): "los marcadores no
+                // se pueden reordenar" — un marcador arrastrado sobre
+                // otro lleva este prefijo propio (ver el DragSource en
+                // add_removable_row) en vez de una ruta de archivo, para
+                // poder distinguir "reordenar" de "mover un archivo acá"
+                // sobre el MISMO DropTarget (los dos son GType::STRING,
+                // no hay forma de declarar tipos distintos para lo
+                // mismo). Solo tiene efecto si ESTA fila es un marcador
+                // (own_bookmark_id) — soltar un marcador arrastrado sobre
+                // Inicio/una unidad/etc. no hace nada, mismo criterio
+                // "sin destino válido, no pasa nada" del resto del drag.
+                if let Some(dragged_id) = dragged.strip_prefix(BOOKMARK_DRAG_PREFIX) {
+                    if let Some(target_id) = &own_bookmark_id {
+                        s.input(SidebarMsg::ReorderBookmark(dragged_id.to_string(), target_id.clone()));
+                    }
+                    return true;
+                }
                 // Payload separado por saltos de línea si se arrastró una
                 // selección múltiple (ver selected_paths_if_multi en
                 // entry_row.rs) — una sola ruta si no.
                 let paths: Vec<String> = dragged.split('\n').map(str::to_string).collect();
-                if explorador_core::fs_ops::move_paths(paths, path.clone()).is_ok() {
-                    s.input(SidebarMsg::FilesDropped);
-                    true
-                } else {
-                    false
-                }
+                // Acepta YA (true) y mueve de verdad en un hilo aparte —
+                // revisión a fondo: esto corría sincrónico, trabando la
+                // ventana entera con algo pesado. Mismo criterio que
+                // entry_row.rs/grid_entry_row.rs.
+                let s = s.clone();
+                let path = path.clone();
+                std::thread::spawn(move || match explorador_core::archive::move_paths_smart(paths, path) {
+                    Ok(()) => s.input(SidebarMsg::FilesDropped),
+                    Err(e) => s.input(SidebarMsg::DropFailed(e)),
+                });
+                true
             });
             btn.add_controller(drop);
             self.rows_box.append(&btn);
@@ -138,22 +393,43 @@ impl SidebarModel {
         // patrón que ya usa el menú del listado principal (Popover propio,
         // no un menú de sistema).
         let add_removable_row = |label: &str, icon: &str, path: String, bookmark_id: String| {
-            let btn = add_row(label, icon, path);
+            let btn = add_row(label, icon, path.clone(), None, Some(bookmark_id.clone()));
+            // Pedido real (revisión de comodidad): "quitar un marcador no
+            // es descubrible" — nada en la fila sugiere que el clic
+            // derecho hace algo. El tooltip ya puesto por add_row (arriba)
+            // solo mostraba la ruta; acá se le agrega la pista.
+            btn.set_tooltip_text(Some(&format!("{path}\n\nClic derecho para quitar este marcador\nArrastrar para reordenar")));
             let popover = gtk::Popover::new();
             popover.set_parent(&btn);
             let remove_btn = gtk::Button::builder().label("Quitar marcador").css_classes(["flat"]).build();
             popover.set_child(Some(&remove_btn));
             let s = sender.clone();
             let popover_ref = popover.clone();
-            remove_btn.connect_clicked(move |_| {
-                popover_ref.popdown();
-                s.input(SidebarMsg::RemoveBookmark(bookmark_id.clone()));
-            });
+            {
+                let bookmark_id = bookmark_id.clone();
+                remove_btn.connect_clicked(move |_| {
+                    popover_ref.popdown();
+                    s.input(SidebarMsg::RemoveBookmark(bookmark_id.clone()));
+                });
+            }
             let gesture = gtk::GestureClick::new();
             gesture.set_button(3);
             let popover_for_gesture = popover.clone();
             gesture.connect_pressed(move |_, _, _, _| popover_for_gesture.popup());
             btn.add_controller(gesture);
+
+            // Pedido real (revisión de comodidad): "los marcadores no se
+            // pueden reordenar" — arrastrar un marcador sobre otro lo
+            // mueve a esa posición (ver el connect_drop de add_row, que
+            // reconoce este prefijo propio). MOVE nada más — "copiar" un
+            // marcador no significa nada.
+            let drag = gtk::DragSource::new();
+            drag.set_actions(gtk::gdk::DragAction::MOVE);
+            drag.connect_prepare(move |_, _, _| {
+                let payload = format!("{BOOKMARK_DRAG_PREFIX}{bookmark_id}");
+                Some(gtk::gdk::ContentProvider::for_value(&payload.to_value()))
+            });
+            btn.add_controller(drag);
         };
         let add_sep = || {
             let sep = gtk::Separator::new(gtk::Orientation::Horizontal);
@@ -162,60 +438,116 @@ impl SidebarModel {
             self.rows_box.append(&sep);
         };
         let add_section_title = |label: &str| {
-            let lbl = gtk::Label::new(Some(label));
+            // MAYÚSCULA acá mismo (no vía CSS text-transform — GTK CSS no
+            // lo soporta) — pedido real, comparando la maqueta contra la
+            // app: los títulos de sección de la maqueta van en versalita
+            // ("MARCADORES", "UNIDADES"), no en minúscula normal.
+            let lbl = gtk::Label::new(Some(&label.to_uppercase()));
             lbl.set_halign(gtk::Align::Start);
             lbl.add_css_class("dim-label");
             lbl.add_css_class("caption");
+            lbl.add_css_class("sidebar-section-title");
             lbl.set_margin_top(6);
             lbl.set_margin_start(6);
             self.rows_box.append(&lbl);
         };
 
-        add_row("Inicio", "user-home", self.dirs.home.clone());
+        add_row("Inicio", "user-home", self.dirs.home.clone(), None, None);
         add_sep();
         if let Some(p) = &self.dirs.desktop {
-            add_row("Escritorio", "user-desktop", p.clone());
+            add_row("Escritorio", "user-desktop", p.clone(), None, None);
         }
         if let Some(p) = &self.dirs.download {
-            add_row("Descargas", "folder-download", p.clone());
+            add_row("Descargas", "folder-download", p.clone(), None, None);
         }
         if let Some(p) = &self.dirs.documents {
-            add_row("Documentos", "folder-documents", p.clone());
+            add_row("Documentos", "folder-documents", p.clone(), None, None);
         }
         if let Some(p) = &self.dirs.pictures {
-            add_row("Imágenes", "folder-pictures", p.clone());
+            add_row("Imágenes", "folder-pictures", p.clone(), None, None);
         }
         if let Some(p) = &self.dirs.music {
-            add_row("Música", "folder-music", p.clone());
+            add_row("Música", "folder-music", p.clone(), None, None);
         }
         if let Some(p) = &self.dirs.videos {
-            add_row("Vídeos", "folder-videos", p.clone());
+            add_row("Vídeos", "folder-videos", p.clone(), None, None);
         }
         add_sep();
         {
             let btn = gtk::Button::builder().css_classes(["flat"]).build();
+            btn.add_css_class("sidebar-row");
+            // Bug real reportado: "la carpeta activa... no se muestra en
+            // el panel izquierdo" al entrar a la papelera — esta fila
+            // nunca pasaba por el mismo camino que add_row() (arriba),
+            // que es el único lugar que agrega "sidebar-row-active".
+            if self.current_path == "Papelera" {
+                btn.add_css_class("sidebar-row-active");
+            }
             let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            inner.append(&gtk::Image::from_icon_name("user-trash"));
+            inner.set_valign(gtk::Align::Center);
+            inner.set_halign(gtk::Align::Fill);
+            inner.append(&sidebar_icon("user-trash"));
             let lbl = gtk::Label::new(Some("Papelera"));
             lbl.set_halign(gtk::Align::Start);
+            lbl.set_valign(gtk::Align::Center);
             lbl.set_hexpand(true);
             inner.append(&lbl);
+            // Pedido real (revisión de comodidad): "no hay forma de saber
+            // si la papelera tiene algo sin abrirla" — cantidad de ítems
+            // como "badge", mismo criterio visual que la medalla de
+            // "archivos agrupados" de entry_row.rs (número chico atenuado
+            // al costado, no un ícono nuevo).
+            // Cantidad cacheada por refresh_data (hilo de fondo) — leer la
+            // papelera entera ACÁ era síncrono en el hilo de GTK en cada
+            // rebuild.
+            let trash_count = self.trash_count;
+            if trash_count > 0 {
+                let count_lbl = gtk::Label::new(Some(&trash_count.to_string()));
+                count_lbl.add_css_class("dim-label");
+                count_lbl.add_css_class("caption");
+                count_lbl.set_valign(gtk::Align::Center);
+                inner.append(&count_lbl);
+            }
             btn.set_child(Some(&inner));
+            btn.set_tooltip_text(Some(if trash_count == 0 {
+                "Papelera vacía".to_string()
+            } else if trash_count == 1 {
+                "1 elemento en la papelera".to_string()
+            } else {
+                format!("{trash_count} elementos en la papelera")
+            }.as_str()));
             let s = sender.clone();
             btn.connect_clicked(move |_| s.input(SidebarMsg::ClickedTrash));
             let drop = gtk::DropTarget::new(gtk::glib::types::Type::STRING, gtk::gdk::DragAction::MOVE);
-            let s = sender.clone();
-            drop.connect_drop(move |_, value, _, _| {
-                let Ok(dragged) = value.get::<String>() else { return false };
-                let paths: Vec<String> = dragged.split('\n').map(str::to_string).collect();
-                if explorador_core::fs_ops::delete_to_trash(paths).is_ok() {
-                    s.input(SidebarMsg::FilesDropped);
-                    true
-                } else {
-                    false
+            drop.connect_enter(|target, _, _| {
+                if let Some(w) = target.widget() {
+                    w.add_css_class("drop-ok");
+                }
+                gtk::gdk::DragAction::MOVE
+            });
+            drop.connect_leave(|target| {
+                if let Some(w) = target.widget() {
+                    w.remove_css_class("drop-ok");
                 }
             });
+            let s = sender.clone();
+            drop.connect_drop(move |target, value, _, _| {
+                if let Some(w) = target.widget() {
+                    w.remove_css_class("drop-ok");
+                }
+                let Ok(dragged) = value.get::<String>() else { return false };
+                let paths: Vec<String> = dragged.split('\n').map(str::to_string).collect();
+                let s = s.clone();
+                std::thread::spawn(move || match explorador_core::fs_ops::delete_to_trash(paths) {
+                    Ok(()) => s.input(SidebarMsg::FilesDropped),
+                    Err(e) => s.input(SidebarMsg::DropFailed(e)),
+                });
+                true
+            });
             btn.add_controller(drop);
+            // Resaltado incremental (B2) — Papelera usa la clave literal
+            // "Papelera", que es lo que vale current_path en ese modo.
+            row_buttons.borrow_mut().push(("Papelera".to_string(), btn.clone()));
             self.rows_box.append(&btn);
         }
 
@@ -229,12 +561,18 @@ impl SidebarModel {
                 add_removable_row(&bm.name, "folder", bm.path.clone(), bm.id.clone());
             }
         }
-        let drives = explorador_core::fs_ops::list_drives().unwrap_or_default();
+        // Unidades cacheadas por refresh_data (hilo de fondo) — ver el
+        // comentario en SidebarModel.
+        let drives = self.drives.clone();
         if !drives.is_empty() {
             add_section_title("Unidades");
             for d in &drives {
-                add_row(&d.label, "drive-harddisk", d.mount_point.clone());
+                add_row(&d.label, "drive-harddisk", d.mount_point.clone(), Some((d.free_bytes, d.total_bytes)), None);
             }
         }
+        // Guarda el mapa ruta→fila para el resaltado incremental de
+        // SetCurrentPath (B2). El closure `add_row` ya terminó de usarse,
+        // por eso el movimiento es válido acá al final.
+        self.row_buttons = row_buttons.borrow().clone();
     }
 }

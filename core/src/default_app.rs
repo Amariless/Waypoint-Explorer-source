@@ -96,7 +96,7 @@ pub fn set_as_default_file_manager() -> Result<(), String> {
         .status()
         .map_err(|e| format!("No se pudo ejecutar xdg-mime: {e}"))?;
     if !status.success() {
-        return Err("xdg-mime no pudo aplicarlo — ¿está instalada la app de verdad? (./install.sh, no 'tauri dev')".into());
+        return Err("xdg-mime no pudo aplicarlo, ¿está instalada la app de verdad? (./install.sh, no 'tauri dev')".into());
     }
     // Best-effort: KDE cachea las asociaciones de mimetype en ksycoca
     // además de leer mimeapps.list — refrescarla evita que haga falta

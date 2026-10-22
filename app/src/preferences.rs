@@ -4,7 +4,7 @@ use explorador_core::sidecar;
 use gtk::prelude::*;
 use relm4::RelmWidgetExt;
 use serde::{Deserialize, Serialize};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 const FILE: &str = "gtk_app_prefs.json";
@@ -13,14 +13,161 @@ const FILE: &str = "gtk_app_prefs.json";
 pub struct AppPrefs {
     /// "system" | "light" | "dark"
     pub theme: String,
+    /// "system" | "custom" — pedido real: los botones de minimizar/
+    /// maximizar/cerrar de la barra de título se puedan sobreescribir en
+    /// vez de seguir siempre lo que traiga el tema de ventana de KDE.
+    #[serde(default)]
+    pub window_buttons: String,
+    /// Pedido real: "la app debería poder recordar si tengo la vista
+    /// simple activa o no, además de otras configs" — antes show_hidden/
+    /// simple_mode/view_mode vivían SOLO en memoria del AppModel, se
+    /// reseteaban a sus valores por default en cada arranque.
+    #[serde(default)]
+    pub show_hidden: bool,
+    #[serde(default)]
+    pub simple_mode: bool,
+    /// Lista de "Apps y juegos instalados" visible en Descargas SIN
+    /// necesitar la vista simple — pedido real: "haz que la lista de apps
+    /// esté de predeterminado (configurable en configs)". ON por default.
+    #[serde(default = "default_true")]
+    pub show_installed_apps: bool,
+    /// "list" | "grid"
+    #[serde(default)]
+    pub view_mode: String,
+    /// Carpeta donde arranca la app cuando se abre SIN pasarle una ruta
+    /// puntual (desde el menú de aplicaciones, Meta+E, el buscador de
+    /// KDE...) — pedido real: "permite en config elegir en qué carpeta
+    /// uno quiere que se abra el explorador de predeterminado". Vacío =
+    /// Inicio (el comportamiento de siempre, ver main.rs).
+    #[serde(default)]
+    pub startup_folder: String,
+    /// Pedido real (revisión a fondo de UX/comodidad): "el orden no se
+    /// recuerda al reiniciar" — antes sort_field/sort_ascending vivían
+    /// solo en el AppModel, se reseteaban a Nombre/ascendente en cada
+    /// arranque igual que view_mode antes de que ESE se guardara.
+    /// "name" | "modified" | "kind" | "size".
+    #[serde(default = "default_sort_field")]
+    pub sort_field: String,
+    #[serde(default = "default_true")]
+    pub sort_ascending: bool,
+    /// Tamaño de ícono elegido a mano con Ctrl+rueda — 0 = todavía no se
+    /// tocó, usar el tamaño prolijo de cada view_mode (ver
+    /// AppModel::icon_size en main.rs). Un cambio de vista explícito
+    /// (botón Lista/Grilla) sigue reseteando esto a su tamaño prolijo de
+    /// siempre — solo el ARRANQUE lee este valor.
+    #[serde(default)]
+    pub icon_size: i32,
+    #[serde(default = "default_true")]
+    pub col_modified_visible: bool,
+    #[serde(default = "default_true")]
+    pub col_kind_visible: bool,
+    #[serde(default = "default_true")]
+    pub col_size_visible: bool,
+    /// Tamaño/estado de la ventana — pedido real: "el tamaño de la
+    /// ventana no se recuerda al reiniciar". Se guardan al cerrar (ver
+    /// connect_close_request en main.rs), no en cada resize (barato así,
+    /// nadie necesita esto guardado a mitad de un arrastre de esquina).
+    #[serde(default = "default_window_width")]
+    pub window_width: i32,
+    #[serde(default = "default_window_height")]
+    pub window_height: i32,
+    #[serde(default)]
+    pub window_maximized: bool,
+    /// Pestañas abiertas al cerrar — pedido real: "las pestañas abiertas
+    /// no se restauran entre sesiones", antes solo volvía a abrir
+    /// `startup_folder` (una sola carpeta fija, no el set real de
+    /// pestañas que el usuario tenía). Vacío = comportamiento de
+    /// siempre (arrancar en startup_folder/Inicio). Solo las rutas —
+    /// nada de historial atrás/adelante por pestaña, no vale la pena la
+    /// complejidad para algo que se reconstruye solo navegando.
+    #[serde(default)]
+    pub open_tabs: Vec<String>,
+    #[serde(default)]
+    pub active_tab_index: usize,
+    /// Confirmar antes de borrar carpetas que tengan archivos adentro
+    /// (las que solo tienen carpetas vacías nunca piden confirmación).
+    #[serde(default = "default_true")]
+    pub confirm_delete_folders: bool,
+    /// Confirmar antes de borrar algo de ADENTRO de un comprimido (ahí no
+    /// hay papelera, no se puede deshacer).
+    #[serde(default = "default_true")]
+    pub confirm_delete_in_archives: bool,
+    /// Extensiones (sin punto, minúsculas) que SIEMPRE piden confirmación
+    /// al borrarse, además de lo anterior. Las agrega el usuario.
+    #[serde(default)]
+    pub confirm_delete_extensions: Vec<String>,
+    /// Volver a abrir las pestañas de la sesión anterior.
+    #[serde(default = "default_true")]
+    pub restore_tabs: bool,
+    /// Carpetas antes que archivos al ordenar.
+    #[serde(default = "default_true")]
+    pub folders_first: bool,
+    /// Valores iniciales de los interruptores de la barra de búsqueda.
+    #[serde(default = "default_true")]
+    pub search_recursive_default: bool,
+    #[serde(default)]
+    pub search_content_default: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+fn default_sort_field() -> String {
+    "name".to_string()
+}
+fn default_window_width() -> i32 {
+    1000
+}
+fn default_window_height() -> i32 {
+    640
 }
 
 pub fn load() -> AppPrefs {
+    // `sidecar::load` cae en `AppPrefs::default()` (todo en 0/false/"")
+    // tanto si el archivo no existe TODAVÍA (primer arranque de
+    // siempre) como si existe pero no parsea — los `#[serde(default =
+    // ...)]` de arriba solo cubren "el archivo existe pero le falta
+    // ESTA clave puntual" (alguien actualizando desde una versión más
+    // vieja de este mismo archivo), no el caso "no hay archivo". Sin
+    // este chequeo, un usuario nuevo arrancaría con orden descendente,
+    // columnas ocultas y una ventana de 0x0 la primera vez.
+    let is_first_run = !sidecar::data_dir().join(FILE).exists();
     let mut p: AppPrefs = sidecar::load(FILE);
     if p.theme.is_empty() {
         p.theme = "system".to_string();
     }
+    if p.window_buttons.is_empty() {
+        p.window_buttons = "system".to_string();
+    }
+    if is_first_run {
+        p.sort_field = default_sort_field();
+        p.sort_ascending = true;
+        p.col_modified_visible = true;
+        p.col_kind_visible = true;
+        p.col_size_visible = true;
+        p.show_installed_apps = true;
+        p.confirm_delete_folders = true;
+        p.confirm_delete_in_archives = true;
+        p.restore_tabs = true;
+        p.folders_first = true;
+        p.search_recursive_default = true;
+        p.window_width = default_window_width();
+        p.window_height = default_window_height();
+    }
     p
+}
+
+/// Prende/apaga el estilo "Personalizado" de los tres botones de ventana
+/// (ver las clases winbtn-close/maximize/minimize + el CSS en main.rs) —
+/// un solo toggle de clase en el headerbar, nada más. Se llama al
+/// arrancar (con lo que ya estaba guardado) y en vivo cuando el usuario
+/// cambia la opción en Apariencia.
+pub fn apply_window_buttons(headerbar: &gtk::HeaderBar, style: &str) {
+    if style == "custom" {
+        headerbar.add_css_class("custom-winbtns");
+    } else {
+        headerbar.remove_css_class("custom-winbtns");
+    }
 }
 
 pub fn save(prefs: &AppPrefs) {
@@ -72,48 +219,17 @@ pub fn apply_theme(theme: &str) {
     }
 }
 
-/// Ventanita de "Apariencia" — tres botones, elegir uno lo aplica y lo
-/// guarda al toque (sin un Aceptar/Cancelar aparte, como cualquier
-/// selector de tema de sistema).
-pub fn show_picker(parent: &gtk::Window) {
-    let current = load().theme;
-    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("explorador-gtk").title("Apariencia").default_width(280).build();
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    body.set_margin_all(16);
-    body.append(&gtk::Label::builder().label("Tema").halign(gtk::Align::Start).css_classes(["heading"]).build());
-
-    let group_first = gtk::CheckButton::new();
-    for (id, label) in [("system", "Sistema (KDE)"), ("light", "Claro"), ("dark", "Oscuro")] {
-        let btn = gtk::CheckButton::with_label(label);
-        btn.set_group(Some(&group_first));
-        btn.set_active(current == id);
-        let win = win.clone();
-        btn.connect_toggled(move |b| {
-            if b.is_active() {
-                apply_theme(id);
-                let mut p = load();
-                p.theme = id.to_string();
-                save(&p);
-                win.close();
-            }
-        });
-        body.append(&btn);
-    }
-    win.set_child(Some(&body));
-    win.present();
-}
-
-/// Explorador predeterminado / atajo Meta+E — mismos DOS mecanismos
-/// totalmente aparte que ya tiene la versión Tauri (ver default_app.rs):
-/// xdg-mime decide "Abrir con..."/qué usan otras apps, kglobalaccel decide
-/// qué lanza la tecla Meta+E. Ambos usan el MISMO id de .desktop
-/// ("com.explorador.app.desktop") que ya instala install.sh para la
-/// versión Tauri — tiene sentido mientras esta versión GTK no tenga su
-/// propio instalador separado; el día que lo tenga, hay que revisar esto.
+/// Explorador predeterminado / atajo Meta+E — dos mecanismos totalmente
+/// aparte (ver el comentario grande en core/src/default_app.rs): xdg-mime
+/// decide "Abrir con..."/qué usan otras apps, kglobalaccel decide qué
+/// lanza la tecla Meta+E. Ambos usan el MISMO id de .desktop
+/// ("com.explorador.app.desktop") que instala install.sh — si ese id
+/// cambia algún día, hay que actualizarlo en los dos lugares a la vez.
 pub fn show_default_app_settings(parent: &gtk::Window) {
     use explorador_core::default_app;
 
     let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("explorador-gtk").title("Explorador predeterminado").default_width(420).build();
+    crate::dialogs::bind_escape_to_close(&win);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
     body.set_margin_all(16);
 
@@ -135,7 +251,11 @@ pub fn show_default_app_settings(parent: &gtk::Window) {
     winkey_row.append(&winkey_btn);
     body.append(&winkey_row);
 
-    let note = gtk::Label::new(Some("Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus)."));
+    // Pedido real (revisión de comodidad): "'Asignarme Meta+E' le saca el
+    // atajo a Dolphin sin avisar" — el texto de abajo solo mencionaba el
+    // requisito de KDE/KWin, nunca que apretar el botón le quita Meta+E a
+    // lo que sea que lo tenga hoy (típicamente Dolphin).
+    let note = gtk::Label::new(Some("Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo acá se lo quita a la app que lo tenga ahora (normalmente Dolphin)."));
     note.add_css_class("dim-label");
     note.add_css_class("caption");
     note.set_wrap(true);
@@ -161,9 +281,20 @@ pub fn show_default_app_settings(parent: &gtk::Window) {
     }
     {
         let refresh = refresh.clone();
+        let win = win.clone();
         winkey_btn.connect_clicked(move |_| {
-            let _ = default_app::take_over_win_e_shortcut();
-            refresh();
+            let refresh = refresh.clone();
+            crate::dialogs::confirm(
+                &win,
+                "¿Asignar Meta+E?",
+                "Esto le va a quitar el atajo Meta+E a la app que lo tenga ahora (normalmente Dolphin) y se lo va a dar a Explorador. ¿Continuar?",
+                "Asignar",
+                false,
+                move || {
+                    let _ = default_app::take_over_win_e_shortcut();
+                    refresh();
+                },
+            );
         });
     }
 
@@ -197,12 +328,16 @@ const DEV_UPDATER_FILE: &str = "dev_updater.json";
 pub fn show_dev_updater(parent: &gtk::Window) {
     let cfg: DevUpdaterConfig = sidecar::load(DEV_UPDATER_FILE);
     let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("explorador-gtk").title("Actualizar desde build").default_width(440).build();
+    // win.close() ya pasa por connect_close_request de más abajo, que
+    // marca `cancelled` igual que el botón "Cerrar" — Escape no se salta
+    // esa cancelación.
+    crate::dialogs::bind_escape_to_close(&win);
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
     body.set_margin_all(16);
     body.append(
         &gtk::Label::builder()
-            .label("Recompila esta app desde una carpeta de desarrollo y la relanza — para seguir iterando sobre la copia instalada sin reinstalar a mano cada vez.")
+            .label("Recompila esta app desde una carpeta de desarrollo y la relanza, para seguir iterando sobre la copia instalada sin reinstalar a mano cada vez.")
             .wrap(true)
             .halign(gtk::Align::Start)
             .css_classes(["dim-label", "caption"])
@@ -244,6 +379,13 @@ pub fn show_dev_updater(parent: &gtk::Window) {
     win.set_child(Some(&body));
 
     let current_folder: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(cfg.dev_folder));
+    // Bug real: cerrar esta ventana mientras compilaba NO cancelaba nada —
+    // el hilo de `cargo build` seguía, y minutos después (con la ventana
+    // ya cerrada y el usuario pensando que quedó todo como estaba) la app
+    // se reiniciaba sola sin ningún aviso. Este flag se prende al cerrar
+    // (por "Cerrar" o por la "X") y el sondeo lo chequea ANTES de tocar
+    // cualquier widget o de relanzar el binario nuevo.
+    let cancelled: Rc<Cell<bool>> = Rc::new(Cell::new(false));
 
     {
         let win = win.clone();
@@ -284,6 +426,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
         let status = status.clone();
         let spinner = spinner.clone();
         let update_btn2 = update_btn.clone();
+        let cancelled = cancelled.clone();
         update_btn.connect_clicked(move |_| {
             let Some(folder) = current_folder.borrow().clone() else { return };
             status.set_label("Compilando (esto puede tardar un rato)…");
@@ -306,7 +449,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
                             Err("La build terminó pero no encontré el binario.".to_string())
                         }
                     }
-                    Ok(_) => Err("La build falló — revisá la terminal donde corre la app para ver el error de compilación.".to_string()),
+                    Ok(_) => Err("La build falló, revisá la terminal donde corre la app para ver el error de compilación.".to_string()),
                     Err(e) => Err(format!("No se pudo ejecutar cargo: {e}")),
                 };
                 let _ = tx.send(outcome);
@@ -316,7 +459,14 @@ pub fn show_dev_updater(parent: &gtk::Window) {
             let status2 = status.clone();
             let spinner2 = spinner.clone();
             let update_btn3 = update_btn2.clone();
+            let cancelled2 = cancelled.clone();
             gtk::glib::timeout_add_local(std::time::Duration::from_millis(300), move || {
+                if cancelled2.get() {
+                    // La ventana ya se cerró — el build de cargo puede
+                    // seguir corriendo solo en el hilo, pero no se toca
+                    // ningún widget (ya destruidos) ni se relanza nada.
+                    return gtk::glib::ControlFlow::Break;
+                }
                 match rx.try_recv() {
                     Ok(Ok(binary)) => {
                         spinner2.set_spinning(false);
@@ -326,7 +476,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
                                 std::process::exit(0);
                             });
                         } else {
-                            status2.set_label("Compiló bien pero no pude relanzar — abrila a mano.");
+                            status2.set_label("Compiló bien pero no pude relanzar, abrila a mano.");
                             update_btn3.set_sensitive(true);
                         }
                         let _ = &win2;
@@ -352,8 +502,16 @@ pub fn show_dev_updater(parent: &gtk::Window) {
 
     {
         let win = win.clone();
-        close_btn.connect_clicked(move |_| win.close());
+        let cancelled = cancelled.clone();
+        close_btn.connect_clicked(move |_| {
+            cancelled.set(true);
+            win.close();
+        });
     }
+    win.connect_close_request(move |_| {
+        cancelled.set(true);
+        gtk::glib::Propagation::Proceed
+    });
 
     win.present();
 }

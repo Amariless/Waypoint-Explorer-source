@@ -139,33 +139,91 @@ fn is_steam_junk(name: &str) -> bool {
 }
 
 fn steam_games() -> Vec<InstalledItem> {
-    for steamapps in [
+    // TODAS las librerías, no solo la primera que exista: steamapps vive en
+    // ~ Steam/steamapps, pero las librerías adicionales (otro disco, una
+    // partición de juegos) se anuncian en libraryfolders.vdf — antes solo
+    // se miraban las 3 rutas fijas y un juego instalado en un segundo disco
+    // jamás aparecía. Se leen las rutas de ese .vdf (claves "path" en
+    // [libraryfolders]) SUMADAS a las fijas, deduplicadas.
+    let mut roots = vec![
         home().join(".local/share/Steam/steamapps"),
         home().join(".steam/steam/steamapps"),
         home().join(".steam/root/steamapps"),
-    ] {
+    ];
+    for library_path in steam_extra_library_paths() {
+        let candidate = PathBuf::from(&library_path).join("steamapps");
+        if !roots.contains(&candidate) {
+            roots.push(candidate);
+        }
+    }
+    let mut out = Vec::new();
+    let mut seen_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+    // Mapa installdir→appid GLOBAL (todos los manifests de TODAS las
+    // librerías en un solo mapa) — bug real: el mapa era POR-LIBRERÍA, y un
+    // juego cuya carpeta vive en una librería pero cuyo manifest está en
+    // otra (o viceversa: la carpeta quedó en la librería default después de
+    // mover el juego) quedaba con app_id=None → "Abrir" fallaba en silencio
+    // ("No se pudo identificar el juego de Steam" tragado por el let _ =).
+    let mut installdir_to_appid: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for steamapps in &roots {
+        for (dir, appid) in steam_installdir_to_appid(steamapps) {
+            installdir_to_appid.entry(dir).or_insert(appid);
+        }
+    }
+    for steamapps in roots {
         let common = steamapps.join("common");
         if !common.is_dir() {
             continue;
         }
-        let installdir_to_appid = steam_installdir_to_appid(&steamapps);
-        return list_child_dirs(&common)
-            .into_iter()
-            .filter(|item| !is_steam_junk(&item.name))
-            .map(|mut item| {
-                let dirname = Path::new(&item.path)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(&item.name);
-                if let Some(appid) = installdir_to_appid.get(dirname) {
-                    item.icon_path = crate::icon_resolve::resolve(&format!("steam_icon_{appid}"), 128);
-                    item.app_id = Some(appid.clone());
-                }
-                item
-            })
-            .collect();
+        for mut item in list_child_dirs(&common).into_iter().filter(|item| !is_steam_junk(&item.name)) {
+            // Un juego puede verse desde varias rutas (symlinks de .steam) —
+            // no duplicar por nombre.
+            if !seen_names.insert(item.name.clone()) {
+                continue;
+            }
+            let dirname = Path::new(&item.path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&item.name)
+                .to_string();
+            if let Some(appid) = installdir_to_appid.get(&dirname) {
+                item.icon_path = crate::icon_resolve::resolve(&format!("steam_icon_{appid}"), 128);
+                item.app_id = Some(appid.clone());
+            } else {
+                // Sin manifest en NINGUNA librería = carpeta huérfana (juego
+                // desinstalado que dejó la carpeta, o instalación a medias).
+                // Steam tampoco puede lanzarla (no hay appid para
+                // steam://rungameid) — mostrarla solo generaba ítems que
+                // "no abrían nada" y que "decían que no los encuentra" al
+                // borrar (bug real reportado). Fuera; la carpeta sigue
+                // accesible por el listado normal de archivos.
+                continue;
+            }
+            out.push(item);
+        }
     }
-    Vec::new()
+    out
+}
+
+/// Rutas de librerías EXTRA de Steam, parseando libraryfolders.vdf (un INI
+/// pseudo-JSON de Valve: bloques "1" { "path" "ruta" ... }) — cualquier
+/// disco/partición donde Steam tenga juegos instalados. Falla en silencio
+/// si no existe (no hay librerías extra).
+fn steam_extra_library_paths() -> Vec<String> {
+    let vdf = home().join(".local/share/Steam/steamapps/libraryfolders.vdf");
+    let Ok(content) = fs::read_to_string(&vdf) else { return Vec::new() };
+    let mut out = Vec::new();
+    for line in content.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("\"path\"") {
+            if let Some(path) = rest.trim_start().strip_prefix('"') {
+                if let Some(path) = path.strip_suffix('"') {
+                    out.push(path.replace("\\\\", "\\"));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// install_path → ícono cacheado, leyendo el installed.json de legendary
@@ -227,6 +285,28 @@ fn heroic_games() -> Vec<InstalledItem> {
     Vec::new()
 }
 
+/// El .desktop REAL que Flatpak exporta para `app_id` — pedido real: "el
+/// botón de 'abrir ubicación' en una app con el modo simple, no funciona,
+/// da un error diciendo 'No se ha podido leer el archivo
+/// flatpak://...'". `path` para un item de Flatpak es la URI sintética
+/// "flatpak://<id>" (ver flatpak_apps más abajo) — nunca fue una ruta de
+/// archivo de verdad, así que pedirle a `open_path` que la abra directo
+/// tenía que fallar siempre. Acá se resuelve a un archivo que SÍ existe
+/// en disco: el .desktop que el propio Flatpak deja en la carpeta de
+/// exports (spec de Flatpak — cada app instalada tiene el suyo, sistema o
+/// por-usuario según cómo se haya instalado).
+pub fn flatpak_desktop_path(app_id: &str) -> Option<String> {
+    for candidate in [
+        format!("/var/lib/flatpak/exports/share/applications/{app_id}.desktop"),
+        home().join(".local/share/flatpak/exports/share/applications").join(format!("{app_id}.desktop")).to_string_lossy().to_string(),
+    ] {
+        if Path::new(&candidate).is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 fn flatpak_apps() -> Vec<InstalledItem> {
     let output = std::process::Command::new("flatpak")
         .args(["list", "--app", "--columns=name,application"])
@@ -272,6 +352,9 @@ fn installed_regular_apps() -> Vec<InstalledItem> {
     crate::apps::list_apps()
         .into_iter()
         .filter(|a| !a.is_flatpak)
+        // Accesos que Steam/Heroic crean para sus juegos: ya salen en sus
+        // propias categorías, no tienen que repetirse en "Aplicaciones".
+        .filter(|a| !a.exec.contains("steam://") && !a.exec.contains("heroic://") && !a.id.starts_with("steam_app_"))
         .map(|a| InstalledItem { name: a.name, path: a.path, icon_path: a.icon_path, app_id: Some(a.id) })
         .collect()
 }
@@ -346,31 +429,113 @@ pub fn get_simple_view() -> SimpleView {
         item
     };
 
-    let mut installed = Vec::new();
+    // Steam/Heroic/Flatpak/AppImage/Aplicaciones ya NO se meten directo
+    // en un `installed` (se arma al final del dedupe, ver el shadowing de
+    // `installed` más abajo) — primero se arman todos y después pasan por
+    // el filtro de ítems muertos + dedupe (ver el comentario grande ahí).
     let steam: Vec<_> = steam_games().into_iter().filter(not_hidden).map(apply_override).collect();
-    if !steam.is_empty() {
-        installed.push(AppGroup { source: "Steam".into(), items: steam });
-    }
     let heroic: Vec<_> = heroic_games().into_iter().filter(not_hidden).map(apply_override).collect();
-    if !heroic.is_empty() {
-        installed.push(AppGroup { source: "Heroic (Epic/GOG)".into(), items: heroic });
-    }
     let flatpak: Vec<_> = flatpak_apps().into_iter().filter(not_hidden).map(apply_override).collect();
-    if !flatpak.is_empty() {
-        installed.push(AppGroup { source: "Flatpak".into(), items: flatpak });
-    }
     let appimg: Vec<_> = appimages().into_iter().filter(not_hidden).map(apply_override).collect();
-    if !appimg.is_empty() {
-        installed.push(AppGroup { source: "AppImage".into(), items: appimg });
-    }
     // Nombre personalizado NO se aplica acá (apply_override, cosmético
     // nada más) — estas apps ya tienen su propio nombre real reescrito de
     // verdad por apps::rename_app si el usuario lo cambió, no hace falta
     // ni corresponde superponer otro mecanismo encima.
     let apps: Vec<_> = installed_regular_apps().into_iter().filter(not_hidden).collect();
-    if !apps.is_empty() {
-        installed.push(AppGroup { source: "Aplicaciones".into(), items: apps });
+
+    // Auditoría de datos (bugs reportados: "un segundo Blender que al
+    // borrar dice que no lo encuentra", "Affinity está en Aplicaciones
+    // Y en AppImage sin ícono", "varios juegos de Steam duplicados"):
+    //
+    // 1) Ítems muertos fuera — un .desktop huérfano (la app se
+    //    desinstaló y quedó el archivo) se listaba igual, y "Eliminar"
+    //    fallaba con "no se encuentra" y "Abrir" fallaba en silencio.
+    //    Basta con exigir que la ruta exista para las que la tienen real
+    //    (los URI sintéticos flatpak:// no la tienen y pasan igual).
+    // 2) Un mismo nombre en DOS grupos (ej. una AppImage que también se
+    //    auto-registró como .desktop) se muestra UNA sola vez. Gana el
+    //    origen con mejor dato: Aplicaciones (.desktop real, con ícono y
+    //    desinstalado correcto) > Flatpak > Steam > Heroic > AppImage
+    //    (la que menos: sin ícono propio). Dentro de Steam ya deduplica
+    //    steam_games().
+    let alive = |item: &InstalledItem| {
+        item.path.starts_with("flatpak://") || std::path::Path::new(&item.path).exists()
+    };
+    let priority_of = |source: &str| match source {
+        "Aplicaciones" => 0,
+        "Flatpak" => 1,
+        "Steam" => 2,
+        "Heroic (Epic/GOG)" => 3,
+        _ => 4,
+    };
+    // Clave APROXIMADA para dedupe entre orígenes: "Affinity-3.2.0-x86_64"
+    // (AppImage) y "Affinity" (.desktop autorregistrado) son LA MISMA app
+    // con nombres distintos — el dedupe exacto por nombre no los juntaba
+    // (bug real reportado). Corta sufijos de versión/arquitectura: lo que
+    // sigue a un "-dígito", "_dígito", " dígito", o marcadores x86/x64/
+    // appimage. "Half-Life 2" sobrevive ('-' seguido de letra).
+    let truncated_key = |name: &str| -> String {
+        let mut s = name.to_lowercase();
+        let mut cut = s.len();
+        for marker in [" x86", "_x86", "-x86", " x64", "_x64", "-x64", ".appimage", " appimage"] {
+            if let Some(i) = s.find(marker) {
+                cut = cut.min(i);
+            }
+        }
+        let bytes = s.as_bytes();
+        for i in 0..bytes.len().saturating_sub(1) {
+            if (bytes[i] == b'-' || bytes[i] == b'_' || bytes[i] == b' ') && bytes[i + 1].is_ascii_digit() {
+                cut = cut.min(i);
+                break;
+            }
+        }
+        s.truncate(cut);
+        s.trim_end_matches(['-', '_', ' ', '.']).to_string()
+    };
+    let mut dedup: std::collections::HashMap<String, (usize, InstalledItem)> = std::collections::HashMap::new();
+    let mut trunc_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for (source, items) in [
+        ("Aplicaciones", apps),
+        ("Flatpak", flatpak),
+        ("Steam", steam),
+        ("Heroic (Epic/GOG)", heroic),
+        ("AppImage", appimg),
+    ] {
+        for item in items {
+            if !alive(&item) {
+                continue;
+            }
+            // La clave aproximada se evalúa EN ORDEN DE PRIORIDAD: la
+            // "Affinity" de Aplicaciones entra primero y la variante
+            // AppImage se salta acá mismo.
+            if !trunc_seen.insert(truncated_key(&item.name)) {
+                continue;
+            }
+            let key = item.name.to_lowercase();
+            match dedup.get(&key) {
+                Some((prio, _)) if *prio <= priority_of(source) => {}
+                _ => {
+                    dedup.insert(key, (priority_of(source), item));
+                }
+            }
+        }
     }
+    // Rearmados en el ORDEN DE SIEMPRE (Steam primero, como los venía
+    // armando el código original), ordenados por nombre para que el
+    // resultado sea estable entre escaneos.
+    let mut rebuilt = Vec::new();
+    for (source, prio) in [("Steam", 2), ("Heroic (Epic/GOG)", 3), ("Flatpak", 1), ("AppImage", 4), ("Aplicaciones", 0)] {
+        let mut items: Vec<InstalledItem> = dedup
+            .values()
+            .filter(|(p, _)| *p == prio)
+            .map(|(_, item)| item.clone())
+            .collect();
+        items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        if !items.is_empty() {
+            rebuilt.push(AppGroup { source: source.into(), items });
+        }
+    }
+    let installed = rebuilt;
 
     SimpleView {
         downloads_dir: dl_dir.map(|d| d.to_string_lossy().to_string()),
@@ -394,11 +559,21 @@ pub fn launch_installed_item(source: String, path: String, app_id: Option<String
     match source.as_str() {
         "Steam" => {
             let id = app_id.ok_or("No se pudo identificar el juego de Steam")?;
-            open::that(format!("steam://rungameid/{id}")).map_err(|e| e.to_string())
+            crate::fs_ops::spawn_detached({
+                let mut c = std::process::Command::new("xdg-open");
+                c.arg(format!("steam://rungameid/{id}"));
+                c
+            })
+            .map_err(|e| e.to_string())
         }
         "Heroic (Epic/GOG)" => {
             let id = app_id.ok_or("No se pudo identificar el juego de Heroic")?;
-            open::that(format!("heroic://launch?appName={id}&runner=legendary")).map_err(|e| e.to_string())
+            crate::fs_ops::spawn_detached({
+                let mut c = std::process::Command::new("xdg-open");
+                c.arg(format!("heroic://launch?appName={id}&runner=legendary"));
+                c
+            })
+            .map_err(|e| e.to_string())
         }
         "Flatpak" => {
             let id = app_id.ok_or("No se pudo identificar la app de Flatpak")?;
@@ -408,10 +583,13 @@ pub fn launch_installed_item(source: String, path: String, app_id: Option<String
                 .map(|_| ())
                 .map_err(|e| e.to_string())
         }
-        "AppImage" => std::process::Command::new(&path).spawn().map(|_| ()).map_err(|e| e.to_string()),
+        "AppImage" => crate::fs_ops::spawn_detached(std::process::Command::new(&path)),
         "Aplicaciones" => {
             let id = app_id.ok_or("No se pudo identificar la app")?;
-            let exec = crate::apps::list_apps().into_iter().find(|a| a.id == id).map(|a| a.exec).ok_or("No se encontró la app")?;
+            // get_app_by_id (no list_apps): esto ya sabe cuál app quiere —
+            // no hace falta reparsear TODOS los .desktop del sistema para
+            // encontrar uno solo (bug real de rendimiento).
+            let exec = crate::apps::get_app_by_id(&id).map(|a| a.exec).ok_or("No se encontró la app")?;
             crate::apps::launch_app(exec)
         }
         _ => Err(format!("Origen desconocido: {source}")),
@@ -434,7 +612,12 @@ pub fn uninstall_installed_item(source: String, path: String, app_id: Option<Str
     match source.as_str() {
         "Steam" => {
             let id = app_id.ok_or("No se pudo identificar el juego de Steam")?;
-            open::that(format!("steam://uninstall/{id}")).map_err(|e| e.to_string())?;
+            crate::fs_ops::spawn_detached({
+                let mut c = std::process::Command::new("xdg-open");
+                c.arg(format!("steam://uninstall/{id}"));
+                c
+            })
+            .map_err(|e| e.to_string())?;
             Ok("Se abrió Steam para confirmar la desinstalación ahí.".into())
         }
         "Flatpak" => {

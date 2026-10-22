@@ -43,8 +43,11 @@ instalados debajo de Descargas.
 **Íconos**: resueltos contra el tema REAL instalado del sistema (Breeze)
 vía freedesktop icon naming spec — no categorías propias (implementado,
 antes listado como pendiente en "Fase 3"). Miniaturas reales para
-imágenes (el archivo se usa directo como ícono, sin generar/cachear
-nada aparte). Temas de íconos propios (crear/editar/activar, con tema
+imágenes (el archivo se usa directo como ícono, sin generar/cachear nada
+aparte) y para video/.blend/portadas de audio vía **caché en disco**
+(spec de thumbnails freedesktop, `~/.cache/thumbnails` — compartida con
+Dolphin/GNOME, con validación de Thumb::MTime para regenerar cuando el
+archivo cambia). Temas de íconos propios (crear/editar/activar, con tema
 "Predeterminado" no borrable). Personalizados de verdad para carpetas
 (`.directory`, cross-explorador) y archivos sueltos (sidecar propio).
 
@@ -77,10 +80,6 @@ integrado (botón ⚙ → "Actualizar desde build…").
 - **Renombrado in-line + F2** para "Apps y juegos instalados" (hoy usa
   todavía un diálogo aparte — esa sección es un sistema de widgets
   distinto al de las filas normales).
-- **Caché de miniaturas en disco** (spec de thumbnails freedesktop,
-  `~/.cache/thumbnails`) — hoy se decodifica la imagen al vuelo cada vez
-  que se dibuja; para carpetas con cientos/miles de fotos, cachear
-  evitaría relecturas.
 - **Miniaturas de PDF** — necesitan un motor de render aparte (no hay
   forma de mostrar el contenido de un PDF con un simple `set_from_file`
   como sí funciona con imágenes).

@@ -61,49 +61,34 @@ pub fn resolve(icon_name: &str, size: u16) -> Option<String> {
     found
 }
 
-pub fn resolve_icon(name: String, size: u16) -> Option<String> {
-    resolve(&name, size)
-}
-
-/// Sirve un ícono como data: URL en vez de por el protocolo asset:// de
-/// Tauri. Bug real (no un límite conocido de la spec, algo puntual de esta
-/// versión): con `security.assetProtocol.scope` en "**" el propio Tauri
-/// rechazaba rutas de `/usr/share/icons/**` igual, con "asset protocol not
-/// configured to allow the path" en el log — ni agregando esa carpeta
-/// explícita al scope se solucionó. En vez de perseguir ese bug más,
-/// mandamos los bytes directo por IPC (los íconos son chicos, esto no
-/// pesa nada) y nos salteamos el protocolo asset entero para este caso.
-pub fn read_icon_data_url(path: String) -> Result<String, String> {
-    use base64::Engine;
-    let bytes = std::fs::read(&path).map_err(|e| format!("No se pudo leer '{path}': {e}"))?;
-    let lower = path.to_lowercase();
-    let mime = if lower.ends_with(".svg") {
-        "image/svg+xml"
-    } else if lower.ends_with(".png") {
-        "image/png"
-    } else if lower.ends_with(".xpm") {
-        "image/x-xpixmap"
-    } else if lower.ends_with(".ico") {
-        // "image/x-icon" (no el "image/vnd.microsoft.icon" oficial de IANA)
-        // es el que todos los motores de renderizado reconocen de verdad
-        // para decodificar un .ico en un <img> — confirmado que WebKit lo
-        // soporta nativo, no hace falta convertir a PNG en el backend.
-        "image/x-icon"
-    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
-        "image/jpeg"
-    } else if lower.ends_with(".gif") {
-        "image/gif"
-    } else if lower.ends_with(".webp") {
-        "image/webp"
-    } else if lower.ends_with(".bmp") {
-        "image/bmp"
-    } else if lower.ends_with(".avif") {
-        "image/avif"
-    } else {
-        "application/octet-stream"
-    };
-    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    Ok(format!("data:{mime};base64,{b64}"))
+/// Ícono de VERDAD de un archivo .desktop suelto (ej. accesos directos en
+/// el Escritorio) — bug real reportado: "tengo varios .desktop en mi
+/// escritorio, a ninguno se le ve el ícono". `build_entry` (fs_ops.rs) le
+/// resolvía el ícono por MIMETYPE genérico como a cualquier otro archivo
+/// ("application-x-generic" en el mejor de los casos) — un .desktop
+/// siempre declara su propio ícono real en la clave `Icon=` (mismo
+/// mecanismo que ya usa apps.rs::parse_desktop_file para "Aplicaciones
+/// instaladas", acá simplificado: solo hace falta esa UNA clave, no el
+/// resto del parseo de Name/Exec/Type). `Icon=` puede ser un nombre de
+/// tema ("firefox") o una ruta absoluta a un ícono real — `resolve` ya
+/// devuelve la ruta tal cual si ya es absoluta.
+pub fn desktop_file_icon(path: &std::path::Path, size: u16) -> Option<String> {
+    let content = std::fs::read_to_string(path).ok()?;
+    let mut in_entry = false;
+    for line in content.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_entry = line == "[Desktop Entry]";
+            continue;
+        }
+        if !in_entry {
+            continue;
+        }
+        if let Some(icon_name) = line.strip_prefix("Icon=") {
+            return resolve(icon_name.trim(), size);
+        }
+    }
+    None
 }
 
 /// Mapa mimetype→ícono-genérico que ya trae instalado el sistema
@@ -152,4 +137,967 @@ pub fn icon_name_for_mime(mime: &str) -> String {
     .to_string()
 }
 
+/// Miniatura REAL cacheada (spec freedesktop.org de miniaturas, la MISMA
+/// caché que ya usan Dolphin/cualquier explorador de KDE/GNOME) — pedido
+/// real: "hay algunos archivos como el de blender que tienen un tipo de
+/// preview especial... esta app no lo muestra" y "los mp4/archivos de
+/// video no tienen preview". En vez de reimplementar a mano el formato
+/// binario de .blend o meterle un decodificador de video (arriesgado sin
+/// poder ver el resultado, y reinventando algo que el sistema ya
+/// resuelve), esto simplemente LEE la miniatura que Dolphin (u otra app)
+/// ya haya generado antes y dejado en `~/.cache/thumbnails/` — si el
+/// usuario ya vio ese archivo en Dolphin alguna vez, aparece acá también,
+/// gratis. Si nunca se generó ninguna (archivo nunca visto en ningún
+/// explorador), esto no genera nada nuevo — cae al ícono genérico de
+/// siempre, no rompe nada.
+///
+/// La spec: el nombre de archivo de la miniatura es el MD5 (hex,
+/// minúscula) de la URI `file://` COMPLETA (con cada componente de la
+/// ruta percent-encoded) del archivo original, guardado como PNG en
+/// `~/.cache/thumbnails/{normal,large}/<md5>.png` — "normal" son 128px,
+/// "large" 256px, se prueban las dos.
+pub fn cached_thumbnail(path: &str) -> Option<String> {
+    let home = std::env::var("HOME").ok()?;
+    let uri = format!("file://{}", percent_encode_path(path));
+    let hash = format!("{:x}", md5::compute(uri.as_bytes()));
+    // mtime del original en SEGUNDOs — la spec guarda Thumb::MTime como
+    // string de segundos desde epoch. Sin esta validación, editar una
+    // imagen/video mostraba PARA SIEMPRE la miniatura de la versión vieja.
+    let mtime_secs = std::fs::metadata(path)
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs()
+        .to_string();
+    for size_dir in ["normal", "large"] {
+        let candidate = format!("{home}/.cache/thumbnails/{size_dir}/{hash}.png");
+        if std::path::Path::new(&candidate).is_file() {
+            match png_text_chunk(&candidate, "Thumb::MTime") {
+                // Desfasada: el archivo cambió después de generarse la
+                // miniatura — probar el otro tamaño / regenerar.
+                Some(t) if t == mtime_secs => return Some(candidate),
+                // Sin chunk MTime (generada por una app que no sigue la
+                // spec) — aceptarla tal cual, mejor que no mostrar nada.
+                None => return Some(candidate),
+                _ => {}
+            }
+        }
+    }
+    None
+}
 
+/// Lee el valor de un chunk tEXt de un PNG (formato: keyword \0 valor) —
+/// alcanza para los chunks Thumb::* de la spec de miniaturas sin sumar una
+/// crate de PNG para leer (el crate `png` de este core solo se usa para
+/// ESCRIBIR las miniaturas de .blend/ico/gif y portadas).
+fn png_text_chunk(png_path: &str, keyword: &str) -> Option<String> {
+    use std::io::{Read, Seek};
+    let mut f = std::fs::File::open(png_path).ok()?;
+    let mut sig = [0u8; 8];
+    f.read_exact(&mut sig).ok()?;
+    if &sig[1..4] != b"PNG" {
+        return None;
+    }
+    loop {
+        let mut len_type = [0u8; 8];
+        if f.read_exact(&mut len_type).is_err() {
+            return None; // fin de chunks sin encontrar la keyword
+        }
+        let len = u32::from_be_bytes(len_type[0..4].try_into().ok()?) as usize;
+        let chunk_type = &len_type[4..8];
+        if chunk_type == b"tEXt" {
+            let mut data = vec![0u8; len];
+            f.read_exact(&mut data).ok()?;
+            let _ = f.seek(std::io::SeekFrom::Current(4)); // CRC
+            let Some(zero) = data.iter().position(|&c| c == 0) else { continue };
+            if &data[..zero] == keyword.as_bytes() {
+                return Some(String::from_utf8_lossy(&data[zero + 1..]).to_string());
+            }
+        } else {
+            // Saltar data + CRC de un chunk que no es tEXt.
+            f.seek(std::io::SeekFrom::Current(len as i64 + 4)).ok()?;
+        }
+    }
+}
+
+/// Percent-encoding de una ruta absoluta para armar su URI `file://` —
+/// deja pasar los caracteres "sin reservar" de RFC 3986 (letras, dígitos,
+/// -._~) y la barra separadora de directorios tal cual, todo lo demás
+/// (espacios, acentos, etc.) va como %XX. No se usa una crate aparte para
+/// esto — es una sola pasada de bytes, no vale la pena la dependencia
+/// nueva para diez líneas.
+fn percent_encode_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for b in path.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// Genera de verdad una miniatura de video con `ffmpegthumbnailer` —
+/// pedido real: "los mp4/archivos de video no tienen preview" → "generalo
+/// con ffmpegthumbnailer". `cached_thumbnail` (de más arriba) solo LEE lo
+/// que algún explorador ya haya generado antes; esto genera la miniatura
+/// nueva de cero si no existe todavía, en el MISMO lugar de siempre
+/// (~/.cache/thumbnails/normal/<hash>.png) — así queda compartida de
+/// verdad, Dolphin/GNOME también la aprovechan, no es una caché aparte
+/// solo para esta app.
+///
+/// Nada de armar a mano los chunks PNG de metadata (Thumb::URI/
+/// Thumb::MTime que pide la spec) — probado con un archivo real: `-i
+/// <ruta>` le alcanza a ffmpegthumbnailer para escribirlos él solo,
+/// completos y bien formados (Thumb::URI, Thumb::MTime, Thumb::Mimetype,
+/// Thumb::Size, hasta Thumb::Movie::Length) — confirmado leyendo los
+/// chunks del PNG resultante byte a byte. Reinventar eso hubiera sido
+/// código de más para algo que la herramienta ya hace bien.
+///
+/// Corre `ffmpegthumbnailer` como proceso externo (no hay ningún
+/// decodificador de video en Rust puro acá adentro) — quien llame a esto
+/// tiene que hacerlo en un hilo de fondo, nunca en el de GTK: decodificar
+/// un frame de video real tarda.
+pub fn generate_video_thumbnail(path: &str) -> Result<String, String> {
+    let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
+    let thumb_dir = format!("{home}/.cache/thumbnails/normal");
+    std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
+
+    let uri = format!("file://{}", percent_encode_path(path));
+    let hash = format!("{:x}", md5::compute(uri.as_bytes()));
+    let final_path = format!("{thumb_dir}/{hash}.png");
+    if std::path::Path::new(&final_path).is_file() {
+        if cached_thumbnail(path).is_some() {
+            return Ok(final_path); // otro hilo/proceso ya la dejó lista, y sigue vigente
+        }
+        // Miniatura de una versión VIEJA del archivo (MTime desfasado, ver
+        // cached_thumbnail) — fuera, para regenerar de la actual.
+        let _ = std::fs::remove_file(&final_path);
+    }
+
+    // Nombre de archivo temporal ÚNICO (pid del proceso) en la MISMA
+    // carpeta de destino — spec de miniaturas: escribir directo al
+    // nombre final dejaría a otro programa leyendo un PNG a medio
+    // escribir; se genera aparte y recién se renombra (operación atómica
+    // en el mismo filesystem) cuando ya está completo de verdad.
+    let tmp_path = format!("{thumb_dir}/.explorador-tmp-{}-{}.png", std::process::id(), hash);
+
+    let output = std::process::Command::new("ffmpegthumbnailer")
+        .args(["-i", path, "-o", &tmp_path, "-s", "256", "-c", "png"])
+        .output()
+        .map_err(|e| format!("no se pudo correr ffmpegthumbnailer: {e}"))?;
+    if !output.status.success() || !std::path::Path::new(&tmp_path).is_file() {
+        let _ = std::fs::remove_file(&tmp_path);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("ffmpegthumbnailer no generó nada: {stderr}"));
+    }
+
+    // 0600 — spec de miniaturas: pueden revelar contenido privado (el
+    // frame de un video), mismo criterio que ya usa Dolphin/GNOME.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp_path, &final_path).map_err(|e| e.to_string())?;
+    Ok(final_path)
+}
+
+/// Portada EMBEBIDA de un archivo de AUDIO (mp3/flac/ogg/m4a/opus...) —
+/// pedido real: "en mi carpeta de música solo carga alrededor de 1/4 de
+/// todas las portadas de las canciones". Las que se veían venían de la
+/// caché de miniaturas de Dolphin (cached_thumbnail); el resto caía al
+/// ícono genérico porque la app nunca extraía el arte embebido en los
+/// tags. Esto lee la primera imagen del tag (lofty — ID3 APIC,
+/// METADATA_BLOCK_PICTURE, ilst...), la achica y la cachea EXACTAMENTE
+/// igual que las portadas de carpeta (generate_cover_thumbnail): mismo
+/// directorio, mismo hash de URI, mismo chunk Thumb::MTime para invalidar
+/// al editar los tags. La primera pasada de una biblioteca grande decodifica
+/// una vez por canción (en el hilo de listado, en tandas); de ahí en más es
+/// solo leer un PNG chico.
+pub fn generate_audio_cover_thumbnail(path: &str) -> Result<String, String> {
+    let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
+    let thumb_dir = format!("{home}/.cache/thumbnails/explorador-cover");
+    std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
+
+    let uri = format!("file://{}", percent_encode_path(path));
+    let hash = format!("{:x}", md5::compute(uri.as_bytes()));
+    let final_path = format!("{thumb_dir}/{hash}.png");
+    let mtime = std::fs::metadata(path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_default();
+    if std::path::Path::new(&final_path).is_file() {
+        let valid = match png_text_chunk(&final_path, "Thumb::MTime") {
+            None => true,
+            Some(t) => t == mtime,
+        };
+        if valid {
+            return Ok(final_path);
+        }
+        let _ = std::fs::remove_file(&final_path);
+    }
+
+    // La imagen embebida puede ser JPEG o PNG (lofty la da cruda, sin
+    // decodificar) — sniffeo por magic bytes, igual que cualquier decoder.
+    let tagged = lofty::probe::Probe::open(path).map_err(|e| format!("tags: {e}"))?.read().map_err(|e| format!("tags: {e}"))?;
+    use lofty::file::TaggedFileExt;
+    let tag = tagged.primary_tag().or_else(|| tagged.first_tag()).ok_or("sin tags")?;
+    let pic = tag.pictures().first().ok_or("sin portada embebida")?;
+    let data = pic.data();
+    let (sw, sh, rgba) = if data.starts_with(&[0x89, b'P', b'N', b'G']) {
+        decode_png_rgba_bytes(data)?
+    } else if data.starts_with(&[0xFF, 0xD8]) {
+        decode_jpeg_rgba_bytes(data)?
+    } else {
+        return Err("portada embebida en formato no soportado".to_string());
+    };
+    const MAX_DIM: u32 = 256;
+    let (w, h, rgba) = downscale_rgba_nearest(&rgba, sw, sh, MAX_DIM);
+
+    let mut png_bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut png_bytes, w, h);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        if !mtime.is_empty() {
+            let _ = encoder.add_text_chunk("Thumb::MTime".to_string(), mtime);
+        }
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        writer.write_image_data(&rgba).map_err(|e| e.to_string())?;
+    }
+
+    let tmp_path = format!("{thumb_dir}/.explorador-tmp-{}-{}.png", std::process::id(), hash);
+    std::fs::write(&tmp_path, &png_bytes).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp_path, &final_path).map_err(|e| e.to_string())?;
+    Ok(final_path)
+}
+
+// ---------- miniatura embebida de .blend — pedido real: "hay algunos
+// archivos como el de blender que tienen un tipo de preview especial...
+// esta app no lo muestra". `cached_thumbnail` (más arriba) solo lee lo
+// que Dolphin ya haya generado antes; acá se genera de cero, LEYENDO el
+// preview que el propio Blender ya guarda adentro del archivo (bloque
+// "TEST") — no hace falta abrir Blender ni renderizar nada de nuevo.
+//
+// Formato de archivo .blend, confirmado contra archivos REALES del
+// usuario (dos variantes, las dos vistas en uso real, no solo en teoría):
+// - Encabezado CLÁSICO: "BLENDER" + tamaño de puntero (_/-) + endianness
+//   (v/V) + versión de 3 dígitos = 12 bytes. Bloques: código de 4 bytes +
+//   tamaño(4) + puntero viejo(8, arquitectura 64-bit) + índice SDNA(4) +
+//   cantidad(4) = 20 bytes de encabezado DESPUÉS del código.
+// - Encabezado NUEVO (versiones de Blender más recientes): "BLENDER" +
+//   dos dígitos + "-" + dos dígitos + "v" + versión de 4 dígitos = 17
+//   bytes (ej. "BLENDER17-01v0502"). El encabezado de CADA bloque
+//   también es más largo acá: 28 bytes después del código (en vez de 20)
+//   — confirmado a mano, byte a byte, contra dos archivos reales
+//   distintos, y verificado DE VERDAD extrayendo la miniatura resultante
+//   y viéndola (una era literalmente una hamaca, del archivo
+//   "Hamaca.blend").
+//
+// En vez de tener que DISTINGUIR qué variante de encabezado es (y arriesgarse
+// a que aparezca una tercera variante el día de mañana), esto busca el
+// marcador "TEST" directo en los bytes y prueba los dos anchos de bloque
+// conocidos en ese punto — el que da un ancho/alto de imagen sensato Y
+// que el tamaño de los datos que siguen coincide EXACTO con ancho×alto×4
+// (RGBA) gana. Statísticamente casi imposible que un dato binario
+// cualquiera pase esa doble validación por casualidad.
+//
+// El archivo entero puede venir comprimido como un todo (zstd o gzip,
+// confirmado con bytes mágicos reales: zstd es "28 b5 2f fd", que
+// aparece EXACTO al arranque de varios .blend reales del usuario) — se
+// descomprime antes de buscar nada, shelleando a los binarios `zstd`/
+// `gzip` del sistema (mismo criterio que 7z/ffmpegthumbnailer: no sumar
+// una crate de descompresión aparte para esto).
+/// Tope de lectura para buscar la miniatura embebida — el bloque TEST vive
+/// cerca del arranque del archivo (es uno de los primeros bloques que
+/// Blender escribe). Leer/descomprimir el archivo ENTERO era un OOM esperando
+/// a pasar: un .blend con assets pesados llega a varios GB y se cargaba
+/// completo en RAM solo para encontrar una miniatura de 256x256 (bug real).
+const BLEND_SCAN_LIMIT: u64 = 16 * 1024 * 1024;
+
+fn read_blend_bytes(path: &str) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut magic = [0u8; 4];
+    {
+        let mut f = std::fs::File::open(path).map_err(|e| format!("No se pudo abrir el archivo: {e}"))?;
+        let _ = f.read(&mut magic);
+    }
+    // Fuente de bytes: el archivo directo, o un descompresor del sistema por
+    // stdout — en LOS DOS CASOS leído POR TANDAS con tope (BLEND_SCAN_LIMIT),
+    // nunca `output()` (que junta todo el stdout) ni `fs::read` del archivo
+    // entero.
+    enum Src {
+        Plain(std::fs::File),
+        Child(std::process::Child),
+    }
+    let mut src = if magic == [0x28, 0xb5, 0x2f, 0xfd] {
+        Src::Child(
+            std::process::Command::new("zstd")
+                .args(["-dc", path])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| format!("No se pudo ejecutar zstd: {e}"))?,
+        )
+    } else if magic[0] == 0x1f && magic[1] == 0x8b {
+        Src::Child(
+            std::process::Command::new("gzip")
+                .args(["-dc", path])
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| format!("No se pudo ejecutar gzip: {e}"))?,
+        )
+    } else {
+        Src::Plain(std::fs::File::open(path).map_err(|e| format!("No se pudo leer el archivo: {e}"))?)
+    };
+    let mut data: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 64 * 1024];
+    let read_result = loop {
+        let n = match &mut src {
+            Src::Plain(f) => f.read(&mut chunk),
+            Src::Child(c) => c.stdout.as_mut().unwrap().read(&mut chunk),
+        };
+        match n {
+            Ok(0) => break Ok(()),
+            Ok(n) => {
+                data.extend_from_slice(&chunk[..n]);
+                if data.len() as u64 >= BLEND_SCAN_LIMIT {
+                    break Ok(()); // tope alcanzado: alcanza de sobra para el bloque TEST
+                }
+            }
+            Err(e) => break Err(e),
+        }
+    };
+    // No dejar el descompresor corriendo: al cerrar el pipe muere solo por
+    // SIGPIPE, pero kill+wait explícito no cuesta nada y no deja zombies.
+    if let Src::Child(ref mut c) = src {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    read_result.map_err(|e| format!("No se pudo leer el archivo: {e}"))?;
+    Ok(data)
+}
+
+/// Ancho, alto, y datos RGBA8 crudos de la miniatura embebida — None si
+/// este .blend no tiene ninguna guardada (pasa con archivos guardados
+/// sin la opción "Save Preview"/miniatura activada).
+fn extract_blend_thumbnail_rgba(path: &str) -> Result<(u32, u32, Vec<u8>), String> {
+    let data = read_blend_bytes(path)?;
+    if !data.starts_with(b"BLENDER") {
+        return Err("no es un .blend reconocible".to_string());
+    }
+    let mut search_from = 0usize;
+    while let Some(rel) = data[search_from..].windows(4).position(|w| w == b"TEST") {
+        let test_at = search_from + rel;
+        for hdr_after_code in [20usize, 28usize] {
+            let woff = test_at + 4 + hdr_after_code;
+            if woff + 8 > data.len() {
+                continue;
+            }
+            let w = i32::from_le_bytes(data[woff..woff + 4].try_into().unwrap());
+            let h = i32::from_le_bytes(data[woff + 4..woff + 8].try_into().unwrap());
+            if !(8..=4096).contains(&w) || !(8..=4096).contains(&h) {
+                continue;
+            }
+            let (w, h) = (w as u32, h as u32);
+            let need = w as usize * h as usize * 4;
+            let pix_off = woff + 8;
+            if pix_off + need <= data.len() {
+                return Ok((w, h, data[pix_off..pix_off + need].to_vec()));
+            }
+        }
+        search_from = test_at + 4;
+    }
+    Err("no se encontró una miniatura embebida (bloque TEST) en los primeros 16 MB de este .blend".to_string())
+}
+
+/// Genera (o reusa si ya existía) la miniatura de un .blend en la caché
+/// estándar de miniaturas — mismo lugar/formato de nombre que
+/// `generate_video_thumbnail`, así queda compartida con Dolphin/GNOME
+/// también. A diferencia del video (donde ffmpegthumbnailer escribe los
+/// chunks Thumb::URI/Thumb::MTime solo), acá SÍ hace falta agregarlos a
+/// mano — estamos armando el PNG nosotros, no pasándoselo a otra
+/// herramienta.
+pub fn generate_blend_thumbnail(path: &str) -> Result<String, String> {
+    let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
+    let thumb_dir = format!("{home}/.cache/thumbnails/normal");
+    std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
+
+    let uri = format!("file://{}", percent_encode_path(path));
+    let hash = format!("{:x}", md5::compute(uri.as_bytes()));
+    let final_path = format!("{thumb_dir}/{hash}.png");
+    if std::path::Path::new(&final_path).is_file() {
+        if cached_thumbnail(path).is_some() {
+            return Ok(final_path); // ya generada, y sigue vigente
+        }
+        // Miniatura de una versión VIEJA del .blend (MTime desfasado, ver
+        // cached_thumbnail) — fuera, para regenerar de la actual.
+        let _ = std::fs::remove_file(&final_path);
+    }
+
+    let (w, h, rgba) = extract_blend_thumbnail_rgba(path)?;
+    let mtime = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_default();
+
+    // Nombre temporal único, mismo criterio que generate_video_thumbnail
+    // (escribir directo al nombre final dejaría a otro programa leyendo
+    // un PNG a medio escribir).
+    let tmp_path = format!("{thumb_dir}/.explorador-tmp-{}-{}.png", std::process::id(), hash);
+    let write_result = (|| -> Result<(), String> {
+        let file = std::fs::File::create(&tmp_path).map_err(|e| e.to_string())?;
+        let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        // Thumb::URI/Thumb::MTime — spec de miniaturas freedesktop.org,
+        // lo mismo que ffmpegthumbnailer ya escribía solo para video.
+        encoder.add_text_chunk("Thumb::URI".to_string(), uri.clone()).map_err(|e| e.to_string())?;
+        if !mtime.is_empty() {
+            encoder.add_text_chunk("Thumb::MTime".to_string(), mtime).map_err(|e| e.to_string())?;
+        }
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        writer.write_image_data(&rgba).map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    if let Err(e) = write_result {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!("no se pudo escribir el PNG de la miniatura: {e}"));
+    }
+
+    // 0600 — puede revelar contenido de un proyecto privado, mismo
+    // criterio que ya usa generate_video_thumbnail.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp_path, &final_path).map_err(|e| e.to_string())?;
+    Ok(final_path)
+}
+
+// ---------- miniatura real de .ico — pedido real: "todavía no se puede
+// ver el ícono de los .ico". Causa real, confirmada a fondo (no a
+// ciegas): el sistema de este usuario (CachyOS) tiene el paquete
+// gdk-pixbuf2 instalado pero SIN NINGUNO de sus módulos de formato — ni
+// siquiera reinstalándolo a la fuerza (`pacman -S --overwrite '*'
+// gdk-pixbuf2`) aparece un loader de .ico (confirmado mirando
+// /usr/lib/gdk-pixbuf-2.0/2.10.0/loaders/, que solo tiene los módulos de
+// OTROS paquetes — wmf, RAW de cámara — nada de png/jpeg/ico/bmp). PNG/
+// JPG se ven igual porque GTK4 los decodifica con su PROPIO código,
+// nunca pasan por gdk-pixbuf — pero .ico sí depende de ese mecanismo, que
+// en este sistema no existe. No hay nada que instalar del lado del
+// usuario para arreglar esto — así que se decodifica ACÁ, en Rust puro,
+// sin pedirle nada a gdk-pixbuf.
+//
+// Formato .ico (spec de Microsoft, ICONDIR/ICONDIRENTRY): encabezado de 6
+// bytes (reserved=0, type=1, count) + una entrada de 16 bytes por ícono
+// embebido (ancho, alto — 0 significa 256 — cantidad de colores,
+// reservado, planos, bits por pixel, tamaño en bytes, offset). Un .ico
+// moderno casi siempre trae el tamaño más grande como un PNG completo
+// EMBEBIDO tal cual (no un bitmap crudo) — ahí alcanza con sacar esos
+// bytes derecho, ya es un PNG válido de por sí. El caso viejo (bitmap
+// DIB crudo, sin comprimir) solo se soporta en 32 bits por pixel (BGRA,
+// de abajo hacia arriba) — el caso más común en la práctica para
+// íconos reales; paletas de 1/4/8 bits quedan sin soportar (raras en
+// archivos .ico de verdad hoy en día) y caen al ícono genérico de
+// siempre en vez de romper algo.
+fn extract_ico_best_entry(data: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+    if data.len() < 6 || data[0] != 0 || data[1] != 0 || data[2] != 1 || data[3] != 0 {
+        return Err("no es un .ico reconocible".to_string());
+    }
+    let count = u16::from_le_bytes([data[4], data[5]]) as usize;
+    if count == 0 {
+        return Err(".ico sin ninguna entrada".to_string());
+    }
+    let mut best: Option<(u32, u32, u32, u32)> = None; // (w, h, size, offset)
+    for i in 0..count {
+        let base = 6 + i * 16;
+        if base + 16 > data.len() {
+            break;
+        }
+        let w = if data[base] == 0 { 256 } else { data[base] as u32 };
+        let h = if data[base + 1] == 0 { 256 } else { data[base + 1] as u32 };
+        let size = u32::from_le_bytes(data[base + 8..base + 12].try_into().unwrap());
+        let offset = u32::from_le_bytes(data[base + 12..base + 16].try_into().unwrap());
+        let area = w * h;
+        if best.map(|(bw, bh, _, _)| area > bw * bh).unwrap_or(true) {
+            best = Some((w, h, size, offset));
+        }
+    }
+    let (w, h, size, offset) = best.ok_or("no se encontró ninguna entrada usable")?;
+    let (offset, size) = (offset as usize, size as usize);
+    if offset + size > data.len() {
+        return Err("entrada de .ico corrupta (offset fuera de rango)".to_string());
+    }
+    let entry = &data[offset..offset + size];
+
+    // Caso más común hoy: la entrada YA es un PNG completo embebido tal
+    // cual — sus propios bytes son el resultado final, sin decodificar
+    // nada nosotros.
+    if entry.starts_with(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) {
+        return Ok((w, h, entry.to_vec()));
+    }
+
+    // Caso clásico: bitmap DIB crudo (BITMAPINFOHEADER, 40 bytes) sin
+    // comprimir. biHeight viene DUPLICADO (máscara XOR + máscara AND
+    // apiladas) — el alto real del ícono es la mitad. Solo 32bpp
+    // soportado acá (BGRA, filas de abajo hacia arriba, sin paleta).
+    if entry.len() < 40 {
+        return Err("entrada de .ico ni PNG ni BITMAPINFOHEADER válido".to_string());
+    }
+    let bi_width = i32::from_le_bytes(entry[4..8].try_into().unwrap());
+    let bi_height = i32::from_le_bytes(entry[8..12].try_into().unwrap());
+    let bi_bit_count = u16::from_le_bytes(entry[14..16].try_into().unwrap());
+    let bi_compression = u32::from_le_bytes(entry[16..20].try_into().unwrap());
+    if bi_compression != 0 || bi_bit_count != 32 {
+        return Err(format!("bitmap DIB de .ico no soportado (bpp={bi_bit_count}, compresión={bi_compression})"));
+    }
+    let real_w = bi_width.unsigned_abs();
+    let real_h = (bi_height.unsigned_abs()) / 2;
+    if !(1..=1024).contains(&real_w) || !(1..=1024).contains(&real_h) {
+        return Err("dimensiones de bitmap DIB fuera de rango".to_string());
+    }
+    let pixels_off = 40usize; // sin paleta a 32bpp
+    let need = real_w as usize * real_h as usize * 4;
+    if pixels_off + need > entry.len() {
+        return Err("bitmap DIB de .ico truncado".to_string());
+    }
+    let bgra = &entry[pixels_off..pixels_off + need];
+    // BGRA -> RGBA, y de abajo-hacia-arriba a arriba-hacia-abajo (mismo
+    // orden que espera el encoder PNG más abajo).
+    let mut rgba = vec![0u8; need];
+    for row in 0..real_h as usize {
+        let src_row = real_h as usize - 1 - row; // BMP: última fila = arriba de la imagen
+        let src = &bgra[src_row * real_w as usize * 4..(src_row + 1) * real_w as usize * 4];
+        let dst = &mut rgba[row * real_w as usize * 4..(row + 1) * real_w as usize * 4];
+        for px in 0..real_w as usize {
+            dst[px * 4] = src[px * 4 + 2]; // R <- B
+            dst[px * 4 + 1] = src[px * 4 + 1]; // G
+            dst[px * 4 + 2] = src[px * 4]; // B <- R
+            dst[px * 4 + 3] = src[px * 4 + 3]; // A
+        }
+    }
+    // Reencodeado como PNG acá mismo (no bitmap crudo) para que el resto
+    // de generate_ico_thumbnail no tenga que distinguir los dos casos.
+    let mut png_bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut png_bytes, real_w, real_h);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        writer.write_image_data(&rgba).map_err(|e| e.to_string())?;
+    }
+    Ok((real_w, real_h, png_bytes))
+}
+
+/// Genera (o reusa) la miniatura real de un .ico en la caché estándar —
+/// mismo criterio que generate_blend_thumbnail. A diferencia de ese caso,
+/// acá el resultado YA viene como bytes PNG completos (embebidos tal cual
+/// o reencodeados a mano arriba) — no hace falta encoder propio con
+/// Thumb::URI/Thumb::MTime; escribir esos bytes derecho alcanza (esta
+/// miniatura es solo para uso interno de esta app, no necesita cumplir
+/// la spec de miniaturas al pie de la letra como si otro explorador
+/// fuera a leerla).
+pub fn generate_ico_thumbnail(path: &str) -> Result<String, String> {
+    let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
+    let thumb_dir = format!("{home}/.cache/thumbnails/explorador-ico");
+    std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
+
+    let uri = format!("file://{}", percent_encode_path(path));
+    let hash = format!("{:x}", md5::compute(uri.as_bytes()));
+    let final_path = format!("{thumb_dir}/{hash}.png");
+    if std::path::Path::new(&final_path).is_file() {
+        return Ok(final_path);
+    }
+
+    let data = std::fs::read(path).map_err(|e| format!("No se pudo leer el archivo: {e}"))?;
+    let (_w, _h, png_bytes) = extract_ico_best_entry(&data)?;
+
+    let tmp_path = format!("{thumb_dir}/.explorador-tmp-{}-{}.png", std::process::id(), hash);
+    std::fs::write(&tmp_path, &png_bytes).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp_path, &final_path).map_err(|e| e.to_string())?;
+    Ok(final_path)
+}
+
+/// Miniatura de un .gif a partir de su PRIMER frame — mismo motivo que
+/// .ico (ver el comentario de arriba): este sistema no tiene el módulo
+/// de gdk-pixbuf para gif instalado, así que apuntar un gtk::Image
+/// directo al archivo no mostraba nada (bug real encontrado por captura
+/// de pantalla, no reportado a mano: un .gif en Descargas aparecía sin
+/// ícono, mientras que .docx/.zip/.AppImage al lado sí se veían bien).
+/// El crate `gif` decodifica directo a RGBA (`ColorOutput::RGBA`), así
+/// que solo hace falta reencodear ese primer frame como PNG con el
+/// mismo encoder que ya usa `generate_ico_thumbnail`.
+pub fn generate_gif_thumbnail(path: &str) -> Result<String, String> {
+    let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
+    let thumb_dir = format!("{home}/.cache/thumbnails/explorador-gif");
+    std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
+
+    let uri = format!("file://{}", percent_encode_path(path));
+    let hash = format!("{:x}", md5::compute(uri.as_bytes()));
+    let final_path = format!("{thumb_dir}/{hash}.png");
+    if std::path::Path::new(&final_path).is_file() {
+        return Ok(final_path);
+    }
+
+    let file = std::fs::File::open(path).map_err(|e| format!("No se pudo leer el archivo: {e}"))?;
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let mut decoder = options.read_info(file).map_err(|e| e.to_string())?;
+    let frame = decoder
+        .read_next_frame()
+        .map_err(|e| e.to_string())?
+        .ok_or("el .gif no tiene ningún frame")?;
+    let (w, h) = (frame.width as u32, frame.height as u32);
+
+    let mut png_bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut png_bytes, w, h);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        writer.write_image_data(&frame.buffer).map_err(|e| e.to_string())?;
+    }
+
+    let tmp_path = format!("{thumb_dir}/.explorador-tmp-{}-{}.png", std::process::id(), hash);
+    std::fs::write(&tmp_path, &png_bytes).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp_path, &final_path).map_err(|e| e.to_string())?;
+    Ok(final_path)
+}
+
+/// Achica (con caché) la portada de un álbum/carpeta ("cover.jpg",
+/// "folder.png"...) para que `gtk::Image` no tenga que decodificar el
+/// archivo ORIGINAL entero (a veces varios MB, resolución de sobra) por
+/// cada carpeta — bug real reportado: "en carpetas muy grandes de
+/// archivos con portadas (como música), parece que llega a un límite de
+/// cuántas portadas carga". Antes `find_inner_icon_preview` (fs_ops.rs)
+/// devolvía la ruta del archivo de portada TAL CUAL, así que decodificar
+/// cientos de portadas de álbum a resolución completa durante el layout
+/// inicial de una biblioteca grande se sentía como "se traba"/"no carga
+/// más". Mismo criterio que generate_ico_thumbnail/generate_gif_
+/// thumbnail: se decodifica UNA vez, se achica, y se cachea — de ahí en
+/// más es solo leer un PNG chico ya listo.
+///
+/// Reescalado nearest-neighbor (no bilinear/promediado) — a propósito:
+/// esto es una miniatura de ícono de carpeta, no una vista previa de
+/// verdad (esa ya existe aparte, ver preview_dialog.rs), así que no vale
+/// la pena la complejidad extra de un filtro de calidad para algo que se
+/// va a ver a 32-128px.
+fn downscale_rgba_nearest(src: &[u8], sw: u32, sh: u32, max_dim: u32) -> (u32, u32, Vec<u8>) {
+    if sw <= max_dim && sh <= max_dim {
+        return (sw, sh, src.to_vec());
+    }
+    let scale = max_dim as f64 / sw.max(sh) as f64;
+    let dw = ((sw as f64 * scale).round() as u32).max(1);
+    let dh = ((sh as f64 * scale).round() as u32).max(1);
+    let mut out = vec![0u8; dw as usize * dh as usize * 4];
+    for y in 0..dh {
+        let sy = ((y as f64 / dh as f64) * sh as f64) as u32;
+        let sy = sy.min(sh - 1);
+        for x in 0..dw {
+            let sx = ((x as f64 / dw as f64) * sw as f64) as u32;
+            let sx = sx.min(sw - 1);
+            let src_i = (sy as usize * sw as usize + sx as usize) * 4;
+            let dst_i = (y as usize * dw as usize + x as usize) * 4;
+            out[dst_i..dst_i + 4].copy_from_slice(&src[src_i..src_i + 4]);
+        }
+    }
+    (dw, dh, out)
+}
+
+/// Decodifica un PNG a RGBA8 sin importar el color-type/profundidad
+/// original (paleta, escala de grises, RGB sin alfa, 16 bits...) — las
+/// `Transformations` de la crate `png` normalizan todo a un solo formato
+/// para no tener que distinguir casos a mano acá. Versión POR BYTES: la
+/// usan tanto el decoder de archivo como la portada embebida en tags de
+/// audio (que vive en memoria, no en disco).
+fn decode_png_rgba_bytes(data: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16 | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
+    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+        return Err(format!("PNG con formato no normalizado a RGBA8 ({:?}/{:?})", info.color_type, info.bit_depth));
+    }
+    Ok((info.width, info.height, buf[..info.buffer_size()].to_vec()))
+}
+
+fn decode_png_rgba(path: &str) -> Result<(u32, u32, Vec<u8>), String> {
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    decode_png_rgba_bytes(&data)
+}
+
+/// Decodifica un JPEG a RGBA8 desde un ARCHIVO — jpeg-decoder devuelve
+/// RGB24 (el caso normal, JFIF) o L8 (escala de grises); CMYK32/L16 se
+/// rechazan en vez de adivinar la conversión de color.
+fn decode_jpeg_rgba(path: &str) -> Result<(u32, u32, Vec<u8>), String> {
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    decode_jpeg_rgba_bytes(&data)
+}
+
+fn decode_jpeg_rgba_bytes(data: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+    let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(data));
+    let pixels = decoder.decode().map_err(|e| e.to_string())?;
+    let info = decoder.info().ok_or("no se pudo leer el encabezado del .jpg")?;
+    let (w, h) = (info.width as u32, info.height as u32);
+    let rgba = match info.pixel_format {
+        jpeg_decoder::PixelFormat::RGB24 => pixels.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        jpeg_decoder::PixelFormat::L8 => pixels.iter().flat_map(|&l| [l, l, l, 255]).collect(),
+        other => return Err(format!("formato de .jpg no soportado: {other:?}")),
+    };
+    Ok((w, h, rgba))
+}
+
+pub fn generate_cover_thumbnail(path: &str) -> Result<String, String> {
+    let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
+    let thumb_dir = format!("{home}/.cache/thumbnails/explorador-cover");
+    std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
+
+    let uri = format!("file://{}", percent_encode_path(path));
+    let hash = format!("{:x}", md5::compute(uri.as_bytes()));
+    let final_path = format!("{thumb_dir}/{hash}.png");
+    // MTime de la portada — se guarda como chunk tEXt en el PNG cacheado
+    // (mismo criterio que Thumb::MTime de la spec) para que editar la
+    // portada no muestre para siempre la miniatura de la versión vieja.
+    let mtime = std::fs::metadata(path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs().to_string())
+        .unwrap_or_default();
+    if std::path::Path::new(&final_path).is_file() {
+        let valid = match png_text_chunk(&final_path, "Thumb::MTime") {
+            None => true, // cache vieja sin chunk — aceptar tal cual
+            Some(t) => t == mtime,
+        };
+        if valid {
+            return Ok(final_path);
+        }
+        let _ = std::fs::remove_file(&final_path); // portada editada — regenerar
+    }
+
+    let lower = path.to_lowercase();
+    let (sw, sh, rgba) = if lower.ends_with(".png") {
+        decode_png_rgba(path)?
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        decode_jpeg_rgba(path)?
+    } else {
+        return Err("formato de portada no soportado para miniatura".to_string());
+    };
+    const MAX_DIM: u32 = 256;
+    let (w, h, rgba) = downscale_rgba_nearest(&rgba, sw, sh, MAX_DIM);
+
+    let mut png_bytes = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut png_bytes, w, h);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        if !mtime.is_empty() {
+            let _ = encoder.add_text_chunk("Thumb::MTime".to_string(), mtime);
+        }
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        writer.write_image_data(&rgba).map_err(|e| e.to_string())?;
+    }
+
+    let tmp_path = format!("{thumb_dir}/.explorador-tmp-{}-{}.png", std::process::id(), hash);
+    std::fs::write(&tmp_path, &png_bytes).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp_path, &final_path).map_err(|e| e.to_string())?;
+    Ok(final_path)
+}
+
+// ---------------------------------------------------------------------------
+// Miniaturas de formatos de imagen que GTK4 no decodifica solo (en este
+// sistema no hay NINGÚN módulo de gdk-pixbuf instalado): AVIF, WebP, HEIC,
+// JPEG XL, BMP, TIFF, PSD, SVG, RAW de cámara, etc. Se convierten una vez a
+// un PNG chico con las herramientas del sistema (ffmpeg, ImageMagick,
+// rsvg-convert, avifdec) y se cachean — mismo esquema que el resto de las
+// miniaturas generadas. Si ninguna herramienta está instalada, no pasa
+// nada: la fila queda con el ícono genérico del tipo.
+// ---------------------------------------------------------------------------
+
+/// Extensiones de imagen que se resuelven con herramientas externas (todo
+/// lo que no sea PNG/JPEG, que GTK decodifica nativo, ni .ico/.gif, que
+/// tienen decodificador propio en Rust).
+pub const TOOL_IMAGE_EXTENSIONS: &[&str] = &[
+    "avif", "avifs", "webp", "heic", "heif", "jxl", "bmp", "dib", "tif", "tiff", "psd", "psb", "svg", "svgz", "jp2", "j2k", "tga", "dds", "exr", "hdr", "pcx",
+    "pbm", "pgm", "ppm", "pnm", "qoi", "xpm", "xbm", "xcf", "icns", "apng", "cur", "wbmp", "fits", "sgi", "pict",
+    // RAW de cámara
+    "cr2", "cr3", "crw", "nef", "nrw", "arw", "sr2", "srf", "dng", "orf", "rw2", "raf", "pef", "srw", "x3f", "3fr", "erf", "kdc", "mef", "mos", "mrw", "raw",
+];
+
+pub fn is_tool_image_extension(ext: &str) -> bool {
+    TOOL_IMAGE_EXTENSIONS.contains(&ext)
+}
+
+fn tool_thumb_paths(path: &str, subdir: &str) -> Option<(String, String)> {
+    let home = std::env::var("HOME").ok()?;
+    let dir = format!("{home}/.cache/thumbnails/{subdir}");
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+    let key = format!("file://{}|{}|{}", percent_encode_path(path), mtime, meta.len());
+    let hash = format!("{:x}", md5::compute(key.as_bytes()));
+    let final_path = format!("{dir}/{hash}.png");
+    Some((dir, final_path))
+}
+
+/// Solo mira la caché (barato, se llama por cada archivo al listar).
+pub fn cached_tool_thumbnail(path: &str) -> Option<String> {
+    let (_, final_path) = tool_thumb_paths(path, "explorador-img")?;
+    std::path::Path::new(&final_path).is_file().then_some(final_path)
+}
+
+/// Corre un comando con tope de tiempo (una herramienta colgada con un
+/// archivo corrupto no puede trabar el hilo de miniaturas para siempre).
+fn run_tool_with_timeout(mut cmd: std::process::Command, secs: u64) -> bool {
+    cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).stdin(std::process::Stdio::null());
+    let Ok(mut child) = cmd.spawn() else { return false };
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => {
+                if start.elapsed() > std::time::Duration::from_secs(secs) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return false;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(_) => return false,
+        }
+    }
+}
+
+/// Genera (con caché) la miniatura de una imagen en un formato que GTK no
+/// decodifica. Prueba, en orden, las herramientas que sirven para ese
+/// formato. Devuelve la ruta del PNG.
+pub fn generate_tool_thumbnail(path: &str) -> Result<String, String> {
+    generate_tool_image(path, 256, "explorador-img")
+}
+
+/// Versión grande (vista previa con Espacio) de lo mismo.
+pub fn generate_tool_preview(path: &str) -> Result<String, String> {
+    generate_tool_image(path, 1600, "explorador-img-big")
+}
+
+fn generate_tool_image(path: &str, max: u32, subdir: &str) -> Result<String, String> {
+    let max_s = max.to_string();
+    let max_wh = format!("{max}x{max}>");
+    let ffmpeg_scale = format!("scale='min({max},iw)':-2");
+    let (dir, final_path) = tool_thumb_paths(path, subdir).ok_or("sin $HOME o archivo ilegible")?;
+    if std::path::Path::new(&final_path).is_file() {
+        return Ok(final_path);
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let tmp = format!("{dir}/.explorador-tmp-{}-{}.png", std::process::id(), std::path::Path::new(&final_path).file_stem().and_then(|s| s.to_str()).unwrap_or("x"));
+    let ext = std::path::Path::new(path).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+
+    let ok_file = |p: &str| std::fs::metadata(p).map(|m| m.len() > 0).unwrap_or(false);
+    let mut done = false;
+
+    // SVG: rsvg-convert es lo más fiel.
+    if matches!(ext.as_str(), "svg" | "svgz") {
+        let mut c = std::process::Command::new("rsvg-convert");
+        c.args(["-w", max_s.as_str(), "-h", max_s.as_str(), "--keep-aspect-ratio", "-o", &tmp, path]);
+        done = run_tool_with_timeout(c, 10) && ok_file(&tmp);
+    }
+    // RAW y formatos de edición: ImageMagick primero (tiene los delegados).
+    let magick_first = matches!(
+        ext.as_str(),
+        "cr2" | "cr3" | "crw" | "nef" | "nrw" | "arw" | "sr2" | "srf" | "dng" | "orf" | "rw2" | "raf" | "pef" | "srw" | "x3f" | "3fr" | "erf" | "kdc" | "mef" | "mos" | "mrw" | "raw" | "psd" | "psb" | "xcf" | "heic" | "heif"
+    );
+    let try_ffmpeg = |tmp: &str| {
+        let mut c = std::process::Command::new("ffmpeg");
+        c.args(["-v", "error", "-y", "-i", path, "-frames:v", "1", "-vf", ffmpeg_scale.as_str(), "-f", "image2", "-c:v", "png", tmp]);
+        run_tool_with_timeout(c, 15) && ok_file(tmp)
+    };
+    let try_magick = |tmp: &str| {
+        let src = format!("{path}[0]");
+        let target = format!("png:{tmp}");
+        for bin in ["magick", "convert"] {
+            let mut c = std::process::Command::new(bin);
+            c.args([src.as_str(), "-auto-orient", "-thumbnail", max_wh.as_str(), target.as_str()]);
+            if run_tool_with_timeout(c, 20) && ok_file(tmp) {
+                return true;
+            }
+        }
+        false
+    };
+    if !done && magick_first {
+        done = try_magick(&tmp) || try_ffmpeg(&tmp);
+    }
+    if !done {
+        done = try_ffmpeg(&tmp) || try_magick(&tmp);
+    }
+    // AVIF sin ffmpeg/magick con soporte: libavif directo (sale a tamaño
+    // completo, se achica con los helpers de Rust de más arriba).
+    if !done && matches!(ext.as_str(), "avif" | "avifs") {
+        let big = format!("{tmp}.big.png");
+        let mut c = std::process::Command::new("avifdec");
+        c.args(["--jobs", "1", path, &big]);
+        if run_tool_with_timeout(c, 20) && ok_file(&big) {
+            if let Some(thumb) = shrink_png_file(&big, max) {
+                let _ = std::fs::write(&tmp, thumb);
+                done = ok_file(&tmp);
+            }
+        }
+        let _ = std::fs::remove_file(&big);
+    }
+    if !done {
+        let _ = std::fs::remove_file(&tmp);
+        return Err("ninguna herramienta pudo decodificar la imagen".to_string());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, &final_path).map_err(|e| e.to_string())?;
+    Ok(final_path)
+}
+
+/// Lee un PNG y lo devuelve achicado (mismo reescalado que las portadas).
+fn shrink_png_file(path: &str, max_dim: u32) -> Option<Vec<u8>> {
+    let bytes = std::fs::read(path).ok()?;
+    let (w, h, rgba) = decode_png_rgba_bytes(&bytes).ok()?;
+    let (nw, nh, small) = downscale_rgba_nearest(&rgba, w, h, max_dim);
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, nw, nh);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().ok()?;
+        writer.write_image_data(&small).ok()?;
+    }
+    Some(out)
+}

@@ -7,14 +7,18 @@
 mod app_icon;
 mod dialogs;
 mod entry_row;
+mod format;
 mod grid_entry_row;
 mod icon_theme_dialog;
 mod installed_apps;
 mod preferences;
+mod preferences_window;
+mod preview_dialog;
 mod rules_dialog;
 mod sidebar;
 mod split_pane;
 mod trash_row;
+mod updater;
 mod utility_dialogs;
 
 use entry_row::{ColumnWidths, EntryRow};
@@ -25,14 +29,844 @@ use gtk::prelude::*;
 use relm4::factory::FactoryVecDeque;
 use relm4::prelude::*;
 use sidebar::{SidebarModel, SidebarOutput};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use trash_row::{TrashRow, TrashRowOutput};
 
 // Restos de descargas a medio bajar — vista simple los esconde en
 // CUALQUIER carpeta, no solo en Descargas (mismo criterio que la
-// versión web).
-const NOISE_EXTENSIONS: &[&str] = &["part", "crdownload", "download"];
+// versión web). pub(crate): split_pane.rs aplica el mismo filtro (el
+// panel dividido comparte la vista simple).
+pub(crate) const NOISE_EXTENSIONS: &[&str] = &["part", "crdownload", "download"];
+// Espacio real (no CSS) entre celdas de la grilla — pedido real: "pon
+// algo de espacio vacío entre archivos... permite crear el espacio de
+// selección en esos espacios también". El tick callback que recalcula
+// columnas (ver "model.grid_widget = ...") tiene que conocer este mismo
+// número para no pasarse de columnas.
+const GRID_SPACING: i32 = 6;
+/// Margen lateral izquierdo+derecho del FlowBox de la grilla (el mismo
+/// valor va en set_margin_start/set_margin_end del view!) — el cálculo de
+/// columnas del callback de resize lo descuenta de `flow.width()`.
+const GRID_MARGIN_SIDES: i32 = 24;
+// Umbral compartido entre handle_dir_load_batch (deja de repoblar en
+// cada tanda arriba de esto) y handle_dir_load_done (suaviza con
+// opacidad la repoblación FINAL arriba de esto) — ver los comentarios
+// grandes en cada uno.
+const PROGRESSIVE_RENDER_LIMIT: usize = 300;
+
+/// Paleta propia de la app ('Un lugar para cada cosa' — la propuesta
+/// visual que se venía pidiendo aplicar de verdad). Hasta ahora el CSS de
+/// más abajo solo APILABA polish (esquinas redondeadas, chips de color por
+/// tipo de archivo, franja de pestaña activa…) arriba de los colores que
+/// ya traía el tema GTK/Breeze del sistema (@window_bg_color,
+/// @explorador_accent heredados tal cual) — lo cual, bajo un Breeze bastante
+/// neutro, terminaba viéndose CASI IGUAL que antes (pedido real, después
+/// de varias vueltas: "sigue igual que antes del cambio"). Esto le da a la
+/// app su propia identidad de superficies, fija, independiente del tema
+/// de ventana activo: fondo frío recesado detrás del listado, "papel"
+/// claro/oscuro para la barra de título/herramientas/lateral (quedan como
+/// tarjetas elevadas, no todo un solo gris plano). El acento SÍ sigue
+/// viniendo del sistema (@explorador_accent) — eso sí queremos que respete
+/// el color de acento que el usuario ya eligió en KDE, no una marca fija.
+fn theme_prefix(dark: bool) -> String {
+    // Papel más separado del fondo en oscuro que en la primera pasada
+    // (#1B1F24 quedaba a solo ~8 unidades de #14171B — confirmado por
+    // captura real: chrome y contenido se fundían en un solo gris, no se
+    // notaba NINGUNA tarjeta elevada). #262B32 se banca la distancia sin
+    // volverse gris claro ni desentonar con Breeze oscuro.
+    // Valores oscuros EXACTOS pasados por el usuario (comparando captura
+    // real vs. propuesta) — antes eran #14171B/#262B32, mucho más oscuros
+    // y con más contraste entre sí de lo que realmente se pidió.
+    // surface2: tercer tono, para "fichas anidadas" dentro de la barra
+    // de herramientas (grupo lista/grilla, grupo atrás/adelante/subir,
+    // barra de búsqueda, migas de pan) — mismo --mw-surface-2 de la
+    // maqueta, un paso más chico que @explorador_paper (nunca tocado a
+    // mano por el usuario todavía, así que sale directo de la maqueta en
+    // los dos modos — en oscuro, escalado desde el mismo {paper} que el
+    // usuario SÍ corrigió a mano, para no desentonar con esa corrección).
+    let (bg, paper, hair, surface2) = if dark {
+        ("#25272a", "#2a2c31", "#3d4046", "#303237")
+    } else {
+        ("#EDF0F3", "#FFFFFF", "#DCE1E7", "#F6F7F9")
+    };
+    format!(
+        "
+        @define-color explorador_bg {bg};
+        @define-color explorador_paper {paper};
+        @define-color explorador_hair {hair};
+        @define-color explorador_surface2 {surface2};
+        /* Acento FIJO de la propuesta (hsl(199,84%,54%) en la maqueta) —
+        antes esto usaba @explorador_accent del sistema para 'respetar' el
+        acento que el usuario tenga elegido en KDE, pero eso significaba
+        que el acento NUNCA se parecía al de la maqueta si el usuario no
+        tenía elegido justo ese azul — pedido real, después de la
+        captura: 'todos los colores son distintos'. Ahora es el mismo
+        azul fijo en claro y en oscuro, como en la maqueta. */
+        @define-color explorador_accent #27AEEC;
+        @define-color explorador_accent_fg #FFFFFF;
+
+        /* Fondo recesado detrás de TODO — se ve donde list/flowbox son
+        transparentes (regla más abajo) y en cualquier margen alrededor de
+        las tarjetas de abajo. Reemplaza el @window_bg_color del tema de
+        turno, que es lo que hacía que 'aplicar el tema' no cambiara nada
+        a simple vista. */
+        window, .background {{ background-color: @explorador_bg; }}
+        /* Tipografía de la propuesta ('Archivo' para el texto de la UI en
+        general) — con degradación agraciada: si el usuario no tiene la
+        fuente instalada (no viene con ningún Linux por default), esto cae
+        solo a la pila de siempre sin romper nada, igual que en CSS de
+        navegador. */
+        window {{ font-family: 'Archivo', -apple-system, 'Segoe UI', sans-serif; }}
+        "
+    )
+}
+
+/// Resto del CSS de la app — estático, no depende de claro/oscuro (los
+/// tokens @explorador_* de arriba ya resuelven eso). Separado en su
+/// propia constante (en vez de vivir pegado al `load_from_data` de más
+/// abajo) para poder reconstruir el CSS completo — prefijo + esto — cada
+/// vez que cambia el modo claro/oscuro en caliente, sin duplicar este
+/// bloque grande dos veces en el código.
+const APP_CSS: &str = "
+            /* Separadores (menús, barra lateral, ventanas de diálogo) —
+            antes dependían del color que Breeze calculara solo para SU
+            propio fondo de sistema; contra las superficies propias de
+            acá (@explorador_paper) ese cálculo quedaba casi invisible —
+            pedido real, con captura: 'los separadores no se ven'. Ahora
+            usan @explorador_hair — el mismo tono pensado para que se note
+            contra el papel propio, en claro Y en oscuro. */
+            separator {
+                background-color: @explorador_hair;
+                min-height: 1px; min-width: 1px;
+            }
+            /* Pedido real: 'ese círculo es casi del mismo tamaño del
+            ícono, tapándolo completamente' (en modo lista) — el
+            min-width/min-height de acá actúa como un PISO igual que
+            width_request en Rust (ver entry_row.rs/grid_entry_row.rs,
+            que ahora sí escalan la medalla según icon_size) — dejarlo
+            fijo en 14px ganaba SIEMPRE contra ese escalado en íconos
+            chicos. Bajado a un piso mínimo de verdad (8px, solo para que
+            nunca desaparezca del todo con un ícono microscópico) — el
+            tamaño real de todos los días lo decide el width_request de
+            cada fila/celda. */
+            .relation-badge {
+                background: @explorador_accent; color: @explorador_accent_fg;
+                border-radius: 999px; min-width: 8px; min-height: 8px;
+                font-size: 9px; padding: 0 3px; margin: 2px;
+            }
+            /* Círculo de fondo del triangulito de 'play' sobre las
+            miniaturas de video — pedido real: 'añade algo para poder
+            diferenciar si es un video o una imagen'. Fondo oscuro fijo
+            (no @explorador_paper — tiene que leerse igual de bien
+            encima de CUALQUIER foto/frame de video, no depende del tema
+            claro/oscuro de la app) con el triángulo en blanco, mismo
+            criterio que YouTube/cualquier galería. */
+            .video-play-badge {
+                background-color: alpha(#000000, 0.55);
+                border-radius: 999px;
+                padding: 3px;
+                color: #ffffff;
+            }
+            /* Pedido real, con captura y colores exactos: la barra de
+            título se veía de un tono DISTINTO al resto del papel (sidebar/
+            toolbar/statusbar), pese a que las cuatro superficies apuntan
+            al mismo @explorador_paper — el nodo 'headerbar' plano (sin la
+            clase) se agrega acá también por si acaso Breeze le está
+            pintando el fondo a ESE nodo en vez de a donde cuelga la
+            clase. background-image: none de más, por si el tema le puso
+            un degradé encima del color sólido. */
+            headerbar, .explorador-headerbar {
+                /* Pedido real: 'añade un poquito de espacio vacío arriba
+                de las pestañas, para poder arrastrar la ventana en caso
+                de tener muchas' — con muchas pestañas abiertas, la fila
+                de pestañas ocupa TODO el ancho del headerbar, sin dejar
+                ningún fondo vacío a los costados donde agarrar para
+                arrastrar. Más padding arriba que abajo dentro del MISMO
+                headerbar deja una franja fina de fondo vacío (sigue
+                siendo parte del headerbar — GTK arrastra la ventana solo
+                con tocar CUALQUIER fondo vacío suyo) sin que se note
+                como un hueco raro. 8px no alcanzaba — confirmado con una
+                captura real (spectacle), la franja quedaba casi pegada
+                al borde de la ventana; subido a 14px y compensado
+                achicando la pestaña misma (ver select_lbl/close_btn más
+                abajo) para no engordar el headerbar entero. */
+                padding: 14px 8px 4px; box-shadow: none;
+                background-color: @explorador_paper;
+                background-image: none;
+                border-bottom: 1px solid @explorador_hair;
+            }
+            /* Menús/popovers (clic derecho, botón '⋮', Abrir con...) — pedido
+            real, con captura: 'los popups no son cajas perfectas, se ve
+            fondo de más a los lados/arriba y abajo tapa el ícono de al
+            lado, como si la caja de atrás fuera más grande que el menú
+            visible'. Nunca había CSS propio para 'popover' — quedaba
+            enteramente a criterio del tema Breeze/KDE de turno. GTK4
+            arma un popover con TRES nodos por separado (el de afuera,
+            'contents' adentro con el fondo/borde real, y 'arrow' para la
+            flechita) — si el nodo de AFUERA (el que reserva espacio para
+            sombra + flecha) queda con algún fondo/sombra propio del tema
+            que no coincide con las esquinas redondeadas de 'contents',
+            se ve exactamente este síntoma: una caja de color sólido más
+            grande que el menú, asomando por los bordes. Mismo criterio
+            que .explorador-headerbar más arriba: nodo de afuera
+            transparente del todo, todo el fondo/borde/sombra de verdad
+            vive en 'contents'. */
+            popover, popover.background {
+                background-color: transparent;
+                background-image: none;
+                box-shadow: none;
+                border: none;
+            }
+            popover > contents {
+                background-color: @explorador_paper;
+                border: 1px solid @explorador_hair;
+                border-radius: 10px;
+                box-shadow: 0 2px 10px alpha(black, 0.35);
+                padding: 0;
+            }
+            /* Pedido real: 'me gustaría que estuviera otra vez el
+            triangulito que marcaba a dónde estaba el archivo' — al
+            apagar TODO el nodo de afuera de un saque (arriba) para
+            sacar la caja de más, la flecha (que es OTRO nodo, 'arrow',
+            hijo del de afuera, no de 'contents') se apagó de rebote
+            también. Mismo fondo/borde que 'contents' para que la
+            flecha se vea como parte de la misma caja, sin sombra propia
+            (la sombra de 'contents' ya se nota igual). */
+            popover > arrow {
+                background-color: @explorador_paper;
+                border: 1px solid @explorador_hair;
+                box-shadow: none;
+            }
+            /* Botón del ícono de la app — se probó con caja/borde SIEMPRE
+            visible y se sacó: pedido real, con captura comparando contra
+            la propuesta: 'todavía tiene una caja atrás, quítasela'. Igual
+            que .mw-appicon de la maqueta de verdad: transparente en
+            reposo, un fondo sutil SOLO al pasar el mouse. */
+            .app-icon-btn, .app-icon-btn > button {
+                background-color: transparent;
+                background-image: none;
+                border: none;
+                box-shadow: none;
+                border-radius: 8px;
+                min-width: 30px; min-height: 30px;
+                padding: 0;
+            }
+            /* Bug real reportado (dos veces): 'todavía tiene una caja
+            atrás, quítasela' — la regla de arriba sola nunca alcanzaba
+            porque .app-icon-btn está en el MenuButton de AFUERA, pero el
+            fondo que de verdad se ve lo pinta el button de ADENTRO que
+            GTK arma solo para cualquier menubutton (nodo propio,
+            button, con el estilo default del tema aplicado a ÉL, no al
+            menubutton que lo envuelve) — mismo motivo que ya obligó a
+            '.toolbar-bar > menubutton > button' más abajo para los
+            demás botones de la barra. */
+            .app-icon-btn:hover, .app-icon-btn > button:hover { background-color: alpha(currentColor, 0.10); }
+            /* Segmentados del popover de Preferencias (Apariencia /
+            Botones de ventana) — mismo criterio que .mw-seg2 de la
+            maqueta: grupo con fondo propio, la opción activa se levanta
+            en una píldora blanca/oscura encima. */
+            /* Tarjetas de la ventana de Preferencias: filas con título +
+            descripción agrupadas, separadas por líneas finas. */
+            .prefs-group {
+                background-color: alpha(currentColor, 0.045);
+                border: 1px solid @explorador_hair; border-radius: 10px;
+            }
+            .prefs-row { padding: 11px 14px; }
+            .prefs-seg-label {
+                font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em;
+                font-weight: 700; color: alpha(currentColor, 0.55);
+            }
+            .prefs-seg {
+                background-color: alpha(currentColor, 0.07);
+                border-radius: 8px; padding: 2px;
+            }
+            .prefs-seg button {
+                border: none; background: none; box-shadow: none; font-size: 12px;
+                padding: 5px 8px; border-radius: 6px; transition: background-color .15s;
+            }
+            .prefs-seg button:checked {
+                background-color: @explorador_paper;
+                box-shadow: 0 1px 2px alpha(#000000, 0.18);
+            }
+            /* Pestañas más redondeadas arriba (como una lengüeta de
+            carpeta de verdad, no un rectángulo) — solo las esquinas de
+            arriba, las de abajo quedan rectas contra la línea del
+            acento de la pestaña activa. */
+            .tab-pill { border-radius: 10px 10px 0 0; padding: 0; margin: 0; border-bottom: 2px solid transparent; }
+            /* min-height/min-width en 0 porque el botón 'Cerrar pestaña'
+            (gtk::Button de tema, no un widget propio) trae un tamaño
+            mínimo del tema Breeze de por sí — sin esto, la pestaña entera
+            queda más alta que el label a su lado, aunque el label tenga
+            menos margen (ver select_lbl/close_btn en el factory). */
+            .tab-pill button { border-radius: 10px 10px 0 0; padding: 2px; min-height: 0; min-width: 0; }
+            .tab-pill:hover { background-color: alpha(currentColor, 0.08); }
+            /* Antes era un fondo azul sólido, igual al resaltado de
+            selección de archivos — pedido real: 'las pestañas no deberían
+            seleccionarse con ese highlight azul como tienen los archivos'.
+            Ahora es solo una línea abajo + negrita, se nota cuál es la
+            pestaña activa sin parecerse a 'archivo seleccionado'. */
+            .tab-pill.active-tab { border-bottom-color: @explorador_accent; }
+            .tab-pill.active-tab label { font-weight: bold; }
+            /* Rectángulo de selección 'por goma elástica' (arrastrar
+            desde una zona vacía) — semitransparente, con el color de
+            acento, para que se note pero sin tapar lo que hay debajo. */
+            .rubber-band {
+                background-color: alpha(@explorador_accent, 0.25);
+                border: 1px solid @explorador_accent;
+            }
+            /* Banner de error (ver error_revealer en main.rs) — rojo fijo
+            (no el color de acento, que puede ser CUALQUIER cosa según el
+            tema del usuario) para que se lea inequívocamente como error
+            en cualquier tema claro/oscuro. */
+            .error-banner {
+                background-color: alpha(#e01b24, 0.15);
+                border: 1px solid alpha(#e01b24, 0.4);
+                border-radius: 8px;
+            }
+            .error-banner label { color: #e01b24; }
+            /* Aviso positivo (ver notice_revealer) — verde fijo, mismo
+            criterio que error-banner (no el color de acento del tema). */
+            .notice-banner {
+                background-color: alpha(#26a269, 0.15);
+                border: 1px solid alpha(#26a269, 0.4);
+                border-radius: 8px;
+            }
+            .notice-banner label { color: #26a269; }
+            /* Manijas de resize de columna: sin resaltado al pasar el
+            mouse (pedido real) — el único indicio es que el cursor
+            cambia a una flecha de resize (ver set_cursor_from_name). */
+            .col-resize-handle, .col-resize-handle:hover { background: transparent; }
+            /* Pedido real: 'sigue estando el slider del panel
+            izquierdo' — no es ninguna scrollbar de verdad (esa ya se
+            apagó, ver sidebar.rs, set_vscrollbar_policy Never); es la
+            manija de arrastre del GtkPaned que separa la barra lateral
+            del panel principal, que en el tema instalado (Breeze) se
+            pinta con un relieve/textura de 'agarre' bien visible — se
+            sigue pudiendo arrastrar exactamente igual (el cursor de
+            resize no depende de esto), solo se le saca el dibujo. */
+            paned > separator {
+                background: transparent;
+                background-image: none;
+                border: none;
+                box-shadow: none;
+                min-width: 4px;
+                min-height: 4px;
+            }
+            /* Botones de cabecera de columna: mismo padding que una
+            Label suelta (0), para que el texto quede arriba de su
+            columna de verdad y no corrido por el padding que trae un
+            botón normal (pedido real: 'los títulos de las columnas no
+            están arriba de su respectiva columna'). */
+            .column-header-btn { padding: 2px 0; }
+            /* Pedido real: 'todavía está la caja negra donde están los
+            archivos'. GtkListBox/GtkFlowBox traen su propio nodo CSS
+            'view'/'background' que en algunos temas se pinta con un
+            color fijo (a veces negro) en vez de heredar el fondo real de
+            la ventana — forzarlo a transparente hace que se vea la MISMA
+            superficie que el resto de la app detrás (el fondo recesado
+            propio del tema, ver .explorador_bg más arriba). */
+            list, flowbox { background-color: transparent; }
+            /* Pedido real: 'que se muestre un mini fondo gris donde sería
+            la caja del archivo al pasar el mouse por encima'. Se pone a
+            mano en vez de confiar en el hover que ya trae el tema (Breeze
+            lo dejaba demasiado sutil como para notarse). :not(:selected)
+            es clave acá — bug real reportado: 'el azul de seleccionado se
+            sobreescribe por el gris de hover, parece que el primer clic
+            no hace nada'. Sin eso, esta regla (cargada a prioridad
+            APPLICATION, más alta que la del tema) le ganaba SIEMPRE al
+            azul de :selected del tema en cualquier fila que estuviera
+            seleccionada Y con el mouse encima — que es prácticamente
+            cualquier fila que acabás de clickear. */
+            row:hover:not(:selected), flowboxchild:hover:not(:selected) {
+                background-color: alpha(@explorador_accent, 0.14); border-radius: 8px;
+                transition: background-color 120ms ease;
+            }
+            /* Un poco más de aire vertical en cada fila — antes quedaba
+            todo muy apretado contra la maqueta (pedido real, con
+            captura: 'se ve apretado'). SOLO arriba/abajo, nada de padding
+            horizontal acá — el cálculo de ancho de columnas (icon_size +
+            10, ver el comentario grande sobre alineación en main.rs)
+            asume que la fila arranca sin relleno propio a los costados;
+            tocar el horizontal desalinearía las cabeceras NOMBRE/
+            MODIFICADO/TIPO/TAMAÑO contra el contenido real de cada fila. */
+            /* border transparente acá TAMBIÉN en reposo (no solo en
+            :selected, ver más abajo) — mismo motivo que ya se pisó con
+            la línea de selección de la barra lateral (sidebar-row):
+            si :selected agrega un border que el estado normal no
+            reserva, la fila SELECCIONADA queda un par de píxeles más
+            grande que las demás y empuja al resto de la lista — pedido
+            real: 'un archivo seleccionado es más grande que uno que no,
+            por lo que cuando lo selecciono hace la caja más grande y
+            mueve la UI'. Con el mismo ancho de border siempre (0.28 acá,
+            0 alpha allá), solo el COLOR cambia — nunca el tamaño. */
+            row, flowboxchild { padding: 3px 0; border: 1px solid transparent; }
+            /* Pedido real: 'pon algo de espacio vacío entre archivos
+            (modo lista y grilla), pero no mucha, y permite crear el
+            espacio de selección en esos espacios también'. margin (no
+            padding) es lo que hace falta acá — a diferencia del padding
+            de la regla de arriba (adentro del propio resaltado de cada
+            fila), esto deja un hueco de verdad ENTRE una fila y la
+            siguiente, que no pertenece a NINGUNA de las dos — un
+            arrastre que empieza justo ahí no cae 'sobre' ninguna fila
+            (row_at_y/child_at_pos no encuentran nada en ese hueco), así
+            que la goma elástica puede arrancar tranquila. En grilla el
+            espacio entre columnas/filas lo pone directo el FlowBox (ver
+            set_row_spacing/set_column_spacing en main.rs) — acá solo
+            hace falta el de lista.
+            */
+            row { margin: 1px 0; }
+            /* Padding del CONTENIDO de cada fila/celda (clase puesta en
+            entry_row.rs/grid_entry_row.rs) — tiene que ser padding CSS y NO
+            set_margin_*: el margin queda FUERA del área de hit del widget, así
+            que un press en ese anillo tenía como target el GtkListBoxRow/
+            GtkFlowBoxChild y NINGUNO de los gestos de la fila (DragSource,
+            GestureClick de selección, DropTarget) se enteraba — de ahí los
+            bugs reales: arrastrar 'cerca de un archivo' en grilla sacaba la
+            goma de selección nativa (web-like) en vez de arrastrarlo, y en
+            lista directamente no hacía nada. El padding SÍ es parte del
+            border-box del widget. Mismos números que los margins que
+            reemplazan, para no mover ni un píxel el layout. */
+            .entry-row-cell { padding: 4px 8px; }
+            .grid-entry-cell { padding: 8px; }
+            /* Pedido real, con captura: 'al seleccionar un archivo... por
+            un segundo se ve un delineado blanco'. Es el anillo de foco
+            nativo de Breeze (una fila ListBox/FlowBox agarra el foco de
+            teclado sola al clickearla) — nuestra fila ya tiene su propio
+            lenguaje visual clarísimo para 'esta es la actual' (el fondo +
+            borde de acento de abajo), así que el anillo genérico de foco
+            encima sobra y es justo lo que se alcanza a ver un instante
+            antes de que el fondo de :selected termine de pintarse. Se
+            apaga PUNTUAL acá (fila/celda nada más) — el resto de la app
+            (botones, campos de texto) conserva su anillo de foco normal,
+            esto no es un apagado global de accesibilidad. */
+            row:focus, flowboxchild:focus,
+            row:focus-visible, flowboxchild:focus-visible {
+                outline: none; outline-width: 0; box-shadow: none;
+            }
+            /* La fila SELECCIONADA en sí — hasta ahora esto nunca se
+            había tocado, así que cualquier archivo/carpeta clickeado
+            seguía mostrando la barra sólida de selección de Breeze de
+            siempre, esquinas rectas — la interacción MÁS habitual de
+            toda la app, sin nada de la propuesta visual encima. Acá sí
+            se pinta con el mismo criterio que la maqueta ('Un lugar para
+            cada cosa'): fondo suave del acento (no sólido) + un borde
+            fino del mismo acento, esquinas redondeadas a tono con el
+            resto de la fila (chips, hover). */
+            /* Pedido real, con captura: 'la carpeta seleccionada solo
+            debe tener el relleno, no el contorno' — el borde de acento
+            que tenía se saca, solo queda el fondo. */
+            row:selected, flowboxchild:selected {
+                background-color: alpha(@explorador_accent, 0.28);
+                background-image: none;
+                border: 1px solid transparent;
+                border-radius: 8px;
+                box-shadow: none;
+                color: inherit;
+                transition: background-color 120ms ease;
+            }
+            row:selected:hover, flowboxchild:selected:hover {
+                background-color: alpha(@explorador_accent, 0.36);
+            }
+            /* Pedido real: 'al arrastrar un archivo sobre otro al que no
+            lo puedo meter, que no consiga una caja verde también'. La
+            fila/celda de cada EntryRow/GridEntryRow directamente NO
+            declara ningún tipo aceptado en su DropTarget si no es
+            carpeta (ver set_types ahí) — sin tipos, GTK ni la considera
+            candidata para SOLTAR ahí. Pero el resaltado VISUAL nativo de
+            GTK (':drop(active)') es otra cosa aparte: se prende igual en
+            cualquier fila-carpeta válida, pintado con el color de acento
+            del tema — en un tema con acento verde, eso ES la 'caja
+            verde' (pedido real, con captura: 'así se ve ahora mismo' —
+            un recuadro verde alrededor de SOLO la carpeta, nada en el
+            archivo de al lado). Van dos intentos previos de apagar esto
+            por CSS que no funcionaron por apuntar al nodo equivocado
+            ('row', después 'box') — acá se prueba con el comodín '*' para
+            no tener que adivinar el nombre exacto del nodo, y con
+            propiedades explícitas (no los atajos 'background'/'border',
+            que puede que este motor de CSS no soporte igual que un
+            navegador) por si el resaltado se pinta con alguna de éstas
+            en vez de otra. */
+            *:drop(active) {
+                background-color: transparent;
+                background-image: none;
+                border-color: transparent;
+                border-width: 0;
+                box-shadow: none;
+                outline-width: 0;
+            }
+            /* Pedido real: 'ahora ya no muestra nada, ahora pon que se
+            marque la CAJA (no el texto) con el blanco de antes'. Con el
+            nativo apagado del todo (arriba) no queda NINGÚN indicio de
+            que una carpeta acepta el archivo — se prende esto a mano en
+            vez, en blanco fijo (no @explorador_accent — así no vuelve a
+            depender de qué color de acento tenga el tema de turno). Se
+            aplica sobre el row/flowboxchild — el 'botón seleccionable'
+            entero, la CAJA — no sobre el Label del nombre solo. Ver
+            connect_enter/leave en entry_row.rs/grid_entry_row.rs. */
+            /* outline, no border — pedido real: 'eso cambia el tamaño de
+            la caja, haciendo que salten las cajas alrededor'. Un border
+            de verdad ocupa espacio y empuja el layout; un outline se
+            pinta ENCIMA sin reservar espacio propio, así que prenderlo/
+            apagarlo no mueve nada alrededor. outline-offset negativo lo
+            mete un poco para adentro para que no se salga del borde de
+            la fila. */
+            .drop-ok { background-color: alpha(#ffffff, 0.18); outline: 2px solid #ffffff; outline-offset: -2px; border-radius: 6px; }
+            /* Pedido real (revisión de comodidad): 'no hay ninguna
+            señal de cuál panel está activo en pantalla dividida' — un
+            borde izquierdo del color de acento en el panel con el foco
+            de teclado de verdad (dónde va a actuar Ctrl+C/Cortar/etc).
+            Anidado bajo '.split-active' (ver content_paned más abajo en
+            el view!) a propósito: fuera de pantalla dividida hay un
+            solo panel — no hay ambigüedad que resolver, así que el
+            borde no se prende nunca ahí, aunque .pane-active se
+            prenda/apague igual (EventControllerFocus no sabe nada de
+            split_view). */
+            .split-active .pane-active { border-left: 3px solid @explorador_accent; }
+            /* Barra de uso de cada unidad en la barra lateral (ver
+            sidebar.rs) — GtkLevelBar sin esto queda bastante más alta de
+            lo que hace falta para una fila chica de sidebar. */
+            .drive-usage-bar { min-height: 4px; margin-top: 2px; }
+            .drive-usage-bar block.filled { border-radius: 2px; }
+            .drive-usage-bar block.empty { border-radius: 2px; background-color: alpha(#888888, 0.25); }
+            /* Botones de ventana 'Personalizado' — pedido real: que los
+            botones de la barra de título se puedan sobreescribir en vez
+            de seguir siempre el tema de ventana del sistema. Por default
+            (sin la clase custom-winbtns en el headerbar) esto no pinta
+            nada — el símbolo normal del tema instalado (Breeze u otro)
+            se ve intacto. Con la clase puesta: el botón entero se pinta
+            como un puntito de color, mismo criterio que macOS/GNOME.
+            Bug real reportado, con captura: 'son 3 líneas... no parecen
+            botones' — el ícono ahora se esconde de VERDAD (set_visible
+            en Rust, no opacity acá) y el botón pide un tamaño cuadrado
+            explícito (ver set_width_request/set_height_request en el
+            view!) — antes el ícono seguía reservando su ancho aunque
+            fuera invisible, y el ancho NATURAL de un botón de título
+            (más ancho que alto en el tema instalado) daba un óvalo/línea
+            en vez de un punto al redondearlo. min-width/min-height acá
+            quedan como piso de más, por si el tamaño explícito de Rust
+            no alcanzara a cargar todavía. */
+            .explorador-headerbar.custom-winbtns .winbtn-close,
+            .explorador-headerbar.custom-winbtns .winbtn-maximize,
+            .explorador-headerbar.custom-winbtns .winbtn-minimize {
+                min-width: 13px; min-height: 13px; border-radius: 999px; padding: 0; margin: 0 3px;
+            }
+            .explorador-headerbar.custom-winbtns .winbtn-close { background-color: #E5484D; }
+            .explorador-headerbar.custom-winbtns .winbtn-maximize { background-color: #3FAE5B; }
+            .explorador-headerbar.custom-winbtns .winbtn-minimize { background-color: #E8B23D; }
+            .explorador-headerbar.custom-winbtns .winbtn-close:hover,
+            .explorador-headerbar.custom-winbtns .winbtn-maximize:hover,
+            .explorador-headerbar.custom-winbtns .winbtn-minimize:hover { opacity: 0.85; }
+            /* Fila activa de la barra lateral — pedido real: que se note
+            dónde estás parado, con una transición suave al cambiar de
+            carpeta (no un salto seco). El transition va en la clase base
+            (siempre puesta), no en -active, para que tanto prender como
+            apagar el resaltado animen igual. */
+            .sidebar-row {
+                transition: background-color 200ms ease, font-weight 200ms ease, border-color 200ms ease;
+                border-radius: 8px;
+                padding: 4px 8px;
+                /* min-height: 0 — auditoría 2ª vuelta: el tema (Breeze)
+                   impone un min-height a TODOS los botones; con contenido
+                   de ~26px el botón quedaba más alto que eso y el bloque
+                   ícono+texto se veía descentrado (el hijo no siempre se
+                   centra solo). Con min-height 0 el botón abraza a su
+                   contenido — no hay espacio extra donde descentrarse — y
+                   el alto cómodo lo da el padding. */
+                min-height: 0;
+                /* Bug real reportado: 'la línea a la izquierda de la
+                carpeta seleccionada va separada de la caja, y se anima
+                independiente al cambiar de carpeta'. Causa: antes el
+                borde izquierdo entraba/salía CAMBIANDO DE ANCHO (1px
+                transparente a 3px de acento, con padding-left
+                compensando para que el texto no saltara) — el ANCHO no
+                estaba en la lista de transition, así que saltaba de
+                golpe, mientras el COLOR sí se desvanecía suave — dos
+                velocidades distintas para lo que debería ser UNA sola
+                línea, y por eso se sentía separada, con vida propia.
+                Ahora el borde es SIEMPRE 3px (transparente en reposo) —
+                ancho constante, así solo queda por animar el color
+                (que ya estaba en la lista), sin padding que compensar ni
+                salto de ancho de por medio. */
+                border-left: 3px solid transparent;
+            }
+            .sidebar-row:hover:not(.sidebar-row-active) { background-color: alpha(@explorador_accent, 0.12); }
+            /* 0.16 → 0.32 + borde propio: a 0.16 sobre el papel oscuro
+            nuevo (@explorador_paper) seguía sin notarse nada — confirmado
+            por captura real, 'Inicio' solo se distinguía por la negrita,
+            ni un resto de fondo visible. Con más alpha Y un borde del
+            mismo acento (no solo el relleno) queda una píldora de verdad,
+            no una sombra apenas perceptible. */
+            .sidebar-row-active {
+                background-color: alpha(@explorador_accent, 0.32);
+                border-left-color: @explorador_accent;
+                font-weight: 700;
+            }
+            .sidebar-row-active:hover { background-color: alpha(@explorador_accent, 0.4); }
+            /* Superficies propias para sidebar y barra de herramientas —
+            'papel' fijo (claro/oscuro según @explorador_paper, ver
+            theme_prefix) en vez del mismo fondo plano que el panel de
+            archivos — quedan como tarjetas elevadas encima del fondo
+            recesado (@explorador_bg), separadas por una línea fina
+            (@explorador_hair) en vez de un tinte de currentColor que
+            dependía del tema/acento de turno y terminaba casi invisible
+            contra Breeze (bug real: con alpha 0.025/0.035 no se notaba
+            NADA contra Breeze oscuro). */
+            .sidebar-panel {
+                background-color: @explorador_paper;
+                border-right: 1px solid @explorador_hair;
+            }
+            /* Barra de punta a punta, como en la maqueta (mw-toolbar) —
+            antes era una tarjeta redondeada con margen alrededor (más
+            angosta que la ventana entera). Sin border-radius/margen acá,
+            solo una línea divisoria abajo — mismo criterio que
+            .explorador-headerbar arriba. */
+            .toolbar-bar {
+                background-color: @explorador_paper;
+                border-bottom: 1px solid @explorador_hair;
+                padding: 7px 10px;
+            }
+            /* Barra de estado — misma idea que .explorador-headerbar/
+            .toolbar-bar: tarjeta de punta a punta, con su propia línea
+            divisoria (arriba, en vez de abajo — está pegada al piso de
+            la ventana). Antes esto era solo texto suelto sin ningún
+            fondo/borde propio. */
+            .statusbar {
+                background-color: @explorador_paper;
+                border-top: 1px solid @explorador_hair;
+                padding: 6px 14px;
+            }
+            .statusbar label { font-size: 11.5px; }
+            /* Fondo de color detrás de cada ícono, según tipo de archivo
+            — ver entry_row::icon_chip_class. Se probó y se sacó: pedido
+            real, con captura comparando de verdad contra la propuesta:
+            'todos los archivos tienen un fondo sólido atrás, quita eso'.
+            Las clases (chip-folder, chip-blend, etc.) se dejan puestas en
+            Rust sin tocar — total esto abajo no pinta nada — para no
+            arriesgar otro cambio de más en entry_row.rs/grid_entry_row.rs
+            por algo puramente visual. */
+            .chip-folder, .chip-blend, .chip-image, .chip-doc, .chip-sheet,
+            .chip-txt, .chip-audio, .chip-video, .chip-zip, .chip-app, .chip-generic {
+                background-color: transparent;
+            }
+            /* Tipografía monoespaciada para datos tabulares (fecha/tipo/
+            tamaño de cada fila, y la ruta de la barra de navegación) —
+            mismo criterio que la maqueta: los números/extensiones quedan
+            alineados entre sí en vez de bailar según el ancho de cada
+            carácter. 'IBM Plex Mono' primero (como en la maqueta), con
+            degradación a la familia genérica 'monospace' si no está
+            instalada — GTK siempre puede resolver esa última. */
+            .tabular-data, .path-entry-mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+            /* Chip 'cortado' explícito junto al nombre — antes el único
+            indicio de un archivo marcado para Cortar era la fila entera
+            atenuada (opacity), pedido real de la maqueta: una etiqueta
+            de texto aparte, con look de 'estado temporal' (borde
+            punteado, no sólido). */
+            .cut-chip {
+                font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 10px;
+                color: alpha(currentColor, 0.7);
+                border: 1px dashed alpha(currentColor, 0.35);
+                border-radius: 999px; padding: 0 6px;
+            }
+            /* Migas de pan de la barra de dirección (ver rebuild_breadcrumb
+            en main.rs) — superficie propia adentro de .toolbar-bar (mismo
+            criterio que la maqueta: dos tintes de superficie anidados,
+            no uno solo), monoespaciada como el resto de los datos. */
+            .crumb-bar {
+                background-color: @explorador_surface2;
+                border-radius: 8px; padding: 3px 4px;
+            }
+            .crumb-btn {
+                padding: 2px 6px; min-height: 0;
+                font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px;
+            }
+            /* Mismo alto en modo migas y modo edición (pedido real: la caja
+            saltaba de tamaño al hacer clic) — la Entry se aplana adentro de
+            la barra y comparte min-height con los botones de miga. */
+            .crumb-bar { min-height: 24px; }
+            .crumb-btn { min-height: 24px; }
+            .crumb-bar entry.path-entry-mono {
+                min-height: 24px; padding: 0 6px; margin: 0; font-size: 12px;
+                background: transparent; border: none; box-shadow: none; outline: none;
+            }
+            .crumb-btn:hover { background-color: alpha(currentColor, 0.08); }
+            .crumb-btn-last { font-weight: 700; }
+            .crumb-sep { color: alpha(currentColor, 0.35); font-size: 11px; padding: 0 1px; }
+            /* Renombrado/creación in-line — rename_entry vive como hijo
+            de gtk::Overlay, posicionado pixel a pixel sobre el Label del
+            nombre (ver start_rename en main.rs), no un Popover (que por
+            diseño no podía quedar ENCIMA del texto, solo adyacente). Acá
+            solo hace falta apagarle el recuadro de 'campo de
+            formulario' default y darle un resaltado suave del acento,
+            mismo lenguaje visual que la fila SELECCIONADA (row:selected
+            más arriba) — para que se sienta como 'el nombre, ahora
+            editable' y no un formulario aparte. */
+            /* Pedido real, con captura: 'al dejar de tener todo
+            seleccionado, es como que el texto se duplica sobre sí
+            mismo'. Causa real: el Label ORIGINAL de la fila sigue ahí
+            abajo (nunca se esconde) — con fondo semi-transparente
+            (alpha), se alcanzaba a ver A TRAVÉS del Entry, dando ese
+            efecto de 'doble texto' apenas dejaba de estar toda la
+            selección cubriéndolo con su propio resaltado. Fondo
+            OPACO (@explorador_paper — el mismo papel de toda la app, no
+            un color nuevo) tapa el Label de abajo del todo, sin
+            excepción, quede lo que quede seleccionado. */
+            .rename-entry {
+                background-color: @explorador_paper;
+                background-image: none;
+                border: 1px solid @explorador_accent;
+                border-radius: 6px;
+                box-shadow: none;
+                padding: 1px 4px;
+                min-height: 0;
+            }
+            /* Botones sueltos de la barra de herramientas (grupo de
+            navegación, alternador lista/grilla, pantalla dividida, '⋮')
+            — antes cada uno quedaba con lo que sea que el tema del
+            sistema les diera por default, algunos con caja visible y
+            otros sin nada (pedido real: 'los ... no tienen un fondo de
+            caja') — mismo criterio unificado que .mw-icon-btn de la
+            maqueta: transparentes en reposo, una caja redondeada sutil
+            al pasar el mouse, TODOS iguales entre sí. */
+            .toolbar-bar button, .toolbar-bar > menubutton > button {
+                min-width: 26px; min-height: 26px;
+                border-radius: 8px;
+                /* Pedido real (repetido): 'los botones aun tienen la
+                outline del botón individual' — la regla de acá arriba
+                nunca apagó el FONDO ni el BORDE que el tema (Breeze) le
+                pone a un botón normal en reposo, solo la imagen de
+                fondo y la sombra — por eso cada botón seguía viéndose
+                con su propia caja aunque .view-seg/.nav-group más abajo
+                ya tuvieran su fondo de GRUPO. Mismo criterio que ya
+                usa .app-icon-btn (ver ese comentario grande, mismo tipo
+                de bug). */
+                background-color: transparent;
+                border: none;
+                background-image: none;
+                box-shadow: none;
+                padding: 0;
+            }
+            .toolbar-bar button:hover, .toolbar-bar > menubutton > button:hover {
+                background-color: alpha(currentColor, 0.08);
+            }
+            /* Corrección real (pedido explícito, esta vez comparado de
+            nuevo contra la maqueta — .mw-navgroup/.mw-viewseg SÍ
+            tienen fondo propio de GRUPO ahí): 'la caja en los botones de
+            arriba están mal, la caja debería de agrupar los botones, no
+            que haya una caja individual, lo que debería de haber
+            individual es cuando se seleccionan'. El GRUPO entero
+            (.view-seg/.nav-group, el Box que los envuelve) lleva
+            @explorador_surface2 de fondo — un tercer tono, más chico que
+            @explorador_paper, para la ficha anidada (mismo --mw-
+            surface-2 de la maqueta: barra de búsqueda, migas de pan,
+            estos grupos). Los botones de ADENTRO siguen transparentes en
+            reposo (ver .toolbar-bar button más arriba) — solo el que
+            está ACTIVO (:checked, ej. la vista de lista/grilla actual)
+            se levanta con su propia caja @explorador_paper encima. */
+            .view-seg, .nav-group {
+                background-color: @explorador_surface2;
+                border-radius: 8px;
+                padding: 2px;
+            }
+            .view-seg button {
+                border-radius: 6px; min-width: 24px; min-height: 24px;
+            }
+            .view-seg button:checked {
+                background-color: @explorador_paper;
+                box-shadow: none;
+            }
+            .nav-group button { min-width: 24px; min-height: 24px; }
+            /* Barra de búsqueda ('Buscar en esta carpeta...') — pedido
+            real: 'la barra es de un color muy distinto al resto de la
+            UI'. gtk::SearchEntry comparte el mismo nodo CSS que
+            cualquier Entry ('entry') pero con la clase '.search' propia
+            del tema (Breeze la pinta bien distinta, blanca/con más
+            contraste que el resto). Mismo @explorador_surface2 que ya
+            declara el comentario de acá arriba para 'barra de búsqueda,
+            migas de pan, estos grupos' — antes solo se había aplicado a
+            los otros dos. */
+            entry.search {
+                background-color: @explorador_surface2;
+                background-image: none;
+                border: none;
+                border-radius: 8px;
+                box-shadow: none;
+                color: inherit;
+            }
+            /* Cabeceras de columna (NOMBRE/MODIFICADO/TIPO/TAMAÑO) y
+            títulos de sección de la barra lateral (MARCADORES/UNIDADES)
+            — versalita chica con tracking, como en la maqueta, en vez de
+            texto normal. El paso a mayúscula va en Rust (label.to_
+            uppercase()/labels ya en mayúscula) porque GTK CSS no tiene
+            text-transform — acá solo el tracking/tamaño/peso.
+            letter-spacing SÍ lo soporta el motor de CSS de GTK. */
+            .col-head-label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; }
+            .sidebar-section-title { letter-spacing: 0.08em; }
+            /* Nombres de CARPETA en seminegrita (lista y grilla) —
+               auditoría UI/UX (A5): diferenciación sutil entre carpetas y
+               archivos sin colores nuevos. La clase la agrega post_view de
+               entry_row.rs/grid_entry_row.rs solo si la entrada es_dir. */
+            .row-name-dir { font-weight: 600; }
+            /* Nombres de la GRILLA: alto reservado de 3 renglones (~52px a
+               13px de cuerpo) — pedido real: los nombres todavía se ven
+               afectados al cambiar el tamaño (al menos uno por fila). El
+               ancho ya está fijado (width_chars/max_width_chars = 14), pero
+               un nombre que envuelve a 2-3 renglones junto a vecinos de 1
+               renglón hace filas desparejas, y al redimensionar los
+               vecindarios se rebarajan: parecía que el nombre cambia. Con
+               el alto reservado, TODAS las celdas son idénticas siempre — el
+               único efecto de redimensionar la ventana es cuántas entran por
+               fila. */
+            .grid-name-label { min-height: 52px; }
+            ";
+
+/// CSS completo — prefijo de tema (claro/oscuro) + el resto, estático.
+/// Reconstruir esto y volver a cargarlo en el mismo `CssProvider` es lo
+/// que permite que la app cambie de paleta EN VIVO cuando cambia
+/// claro/oscuro (ver el `connect_notify_local` sobre
+/// 'gtk-application-prefer-dark-theme' en la creación de la ventana) sin
+/// tener que reiniciar nada.
+fn full_css(dark: bool) -> String {
+    format!("{}{}", theme_prefix(dark), APP_CSS)
+}
+
+/// Carpetas de sistema en "/" que la vista simple esconde.
+const SYSTEM_ROOT_DIRS: &[&str] = &[
+    "bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "lost+found", "proc", "root", "run", "sbin", "srv", "sys", "usr", "var", "sysroot", "efi",
+];
+
+/// Abre `submenu` al pasar el mouse por `trigger` y quedarse un ratito
+/// (no al instante) — pedido real: "los desplegables que requieren poner
+/// el mouse encima son demasiado sensibles, deberían de esperar a que el
+/// mouse esté por encima de ellos por un momento antes de abrirse solos".
+/// Un generación (hover_gen) evita que un temporizador VIEJO (de un paso
+/// del mouse anterior que ya se fue) abra el submenú de todos modos —
+/// connect_leave lo invalida apenas el mouse se va, sea cual sea el
+/// motivo (se fue del todo, entró al submenú, lo que sea).
+
+fn wire_hover_open_submenu(trigger: &impl IsA<gtk::Widget>, submenu: &gtk::Popover) {
+    const HOVER_OPEN_DELAY_MS: u64 = 350;
+    let hover = gtk::EventControllerMotion::new();
+    let hover_gen: Rc<Cell<u32>> = Rc::new(Cell::new(0));
+    {
+        let submenu = submenu.clone();
+        let hover_gen = hover_gen.clone();
+        hover.connect_enter(move |_, _, _| {
+            let my_gen = hover_gen.get().wrapping_add(1);
+            hover_gen.set(my_gen);
+            let submenu = submenu.clone();
+            let hover_gen = hover_gen.clone();
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(HOVER_OPEN_DELAY_MS), move || {
+                if hover_gen.get() == my_gen {
+                    submenu.popup();
+                }
+            });
+        });
+    }
+    hover.connect_leave(move |_| {
+        hover_gen.set(hover_gen.get().wrapping_add(1));
+    });
+    trigger.add_controller(hover);
+}
 
 /// Índice de la fila más cercana a la coordenada Y dada (dentro de
 /// entry_list) — a diferencia de `ListBox::row_at_y`, no devuelve `None`
@@ -54,6 +888,137 @@ fn row_index_near(list: &gtk::ListBox, y: i32) -> Option<i32> {
         return None; // lista vacía
     }
     if y <= 0 { Some(0) } else { last }
+}
+
+/// Primer descendiente (recorrido en profundidad) con esta clase CSS —
+/// usado para encontrar las etiquetas Fecha/Tipo/Tamaño de una fila recién
+/// creada (ver populate_active_factory) sin necesitar una referencia con
+/// nombre hacia adentro de la factory de entry_row.rs, que relm4 no expone
+/// hacia afuera.
+fn find_descendant_by_css_class(widget: &gtk::Widget, class: &str) -> Option<gtk::Widget> {
+    if widget.has_css_class(class) {
+        return Some(widget.clone());
+    }
+    let mut child = widget.first_child();
+    while let Some(c) = child {
+        if let Some(found) = find_descendant_by_css_class(&c, class) {
+            return Some(found);
+        }
+        child = c.next_sibling();
+    }
+    None
+}
+
+/// true si `w` vive adentro de la sección de "apps y juegos instalados"
+/// (marcada con la clase "installed-apps-section" en installed_apps.rs).
+/// Los gestos del envoltorio del panel (goma elástica, menú de fondo)
+/// chequean esto para no robarle los clics a NADA de la sección: sus
+/// headers de categoría son Boxes (no Buttons) — el chequeo viejo
+/// "¿hay un Button ancestro?" no los cubría y el claim de espacio vacío
+/// cancelaba (::cancel) el GestureClick del header: las categorías no
+/// contraían (bug real reportado: "no puedo contraer las pestañas como
+/// 'apps y juegos instalados', 'steam'").
+fn in_installed_apps_section(w: &gtk::Widget) -> bool {
+    let mut cur = Some(w.clone());
+    while let Some(widget) = cur {
+        if widget.has_css_class("installed-apps-section") {
+            return true;
+        }
+        cur = widget.parent();
+    }
+    false
+}
+
+/// Aplica un ESTADO de selección al Entry de renombrado (pedido real:
+/// "que al presionar F2 se active el renombrar con el nombre seleccionado
+/// (ya está), si se vuelve a presionar, se cambia la selección a solo la
+/// extensión, si se vuelve a presionar se selecciona todo, y si se vuelve
+/// a presionar vuelve al inicio"). Estados: 0 = solo el nombre (sin
+/// extensión — el comportamiento que ya tenía la primera F2), 1 = solo la
+/// extensión (el punto incluido), 2 = todo. Sin punto (o punto inicial,
+/// tipo .bashrc) no hay extensión que seleccionar: los estados 0 y 1 caen
+/// a selección completa.
+fn rename_select(buffer: &gtk::TextBuffer, state: u8) {
+    let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string();
+    let n = text.chars().count() as i32;
+    let dot = text
+        .char_indices()
+        .rev()
+        .find(|(i, c)| *c == '.' && *i > 0)
+        .map(|(i, _)| i as i32);
+    let (from, to) = match state {
+        0 => (0, dot.unwrap_or(n)),
+        1 => match dot {
+            Some(d) => (d, n),
+            None => (0, n),
+        },
+        _ => (0, n),
+    };
+    let mut a = buffer.start_iter();
+    a.forward_chars(from);
+    let mut b = buffer.start_iter();
+    b.forward_chars(to);
+    buffer.select_range(&a, &b);
+}
+
+/// Una columna de datos de la vista de lista (Modificado/Tipo/Tamaño) —
+/// promovido a nivel de módulo (antes vivía adentro de `init()`) para
+/// poder guardar `Rc<Vec<ColumnHandle>>` como campo de AppModel
+/// (`column_handles`) y así reusarlo tanto para el resize en vivo (ya
+/// existía) como para esconder/mostrar la columna entera (pedido real:
+/// "no se pueden ocultar columnas en vista de lista").
+struct ColumnHandle {
+    widget: gtk::Box,
+    header_btn: gtk::Button,
+    // Clase CSS que marca el Label de esta columna en CADA fila (ver
+    // entry_row.rs: row-col-date/row-col-kind/row-col-size) — hace falta
+    // para actualizarlas TODAS directo, sin pasar por relm4/mensajes (ver
+    // el comentario grande en connect_drag_update, mismo motivo).
+    row_css_class: &'static str,
+    get: fn((i32, i32, i32)) -> i32,
+    set: fn(&mut (i32, i32, i32), i32),
+    min: i32,
+    max: i32,
+}
+
+/// Si hace falta confirmar antes de borrar esta selección. Real (afuera
+/// de cualquier comprimido): solo si hay alguna carpeta CON CONTENIDO —
+/// ver el pedido real citado en AppMsg::DeleteSelected. Adentro de un
+/// comprimido: SIEMPRE — ahí `7z d` borra la entrada de una, sin
+/// papelera de por medio (ni siquiera un archivo suelto tiene esa red de
+/// seguridad), así que no vale aplicar el mismo criterio relajado.
+/// rename_path, pero también sabe renombrar una entrada que está ADENTRO
+/// de un comprimido (ver archive::rename_entry) — `path` puede ser una
+/// ruta real o una ruta virtual "archivo.zip!/carpeta/nombre.ext",
+/// `new_name` es SOLO el nombre nuevo (sin ruta), igual que ya esperaba
+/// fs_ops::rename_path.
+fn rename_path_maybe_virtual(path: String, new_name: String) -> Result<String, String> {
+    match explorador_core::archive::parse_virtual_path(&path) {
+        Some((archive_path, internal)) => {
+            let new_internal = match internal.rfind('/') {
+                Some(i) => format!("{}/{new_name}", &internal[..i]),
+                None => new_name,
+            };
+            explorador_core::archive::rename_entry(&archive_path, &internal, &new_internal)?;
+            Ok(format!("{archive_path}{}{new_internal}", explorador_core::archive::VIRTUAL_SEP))
+        }
+        None => fs_ops::rename_path(path, new_name),
+    }
+}
+
+fn needs_delete_confirmation(paths: &[String]) -> bool {
+    let prefs = preferences::load();
+    if paths.first().is_some_and(|p| explorador_core::archive::parse_virtual_path(p).is_some()) {
+        return prefs.confirm_delete_in_archives;
+    }
+    paths.iter().any(|p| {
+        let path = std::path::Path::new(p);
+        if path.is_dir() {
+            return prefs.confirm_delete_folders && fs_ops::dir_has_files(p);
+        }
+        let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        !ext.is_empty() && prefs.confirm_delete_extensions.iter().any(|x| *x == ext)
+    })
 }
 
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
@@ -84,6 +1049,76 @@ enum ClipMode {
     Cut,
 }
 
+/// Pedido real (revisión a fondo): "no hay ningún mecanismo de undo" —
+/// Ctrl+Z de UN SOLO nivel (deshace la última acción, no hay historial
+/// ni rehacer) sobre las acciones más comunes y de verdad reversibles:
+/// renombrar (una o en lote), mover (Cortar+Pegar, con ConflictMode::
+/// AutoRename — Overwrite mandó algo a la papelera de por medio, no se
+/// puede revertir limpio con este diseño así que esas no se graban),
+/// eliminar (restaura de la papelera) y crear (manda lo creado a la
+/// papelera). A propósito AFUERA de este alcance: Copiar (no hay nada
+/// que "deshacer" de verdad salvo borrar la copia, no tan claramente
+/// esperado), arrastrar y soltar, cualquier operación adentro de un
+/// comprimido, y el panel de pantalla dividida (tiene sus propias
+/// operaciones, con su propio historial de deshacer si algún día hace
+/// falta). Cualquier acción NUEVA de las de acá arriba pisa la anterior
+/// — deshacer es de una sola vez, no una pila.
+enum UndoAction {
+    Rename { old_path: String, new_path: String },
+    BatchRename(Vec<(String, String)>),
+    // (ruta original, a dónde terminó moviéndose) — el destino real
+    // puede diferir del ingenuo "carpeta + mismo nombre" si hubo que
+    // auto-renombrar por un choque, por eso hace falta que move_paths
+    // devuelva esto en vez de reconstruirlo a mano acá.
+    Move(Vec<(String, String)>),
+    // (nombre, carpeta padre ORIGINAL) de cada ítem — alcanza para
+    // pedirle a restore_trash_item que lo traiga de vuelta.
+    Delete(Vec<(String, String)>),
+    Create { path: String },
+}
+
+/// Deshace una `UndoAction` de verdad — función libre (no método de
+/// AppModel) porque corre en un hilo de fondo (ver AppMsg::Undo), sin
+/// acceso a `self`. Mismo criterio "mejor esfuerzo" que el resto de la
+/// app: si una parte de un lote falla, se corta ahí (el resto ya
+/// deshecho queda deshecho, no hay rollback del rollback).
+fn perform_undo(action: UndoAction) -> Result<(), String> {
+    match action {
+        UndoAction::Rename { old_path, new_path } => {
+            let name = std::path::Path::new(&old_path).file_name().ok_or("Ruta inválida")?.to_string_lossy().to_string();
+            fs_ops::rename_path(new_path, name).map(|_| ())
+        }
+        UndoAction::BatchRename(pairs) => {
+            for (old_path, new_path) in pairs {
+                let name = std::path::Path::new(&old_path).file_name().ok_or("Ruta inválida")?.to_string_lossy().to_string();
+                fs_ops::rename_path(new_path, name)?;
+            }
+            Ok(())
+        }
+        UndoAction::Move(pairs) => {
+            // Agrupadas por carpeta ORIGINAL — casi siempre una sola (el
+            // portapapeles sale de una carpeta a la vez), pero se cubre
+            // el caso general igual, por las dudas.
+            let mut by_parent: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+            for (original, moved_to) in pairs {
+                let parent = std::path::Path::new(&original).parent().ok_or("Ruta inválida")?.to_string_lossy().to_string();
+                by_parent.entry(parent).or_default().push(moved_to);
+            }
+            for (parent, sources) in by_parent {
+                fs_ops::move_paths(sources, parent, fs_ops::ConflictMode::AutoRename)?;
+            }
+            Ok(())
+        }
+        UndoAction::Delete(items) => {
+            for (name, parent) in items {
+                fs_ops::restore_trash_item(name, parent)?;
+            }
+            Ok(())
+        }
+        UndoAction::Create { path } => fs_ops::delete_to_trash(vec![path]),
+    }
+}
+
 /// Estado propio de UNA pestaña — se guarda/restaura entero al cambiar de
 /// pestaña. La UI (listado, popover, atajos...) es UNA sola compartida por
 /// todas las pestañas, que se repinta con el estado de la que esté activa
@@ -103,6 +1138,42 @@ struct AppModel {
     entries: FactoryVecDeque<EntryRow>,
     current_path: String,
     error: Option<String>,
+    // Aviso positivo/neutral de corta duración ("Extraído con éxito" y
+    // similares) — pedido real: "no hay nada de feedback de que un
+    // archivo comprimido se ha extraído con éxito". A diferencia de
+    // `error` (se queda hasta que el usuario lo cierra a mano), esto se
+    // borra solo después de unos segundos — notice_gen evita que un
+    // temporizador VIEJO borre un aviso más NUEVO que ya lo reemplazó
+    // (mismo patrón que hover_gen en otros lados de este archivo).
+    notice: Option<String>,
+    // Pedido real (revisión de comodidad): "copiar/mover/pegar no da
+    // ninguna señal mientras corre en segundo plano" — a diferencia de
+    // `notice` (que se auto-cierra a los 3 segundos, pensado para avisos
+    // cortos de "ya terminó"), esto se queda prendido mientras la
+    // operación siga corriendo de verdad — lo apaga el propio handler de
+    // *Done cuando el hilo termina, nunca un timer.
+    busy_label: Option<String>,
+    // Mismo estado que busy_label, pero en un Rc<Cell<>> compartido con
+    // el closure de connect_close_request (armado en init(), sin acceso
+    // a &self) — pedido real: "cerrar la ventana a mitad de una copia la
+    // mata en silencio, dejando una copia a medias". Se pisa junto con
+    // busy_label en cada sitio que lo toca.
+    busy_flag: Rc<Cell<bool>>,
+    // Mismo motivo que busy_flag: connect_close_request (armado en
+    // init(), sin acceso a &self) necesita leer "cuáles son las pestañas
+    // abiertas ahora mismo" para guardarlas al cerrar — pedido real: "las
+    // pestañas abiertas no se restauran entre sesiones". Se actualiza al
+    // final de load() (que ya corre en CADA navegación), no hace falta
+    // tocarlo en cada handler que muta self.tabs por separado.
+    open_tabs_snapshot: Rc<RefCell<(Vec<String>, usize)>>,
+    notice_gen: std::rc::Rc<std::cell::Cell<u32>>,
+    // Reflejan preferences::AppPrefs — se leen una vez al arrancar y se
+    // actualizan en vivo al tocar los segmentados del popover de
+    // Preferencias (ver AppMsg::SetTheme/SetWindowButtonStyle). Guardados
+    // acá (no re-leídos de disco en cada render) para que el popover
+    // pinte cuál opción está activa sin abrir el sidecar cada vez.
+    theme_pref: String,
+    winbtn_pref: String,
     // Historial de verdad (no solo sidebar): atrás/adelante como cualquier
     // explorador. `back` guarda las carpetas anteriores, `forward` las que
     // se "deshacen" al ir para atrás — navegar a algo nuevo (no por
@@ -112,12 +1183,26 @@ struct AppModel {
     tabs: Vec<TabState>,
     active_tab: usize,
     tab_bar_host: gtk::Box,
+    // Migas de pan clicables (ver rebuild_breadcrumb) — se ven por
+    // default; path_entry (la barra de dirección de siempre, editable)
+    // se esconde detrás y solo se muestra en modo edición.
+    breadcrumb_host: gtk::Box,
+    path_entry_widget: gtk::Entry,
+    path_edit_mode: bool,
+    // Ver el mismo criterio que path_entry_widget — guardado para poder
+    // enfocarlo desde código (Ctrl+F, ver el atajo global más abajo).
+    search_entry_widget: gtk::SearchEntry,
     // Menú de clic derecho: se arma UNA vez (no uno por fila) y se
     // reposiciona/rellena cada vez — `context_idx` es sobre qué fila del
     // listado actual se hizo clic derecho la última vez.
     context_popover: gtk::Popover,
     context_idx: Option<i32>,
     secondary_menu_host: gtk::Box,
+    // "Abrir en pestaña nueva" solo tiene sentido para carpetas — se
+    // esconde/muestra a mano en ContextMenuAt según el tipo de la fila
+    // clickeada (este menú se arma una sola vez en init(), no hay
+    // #[watch] reactivo posible acá como en el view! declarativo).
+    context_new_tab_btn: gtk::Button,
     // Se reconstruye cada vez ("Abrir con…" depende del mimetype de CADA
     // entrada) pero el Popover en sí es el mismo de siempre — evita ir
     // creando y desechando Popovers reales cada clic.
@@ -127,6 +1212,10 @@ struct AppModel {
     // porque las opciones no tienen nada que ver con un ítem concreto.
     background_popover: gtk::Popover,
     context_pos: (f64, f64),
+    // Última posición de clic derecho en FONDO (no en un archivo) — usada
+    // para posicionar open_with_popover cuando se abre desde "Abrir
+    // carpeta con…" del menú de fondo (ver BackgroundOpenWith).
+    background_pos: (f64, f64),
     // Clon del mismo widget que ya tiene `entries` (GObject: clonarlo es
     // barato, es una referencia con conteo, no una copia de verdad) — así
     // `update()` puede preguntar "¿qué fila está seleccionada ahora?" para
@@ -145,6 +1234,32 @@ struct AppModel {
     // ContextMenuAt). Filas SIN nada agrupado igual tienen su FileGroup
     // acá (con `secondary` vacío), no solo las agrupadas.
     groups: Vec<explorador_core::relations::FileGroup>,
+    // Lista PLANA (sin agrupar) de todo lo que llegó de la carpeta actual
+    // hasta ahora, durante la carga progresiva — pedido real: "que las
+    // relaciones se apliquen antes de verlo en la interfaz, especialmente
+    // para los elementos que se ven en la primera vista (una canción +
+    // lyrics, que las junte automáticamente antes de mostrar las 2
+    // separadas)". Antes, compute_groups (relations::compute_groups) solo
+    // corría UNA vez al final de toda la carga (handle_dir_load_done) —
+    // durante la carga progresiva cada archivo se empujaba a self.groups
+    // como su propio FileGroup suelto, así que un par que debía agruparse
+    // se veía SEPARADO durante toda la carga y recién se unía al final.
+    // Esta lista paralela guarda los EntryMeta crudos (no agrupados) que
+    // sí acumulan bien tanda a tanda — self.groups en cambio se
+    // RECALCULA de acá con compute_groups en cada repoblado (ver
+    // handle_dir_load_batch), así que puede tener MENOS elementos que
+    // esta lista (un grupo por cada archivo "principal", los agrupados
+    // viven adentro de su `secondary`).
+    load_flat_entries: Vec<EntryMeta>,
+    // Tamaño recursivo real de la carpeta actual (suma TODO lo que hay
+    // adentro, subcarpetas incluidas) — pedido real: "la info del peso
+    // dentro de una carpeta debería contar también el peso de las
+    // carpetas hijas, no solo los archivos directos". None mientras se
+    // calcula en background (ver load()) — la barra de estado muestra
+    // "calculando…" hasta que llega el resultado, nunca bloquea la UI
+    // esperándolo (una carpeta grande puede tardar segundos en recorrerse
+    // entera).
+    recursive_total_size: Option<u64>,
     // Pantalla dividida: panel navegable propio (no comparte estado con
     // el principal). Se crea UNA sola vez al arrancar (no cada vez que se
     // prende el toggle) — así su navegación no se pierde al apagar y
@@ -160,20 +1275,76 @@ struct AppModel {
     // Ventana raíz — hace falta como "padre" de los diálogos modales
     // (renombrar, nueva carpeta, propiedades, confirmar borrado).
     window: gtk::Window,
+    // Barra de título real — hace falta para prender/apagar en vivo el
+    // estilo "Personalizado" de los botones de ventana (ver
+    // preferences::apply_window_buttons) sin cerrar y reabrir la app.
+    headerbar: gtk::HeaderBar,
     show_hidden: bool,
     simple_mode: bool,
+    /// Lista de apps/juegos instalados visible en Descargas sin vista
+    /// simple — ver preferences::AppPrefs::show_installed_apps.
+    show_installed_apps: bool,
     downloads_dir: Option<String>,
     installed_apps_host: gtk::Box,
     installed_apps_host_grid: gtk::Box,
+    // Pedido real: "se demora un momento al abrir la carpeta de
+    // descargas con la vista simple activa, haz que también carguen las
+    // cosas de manera progresiva". get_simple_view() (Steam/Heroic/
+    // Flatpak/apps del sistema) shellea a `flatpak list` y reparsea
+    // TODOS los .desktop del sistema — nada de eso es instantáneo.
+    // Contador de generación, mismo patrón que load_gen — descarta un
+    // resultado que termina de escanear DESPUÉS de que el usuario ya
+    // navegó a otro lado (o dejó vista simple), para no mostrar apps de
+    // la carpeta vieja.
+    installed_apps_gen: u64,
+    // Ver el comentario grande en smooth_repopulate — token compartido
+    // para que un repoblado NUEVO (que oculta la lista de nuevo) no se
+    // pise con la revelación programada de uno VIEJO que ya quedó
+    // obsoleto.
+    render_smooth_token: std::rc::Rc<std::cell::Cell<u64>>,
     // Portapapeles PROPIO de la app (no el del sistema) — mismo criterio
     // que la versión web: cortar/copiar archivos es un estado interno,
     // "copiar ruta" (texto) sí usa el portapapeles real del sistema.
     clipboard: Option<(ClipMode, Vec<String>)>,
+    // Ctrl+Z de un solo nivel — ver el comentario grande en UndoAction.
+    last_undo: Option<UndoAction>,
     // Vacío = sin buscar. Sin campo de widget guardado en el modelo (no
     // hace falta arrastrarlo a mano como `list_widget`/`context_popover` —
     // este SÍ se puede declarar 100% dentro del view!, no necesita que
     // `update()` le pregunte nada al widget en sí).
     search_query: String,
+    // Debounce de la búsqueda (ver AppMsg::SearchSettled) — Rc<Cell> porque
+    // hace falta leerlo desde adentro del timer de glib.
+    search_gen: std::rc::Rc<std::cell::Cell<u64>>,
+    // Pedido real (revisión de comodidad): "no hay autocompletado por
+    // letra en la lista" — buffer de las últimas teclas escritas con el
+    // foco en la lista/grilla, para saltar al primer archivo que empiece
+    // así (como Dolphin/Nautilus/Finder). Se reinicia solo si pasó más
+    // de TYPE_AHEAD_TIMEOUT desde la última tecla (ver AppMsg::TypeAhead)
+    // — no hace falta un timer de verdad, alcanza con comparar contra la
+    // hora de la tecla actual cada vez que llega una nueva.
+    type_ahead_buffer: String,
+    type_ahead_last: Option<std::time::Instant>,
+    // Anti-doble-apertura: (momento, ruta) de la ÚLTIMA activación — si
+    // llega otra de la MISMA ruta dentro de la ventana, se ignora. Es la
+    // red de seguridad para clics de 3+ presiones (cada press con
+    // n_press>=2 dispara el Activated de la fila) y para cualquier otro
+    // camino que pudiera emitir dos activaciones seguidas del mismo
+    // ítem: "abrir una imagen la abre 3 veces" / "cierro el juego y se
+    // abre solo" eran dos/three lanzamientos en fila por este camino.
+    last_activation: Option<(std::time::Instant, String)>,
+    /// Contador de cambios de selección de la papelera — ver
+    /// AppMsg::TrashSelectionChanged.
+    trash_sel_gen: u64,
+    // Pedido real (revisión a fondo de UX): "buscar siempre es recursivo
+    // y la búsqueda por contenido ya existe en el motor pero no está
+    // conectada a ningún checkbox" — antes fs_ops::search_dir se llamaba
+    // siempre con recursive=true, search_content=false fijos en load().
+    // Default true/false = mismo comportamiento de siempre, para no
+    // sorprender a nadie que ya se acostumbró — son dos checkboxes nuevos
+    // en "⋮" (ver ToggleSearchRecursive/ToggleSearchContent).
+    search_recursive: bool,
+    search_content: bool,
     // Optimización: leer una carpeta (list_dir/search_dir — I/O real,
     // sniffing de mimetype, resolución de íconos por archivo) corre en un
     // hilo aparte para no trabar la ventana mientras tanto. `load_gen` es
@@ -182,6 +1353,20 @@ struct AppModel {
     // esa respuesta llega igual pero se descarta (compara contra el
     // generation que tenía en el momento de pedirse).
     load_gen: u64,
+    // Debounce de Ctrl+rueda (ver AppMsg::ZoomStep) — bug real reportado:
+    // "hacer zoom in/out con ctrl + Scroll lagea bastante". Reconstruir
+    // TODA la factory (populate_active_factory) en CADA muesca de la
+    // rueda era carísimo — un solo gesto de zoom dispara muchas muescas
+    // seguidas en poco tiempo. Rc<Cell<...>> (no un campo simple) porque
+    // hace falta leerlo desde ADENTRO de un timeout de glib, sin pedir
+    // prestado el modelo entero ahí.
+    zoom_gen: Rc<Cell<u64>>,
+    // Debounce de los avisos del filesystem watcher (ver
+    // AppMsg::ExternalChangeDetected/load()) — mismo criterio que
+    // zoom_gen: un solo evento externo (una descarga terminando, por
+    // ejemplo) puede disparar varios avisos seguidos del watcher en muy
+    // poco tiempo, esto colapsa esa ráfaga en UNA sola recarga real.
+    watch_gen: Rc<Cell<u64>>,
     // true mientras hay una lectura en curso (ver el Spinner al lado de
     // la barra de dirección) — desde que se pide hasta DirLoadDone.
     loading: bool,
@@ -198,6 +1383,27 @@ struct AppModel {
     // "navegar" a nada nuevo). navigate() lo deja seteado, load() por su
     // cuenta (refrescos internos) lo deja en None.
     pending_history_push: Option<String>,
+    /// Carpeta en la que se estaba ANTES de la carga en curso: si entrar a la nueva falla
+    /// (permisos, no existe), se vuelve acá en vez de dejar la dirección y la lista desfasadas.
+    load_prev_path: Option<String>,
+    /// Claves de las filas que hoy están en la factory activa, para repoblar por diferencias
+    /// (borrar un archivo quita su fila sin reconstruir todas: sin parpadeo).
+    rendered_keys: Vec<String>,
+    rendered_view: Option<ViewMode>,
+    /// load() sobre la MISMA carpeta ya mostrada (borrar/pegar/F5): no se pinta ninguna tanda
+    /// parcial, la lista visible se queda tal cual hasta tener el resultado completo.
+    reloading_same_path: bool,
+    /// Solo para medir (EXPLORADOR_DEBUG_TIMING=1): cuándo arrancó la carga en curso.
+    load_started: std::time::Instant,
+    /// Archivos secundarios que el usuario puso temporalmente como principal de su grupo
+    /// (se olvida al cambiar de carpeta).
+    swapped_primaries: std::collections::HashSet<String>,
+    folders_first: bool,
+    /// Copia/movida larga en curso: la barra de progreso lee de acá.
+    op_progress: Option<std::sync::Arc<fs_ops::OpProgress>>,
+    thumb_flush_pending: Rc<Cell<bool>>,
+    /// Generación de carga vigente, visible desde los hilos de búsqueda para cancelarse solos.
+    search_cancel_gen: std::sync::Arc<std::sync::atomic::AtomicU64>,
     // Orden de la vista de lista — clic en una cabecera de columna
     // cambia esto y reordena self.groups sin releer la carpeta.
     sort_field: SortField,
@@ -206,16 +1412,93 @@ struct AppModel {
     // verdad con cada EntryRow (ver entry_row::ColumnWidths) y con las
     // manijas de arrastre de la cabecera (en el view!, más abajo).
     column_widths: ColumnWidths,
+    // Pedido real (revisión a fondo de UX): "no se pueden ocultar
+    // columnas en vista de lista" — Modificado/Tipo/Tamaño, en ese orden.
+    // Mismo patrón "tomado una sola vez, sin #[watch]" que column_widths
+    // (ver el comentario grande ahí) para el valor INICIAL de cada fila
+    // nueva; togglear un checkbox existente actualiza las filas YA
+    // creadas a mano, vía column_handles, igual que el resize en vivo.
+    column_visible: std::rc::Rc<std::cell::Cell<(bool, bool, bool)>>,
+    // Cabecera + manija de resize + clase CSS de cada columna — mismos 3
+    // handles que arma init() para el resize en vivo, guardados acá para
+    // poder reusarlos también al esconder/mostrar (ver
+    // AppMsg::ToggleColModified/Kind/Size). Vacío hasta que init() los
+    // arma de verdad (después de que existan los widgets de la cabecera).
+    column_handles: std::rc::Rc<Vec<ColumnHandle>>,
+    // Ancla de Shift+clic para selección de rango — ver el comentario
+    // grande en entry_row::EntryInit::selection_anchor. Un solo Rc
+    // compartido entre TODAS las filas de lista Y de grilla (solo una de
+    // las dos está visible/interactiva a la vez, así que no hace falta
+    // uno por vista).
+    selection_anchor: Rc<Cell<Option<i32>>>,
+    // Mantienen a la cabecera y a las filas de la columna Fecha/Tipo/
+    // Tamaño con el MISMO ancho, en vivo, sin código propio — bug real
+    // reportado (dos veces seguidas, con dos enfoques distintos a
+    // mensajes de relm4 que no lo arreglaron del todo): "la info se
+    // queda atrás" al arrastrar una manija. Causa real: avisarle a cada
+    // fila que actualice su ancho pasa por su PROPIO canal async interno
+    // de relm4 (uno por archivo) — con muchos archivos, esa cola se
+    // atrasa. GtkSizeGroup no tiene ESE problema: es el motor de layout
+    // de GTK mismo el que fuerza a todos los miembros al mismo ancho,
+    // sincrónico, en la misma pasada donde se recalcula la cabecera — ni
+    // un mensaje de relm4 de por medio. La cabecera (el botón) es el
+    // único miembro con un ancho pedido explícito (`set_width_request`);
+    // las filas se suman sin pedir nada (ver entry_row.rs), así que el
+    // grupo entero sigue lo que diga la cabecera.
+    date_size_group: gtk::SizeGroup,
+    kind_size_group: gtk::SizeGroup,
+    size_size_group: gtk::SizeGroup,
     // Tamaño de ícono "continuo" — Ctrl+rueda lo mueve de a pasos; a
     // partir de cierto umbral cambia solo entre lista/grilla (pedido
     // real: "entrar/salir del modo lista si llego al tamaño mínimo").
     icon_size: i32,
-    // Popover de renombrar in-line — un solo widget reusado, reposicionado
-    // contra la fila/ítem que corresponda cada vez (mismo criterio que
-    // context_popover) en vez de un diálogo aparte (pedido real: "el
-    // renombrar no debe abrirse como una caja nueva").
-    rename_popover: gtk::Popover,
-    rename_entry: gtk::Entry,
+    // Puente del desarme de la goma nativa de la grilla (ver el
+    // EventControllerLegacy `mode_defuser` en init y el comentario en
+    // EntryInit): rutas seleccionadas al momento del press, re-seleccionadas
+    // por la celda/el arrastre propio después del pase a SINGLE.
+    grid_press_backup: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+    /// Estado del ciclo de selección de F2 dentro del renombrado:
+    /// 0 = solo el nombre (sin extensión), 1 = solo la extensión,
+    /// 2 = todo. F2 avanza el ciclo (ver el EventControllerKey del
+    /// rename_entry en init()); start_rename lo resetea a 0.
+    rename_sel_state: std::rc::Rc<std::cell::Cell<u8>>,
+    /// Label del nombre que quedó OCULTO mientras el Entry de renombrado
+    /// lo reemplaza — se restaura (visible de nuevo) al cancelar o al
+    /// confirmar. En nombres que envuelven a 2-3 renglones, las líneas
+    /// debajo de la caja de una línea seguían mostrando el nombre viejo.
+    rename_hidden_label: std::rc::Rc<std::cell::RefCell<Option<gtk::Widget>>>,
+    // Box envoltorio de la vista de lista y de la grilla — los popovers de
+    // clic derecho se parentan ACÁ (nunca a entry_list/grid_widget: ver el
+    // comentario en el view!).
+    list_wrap_box: gtk::Box,
+    grid_wrap_box: gtk::Box,
+    // Renombrado/creación in-line — pedido real (varias veces, con
+    // captura): "no quiero que se cree una nueva caja para poner el
+    // nombre, quiero editar en el mismo nombre que ya estaba ahí, no
+    // abajo de él". Un gtk::Popover NUNCA iba a lograr esto — por diseño
+    // SIEMPRE se posiciona ADYACENTE a su "pointing_to" (típicamente
+    // debajo), nunca ENCIMA — es justamente el "sale una caja nueva
+    // abajo" que se seguía reportando pese a aplanarle el CSS. rename_
+    // entry ahora es un hijo de OVERLAY de verdad (ver list_overlay/
+    // grid_overlay), reposicionado a mano con margin_start/margin_top +
+    // size_request pixel a pixel sobre el Label real (ver start_rename)
+    // — mismo mecanismo que ya usa el rectángulo de la goma elástica.
+    /// Editor de renombrado in-line — ahora un TextView MULTI-LÍNEA
+    /// (pedido real: "quiero que sea idéntico a como se está mostrando el
+    /// nombre normal; si está en varias líneas, que así sea"): un Entry es
+    /// siempre de una línea y la caja "saltaba" respecto del nombre.
+    rename_entry: gtk::TextView,
+    /// Rectángulo EXACTO donde debe ir el editor (calculado sobre el Label
+    /// real en el tick de start_rename) — lo aplica el signal
+    /// get-child-position de los overlays (única forma de forzarle a un
+    /// hijo de Overlay un tamaño exacto: su default es el natural, y el
+    /// natural de un editor de texto es el texto completo sin cortar).
+
+    // Overlay que envuelve la lista/grilla — hace falta guardarlos para
+    // poder mover rename_entry entre los dos según la vista activa (ver
+    // reparent_rename_entry_to_active_view).
+    list_overlay: gtk::Overlay,
+    grid_overlay: gtk::Overlay,
     renaming_path: Option<String>,
     // Para no pedir confirmación de "cambiar extensión" al renombrar una
     // CARPETA (Path::extension() igual detecta un punto en su nombre,
@@ -227,42 +1510,176 @@ struct AppModel {
     // termine de poner ahí mismo (ver handle_dir_load_done). None el
     // resto del tiempo.
     pending_rename_after_load: Option<String>,
+    // Mismo patrón que pending_rename_after_load, para seleccionar (no
+    // renombrar) un archivo apenas termine de cargar la carpeta —
+    // pedido real: escribir la ruta de un archivo en la barra de
+    // dirección navega a su carpeta contenedora y lo deja seleccionado
+    // ahí (ver AppMsg::Navigate).
+    pending_select_after_load: Option<String>,
+    // Mismo patrón, por ÍNDICE en vez de ruta — el archivo eliminado ya
+    // no existe en la carpeta recargada, así que no hay ninguna ruta que
+    // reseleccionar; lo que sí tiene sentido es dejar seleccionado
+    // cualquiera que haya quedado en el MISMO lugar de la lista (mismo
+    // criterio que Windows Explorer/Nautilus: borrar no debería dejarte
+    // sin ningún punto de referencia). Pedido real: "la app pierde muy
+    // fácil el foco de qué carpeta/archivo estaba seleccionada... al
+    // eliminar archivos".
+    pending_select_index_after_load: Option<i32>,
 }
 
 #[derive(Debug, Clone)]
 enum AppMsg {
+    // Pedido real: "no hay un protocolo para cuando una dirección no es
+    // válida" — hasta ahora self.error SÍ se llenaba en varios lugares
+    // (navegar a una ruta inválida, borrar/mover/renombrar que falla,
+    // etc.) pero el único lugar que lo mostraba era el texto de la barra
+    // de dirección, que se ESCONDE apenas se confirma con Enter (ver
+    // ExitPathEditMode, mandado justo después de Navigate) — el mensaje
+    // de error quedaba guardado en el modelo pero invisible en la
+    // práctica. Ahora hay un banner de verdad (ver error_revealer en la
+    // vista) que lee model.error directo, sin importar el modo — este
+    // mensaje solo lo cierra a mano con la X.
+    // No hace nada por sí solo — bug real reportado: "la barra de estado
+    // con archivos seleccionados... siempre dice ningún elemento
+    // seleccionado, no importa qué". Causa real: el label de abajo lee
+    // `model.selection_status_text()` bajo `#[watch]`, pero `#[watch]`
+    // en relm4 solo reevalúa la vista cuando `update()` corre — un clic
+    // nativo de GTK sobre una fila (ListBox/FlowBox) cambia la selección
+    // SIN pasar por ningún AppMsg, así que el label nunca se refrescaba
+    // por sí solo. Este mensaje se manda desde
+    // `connect_selected_rows_changed`/`connect_selected_children_changed`
+    // (ver cerca de "model.grid_widget = grid_widget.clone()") solo para
+    // forzar esa reevaluación.
+    SelectionChanged,
+    DismissError,
+    // Aviso positivo de corta duración (ver el campo `notice`) — el u32
+    // es la generación que armó el temporizador de auto-cierre, para que
+    // un timer viejo no se lleve puesto un aviso más nuevo.
+    ShowNotice(String),
+    ClearNoticeGen(u32),
     Navigate(String),
     OpenTrash,
+    // "Vaciar papelera" — ConfirmEmptyTrash pide confirmación (es
+    // irreversible de verdad, a diferencia de mandar algo a la papelera)
+    // antes de mandar PerformEmptyTrash.
+    ConfirmEmptyTrash,
+    PerformEmptyTrash,
+    // Resultado del vaciado — corre en un hilo aparte porque purgar una
+    // papelera de varios GB puede tardar mucho y esto corría en el hilo de
+    // GTK con la ventana entera congelada.
+    EmptyTrashDone(Result<(), String>),
+    // Pedido real (revisión de comodidad): "la papelera no tiene selección
+    // múltiple ni borrado permanente por ítem". RestoreSelectedTrash no
+    // pide confirmación (restaurar nunca es destructivo); el borrado
+    // definitivo sí, vía Confirm.../Perform... mismo criterio que
+    // ConfirmEmptyTrash/PerformEmptyTrash de arriba.
+    RestoreSelectedTrash,
+    // Resultado del lote de restauraciones (corre en un hilo aparte:
+    // restaurar muchos ítems de la papelera era sincrónico en el handler) —
+    // (cantidad restaurada en total, si alguna falló).
+    RestoreSelectedTrashDone(usize, bool),
+    ConfirmDeleteSelectedTrashForever,
+    PerformDeleteSelectedTrashForever(Vec<(String, String)>),
     EntryActivatedIndex(i32),
+    // Doble clic desde una celda de la grilla — la activación nativa
+    // (child_activated) está bloqueada junto con todo el manejo nativo de
+    // botón 1 del FlowBox (ver el EventControllerLegacy en init), así que
+    // la celda detecta el doble clic y manda su ruta.
+    EntryActivatedPath(String),
+    /// La selección de la papelera cambió a mano (clic en una fila o en el
+    /// fondo) — solo empuja un update del modelo para que el #[watch] de
+    /// la barra de estado re-evalúe lo que hay seleccionado AHORA.
+    TrashSelectionChanged,
     GoBack,
     GoForward,
     GoUp,
     ContextMenuAt(i32, f64, f64),
     BackgroundMenuAt(f64, f64),
     OpenSecondary(String),
+    /// Poner un archivo relacionado como el principal de su grupo (temporal), o volver al original.
+    SwapPrimary(String),
     ContextOpen,
+    ContextOpenInNewTab,
     ContextDelete,
     Refresh,
+    /// Repoblado puntual sin recargar la carpeta — a diferencia de
+    /// Refresh (relee del disco), esto solo rearma las filas de la
+    /// factory con self.groups tal cual está. Usado al agarrar una
+    /// manija de resize de columna (ver connect_resize en init()), para
+    /// que el ancho "de arranque" de cada fila no quede desactualizado
+    /// entre un arrastre y el siguiente.
+    PopulateActiveFactory,
     DeleteSelected,
     RestoreTrashItem(TrashEntry),
     PerformDelete(Vec<String>),
     ContextRename,
     ContextCopy,
     ContextCut,
-    ContextNote,
-    PerformNote(String, String),
     ContextOpenWith,
     OpenWithApp(String, String),
+    SetDefaultAppForMime(String, String),
     ContextProperties,
+    TogglePreview,
+    TypeAhead(char),
     RenameSelected,
+    PerformBatchRename(Vec<String>, String),
     NewFolder,
     NewFile,
-    NewFromTemplate,
+    // Pedido real: "faltan las opciones de crear nuevo... cosas como
+    // archivos de texto, word, html, etc." — mismo mecanismo que NewFile
+    // (nombre único + entra directo en renombrado in-line) pero con un
+    // nombre base/extensión elegidos, para los tipos comunes que
+    // cualquier explorador de archivos ofrece de una sin que el usuario
+    // tenga que armar su propia plantilla primero.
+    NewFileWithName(&'static str),
+    // Ítems nuevos del menú de fondo (ver el pedido real grande en
+    // init(), junto a bg_box) — actúan sobre la carpeta ACTUAL, no sobre
+    // un archivo puntual (a diferencia de ContextOpenWith/ContextProperties).
+    BackgroundOpenWith,
+    BackgroundOpenTerminal,
+    BackgroundCompress,
+    ContextCompress,
+    // Pedido real (revisión a fondo): comprimir/extraer corrían
+    // SINCRÓNICO en el hilo de GTK — en un archivo/carpeta grande la
+    // ventana entera se quedaba trabada un rato largo, sin ningún
+    // indicio de qué estaba pasando (el spinner de carga es de OTRA
+    // cosa, la lista de archivos). Ahora corren en un hilo aparte, mismo
+    // criterio que load()/list_dir_progressive — estos dos mensajes
+    // llegan con el resultado ya listo.
+    CompressDone(Result<String, String>),
+    ExtractDone(Result<String, String>),
+    // Pegar de verdad (real→real, ya sin ambigüedad de si hay conflicto
+    // o no) — separado de AppMsg::Paste porque primero hay que preguntar
+    // (ver find_paste_conflicts) y recién con la respuesta se sabe qué
+    // ConflictMode usar. Corre en un hilo aparte (revisión a fondo:
+    // pegar algo grande trababa la ventana entera).
+    PerformPasteReal(ClipMode, Vec<String>, String, fs_ops::ConflictMode),
+    PasteRealDone(Result<Vec<(String, String)>, String>, ClipMode, fs_ops::ConflictMode),
+    // Mismo criterio que PasteRealDone, para los 3 casos de Pegar que
+    // involucran un comprimido (real<->archivo, archivo<->archivo) — acá
+    // el bool ya viene resuelto (si había que limpiar el portapapeles),
+    // cada caso lo calcula distinto (ver AppMsg::Paste).
+    PasteArchiveDone(Result<(), String>, bool),
+    DeleteDone(Result<(), String>, Option<i32>, Vec<(String, String)>),
+    // Soltar un archivo arrastrado desde el panel de pantalla dividida o
+    // sobre una pestaña — antes se tragaba el error en silencio
+    // (.is_ok() sin más) además de correr sincrónico.
+    DropMoveDone(Result<(), String>),
+    BackgroundProperties,
     PerformNewFromTemplate(String, String),
-    ContextAddAsTemplate,
     ContextCreateShortcut,
     ToggleHidden,
     ToggleSimpleMode,
+    /// Interruptor de Preferencias: mostrar la sección de apps/juegos
+    /// instalados en Descargas sin necesidad de la vista simple.
+    SetShowInstalledApps(bool),
+    ToggleSearchRecursive,
+    ToggleSearchContent,
+    ToggleColModified,
+    ToggleColKind,
+    ToggleColSize,
+    Undo,
+    UndoDone(Result<(), String>),
     SetViewMode(ViewMode),
     ToggleSplitView,
     DroppedFromSplit(String),
@@ -271,6 +1688,15 @@ enum AppMsg {
     CutSelected,
     Paste,
     SearchChanged(String),
+    // Recién cuando el usuario deja de tipear (debounce de 300 ms, mismo
+    // criterio "generación" que zoom_gen) se lanza la búsqueda de verdad —
+    // antes CADA tecla lanzaba un search_dir recursivo completo (con "también
+    // en el contenido" eso era una búsqueda de archivos entera por letra).
+    SearchSettled,
+    /// TEMPORAL (EXPLORADOR_DEBUG_MENU): dispara el renombrado del índice
+    /// dado programáticamente para medir el posicionamiento de la caja
+    /// (un índice profundo fuerza el caso "archivo con scroll").
+    DebugTriggerRename(usize),
     ContextAddBookmark,
     ContextExtract,
     ContextShareEmail,
@@ -279,27 +1705,104 @@ enum AppMsg {
     OpenIconThemes,
     OpenDiskUsage,
     OpenDuplicates,
-    OpenAppearance,
+    // El botón ⚙ de la barra de título abre esto directo (ver
+    // preferences_window.rs) — Apariencia/Botones de ventana/
+    // Explorador predeterminado/herramientas, todo organizado en
+    // pestañas, en vez del Popover chico de antes.
+    OpenPreferencesWindow,
+    SetTheme(String),
+    // Carpeta donde arranca la app SIN argumento — vacío = Inicio. Ver
+    // preferences_window.rs y AppModel::init (start_path).
+    SetStartupFolder(String),
+    /// Se cambió un ajuste en la ventana de Preferencias: releer lo que la app cachea.
+    PrefsChanged,
+    SetWindowButtonStyle(String),
     OpenDefaultAppSettings,
+    OpenShortcuts,
     OpenRulesManager,
     OpenDevUpdater,
     NewTab,
+    NewTabAt(String),
+    /// Repinta la barra de progreso mientras corre una copia/movida.
+    ProgressTick,
+    CancelOperation,
+    /// "Abrir ubicación del archivo": pestaña nueva en la carpeta contenedora,
+    /// con el archivo seleccionado.
+    NavigateInNewTab(String),
     SwitchTab(usize),
+    NextTab,
+    PrevTab,
     CloseTab(usize),
-    TearOutTab(usize, String),
+    // Ctrl+W — resuelve la pestaña ACTIVA recién en update() (self.active_tab
+    // no está a mano en el closure del atajo de teclado, ver arriba).
+    CloseActiveTab,
+    TearOutTab(usize),
     // Carga progresiva (ver fs_ops::list_dir_progressive): tandas chicas
     // a medida que se van resolviendo, en vez de un solo mensaje gigante
     // al final — pedido real: "cárgalos de manera progresiva y en orden".
     DirLoadBatch(u64, Vec<EntryMeta>),
-    DirLoadDone(u64, String, Result<(), String>),
+    // El Ok trae opcionalmente un aviso NO fatal para mostrar (ej.
+    // "búsqueda cortada" — ver fs_ops::search_dir) — reusa el mismo lugar
+    // que ya muestra errores (self.error, la barra de dirección) en vez
+    // de sumar un campo de estado aparte para un caso tan puntual.
+    DirLoadDone(u64, String, Result<Option<String>, String>),
+    /// Resultado del tamaño recursivo real de la carpeta actual, calculado
+    /// en un hilo aparte (ver load()) — el u64 de más adelante es el
+    /// mismo load_gen de siempre, para descartarlo si para cuando termina
+    /// ya se navegó a otro lado.
+    RecursiveSizeComputed(u64, u64),
     SetSort(SortField),
-    ResizeColumnEnd,
-    Noop,
     DeselectAll,
     SelectRowRange(i32, i32),
     ZoomStep(f64),
+    /// Recién cuando Ctrl+rueda se queda quieto un rato (ver ZoomStep) —
+    /// el u64 es el mismo criterio "generación" que ya usa load_gen: si
+    /// para cuando este mensaje llega ya hubo OTRA muesca de rueda más
+    /// nueva, se descarta, la más nueva ya tiene su propio timer en
+    /// camino.
+    ZoomSettled(u64),
+    /// Algo cambió en la carpeta que se está mostrando, avisado desde
+    /// AFUERA de esta app (una descarga que termina, git clonando algo,
+    /// otra ventana de Explorador moviendo un archivo acá...) — ver
+    /// core/src/watch.rs, conectado en load(). Pedido real: "la app
+    /// parece no estar encontrando a veces archivos nuevos" — antes NO
+    /// había ningún watcher conectado, State: watch.rs existía pero no
+    /// se llamaba desde ningún lado. Sin esto, un archivo agregado desde
+    /// afuera solo aparecía al navegar de nuevo o apretar F5 a mano.
+    ExternalChangeDetected(String),
+    /// Una miniatura (de video con `ffmpegthumbnailer`, o de .blend
+    /// leyendo su bloque TEST embebido — ver
+    /// core/icon_resolve::generate_video_thumbnail/generate_blend_thumbnail
+    /// y handle_dir_load_done, que arranca esto en background después de
+    /// cargar una carpeta) recién generada de verdad — pedido real: "los
+    /// mp4/archivos de video no tienen preview" → "generalo con
+    /// ffmpegthumbnailer", y "hay algunos archivos como el de blender que
+    /// tienen un tipo de preview especial... esta app no lo muestra". gen
+    /// para descartar si ya se navegó a otro lado; path identifica CUÁL
+    /// archivo (puede terminar en varios por carpeta, uno por uno según
+    /// van terminando, no todos juntos al final) y thumb_path es la
+    /// miniatura ya lista para usar.
+    ThumbnailReady(u64, String, String),
+    // Resultado del escaneo en background de "apps y juegos instalados"
+    // (vista simple) — ver refresh_installed_apps/installed_apps_gen.
+    InstalledAppsReady(u64, explorador_core::downloads_view::SimpleView),
     PerformRenamePopover(String),
+    // Escape o clic afuera mientras se edita el nombre in-line — antes
+    // esto lo resolvía gratis el autohide del Popover.
+    CancelRename,
     ConfirmedRename(String, String),
+    // Migas de pan (ver rebuild_breadcrumb) vs. barra de dirección
+    // editable — clickear el fondo de las migas entra en modo edición;
+    // Enter (ya navega solo, ver connect_activate) o Escape/perder el
+    // foco sin confirmar vuelven a mostrar las migas.
+    EnterPathEditMode,
+    ExitPathEditMode,
+    // Atajos que faltaban (revisión a fondo de UX) — Ctrl+A y Ctrl+F son
+    // atajos casi universales en cualquier explorador/app con lista de
+    // archivos; no tenerlos es la clase de cosa que un usuario nota recién
+    // cuando los prueba por costumbre y no pasa nada.
+    SelectAll,
+    FocusSearch,
 }
 
 #[relm4::component]
@@ -333,8 +1836,25 @@ impl SimpleComponent for AppModel {
             // Gtk::HeaderBar (no decorated:false a mano) es justamente
             // para no perder gratis el arrastre/doble-clic-maximiza/
             // esquinas de resize que ya trae resuelto KWin para esto.
+            //
+            // El HeaderBar va envuelto en un Overlay con una FRANJA de
+            // Gtk::WindowHandle arriba (14px, el mismo alto del padding
+            // superior del headerbar): bug real — el arrastre CSD de GTK
+            // NO vive en el headerbar entero sino en un GtkWindowHandle
+            // INTERNO del headerbar (gtkheaderbar.c: bar->handle solo
+            // envuelve el center_box), y el padding CSS queda FUERA de ese
+            // handle (el padding es espacio del propio headerbar, donde no
+            // llega ningún hijo) — así que la franja superior era espacio
+            // visual pero JAMÁS zona de arrastre. La franja de acá es un
+            // WindowHandle de verdad: clic-arrastre mueve la ventana y
+            // doble clic maximiza (gtkwindowhandle.c). Cubre EXACTAMENTE
+            // el padding (14px) para no tapar ningún botón: el contenido
+            // del headerbar empieza recién después de su padding superior.
             #[wrap(Some)]
-            set_titlebar = &gtk::HeaderBar {
+            set_titlebar = &gtk::Overlay {
+                #[wrap(Some)]
+                #[name(headerbar)]
+                set_child = &gtk::HeaderBar {
                 set_show_title_buttons: false,
                 add_css_class: "explorador-headerbar",
 
@@ -348,59 +1868,29 @@ impl SimpleComponent for AppModel {
                 #[wrap(Some)]
                 set_title_widget = &gtk::Box {},
 
-                pack_start = &gtk::MenuButton {
+                // Pedido real: "el desplegable que sale al darle clic al
+                // ícono es demasiado feo, haz una UI más apropiada para
+                // las configuraciones, haz que sean en una pestaña
+                // aparte bajo el botón de preferencias... además de
+                // mejorar ese desplegable". Antes esto era un
+                // MenuButton con un Popover chico donde vivía TODO junto
+                // (segmentados de Apariencia/Botones de ventana Y media
+                // docena de botones de herramientas sueltas). Ahora el
+                // ícono es un botón normal que abre de una la ventana de
+                // Preferencias de verdad (ver preferences_window.rs,
+                // con pestañas) — la forma más simple de "mejorar el
+                // desplegable" es no tener ningún desplegable de por
+                // medio.
+                pack_start = &gtk::Button {
                     add_css_class: "flat",
+                    add_css_class: "app-icon-btn",
                     set_tooltip_text: Some("Preferencias"),
                     #[wrap(Some)]
                     set_child = &gtk::Image {
                         set_pixel_size: 20,
                         set_paintable: Some(&app_icon::texture()),
                     },
-                    #[wrap(Some)]
-                    set_popover = &gtk::Popover {
-                        gtk::Box {
-                            set_orientation: gtk::Orientation::Vertical,
-                            set_spacing: 2,
-                            set_margin_all: 4,
-
-                            gtk::Button {
-                                set_label: "Temas de íconos…",
-                                add_css_class: "flat",
-                                connect_clicked[sender] => move |_| sender.input(AppMsg::OpenIconThemes),
-                            },
-                            gtk::Button {
-                                set_label: "Analizar espacio en disco…",
-                                add_css_class: "flat",
-                                connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDiskUsage),
-                            },
-                            gtk::Button {
-                                set_label: "Buscar duplicados…",
-                                add_css_class: "flat",
-                                connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDuplicates),
-                            },
-                            gtk::Button {
-                                set_label: "Apariencia…",
-                                add_css_class: "flat",
-                                connect_clicked[sender] => move |_| sender.input(AppMsg::OpenAppearance),
-                            },
-                            gtk::Button {
-                                set_label: "Explorador predeterminado / Meta+E…",
-                                add_css_class: "flat",
-                                connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDefaultAppSettings),
-                            },
-                            gtk::Button {
-                                set_label: "Reglas de relación entre archivos…",
-                                add_css_class: "flat",
-                                connect_clicked[sender] => move |_| sender.input(AppMsg::OpenRulesManager),
-                            },
-                            gtk::Separator { set_orientation: gtk::Orientation::Horizontal },
-                            gtk::Button {
-                                set_label: "Actualizar desde build…",
-                                add_css_class: "flat",
-                                connect_clicked[sender] => move |_| sender.input(AppMsg::OpenDevUpdater),
-                            },
-                        }
-                    },
+                    connect_clicked[sender] => move |_| sender.input(AppMsg::OpenPreferencesWindow),
                 },
 
                 pack_start = &gtk::Box {
@@ -443,47 +1933,158 @@ impl SimpleComponent for AppModel {
                     },
                 },
 
+                // winbtn-close/maximize/minimize: clases FIJAS (siempre
+                // puestas) que solo hacen algo cuando el headerbar además
+                // tiene "custom-winbtns" — ver el CSS en init() y
+                // Preferencias > Explorador predeterminado > "Botones de
+                // ventana". Por default ninguna hace nada (quedan como el
+                // símbolo normal del tema instalado).
+                //
+                // Pedido real, con captura: "los botones de ventana
+                // personalizados son 3 líneas amarilla, verde y roja, no
+                // parecen botones" — antes usaban set_icon_name (crea un
+                // Image interno propio, sin acceso directo) y se
+                // escondía por CSS con opacity:0 — a propósito, para no
+                // "romper el tamaño mínimo del botón" según el comentario
+                // viejo, pero opacity:0 NO saca al ícono del cálculo de
+                // layout, sigue reservando su ancho — y el ancho NATURAL
+                // de un botón de barra de título (con el tema instalado)
+                // resultó ser bastante más ancho que alto, dando un
+                // óvalo/línea en vez de un punto redondo al aplicarle
+                // border-radius:999px. Ahora el ícono es un hijo
+                // EXPLÍCITO (así si podemos esconderlo de VERDAD con
+                // set_visible, sacándolo del layout) y el botón pide un
+                // tamaño cuadrado de verdad en modo personalizado.
                 pack_end = &gtk::Button {
                     add_css_class: "flat",
-                    set_icon_name: "window-close-symbolic",
+                    add_css_class: "winbtn-close",
+                    // Sin esto el botón se estira a lo alto de la barra de título
+                    // y el "punto" de color salía como un óvalo altísimo.
+                    set_valign: gtk::Align::Center,
+                    #[watch]
+                    set_width_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
+                    #[watch]
+                    set_height_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
                     set_tooltip_text: Some("Cerrar"),
+                    #[wrap(Some)]
+                    set_child = &gtk::Image {
+                        set_icon_name: Some("window-close-symbolic"),
+                        #[watch]
+                        set_visible: model.winbtn_pref != "custom",
+                    },
                     connect_clicked[root] => move |_| root.close(),
                 },
                 pack_end = &gtk::Button {
                     add_css_class: "flat",
-                    set_icon_name: "window-maximize-symbolic",
+                    add_css_class: "winbtn-maximize",
+                    // Sin esto el botón se estira a lo alto de la barra de título
+                    // y el "punto" de color salía como un óvalo altísimo.
+                    set_valign: gtk::Align::Center,
+                    #[watch]
+                    set_width_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
+                    #[watch]
+                    set_height_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
                     set_tooltip_text: Some("Maximizar/restaurar"),
+                    #[wrap(Some)]
+                    set_child = &gtk::Image {
+                        set_icon_name: Some("window-maximize-symbolic"),
+                        #[watch]
+                        set_visible: model.winbtn_pref != "custom",
+                    },
                     connect_clicked[root] => move |_| {
                         if root.is_maximized() { root.unmaximize(); } else { root.maximize(); }
                     },
                 },
                 pack_end = &gtk::Button {
                     add_css_class: "flat",
-                    set_icon_name: "window-minimize-symbolic",
+                    add_css_class: "winbtn-minimize",
+                    // Sin esto el botón se estira a lo alto de la barra de título
+                    // y el "punto" de color salía como un óvalo altísimo.
+                    set_valign: gtk::Align::Center,
+                    #[watch]
+                    set_width_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
+                    #[watch]
+                    set_height_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
                     set_tooltip_text: Some("Minimizar"),
+                    #[wrap(Some)]
+                    set_child = &gtk::Image {
+                        set_icon_name: Some("window-minimize-symbolic"),
+                        #[watch]
+                        set_visible: model.winbtn_pref != "custom",
+                    },
                     connect_clicked[root] => move |_| root.minimize(),
                 },
-            },
+                }, // cierra el HeaderBar (hijo del Overlay del titlebar)
+
+                // La franja arrastrable — Gtk::WindowHandle de verdad, la
+                // misma primitiva que usa el headerbar interno. Alto EXACTO
+                // al padding superior del headerbar (14px, ver el CSS de
+                // theme_prefix) para cubrir la franja sin tapar ningún
+                // botón (el contenido del headerbar arranca después del
+                // padding). Sin set_tooltip ni nada: es solo zona de
+                // arrastre (clic-arrastre mueve; doble clic maximiza).
+                add_overlay = &gtk::WindowHandle {
+                    set_valign: gtk::Align::Start,
+                    set_height_request: 14,
+                },
+            }, // cierra el Overlay del titlebar
 
             // Atajos globales de la ventana — Backspace/F5/Supr son los
             // mismos tres que ya tiene la versión web (goUp/refresh/
-            // delete-a-la-papelera). Alt+flechas para atrás/adelante queda
-            // para la próxima pasada.
+            // delete-a-la-papelera). Alt+flechas (atrás/adelante),
+            // Ctrl+A/Ctrl+F/Ctrl+L/Ctrl+T/Ctrl+W sumados en una revisión a
+            // fondo de UX — atajos casi universales en cualquier
+            // explorador/app con lista de archivos, que antes no hacían
+            // nada acá (Alt+flechas de hecho estaba anotado como "para la
+            // próxima pasada" en este mismo comentario).
             add_controller = gtk::EventControllerKey {
                 connect_key_pressed[sender] => move |_, key, _, state| {
                     use gtk::gdk::{Key, ModifierType};
                     let ctrl = state.contains(ModifierType::CONTROL_MASK);
                     let shift = state.contains(ModifierType::SHIFT_MASK);
-                    let msg = match (key, ctrl, shift) {
-                        (Key::BackSpace, false, _) => Some(AppMsg::GoUp),
+                    let alt = state.contains(ModifierType::ALT_MASK);
+                    let msg = match (key, ctrl, shift, alt) {
+                        (Key::BackSpace, false, _, false) => Some(AppMsg::GoUp),
                         (Key::F5, ..) => Some(AppMsg::Refresh),
                         (Key::Delete, ..) => Some(AppMsg::DeleteSelected),
                         (Key::F2, ..) => Some(AppMsg::RenameSelected),
-                        (Key::c, true, false) => Some(AppMsg::CopySelected),
-                        (Key::x, true, false) => Some(AppMsg::CutSelected),
-                        (Key::v, true, false) => Some(AppMsg::Paste),
-                        (Key::h, true, false) => Some(AppMsg::ToggleHidden),
-                        (Key::n, true, true) => Some(AppMsg::NewFolder),
+                        (Key::c, true, false, false) => Some(AppMsg::CopySelected),
+                        (Key::x, true, false, false) => Some(AppMsg::CutSelected),
+                        (Key::v, true, false, false) => Some(AppMsg::Paste),
+                        (Key::h, true, false, false) => Some(AppMsg::ToggleHidden),
+                        (Key::n, true, true, false) => Some(AppMsg::NewFolder),
+                        (Key::a, true, false, false) => Some(AppMsg::SelectAll),
+                        (Key::f, true, false, false) => Some(AppMsg::FocusSearch),
+                        (Key::l, true, false, false) => Some(AppMsg::EnterPathEditMode),
+                        (Key::t, true, false, false) => Some(AppMsg::NewTab),
+                        (Key::w, true, false, false) => Some(AppMsg::CloseActiveTab),
+                        (Key::z, true, false, false) => Some(AppMsg::Undo),
+                        (Key::space, false, false, false) => Some(AppMsg::TogglePreview),
+                        (Key::Left, false, false, true) => Some(AppMsg::GoBack),
+                        (Key::Right, false, false, true) => Some(AppMsg::GoForward),
+                        // Pedido real (revisión de comodidad): "las
+                        // pestañas no tienen atajos de teclado" — antes
+                        // solo se podían cambiar con el mouse. Mismo
+                        // Ctrl+Tab/Ctrl+Shift+Tab que cualquier navegador,
+                        // más Ctrl+1..9 para ir directo a una puntual
+                        // (SwitchTab ya ignora sola un índice fuera de
+                        // rango, no hace falta chequear acá cuántas hay).
+                        (Key::Tab, true, false, false) => Some(AppMsg::NextTab),
+                        (Key::Tab, true, true, false) => Some(AppMsg::PrevTab),
+                        (Key::_1, true, false, false) => Some(AppMsg::SwitchTab(0)),
+                        (Key::_2, true, false, false) => Some(AppMsg::SwitchTab(1)),
+                        (Key::_3, true, false, false) => Some(AppMsg::SwitchTab(2)),
+                        (Key::_4, true, false, false) => Some(AppMsg::SwitchTab(3)),
+                        (Key::_5, true, false, false) => Some(AppMsg::SwitchTab(4)),
+                        (Key::_6, true, false, false) => Some(AppMsg::SwitchTab(5)),
+                        (Key::_7, true, false, false) => Some(AppMsg::SwitchTab(6)),
+                        (Key::_8, true, false, false) => Some(AppMsg::SwitchTab(7)),
+                        (Key::_9, true, false, false) => Some(AppMsg::SwitchTab(8)),
+                        // Pedido real (revisión de comodidad): "no hay
+                        // ninguna lista de atajos en ningún lado" — F1 es
+                        // la convención casi universal de "ayuda",
+                        // descubrible sin haber leído nada antes.
+                        (Key::F1, ..) => Some(AppMsg::OpenShortcuts),
                         _ => None,
                     };
                     match msg {
@@ -504,6 +2105,32 @@ impl SimpleComponent for AppModel {
                 set_button: 9,
                 connect_pressed[sender] => move |_, _, _, _| sender.input(AppMsg::GoForward),
             },
+            // Pedido real, con captura: 'cuando estoy editando eso [la
+            // barra de dirección], permite hacer clic en cualquier otro
+            // lado para dejar de hacerlo' — antes solo Escape o
+            // EventControllerFocus::leave (que no siempre dispara: un
+            // clic sobre una zona sin foco propio, como el fondo vacío
+            // del panel, no le saca el foco al Entry). Acá se chequea la
+            // geometría real en vez de depender de a quién le haya
+            // quedado el foco: si el Entry está visible (o sea, en modo
+            // edición — reusa el mismo #[watch] de más arriba) Y el
+            // clic cayó FUERA de su rectángulo, sale del modo edición.
+            // Fase Capture para que esto corra ANTES que cualquier otro
+            // widget de más adentro reclame el clic para sí.
+            add_controller = gtk::GestureClick {
+                set_propagation_phase: gtk::PropagationPhase::Capture,
+                connect_pressed[sender, path_entry, root] => move |_, _, x, y| {
+                    if !gtk::prelude::WidgetExt::is_visible(&path_entry) {
+                        return;
+                    }
+                    let inside = path_entry
+                        .compute_bounds(&root)
+                        .is_some_and(|b| b.contains_point(&gtk::graphene::Point::new(x as f32, y as f32)));
+                    if !inside {
+                        sender.input(AppMsg::ExitPathEditMode);
+                    }
+                },
+            },
             // Ctrl+rueda del mouse: acercar/alejar íconos (ver
             // AppMsg::ZoomStep) — en fase Capture para ganarle a
             // cualquier ScrolledWindow de más adentro y que Ctrl+rueda no
@@ -521,28 +2148,42 @@ impl SimpleComponent for AppModel {
                 }
             },
 
-            gtk::Paned {
-                set_orientation: gtk::Orientation::Horizontal,
-                set_position: 220,
-                set_shrink_start_child: false,
-                set_shrink_end_child: false,
-                set_start_child: Some(model.sidebar.widget()),
+            // Reestructurado — pedido real, con captura: "el panel
+            // superior... ocupa todo su espacio horizontal, ahí está
+            // cortado por el panel lateral izquierdo". Antes la barra de
+            // herramientas y la de estado vivían ADENTRO del panel de
+            // contenido del Paned (a la derecha de la barra lateral), así
+            // que nunca llegaban a cubrir la ventana completa — como en la
+            // maqueta (mw-toolbar/mw-statusbar de punta a punta, con
+            // mw-body — sidebar + contenido — SOLO en el medio). Ahora el
+            // Box vertical de más afuera es directamente el hijo de la
+            // ventana: barra de herramientas arriba, DESPUÉS el Paned
+            // sidebar/contenido, DESPUÉS la barra de estado — las tres
+            // filas ocupan el ancho completo, el Paned parte solo la del
+            // medio.
+            gtk::Box {
+                set_orientation: gtk::Orientation::Vertical,
 
-                #[wrap(Some)]
-                set_end_child = &gtk::Box {
-                    set_orientation: gtk::Orientation::Vertical,
-
-                    gtk::Box {
-                        set_orientation: gtk::Orientation::Horizontal,
-                        set_spacing: 6,
-                        set_margin_all: 6,
+                gtk::Box {
+                    set_orientation: gtk::Orientation::Horizontal,
+                    set_spacing: 8,
+                    add_css_class: "toolbar-bar",
 
                         // Grupo de navegación — juntos en una sola "pastilla"
                         // en vez de tres botones sueltos por ahí (pedido
                         // real: "recuerda guardar los botones... no
                         // dejarlos todos sueltos que ocupan mucho espacio").
+                        // Antes con la clase "linked" nativa de GTK, que
+                        // fusiona los tres botones en una tira con las
+                        // esquinas de ADENTRO perfectamente cuadradas por
+                        // diseño — pedido real, comparando contra la
+                        // maqueta: "hay varias cajas muy cuadradas". La
+                        // maqueta (mw-navgroup) no fusiona nada: es un
+                        // contenedor redondeado con margen propio, cada
+                        // botón suelto adentro — mismo criterio que
+                        // .view-seg ahí abajo.
                         gtk::Box {
-                            add_css_class: "linked",
+                            add_css_class: "nav-group",
 
                             gtk::Button {
                                 set_icon_name: "go-previous-symbolic",
@@ -565,24 +2206,104 @@ impl SimpleComponent for AppModel {
                             },
                         },
 
-                        // Barra de dirección de verdad — antes era una
-                        // Label sin interactuar (pedido real: "quiero
-                        // poder hacer clic en ella y poder escribir,
-                        // copiar o pegar cosas"). Enter navega a lo que
-                        // esté escrito; si no es una carpeta válida, el
-                        // error de siempre aparece acá mismo. No se
-                        // actualiza el texto mientras el usuario escribe
-                        // (nada de #[watch] sobre cada tecla) — solo al
-                        // navegar de verdad, así no le pisa lo que está
-                        // tipeando.
-                        #[name(path_entry)]
-                        gtk::Entry {
-                            #[watch]
-                            set_text: model.error.as_deref().unwrap_or(&model.current_path),
+                        // Migas de pan (Inicio / Proyectos / Carpeta) por
+                        // default — pedido real, comparando la maqueta
+                        // contra la app: "son 2 UIs completamente
+                        // diferentes", una barra de dirección de texto
+                        // plano no se parece en nada a eso. Clickear el
+                        // FONDO (no una miga puntual — cada botón de miga
+                        // reclama su propio clic, GTK no deja que
+                        // burbujee) entra en modo edición, que muestra la
+                        // Entry de siempre en su lugar — sigue existiendo
+                        // la barra de dirección editable de toda la vida
+                        // (pedido real de otra vuelta: "quiero poder
+                        // escribir, copiar o pegar"), solo que ahora
+                        // escondida detrás de las migas hasta que hace
+                        // falta.
+                        gtk::Box {
                             set_hexpand: true,
                             set_margin_start: 8,
-                            connect_activate[sender] => move |e| {
-                                sender.input(AppMsg::Navigate(e.text().to_string()));
+                            add_css_class: "crumb-bar",
+
+                            #[name(breadcrumb_host)]
+                            gtk::Box {
+                                set_orientation: gtk::Orientation::Horizontal,
+                                set_spacing: 2,
+                                set_hexpand: true,
+                                #[watch]
+                                set_visible: !model.path_edit_mode,
+
+                                // Pedido real, con captura: 'permite hacer
+                                // clic en una carpeta atrás dentro de la
+                                // cosa esa que me muestra la ubicación...
+                                // para ir a esa carpeta, no que se ponga a
+                                // editarlo' — antes CUALQUIER clic acá
+                                // adentro (SIN mirar en qué parte) entraba
+                                // en modo edición, incluso justo encima de
+                                // una miga real. Como esto pasaba en
+                                // 'pressed' (antes de que termine el clic),
+                                // la migas quedaba oculta para cuando
+                                // soltabas el botón — su propio
+                                // 'connect_clicked' (que necesita presión Y
+                                // suelte sobre el MISMO widget) nunca
+                                // llegaba a disparar. pick() mira qué
+                                // widget hay de verdad bajo el cursor: si
+                                // es (o está adentro de) un botón de miga,
+                                // se deja que ESE botón resuelva el clic
+                                // solo — recién si el clic cayó en el
+                                // fondo vacío entra en modo edición.
+                                add_controller = gtk::GestureClick {
+                                    set_button: 1,
+                                    connect_pressed[sender] => move |gesture, _, x, y| {
+                                        let Some(widget) = gesture.widget() else { return };
+                                        let on_crumb = widget
+                                            .pick(x, y, gtk::PickFlags::DEFAULT)
+                                            .is_some_and(|picked| picked.ancestor(gtk::Button::static_type()).is_some());
+                                        if !on_crumb {
+                                            sender.input(AppMsg::EnterPathEditMode);
+                                        }
+                                    },
+                                },
+                            },
+
+                            // Antes era una Label sin interactuar (pedido
+                            // real: "quiero poder hacer clic en ella y
+                            // poder escribir, copiar o pegar cosas").
+                            // Enter navega a lo que esté escrito y vuelve
+                            // a mostrar las migas; Escape o sacar el foco
+                            // sin confirmar también vuelve a las migas,
+                            // sin navegar a ningún lado. No se actualiza
+                            // el texto mientras el usuario escribe (nada
+                            // de #[watch] sobre cada tecla) — solo al
+                            // navegar de verdad, así no le pisa lo que
+                            // está tipeando.
+                            #[name(path_entry)]
+                            gtk::Entry {
+                                #[watch]
+                                set_text: model.error.as_deref().unwrap_or(&model.current_path),
+                                set_hexpand: true,
+                                add_css_class: "path-entry-mono",
+                                #[watch]
+                                set_visible: model.path_edit_mode,
+                                connect_activate[sender] => move |e| {
+                                    sender.input(AppMsg::Navigate(e.text().to_string()));
+                                    sender.input(AppMsg::ExitPathEditMode);
+                                },
+                                add_controller = gtk::EventControllerKey {
+                                    connect_key_pressed[sender] => move |_, key, _, _| {
+                                        if key == gtk::gdk::Key::Escape {
+                                            sender.input(AppMsg::ExitPathEditMode);
+                                            gtk::glib::Propagation::Stop
+                                        } else {
+                                            gtk::glib::Propagation::Proceed
+                                        }
+                                    },
+                                },
+                                add_controller = gtk::EventControllerFocus {
+                                    connect_leave[sender] => move |_| {
+                                        sender.input(AppMsg::ExitPathEditMode);
+                                    },
+                                },
                             },
                         },
 
@@ -603,11 +2324,128 @@ impl SimpleComponent for AppModel {
 
                         #[name(search_entry)]
                         gtk::SearchEntry {
-                            set_placeholder_text: Some("Buscar en esta carpeta…"),
+                            // Pedido real (dos veces): "sigue sin haber
+                            // barra de búsqueda en la papelera" — antes
+                            // se escondía del todo acá (bug real
+                            // reportado: buscar en Papelera tiraba "esa
+                            // carpeta no existe", porque intentaba leerla
+                            // como carpeta de verdad). Ahora filtra por
+                            // nombre sobre lo que ya está cargado (ver
+                            // AppMsg::SearchChanged/reload_trash), así
+                            // que puede quedarse visible siempre.
+                            #[watch]
+                            set_placeholder_text: Some(if model.mode == Mode::Trash { "Buscar en la papelera…" } else { "Buscar en esta carpeta…" }),
                             set_width_request: 180,
                             connect_search_changed[sender] => move |e| {
                                 sender.input(AppMsg::SearchChanged(e.text().to_string()));
                             }
+                        },
+
+                        // Pedido real: "no hace falta que salga el botón
+                        // de deshacer en la UI, con tener Ctrl+Z basta" —
+                        // el botón (con tooltip dinámico, y su
+                        // UndoAction::describe) se había sumado en una
+                        // revisión de comodidad anterior pensando que no
+                        // todos iban a descubrir el atajo solos, pero el
+                        // usuario prefiere la barra de herramientas más
+                        // limpia. El atajo Ctrl+Z sigue andando igual.
+
+                        // Pedido real (revisión de comodidad): "la
+                        // papelera no tiene selección múltiple ni borrado
+                        // permanente por ítem" — antes solo existían
+                        // "Restaurar" (fila por fila) y "Vaciar papelera"
+                        // (todo). trash_list ahora está en
+                        // SelectionMode::Multiple (ver #[local_ref]
+                        // trash_list más abajo) — Ctrl/Shift+clic ya
+                        // funcionan solos, GTK se encarga. Sin selección,
+                        // estos dos simplemente no hacen nada (mismo
+                        // criterio "mejor esfuerzo" que el resto de la
+                        // app, no hace falta deshabilitarlos a mano).
+                        // Botones de papelera CON texto corto — auditoría
+                        // UI/UX: tres botones icon-only y destructivos
+                        // juntos no eran descubribles, y "Vaciar papelera"
+                        // junto a "Eliminar para siempre" invitaba al
+                        // dedo gordo. El texto ("Restaurar"/"Borrar"/
+                        // "Vaciar") solo existe en modo papelera, no roba
+                        // espacio al resto de la barra.
+                        gtk::Button {
+                            #[wrap(Some)]
+                            set_child = &gtk::Box {
+                                set_orientation: gtk::Orientation::Horizontal,
+                                set_spacing: 6,
+                                gtk::Image { set_icon_name: Some("edit-undo-symbolic") },
+                                gtk::Label { set_label: "Restaurar" },
+                            },
+                            set_tooltip_text: Some("Restaurar seleccionados"),
+                            #[watch]
+                            set_visible: model.mode == Mode::Trash,
+                            connect_clicked[sender] => move |_| sender.input(AppMsg::RestoreSelectedTrash),
+                        },
+                        gtk::Button {
+                            #[wrap(Some)]
+                            set_child = &gtk::Box {
+                                set_orientation: gtk::Orientation::Horizontal,
+                                set_spacing: 6,
+                                gtk::Image { set_icon_name: Some("edit-delete-symbolic") },
+                                gtk::Label { set_label: "Borrar" },
+                            },
+                            add_css_class: "destructive-action",
+                            set_tooltip_text: Some("Eliminar para siempre"),
+                            #[watch]
+                            set_visible: model.mode == Mode::Trash,
+                            connect_clicked[sender] => move |_| sender.input(AppMsg::ConfirmDeleteSelectedTrashForever),
+                        },
+                        // "Vaciar papelera" — pedido real (revisión a
+                        // fondo): no había NINGUNA forma de borrar todo lo
+                        // de la papelera de una, había que restaurar y
+                        // volver a borrar uno por uno. Solo visible en
+                        // modo Papelera — no tiene sentido en ningún otro
+                        // lado.
+                        gtk::Button {
+                            #[wrap(Some)]
+                            set_child = &gtk::Box {
+                                set_orientation: gtk::Orientation::Horizontal,
+                                set_spacing: 6,
+                                gtk::Image { set_icon_name: Some("user-trash-symbolic") },
+                                gtk::Label { set_label: "Vaciar" },
+                            },
+                            add_css_class: "destructive-action",
+                            set_tooltip_text: Some("Vaciar papelera"),
+                            #[watch]
+                            set_visible: model.mode == Mode::Trash,
+                            connect_clicked[sender] => move |_| sender.input(AppMsg::ConfirmEmptyTrash),
+                        },
+
+                        // Alternador Lista/Grilla como "pastilla" visible en
+                        // la barra — antes esto SOLO vivía escondido dentro
+                        // de los radios del "⋮" (pedido real, con captura:
+                        // "los botones están ordenados de manera distinta",
+                        // comparando contra la maqueta, que sí lo tiene
+                        // como control de primer nivel — mw-viewseg). El
+                        // "⋮" ya no repite esto (ver más abajo).
+                        gtk::Box {
+                            add_css_class: "view-seg",
+
+                            gtk::ToggleButton {
+                                set_icon_name: "view-list-symbolic",
+                                set_tooltip_text: Some("Vista de lista"),
+                                #[watch]
+                                #[block_signal(list_toggle_handler)]
+                                set_active: model.view_mode == ViewMode::List,
+                                connect_toggled[sender] => move |btn| {
+                                    if btn.is_active() { sender.input(AppMsg::SetViewMode(ViewMode::List)); }
+                                } @list_toggle_handler,
+                            },
+                            gtk::ToggleButton {
+                                set_icon_name: "view-grid-symbolic",
+                                set_tooltip_text: Some("Vista de grilla"),
+                                #[watch]
+                                #[block_signal(grid_toggle_handler)]
+                                set_active: model.view_mode == ViewMode::Grid,
+                                connect_toggled[sender] => move |btn| {
+                                    if btn.is_active() { sender.input(AppMsg::SetViewMode(ViewMode::Grid)); }
+                                } @grid_toggle_handler,
+                            },
                         },
 
                         gtk::ToggleButton {
@@ -619,12 +2457,12 @@ impl SimpleComponent for AppModel {
                             connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleSplitView) @split_toggle_handler,
                         },
 
-                        // "⋮" — pedido real: "todavía no has guardado los
-                        // botones de ocultos, vista simple y vista de
-                        // grilla en el ... verticales los botones". Ocultos
-                        // y vista simple como checkbox de verdad
-                        // (gtk::CheckButton), lista/grilla como un par de
-                        // radios (mismo grupo, mutuamente excluyentes).
+                        // "⋮" — ocultos/vista simple + orden (esto último
+                        // no existía antes acá: el único modo de cambiar el
+                        // orden era clickeando una cabecera de columna, que
+                        // en vista de grilla ni siquiera está visible —
+                        // mismo criterio que el "Ordenar por" de la
+                        // maqueta). Lista/grilla salió de acá, ver arriba.
                         gtk::MenuButton {
                             set_icon_name: "view-more-symbolic",
                             set_tooltip_text: Some("Más opciones de vista"),
@@ -651,47 +2489,251 @@ impl SimpleComponent for AppModel {
                                         connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleSimpleMode) @simple_check_handler,
                                     },
                                     gtk::Separator { set_orientation: gtk::Orientation::Horizontal },
-                                    #[name(list_view_check)]
+                                    gtk::Label {
+                                        set_label: "Ordenar por",
+                                        set_halign: gtk::Align::Start,
+                                        add_css_class: "dim-label",
+                                        add_css_class: "caption",
+                                        set_margin_top: 2,
+                                    },
+                                    #[name(sort_name_radio)]
                                     gtk::CheckButton {
-                                        set_label: Some("Vista de lista"),
+                                        set_label: Some("Nombre"),
                                         #[watch]
-                                        #[block_signal(list_check_handler)]
-                                        set_active: model.view_mode == ViewMode::List,
+                                        #[block_signal(sort_name_handler)]
+                                        set_active: model.sort_field == SortField::Name,
                                         connect_toggled[sender] => move |btn| {
-                                            if btn.is_active() { sender.input(AppMsg::SetViewMode(ViewMode::List)); }
-                                        } @list_check_handler,
+                                            if btn.is_active() { sender.input(AppMsg::SetSort(SortField::Name)); }
+                                        } @sort_name_handler,
                                     },
                                     gtk::CheckButton {
-                                        set_label: Some("Vista de grilla"),
-                                        set_group: Some(&list_view_check),
+                                        set_label: Some("Modificado"),
+                                        set_group: Some(&sort_name_radio),
                                         #[watch]
-                                        #[block_signal(grid_check_handler)]
-                                        set_active: model.view_mode == ViewMode::Grid,
+                                        #[block_signal(sort_mod_handler)]
+                                        set_active: model.sort_field == SortField::Modified,
                                         connect_toggled[sender] => move |btn| {
-                                            if btn.is_active() { sender.input(AppMsg::SetViewMode(ViewMode::Grid)); }
-                                        } @grid_check_handler,
+                                            if btn.is_active() { sender.input(AppMsg::SetSort(SortField::Modified)); }
+                                        } @sort_mod_handler,
+                                    },
+                                    gtk::CheckButton {
+                                        set_label: Some("Tipo"),
+                                        set_group: Some(&sort_name_radio),
+                                        #[watch]
+                                        #[block_signal(sort_kind_handler)]
+                                        set_active: model.sort_field == SortField::Kind,
+                                        connect_toggled[sender] => move |btn| {
+                                            if btn.is_active() { sender.input(AppMsg::SetSort(SortField::Kind)); }
+                                        } @sort_kind_handler,
+                                    },
+                                    gtk::CheckButton {
+                                        set_label: Some("Tamaño"),
+                                        set_group: Some(&sort_name_radio),
+                                        #[watch]
+                                        #[block_signal(sort_size_handler)]
+                                        set_active: model.sort_field == SortField::Size,
+                                        connect_toggled[sender] => move |btn| {
+                                            if btn.is_active() { sender.input(AppMsg::SetSort(SortField::Size)); }
+                                        } @sort_size_handler,
+                                    },
+                                    gtk::Separator { set_orientation: gtk::Orientation::Horizontal },
+                                    // Pedido real (revisión a fondo de UX):
+                                    // "buscar siempre es recursivo... y la
+                                    // búsqueda por contenido ya existe en
+                                    // el motor pero no está conectada a
+                                    // ningún checkbox" — escribir en el
+                                    // buscador estando en una carpeta
+                                    // grande disparaba SIEMPRE un
+                                    // recorrido recursivo completo, sin
+                                    // forma de pedir solo un filtro de lo
+                                    // que ya se ve. Los dos quedan
+                                    // prendidos por default (mismo
+                                    // comportamiento de siempre) para no
+                                    // sorprender a nadie ya acostumbrado.
+                                    gtk::Label {
+                                        set_label: "Buscar",
+                                        set_halign: gtk::Align::Start,
+                                        add_css_class: "dim-label",
+                                        add_css_class: "caption",
+                                        set_margin_top: 2,
+                                    },
+                                    gtk::CheckButton {
+                                        set_label: Some("En subcarpetas"),
+                                        set_tooltip_text: Some("Si se apaga, solo busca entre lo que se ve en esta carpeta"),
+                                        #[watch]
+                                        #[block_signal(search_recursive_handler)]
+                                        set_active: model.search_recursive,
+                                        connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleSearchRecursive) @search_recursive_handler,
+                                    },
+                                    gtk::CheckButton {
+                                        set_label: Some("También en el contenido"),
+                                        set_tooltip_text: Some("Busca el texto también DENTRO de cada archivo, no solo en el nombre"),
+                                        #[watch]
+                                        #[block_signal(search_content_handler)]
+                                        set_active: model.search_content,
+                                        connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleSearchContent) @search_content_handler,
+                                    },
+                                    gtk::Separator { set_orientation: gtk::Orientation::Horizontal },
+                                    // Pedido real (revisión a fondo de
+                                    // UX): "no se pueden ocultar columnas
+                                    // en vista de lista" — solo tiene
+                                    // efecto ahí (la grilla no tiene estas
+                                    // columnas), pero queda siempre visible
+                                    // acá, mismo criterio que "Ordenar
+                                    // por" arriba.
+                                    gtk::Label {
+                                        set_label: "Columnas (vista de lista)",
+                                        set_halign: gtk::Align::Start,
+                                        add_css_class: "dim-label",
+                                        add_css_class: "caption",
+                                        set_margin_top: 2,
+                                    },
+                                    gtk::CheckButton {
+                                        set_label: Some("Modificado"),
+                                        #[watch]
+                                        #[block_signal(col_modified_handler)]
+                                        set_active: model.column_visible.get().0,
+                                        connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleColModified) @col_modified_handler,
+                                    },
+                                    gtk::CheckButton {
+                                        set_label: Some("Tipo"),
+                                        #[watch]
+                                        #[block_signal(col_kind_handler)]
+                                        set_active: model.column_visible.get().1,
+                                        connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleColKind) @col_kind_handler,
+                                    },
+                                    gtk::CheckButton {
+                                        set_label: Some("Tamaño"),
+                                        #[watch]
+                                        #[block_signal(col_size_handler)]
+                                        set_active: model.column_visible.get().2,
+                                        connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleColSize) @col_size_handler,
+                                    },
+                                    gtk::Separator { set_orientation: gtk::Orientation::Horizontal },
+                                    // Pedido real (revisión de comodidad):
+                                    // "el zoom de íconos solo se puede
+                                    // encontrar con Ctrl+rueda" — mismo
+                                    // AppMsg::ZoomStep que ya usa esa rueda,
+                                    // solo que con un paso fijo por clic en
+                                    // vez de un delta de scroll.
+                                    gtk::Box {
+                                        set_orientation: gtk::Orientation::Horizontal,
+                                        set_spacing: 6,
+                                        gtk::Label {
+                                            set_label: "Tamaño de íconos",
+                                            set_hexpand: true,
+                                            set_halign: gtk::Align::Start,
+                                            add_css_class: "dim-label",
+                                            add_css_class: "caption",
+                                        },
+                                        // Bug real reportado: "el ícono de
+                                        // 'íconos más chicos' es una X en
+                                        // vez de un -" — "list-remove-
+                                        // symbolic" resolvía mal en el
+                                        // tema instalado. zoom-out/zoom-in
+                                        // son además más correctos para lo
+                                        // que hacen estos botones (achicar/
+                                        // agrandar, no quitar/agregar de
+                                        // una lista) y son íconos mucho
+                                        // más universales.
+                                        gtk::Button {
+                                            set_icon_name: "zoom-out-symbolic",
+                                            add_css_class: "flat",
+                                            set_tooltip_text: Some("Íconos más chicos"),
+                                            connect_clicked[sender] => move |_| sender.input(AppMsg::ZoomStep(-1.0)),
+                                        },
+                                        gtk::Button {
+                                            set_icon_name: "zoom-in-symbolic",
+                                            add_css_class: "flat",
+                                            set_tooltip_text: Some("Íconos más grandes"),
+                                            connect_clicked[sender] => move |_| sender.input(AppMsg::ZoomStep(1.0)),
+                                        },
+                                    },
+                                    gtk::Separator { set_orientation: gtk::Orientation::Horizontal },
+                                    // Pedido real (revisión de comodidad):
+                                    // "no hay ninguna lista de atajos en
+                                    // ningún lado" — F1 ya lo abre
+                                    // directo, esto es la versión
+                                    // descubrible sin saber eso de
+                                    // antemano.
+                                    gtk::Button {
+                                        add_css_class: "flat",
+                                        set_halign: gtk::Align::Fill,
+                                        #[wrap(Some)]
+                                        set_child = &gtk::Box {
+                                            set_orientation: gtk::Orientation::Horizontal,
+                                            set_spacing: 8,
+                                            gtk::Image { set_icon_name: Some("help-about-symbolic") },
+                                            gtk::Label { set_label: "Atajos de teclado…", set_halign: gtk::Align::Start },
+                                        },
+                                        connect_clicked[sender] => move |_| sender.input(AppMsg::OpenShortcuts),
                                     },
                                 },
                             },
                         },
                     },
 
+                gtk::Paned {
+                    set_orientation: gtk::Orientation::Horizontal,
+                    set_position: 220,
+                    // Auditoría: la zona de arrastre de la manija de un
+                    // GtkPaned es el rectángulo del handle INFLADO 6px por
+                    // lado (HANDLE_EXTRA_SIZE, gtkpaned.c get_handle_area),
+                    // pero el cursor de resize solo se muestra sobre el
+                    // handle real — de ahí "se puede arrastrar un poco más
+                    // a la derecha de donde el mouse ya no lo indica".
+                    // wide_handle=true hace que GTK NO infle el área
+                    // (get_handle_area: extra = 0 si wide) y nuestro CSS ya
+                    // fija el separador en 4px: zona de arrastre y cursor
+                    // pasan a coincidir exacto.
+                    set_wide_handle: true,
+                    // Pedido real: "permite cerrar más el panel lateral
+                    // izquierdo" — CON shrink en true, comprobado con la
+                    // app de verdad: la manija dejaba encoger la barra
+                    // lateral hasta CERO, sacándola de la vista del todo
+                    // (pedido real, segunda vuelta: "todavía lo puedo
+                    // sacar de la vista completamente"). shrink en false
+                    // hace que width_request (ver sidebar.rs, bajado de
+                    // 220 a 160 en la vuelta anterior) vuelva a ser un
+                    // piso DE VERDAD — se puede achicar más que antes
+                    // (160 en vez de 220) pero no desaparecer.
+                    set_shrink_start_child: false,
+                    set_shrink_end_child: false,
+                    // Pedido real: "la barra lateral, al aumentar el tamaño
+                    // de la ventana, se escala también, especialmente al
+                    // maximizar". Los DOS resize-* vienen en TRUE por
+                    // default — con ambos, cuando el Paned crece el ancho
+                    // se reparte ENTRE LOS DOS LADOS y la sidebar se
+                    // estira proporcionalmente. resize_start_child=false:
+                    // todo el crecimiento lo absorbe el panel de archivos,
+                    // la sidebar queda con el ancho que le dio el usuario.
+                    set_resize_start_child: false,
+                    set_resize_end_child: true,
+                    set_vexpand: true,
+                    set_start_child: Some(model.sidebar.widget()),
+
+                    #[wrap(Some)]
                     #[name(content_paned)]
-                    gtk::Paned {
+                    set_end_child = &gtk::Paned {
                         set_orientation: gtk::Orientation::Horizontal,
                         set_vexpand: true,
-                        // Antes en false — eso le ponía un piso duro a la
-                        // manija (no la dejaba pasar del ancho MÍNIMO del
-                        // panel, que quedaba fijado por las columnas de
-                        // ancho fijo del header). Pedido real: "la
-                        // pantalla dividida... no se puede ampliar mucho,
-                        // esto parece ser porque solo aplasta el apartado
-                        // de nombre, por lo que cuando este llega a su
-                        // límite, no se puede aplastar más". Con true, el
-                        // Paned puede encoger cualquiera de los dos lados
-                        // más allá de su tamaño natural — cada lado ya
-                        // tiene su propio ScrolledWindow, así que lo que
-                        // no entre se scrollea en vez de quedar como piso.
+                        // Misma razón que el Paned de afuera: sin wide
+                        // handle, la zona de arrastre invisible es 16px
+                        // pero el cursor solo aparece en 4px.
+                        set_wide_handle: true,
+                        // shrink_end/start en true (antes en false — eso
+                        // le ponía un piso duro a la manija: no la dejaba
+                        // pasar del ancho MÍNIMO del panel, que quedaba
+                        // fijado por las columnas de ancho fijo del header).
+                        // Pedido real: "la pantalla dividida... no se puede
+                        // ampliar mucho, esto parece ser porque solo
+                        // aplasta el apartado de nombre, por lo que cuando
+                        // este llega a su límite, no se puede aplastar
+                        // más". Con true, el Paned puede encoger cualquiera
+                        // de los dos lados más allá de su tamaño natural —
+                        // cada lado ya tiene su propio ScrolledWindow, así
+                        // que lo que no entre se scrollea en vez de quedar
+                        // como piso.
                         set_shrink_start_child: true,
                         set_shrink_end_child: true,
                         set_resize_start_child: true,
@@ -701,12 +2743,84 @@ impl SimpleComponent for AppModel {
                     set_start_child = &gtk::Box {
                         set_orientation: gtk::Orientation::Vertical,
 
+                    // Banner de error — pedido real: "no hay un protocolo
+                    // para cuando una dirección no es válida". self.error
+                    // ya se llenaba en muchos lugares (navegar a una ruta
+                    // que no existe, borrar/mover/renombrar que falla,
+                    // etc.) pero el ÚNICO lugar que lo mostraba antes era
+                    // el texto de la barra de dirección — que se ESCONDE
+                    // apenas se confirma con Enter (Navigate manda
+                    // ExitPathEditMode justo después), así que el mensaje
+                    // quedaba guardado en el modelo pero invisible en la
+                    // práctica casi siempre. Este banner lee model.error
+                    // directo, sin importar el modo/vista, y se cierra a
+                    // mano con la X (DismissError).
+                    #[name(error_revealer)]
+                    gtk::Revealer {
+                        set_transition_type: gtk::RevealerTransitionType::SlideDown,
+                        #[watch]
+                        set_reveal_child: model.error.is_some(),
+                        gtk::Box {
+                            add_css_class: "error-banner",
+                            set_orientation: gtk::Orientation::Horizontal,
+                            set_spacing: 8,
+                            set_margin_all: 8,
+                            gtk::Image {
+                                set_icon_name: Some("dialog-error-symbolic"),
+                            },
+                            gtk::Label {
+                                #[watch]
+                                set_label: model.error.as_deref().unwrap_or(""),
+                                set_wrap: true,
+                                set_halign: gtk::Align::Start,
+                                set_hexpand: true,
+                                set_selectable: true,
+                            },
+                            gtk::Button {
+                                add_css_class: "flat",
+                                set_icon_name: "window-close-symbolic",
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::DismissError),
+                            },
+                        },
+                    },
+
+                    // Aviso positivo de corta duración (ver el campo
+                    // `notice`) — mismo mecanismo que error_revealer de
+                    // arriba, pero se cierra SOLO (ShowNotice arma su
+                    // propio temporizador) y con estilo neutral/positivo
+                    // en vez de rojo. Usado por primera vez en "Extraer"
+                    // (pedido real: "no hay nada de feedback de que un
+                    // archivo comprimido se ha extraído con éxito").
+                    #[name(notice_revealer)]
+                    gtk::Revealer {
+                        set_transition_type: gtk::RevealerTransitionType::SlideDown,
+                        #[watch]
+                        set_reveal_child: model.notice.is_some(),
+                        gtk::Box {
+                            add_css_class: "notice-banner",
+                            set_orientation: gtk::Orientation::Horizontal,
+                            set_spacing: 8,
+                            set_margin_all: 8,
+                            gtk::Image {
+                                set_icon_name: Some("object-select-symbolic"),
+                            },
+                            gtk::Label {
+                                #[watch]
+                                set_label: model.notice.as_deref().unwrap_or(""),
+                                set_wrap: true,
+                                set_halign: gtk::Align::Start,
+                                set_hexpand: true,
+                            },
+                        },
+                    },
+
                     // Cabecera de columnas "a la Windows" — clic ordena
                     // (flecha arriba/abajo marca cómo), las manijas finitas
                     // entre columnas se arrastran para achicar/agrandar
-                    // (ver ResizeColumn/ResizeColumnEnd más abajo). Fuera
+                    // (ver connect_resize más abajo). Fuera
                     // del ScrolledWindow a propósito: si estuviera adentro
                     // se iría scrolleando junto con las filas.
+                    #[name(column_header_row)]
                     gtk::Box {
                         set_orientation: gtk::Orientation::Horizontal,
                         set_spacing: 0,
@@ -723,24 +2837,27 @@ impl SimpleComponent for AppModel {
                         #[watch]
                         set_visible: model.mode == Mode::Folder && model.view_mode == ViewMode::List,
 
-                        // Reserva EXACTAMENTE el mismo ancho que ocupan el
-                        // ícono + su separador en cada fila de verdad (ver
-                        // entry_row.rs: ícono de self.icon_size + spacer
-                        // de 10px antes del nombre) — sin esto, el botón
-                        // "Nombre" de acá arranca 40px más a la izquierda
-                        // de donde arranca el nombre real de cada fila, y
-                        // como "Nombre" es la ÚNICA columna hexpand, esa
-                        // diferencia se arrastra (y se nota cada vez más)
-                        // en TODAS las columnas de la derecha — bug real
-                        // reportado: "modificado aparece vacío, en tipo
-                        // está la info de modificado, antes de tamaño
-                        // está la info de tipo". Con Ctrl+rueda cambiando
-                        // el tamaño del ícono en vivo, tiene que seguirlo
-                        // en vivo también acá (#[watch]), no un número fijo.
-                        gtk::Box {
-                            #[watch]
-                            set_width_request: model.icon_size + 10,
-                        },
+                        // Pedido real: "el apartado de nombre empieza
+                        // desde muy a la derecha, haz que esté alineado
+                        // con el inicio de la lista (el ícono)". Antes
+                        // había acá un spacer VACÍO (icon_size+10) para
+                        // que el botón NOMBRE arrancara recién después
+                        // del ícono, alineado con el TEXTO del nombre de
+                        // cada fila (no con el ícono) — eso es lo que el
+                        // usuario ahora pide cambiar. Sacar el spacer NO
+                        // reabre el bug viejo que ese spacer arreglaba
+                        // ("modificado aparece vacío, tipo tiene la info
+                        // de modificado..."): NOMBRE sigue siendo la
+                        // ÚNICA columna hexpand, así que el botón de acá
+                        // simplemente absorbe ese mismo ancho él mismo
+                        // (empieza en 0 en vez de en icon_size+10) — el
+                        // BORDE DERECHO (donde arranca MODIFICADO) no se
+                        // mueve ni un píxel, porque sigue estando
+                        // anclado por el mismo ancho fijo de las
+                        // columnas de la derecha, no por dónde arranca
+                        // NOMBRE. Confirmado con medidas reales antes/
+                        // después: MODIFICADO/TIPO/TAMAÑO quedaron
+                        // exactamente en el mismo lugar.
 
                         gtk::Button {
                             add_css_class: "flat",
@@ -749,12 +2866,52 @@ impl SimpleComponent for AppModel {
                             #[wrap(Some)]
                             set_child = &gtk::Box {
                                 set_spacing: 4,
-                                gtk::Label { set_label: "Nombre", set_halign: gtk::Align::Start, set_hexpand: true, add_css_class: "dim-label" },
+                                // set_ellipsize acá — bug real reportado
+                                // ("modificado/tipo se quedan atrás,
+                                // tamaño pegada a la derecha"),
+                                // confirmado con números reales: cuando
+                                // las tres columnas fijas (Fecha/Tipo/
+                                // Tamaño) ocupan tanto que no queda
+                                // espacio de sobra, "Nombre" (la única
+                                // columna hexpand, tanto acá como en cada
+                                // fila) tiene que achicarse para que todo
+                                // entre. El nombre REAL de cada fila SÍ
+                                // tiene ellipsize (ver entry_row.rs), así
+                                // que puede achicarse hasta casi nada.
+                                // Este Label ("NOMBRE", el título fijo)
+                                // NO lo tenía — sin ellipsize, el ANCHO
+                                // MÍNIMO de un Label es el de su texto
+                                // COMPLETO sin recortar, un piso mucho más
+                                // alto que el de la fila. Cuando hacía
+                                // falta apretar, la cabecera pegaba ese
+                                // piso mucho antes que las filas, y todo
+                                // lo de la derecha (Modificado/Tipo/
+                                // Tamaño) quedaba corrido — la cabecera
+                                // "se resistía" a achicarse tanto como
+                                // las filas sí podían.
+                                //
+                                // SIN set_max_width_chars acá (a
+                                // propósito, a diferencia de MODIFICADO/
+                                // TIPO/TAMAÑO más abajo) — bug real
+                                // reportado (con captura): "las columnas
+                                // siguen diciendo ...", en CUALQUIER
+                                // carpeta. Medido de nuevo: max_width_
+                                // chars no solo topa el ancho NATURAL (lo
+                                // que dice la doc de GTK) — en la
+                                // práctica esta Label quedaba con 9px de
+                                // ancho asignado SIEMPRE pase lo que
+                                // pase, hexpand no alcanzaba para
+                                // ganarle ese tope. Achicar esto de
+                                // verdad para la manija de resize ya lo
+                                // resuelve el ellipsize solo (la palabra
+                                // "NOMBRE" es corta, no hace falta
+                                // ponerle un piso más chico todavía).
+                                gtk::Label { set_label: "NOMBRE", set_halign: gtk::Align::Start, set_hexpand: true, set_ellipsize: gtk::pango::EllipsizeMode::End, add_css_class: "dim-label", add_css_class: "col-head-label" },
                                 gtk::Image {
                                     #[watch]
                                     set_visible: model.sort_field == SortField::Name,
                                     #[watch]
-                                    set_icon_name: Some(if model.sort_ascending { "view-sort-ascending-symbolic" } else { "view-sort-descending-symbolic" }),
+                                    set_icon_name: Some(if model.sort_ascending { "view-sort-descending-symbolic" } else { "view-sort-ascending-symbolic" }), // pedido real: el ícono estaba al revés en el tema instalado
                                 },
                             },
                             connect_clicked[sender] => move |_| sender.input(AppMsg::SetSort(SortField::Name)),
@@ -778,20 +2935,78 @@ impl SimpleComponent for AppModel {
                             set_width_request: 6,
                             set_cursor_from_name: Some("col-resize"),
                         },
+                        #[name(date_header_btn)]
                         gtk::Button {
                             add_css_class: "flat",
                             add_css_class: "column-header-btn",
+                            // Bug real reportado ("la info sigue demasiado
+                            // a la derecha", confirmado con números reales
+                            // vía EXPLORADOR_DEBUG_COLUMNS): este botón
+                            // medía natural=140 (justo lo pedido) pero
+                            // terminaba ASIGNADO a 200px. Causa real: el
+                            // Label de adentro tiene hexpand:true (lo
+                            // necesita, para que el texto se pegue al
+                            // borde con halign Start/End) y GTK PROPAGA
+                            // ese hexpand hacia AFUERA por default (un
+                            // widget sin hexpand propio explícito hereda
+                            // "¿algún hijo lo pide?") — el botón terminaba
+                            // compitiendo por espacio extra del Box como
+                            // si fuera hexpand él mismo, a pesar de que
+                            // set_width_request ya le pedía un ancho
+                            // fijo. set_hexpand: false CORTA esa
+                            // propagación acá (el Label de adentro puede
+                            // seguir pidiendo hexpand sin que se filtre
+                            // hacia el padre).
+                            set_hexpand: false,
                             #[watch]
                             set_width_request: model.column_widths.get().0,
                             #[wrap(Some)]
                             set_child = &gtk::Box {
                                 set_spacing: 4,
-                                gtk::Label { set_label: "Modificado", set_halign: gtk::Align::Start, set_hexpand: true, add_css_class: "dim-label" },
+                                // ellipsize + max_width_chars — mismo
+                                // motivo que en el Label "NOMBRE" (ver
+                                // ese comentario grande): sin esto, este
+                                // Label no puede achicarse por debajo de
+                                // su texto COMPLETO sin recortar, así que
+                                // si el ancho pedido (width_request del
+                                // botón, o el ícono de orden cuando esta
+                                // columna es la activa) alguna vez pide
+                                // menos que eso, el botón termina más
+                                // ANCHO de lo pedido — desalineando esta
+                                // columna (y arrastrando el problema a
+                                // las de la derecha) respecto de la fila.
+                                gtk::Label {
+                                    set_label: "MODIFICADO", set_halign: gtk::Align::Start, set_hexpand: true,
+                                    set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
+                                    // Bug real reportado (con captura):
+                                    // "las columnas siguen diciendo ...",
+                                    // reproducido en CUALQUIER carpeta —
+                                    // confirmado con medidas reales que
+                                    // esta Label quedaba con 9px de
+                                    // ancho asignado SIEMPRE, sin
+                                    // importar cuánto espacio le diera
+                                    // el botón/columna real: max_width_
+                                    // chars acá arriba no solo topa el
+                                    // ancho NATURAL (lo que dice la doc
+                                    // de GTK) — en la práctica también
+                                    // termina topando el ancho asignado
+                                    // de VERDAD si nada más le pone un
+                                    // piso más alto, hexpand no alcanza
+                                    // para ganarle. Mismo arreglo que ya
+                                    // usan las filas de verdad (ver
+                                    // entry_row.rs, "row-col-date"): un
+                                    // width_request explícito que siga
+                                    // el ancho real de la columna gana
+                                    // por encima de ese tope.
+                                    #[watch]
+                                    set_width_request: model.column_widths.get().0,
+                                    add_css_class: "dim-label", add_css_class: "col-head-label"
+                                },
                                 gtk::Image {
                                     #[watch]
                                     set_visible: model.sort_field == SortField::Modified,
                                     #[watch]
-                                    set_icon_name: Some(if model.sort_ascending { "view-sort-ascending-symbolic" } else { "view-sort-descending-symbolic" }),
+                                    set_icon_name: Some(if model.sort_ascending { "view-sort-descending-symbolic" } else { "view-sort-ascending-symbolic" }), // pedido real: el ícono estaba al revés en el tema instalado
                                 },
                             },
                             connect_clicked[sender] => move |_| sender.input(AppMsg::SetSort(SortField::Modified)),
@@ -803,20 +3018,31 @@ impl SimpleComponent for AppModel {
                             set_width_request: 6,
                             set_cursor_from_name: Some("col-resize"),
                         },
+                        #[name(kind_header_btn)]
                         gtk::Button {
                             add_css_class: "flat",
                             add_css_class: "column-header-btn",
+                            // Ver el comentario grande en date_header_btn.
+                            set_hexpand: false,
                             #[watch]
                             set_width_request: model.column_widths.get().1,
                             #[wrap(Some)]
                             set_child = &gtk::Box {
                                 set_spacing: 4,
-                                gtk::Label { set_label: "Tipo", set_halign: gtk::Align::Start, set_hexpand: true, add_css_class: "dim-label" },
+                                gtk::Label {
+                                    set_label: "TIPO", set_halign: gtk::Align::Start, set_hexpand: true,
+                                    set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
+                                    // Ver el comentario grande en el
+                                    // Label "MODIFICADO" de acá arriba.
+                                    #[watch]
+                                    set_width_request: model.column_widths.get().1,
+                                    add_css_class: "dim-label", add_css_class: "col-head-label"
+                                },
                                 gtk::Image {
                                     #[watch]
                                     set_visible: model.sort_field == SortField::Kind,
                                     #[watch]
-                                    set_icon_name: Some(if model.sort_ascending { "view-sort-ascending-symbolic" } else { "view-sort-descending-symbolic" }),
+                                    set_icon_name: Some(if model.sort_ascending { "view-sort-descending-symbolic" } else { "view-sort-ascending-symbolic" }), // pedido real: el ícono estaba al revés en el tema instalado
                                 },
                             },
                             connect_clicked[sender] => move |_| sender.input(AppMsg::SetSort(SortField::Kind)),
@@ -828,20 +3054,31 @@ impl SimpleComponent for AppModel {
                             set_width_request: 6,
                             set_cursor_from_name: Some("col-resize"),
                         },
+                        #[name(size_header_btn)]
                         gtk::Button {
                             add_css_class: "flat",
                             add_css_class: "column-header-btn",
+                            // Ver el comentario grande en date_header_btn.
+                            set_hexpand: false,
                             #[watch]
                             set_width_request: model.column_widths.get().2,
                             #[wrap(Some)]
                             set_child = &gtk::Box {
                                 set_spacing: 4,
-                                gtk::Label { set_label: "Tamaño", set_halign: gtk::Align::End, set_hexpand: true, add_css_class: "dim-label" },
+                                gtk::Label {
+                                    set_label: "TAMAÑO", set_halign: gtk::Align::End, set_hexpand: true,
+                                    set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
+                                    // Ver el comentario grande en el
+                                    // Label "MODIFICADO" de acá arriba.
+                                    #[watch]
+                                    set_width_request: model.column_widths.get().2,
+                                    add_css_class: "dim-label", add_css_class: "col-head-label"
+                                },
                                 gtk::Image {
                                     #[watch]
                                     set_visible: model.sort_field == SortField::Size,
                                     #[watch]
-                                    set_icon_name: Some(if model.sort_ascending { "view-sort-ascending-symbolic" } else { "view-sort-descending-symbolic" }),
+                                    set_icon_name: Some(if model.sort_ascending { "view-sort-descending-symbolic" } else { "view-sort-ascending-symbolic" }), // pedido real: el ícono estaba al revés en el tema instalado
                                 },
                             },
                             connect_clicked[sender] => move |_| sender.input(AppMsg::SetSort(SortField::Size)),
@@ -850,11 +3087,22 @@ impl SimpleComponent for AppModel {
 
                     gtk::ScrolledWindow {
                         set_vexpand: true,
+                        // Nunca scroll horizontal acá — la lista tiene
+                        // que caber siempre en el ancho real disponible,
+                        // igual que la cabecera (que no puede scrollear).
+                        set_hscrollbar_policy: gtk::PolicyType::Never,
                         #[watch]
                         set_visible: model.mode == Mode::Folder && model.view_mode == ViewMode::List,
 
+                        #[name(list_overlay)]
                         gtk::Overlay {
                         #[wrap(Some)]
+                        #[name(list_wrap_box)]
+                        // VER `reparent_popover_to_active_view`: los popovers
+                        // de la vista de lista se parentan a ESTA Box (nunca
+                        // a entry_list — un widget no-FlowBoxChild dentro del
+                        // FlowBox... bueno, ListBox acá — puede colgar los
+                        // recorridos while-first_child-remove de GTK).
                         set_child = &gtk::Box {
                             set_orientation: gtk::Orientation::Vertical,
                             // Clic derecho en el margen lateral de
@@ -868,6 +3116,15 @@ impl SimpleComponent for AppModel {
                                 set_button: 3,
                                 connect_pressed[sender, entry_list = entry_list.clone()] => move |gesture, _, x, y| {
                                     let widget = gesture.widget();
+                                    // Dentro de la sección de apps instaladas
+                                    // (headers de categoría, celdas, aire) NO
+                                    // va el menú de fondo del listado — le
+                                    // robaba el clic derecho a la sección
+                                    // entera (bug real: "los dropdowns de la
+                                    // lista de apps no funcionan").
+                                    if widget.as_ref().is_some_and(|w| in_installed_apps_section(w)) {
+                                        return;
+                                    }
                                     let (tx, ty) = widget
                                         .and_then(|w| w.translate_coordinates(&entry_list, x, y))
                                         .unwrap_or((x, y));
@@ -898,12 +3155,35 @@ impl SimpleComponent for AppModel {
                             // con esto.
                             add_controller = gtk::GestureDrag {
                                 set_button: 1,
-                                connect_drag_begin[entry_list = entry_list.clone()] => move |gesture, x, y| {
+                                connect_drag_begin[press_on_entry = list_press_on_entry.clone()] => move |gesture, x, y| {
                                     let Some(widget) = gesture.widget() else { return };
-                                    if let Some((_, ty)) = widget.translate_coordinates(&entry_list, x, y) {
-                                        if entry_list.row_at_y(ty as i32).is_some() {
-                                            gesture.set_state(gtk::EventSequenceState::Denied);
-                                        }
+                                    // pick() sobre la ENVOLTURA (no solo entry_list): también cubre la
+                                    // sección de apps instaladas de abajo, para no robarle los clics a
+                                    // sus botones con el claim de espacio vacío de más abajo. pick()
+                                    // le pregunta a GTK directo "¿qué widget hay de verdad bajo este
+                                    // punto?" — el mismo mecanismo que GTK usa por dentro para repartir
+                                    // eventos, mucho más preciso que reconstruir la geometría a mano
+                                    // (la heurística vieja con row_at_y + ancho manual fallaba cerca
+                                    // de los bordes de una fila: o le robaba la secuencia al
+                                    // DragSource de la fila — "a veces no puedo agarrar el archivo" —
+                                    // o negaba de más y la goma no arrancaba).
+                                    let picked = widget.pick(x, y, gtk::PickFlags::DEFAULT);
+                                    let on_row = picked.as_ref().is_some_and(|picked| picked.ancestor(gtk::ListBoxRow::static_type()).is_some());
+                                    // Botones (apps y juegos instalados): ni goma ni claim ahí — el
+                                    // claim de espacio vacío cancelaría (::cancel) el clic nativo del botón.
+                                    let on_control = picked.as_ref().is_some_and(|picked| picked.ancestor(gtk::Button::static_type()).is_some())
+                                        || picked.as_ref().is_some_and(|picked| in_installed_apps_section(picked));
+                                    press_on_entry.set(on_row || on_control);
+                                    if press_on_entry.get() {
+                                        // Fila/botón de verdad — se deniega para que la fila conserve
+                                        // su propio clic/arrastre (selección simple, DragSource).
+                                        gesture.set_state(gtk::EventSequenceState::Denied);
+                                    } else {
+                                        // Espacio vacío de verdad: RECLAMAR la secuencia — el claim
+                                        // cancela (::cancel) a los gestos DESCENDIENTES, así esta goma
+                                        // es la única viva (GtkListBox no trae goma nativa, pero el
+                                        // claim deja de dejar la secuencia "libre para todos").
+                                        gesture.set_state(gtk::EventSequenceState::Claimed);
                                     }
                                 },
                                 connect_drag_update[sender, entry_list = entry_list.clone(), rubber_band] => move |gesture, offset_x, offset_y| {
@@ -930,9 +3210,16 @@ impl SimpleComponent for AppModel {
                                         sender.input(AppMsg::SelectRowRange(a.min(b), a.max(b)));
                                     }
                                 },
-                                connect_drag_end[sender, rubber_band] => move |_, offset_x, offset_y| {
+                                connect_drag_end[sender, rubber_band, press_on_entry = list_press_on_entry.clone()] => move |_, offset_x, offset_y| {
                                     rubber_band.set_visible(false);
-                                    if offset_x.abs() < 4.0 && offset_y.abs() < 4.0 {
+                                    // SOLO deseleccionar si el press arrancó de verdad en espacio vacío.
+                                    // GTK emite drag-end(0,0) TAMBIÉN cuando la secuencia se corta (el drag
+                                    // se auto-negó sobre una fila, o el GestureClick de la celda la reclamó
+                                    // para Ctrl/Shift — gtkgesture.c emite ::end al perder una secuencia
+                                    // reconocida): interpretar eso como "clic en vacío" borraba la selección
+                                    // que Ctrl/Shift acababa de hacer en el press (bug real: shift/ctrl+clic
+                                    // "no hacía nada").
+                                    if !press_on_entry.get() && offset_x.abs() < 4.0 && offset_y.abs() < 4.0 {
                                         sender.input(AppMsg::DeselectAll);
                                     }
                                 },
@@ -954,6 +3241,14 @@ impl SimpleComponent for AppModel {
                             // Box, no en entry_list) cubre de verdad todo
                             // el panel visible.
                             add_controller = gtk::DropTarget {
+                                // Solo MOVE — se intentó sumar COPY con
+                                // Ctrl (revisión de comodidad) pero GDK
+                                // terminaba eligiendo COPY por defecto sin
+                                // Ctrl (reportado: "arrastrar un archivo a
+                                // otra carpeta lo copia, cuando debería
+                                // mover") — revertido hasta rastrear el
+                                // modificador en vivo con un mecanismo
+                                // aparte.
                                 set_actions: gtk::gdk::DragAction::MOVE,
                                 set_types: &[gtk::glib::types::Type::STRING],
                                 connect_drop[sender] => move |_, value, _, _| {
@@ -1031,6 +3326,53 @@ impl SimpleComponent for AppModel {
                                 // "todavía existe la caja verde alrededor
                                 // de la lista, esa no hace falta, solo la
                                 // general".
+                                // Pedido real (revisión de comodidad): "no
+                                // hay indicio de cuál panel está activo en
+                                // pantalla dividida" — "contains-focus" es
+                                // true tanto si el foco cae en la lista
+                                // misma como en cualquier fila de adentro,
+                                // no hace falta nada especial por fila. El
+                                // CSS (.split-active .pane-active) ya se
+                                // encarga de que esto solo se VEA con la
+                                // pantalla dividida prendida.
+                                add_controller = gtk::EventControllerFocus {
+                                    connect_enter => move |ctrl| {
+                                        if let Some(w) = ctrl.widget() { w.add_css_class("pane-active"); }
+                                    },
+                                    connect_leave => move |ctrl| {
+                                        if let Some(w) = ctrl.widget() { w.remove_css_class("pane-active"); }
+                                    },
+                                },
+                                // Pedido real (revisión de comodidad): "no
+                                // hay autocompletado por letra" —
+                                // GtkListBox no lo trae de fábrica (a
+                                // diferencia de GtkTreeView/ColumnView).
+                                // Solo letras/dígitos/etc sin Ctrl/Alt —
+                                // Ctrl+letra (copiar/cortar/...) y
+                                // Alt+letra no deben interceptarse acá.
+                                add_controller = gtk::EventControllerKey {
+                                    connect_key_pressed[sender] => move |_, key, _, state| {
+                                        use gtk::gdk::ModifierType;
+                                        if state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK) {
+                                            return gtk::glib::Propagation::Proceed;
+                                        }
+                                        match key.to_unicode() {
+                                            // Espacio NO es type-ahead — se
+                                            // deja pasar para que llegue al
+                                            // atajo global de la ventana
+                                            // (Espacio = vista previa). Sin
+                                            // esto el type-ahead se la
+                                            // comía y la preview nunca
+                                            // abría en lista/grilla.
+                                            Some(' ') => gtk::glib::Propagation::Proceed,
+                                            Some(ch) if !ch.is_control() => {
+                                                sender.input(AppMsg::TypeAhead(ch));
+                                                gtk::glib::Propagation::Stop
+                                            }
+                                            _ => gtk::glib::Propagation::Proceed,
+                                        }
+                                    }
+                                },
                             },
 
                             // Vista simple: acá se cuelga la sección de
@@ -1057,6 +3399,37 @@ impl SimpleComponent for AppModel {
                             set_visible: false,
                             set_can_target: false,
                         },
+                        // Pedido real: "cuando se está en una carpeta
+                        // vacía, no dejes todo vacío, deja un texto en la
+                        // mitad que diga 'Vacío'". set_can_target: false
+                        // para que el clic le siga llegando al fondo (el
+                        // GestureClick/GestureDrag de la Box de abajo,
+                        // deseleccionar/menú de fondo) en vez de que este
+                        // Label se lo coma.
+                        // Estado vacío con ícono — auditoría UI/UX (A7):
+                        // un solo label gris "Vacío" se ve roto; un ícono
+                        // grande atenuado + frase corta se ve terminado.
+                        // set_can_target: false para que el clic le siga
+                        // llegando al fondo (deseleccionar/menú de fondo).
+                        add_overlay = &gtk::Box {
+                            set_orientation: gtk::Orientation::Vertical,
+                            set_spacing: 12,
+                            set_halign: gtk::Align::Center,
+                            set_valign: gtk::Align::Center,
+                            set_can_target: false,
+                            #[watch]
+                            set_visible: model.mode == Mode::Folder && model.view_mode == ViewMode::List && model.groups.is_empty(),
+
+                            gtk::Image {
+                                set_icon_name: Some("folder-open-symbolic"),
+                                set_pixel_size: 64,
+                                add_css_class: "dim-label",
+                            },
+                            gtk::Label {
+                                set_label: "Esta carpeta está vacía",
+                                add_css_class: "dim-label",
+                            },
+                        },
                         }
                     },
 
@@ -1065,14 +3438,31 @@ impl SimpleComponent for AppModel {
                         #[watch]
                         set_visible: model.mode == Mode::Folder && model.view_mode == ViewMode::Grid,
 
+                        #[name(grid_overlay)]
                         gtk::Overlay {
                         #[wrap(Some)]
+                        #[name(grid_wrap_box)]
+                        // VER `reparent_popover_to_active_view`: los popovers
+                        // de la vista de grilla se parentan a ESTA Box —
+                        // NUNCA al grid_widget directamente (un widget
+                        // no-FlowBoxChild dentro del FlowBox puede colgar los
+                        // recorridos while-first_child-remove de GTK: bind_
+                        // model/remove_all/dispose hacen `while first_child
+                        // { remove }` y remove() RECHAZA al no-hijo sin
+                        // sacarlo — bucle infinito, bug real: llenó 32 GB de
+                        // /tmp con el warning "Tried to remove non-child").
                         set_child = &gtk::Box {
                             set_orientation: gtk::Orientation::Vertical,
                             add_controller = gtk::GestureClick {
                                 set_button: 3,
                                 connect_pressed[sender, grid_widget = grid_widget.clone()] => move |gesture, _, x, y| {
                                     let widget = gesture.widget();
+                                    // Igual que en la lista: la sección de
+                                    // apps instaladas no abre el menú de
+                                    // fondo del listado.
+                                    if widget.as_ref().is_some_and(|w| in_installed_apps_section(w)) {
+                                        return;
+                                    }
                                     let (tx, ty) = widget
                                         .and_then(|w| w.translate_coordinates(&grid_widget, x, y))
                                         .unwrap_or((x, y));
@@ -1096,15 +3486,72 @@ impl SimpleComponent for AppModel {
                             // no toda una carpeta grande).
                             add_controller = gtk::GestureDrag {
                                 set_button: 1,
-                                connect_drag_begin[grid_widget = grid_widget.clone()] => move |gesture, x, y| {
+                                // Bug real reportado (detallado): "al
+                                // empezar a arrastrar cerca de un
+                                // archivo, o incluso desde su centro, se
+                                // selecciona un RANGO en vez de dibujar
+                                // el cuadro/arrastrar el archivo". Causa
+                                // real, confirmada contra la documentación
+                                // de GTK4 (docs.gtk.org/gtk4/class.
+                                // FlowBox.html — 'for rubberband
+                                // selection, a subnode with name
+                                // rubberband is used'): GtkFlowBox trae
+                                // SU PROPIO mecanismo nativo de selección
+                                // por goma elástica, sin ningún toggle
+                                // público para apagarlo — sin querer,
+                                // esto compite con la implementación
+                                // propia de acá. Sin fase explícita, este
+                                // gesto corría en Bubble (el default), que
+                                // procesa de ADENTRO hacia AFUERA — el
+                                // manejo nativo de GtkFlowBox (adentro,
+                                // más cerca del ítem presionado) tenía su
+                                // turno ANTES que este gesto (en el Box
+                                // que ENVUELVE al FlowBox, más afuera en
+                                // la cadena), así que a veces ganaba la
+                                // carrera y aplicaba SU PROPIA selección
+                                // por rango. Capture corre de AFUERA hacia
+                                // ADENTRO — este gesto (en el envoltorio)
+                                // ahora tiene el primer turno, antes de
+                                // que el manejo nativo del FlowBox (más
+                                // adentro) llegue a reaccionar.
+                                set_propagation_phase: gtk::PropagationPhase::Capture,
+                                connect_drag_begin[press_on_entry = grid_press_on_entry.clone()] => move |gesture, x, y| {
                                     let Some(widget) = gesture.widget() else { return };
-                                    if let Some((gx, gy)) = widget.translate_coordinates(&grid_widget, x, y) {
-                                        if grid_widget.child_at_pos(gx as i32, gy as i32).is_some() {
-                                            gesture.set_state(gtk::EventSequenceState::Denied);
-                                        }
+                                    // pick() sobre la ENVOLTURA, con ancestros reales: cubre tanto las
+                                    // celdas del FlowBox (incluido el anillo de padding, una vez que la
+                                    // celda usa padding y no margin) como los botones de la sección de
+                                    // apps instaladas de abajo. child_at_pos no alcanzaba: mira SOLO las
+                                    // celdas del FlowBox y este Box envuelve más cosas.
+                                    let picked = widget.pick(x, y, gtk::PickFlags::DEFAULT);
+                                    let on_cell = picked.as_ref().is_some_and(|picked| picked.ancestor(gtk::FlowBoxChild::static_type()).is_some());
+                                    // Botones (apps y juegos instalados): ni goma ni claim ahí — el
+                                    // claim de espacio vacío cancelaría (::cancel) el clic nativo del botón.
+                                    let on_control = picked.as_ref().is_some_and(|picked| picked.ancestor(gtk::Button::static_type()).is_some())
+                                        || picked.as_ref().is_some_and(|picked| in_installed_apps_section(picked));
+                                    press_on_entry.set(on_cell || on_control);
+                                    if press_on_entry.get() {
+                                        // Celda/botón de verdad — se deniega para que la celda conserve
+                                        // su propio clic/arrastre (DragSource, GestureClick de selección).
+                                        gesture.set_state(gtk::EventSequenceState::Denied);
+                                    } else {
+                                        // Espacio vacío de verdad: RECLAMAR la secuencia. El claim cancela
+                                        // (::cancel) a los gestos DESCENDIENTES — incluida la goma elástica
+                                        // NATIVA de GtkFlowBox, que (verificado en gtkflowbox.c) arranca
+                                        // incluso cuando el press cayó sobre un hijo y reclama a los 32px.
+                                        // La fase Capture sola no alcanzaba para eso: reclamar niega al
+                                        // mismo widget y ancestros, pero la nativa es descendiente — este
+                                        // claim es lo que la silencia de verdad. Resultado: una sola goma,
+                                        // la propia.
+                                        gesture.set_state(gtk::EventSequenceState::Claimed);
                                     }
                                 },
-                                connect_drag_update[grid_widget = grid_widget.clone(), rubber_band_grid] => move |gesture, offset_x, offset_y| {
+                                connect_drag_update[grid_widget = grid_widget.clone(), rubber_band_grid, backup = grid_press_backup.clone()] => move |gesture, offset_x, offset_y| {
+                                    // Restaurar modo+selección ANTES de la
+                                    // lógica de la goma propia (el
+                                    // `mode_defuser` pasó el FlowBox a
+                                    // SINGLE al presionar para desarmar la
+                                    // goma nativa).
+                                    crate::grid_entry_row::restore_grid_selection(&grid_widget, &backup);
                                     let Some(widget) = gesture.widget() else { return };
                                     let Some((sx, sy)) = gesture.start_point() else { return };
                                     // Recorta el mouse a los bordes de ESTE
@@ -1134,9 +3581,20 @@ impl SimpleComponent for AppModel {
                                         }
                                     }
                                 },
-                                connect_drag_end[sender, rubber_band_grid] => move |_, offset_x, offset_y| {
+                                connect_drag_end[sender, rubber_band_grid, press_on_entry = grid_press_on_entry.clone(), backup = grid_press_backup.clone(), grid_widget = grid_widget.clone()] => move |_, offset_x, offset_y| {
                                     rubber_band_grid.set_visible(false);
-                                    if offset_x.abs() < 4.0 && offset_y.abs() < 4.0 {
+                                    // Restaura el modo (el defuse del press
+                                    // dejó el FlowBox en SINGLE; ver el
+                                    // `mode_defuser` arriba) y re-selecciona
+                                    // lo guardado — para un clic en vacío el
+                                    // DeselectAll de abajo lo pisa y queda
+                                    // deseleccionado, como corresponde.
+                                    crate::grid_entry_row::restore_grid_selection(&grid_widget, &backup);
+                                    // SOLO deseleccionar si el press arrancó de verdad en espacio vacío
+                                    // (mismo motivo detallado en el drag_end de la lista: drag-end(0,0)
+                                    // también llega cuando la secuencia se corta, y borrar ahí mata la
+                                    // selección que Ctrl/Shift acababa de hacer).
+                                    if !press_on_entry.get() && offset_x.abs() < 4.0 && offset_y.abs() < 4.0 {
                                         sender.input(AppMsg::DeselectAll);
                                     }
                                 },
@@ -1149,6 +3607,9 @@ impl SimpleComponent for AppModel {
                             // del panel, no hacía falta esto en la
                             // grilla porque no existía en absoluto.
                             add_controller = gtk::DropTarget {
+                                // Solo MOVE — mismo motivo que en la lista
+                                // (revertido, ver el comentario grande
+                                // ahí).
                                 set_actions: gtk::gdk::DragAction::MOVE,
                                 set_types: &[gtk::glib::types::Type::STRING],
                                 connect_drop[sender] => move |_, value, _, _| {
@@ -1161,7 +3622,21 @@ impl SimpleComponent for AppModel {
                             #[local_ref]
                             grid_widget -> gtk::FlowBox {
                                 set_valign: gtk::Align::Start,
-                                set_halign: gtk::Align::Center,
+                                // Bug real reportado: "el modo grilla está
+                                // completamente roto, los archivos solo
+                                // pueden estar en una sola columna en el
+                                // medio". Era esto: con halign Center, GTK
+                                // calcula el ancho NATURAL/mínimo del
+                                // FlowBox en vez de dejarlo ocupar el ancho
+                                // real disponible — con set_max_children_
+                                // per_line en 64 esa cuenta de "mínimo"
+                                // termina resolviendo a UNA sola columna,
+                                // centrada, sin importar cuánto ancho sobre
+                                // en la ventana. Fill le deja usar el
+                                // ancho real del panel, que es lo que
+                                // necesita para wrappear en varias
+                                // columnas de verdad.
+                                set_halign: gtk::Align::Fill,
                                 // Multiple (no None): pedido real, "todavía
                                 // no puedo dejar hundido el mouse para
                                 // seleccionar varios archivos" — sin esto
@@ -1172,18 +3647,48 @@ impl SimpleComponent for AppModel {
                                 // Doble clic para abrir, igual que la lista
                                 // (ver el mismo comentario ahí).
                                 set_activate_on_single_click: false,
-                                set_homogeneous: true,
-                                // Sin esto, GtkFlowBox usa su default (7)
-                                // como techo de columnas por fila SIN
-                                // importar cuánto ancho sobre — con la
-                                // ventana grande, de sobra entraban más de
-                                // 7. Con un techo bien alto, el que manda
-                                // de verdad es el ancho disponible, como
-                                // debería ser.
+                                // NO homogéneo — pedido real: "el espaciado
+                                // entre archivos también cambia cuando
+                                // cambio el tamaño de la ventana". Con
+                                // homogeneous=true, el FlowBox ESTIRA cada
+                                // celda hasta repartir el ancho disponible
+                                // (avail/cols): a más ancho de ventana, más
+                                // aire entre archivos. Sin homogeneous,
+                                // cada celda mide su natural (todas iguales
+                                // acá: ícono 64 fijo + label de ancho fijo)
+                                // y el sobrante queda como margen a la
+                                // derecha del grid — separación constante,
+                                // como Windows Explorer/Nautilus. El cálculo
+                                // de columnas del tick callback sigue
+                                // tocando solo max_children_per_line.
+                                set_homogeneous: false,
+                                // min/max: min queda fijo en 1 SIEMPRE (el
+                                // callback de resize solo toca max — ver el
+                                // comentario ahí: min fijo en N anclaba el
+                                // ancho mínimo y la grilla nunca volvía a
+                                // reacomodarse al achicar la ventana).
+                                set_min_children_per_line: 1,
                                 set_max_children_per_line: 64,
-                                set_margin_start: 32,
-                                set_margin_end: 32,
-                                set_margin_top: 8,
+                                // Pedido real: "pon algo de espacio vacío
+                                // entre archivos... permite crear el
+                                // espacio de selección en esos espacios
+                                // también" — sin esto los ítems quedaban
+                                // pegados unos a otros, sin ningún hueco
+                                // real entre ellos donde arrancar la goma
+                                // elástica. El cálculo de columnas del
+                                // tick callback (ver "model.grid_widget =
+                                // ...") ya descuenta este mismo valor.
+                                set_row_spacing: GRID_SPACING as u32,
+                                set_column_spacing: GRID_SPACING as u32,
+                                // Márgenes simétricos — antes top 8 / costados
+                                // 32 / bottom 0: la última fila pegaba contra
+                                // la barra de estado. El valor lateral va por
+                                // constante porque el cálculo de columnas lo
+                                // descuenta de `flow.width()`.
+                                set_margin_start: GRID_MARGIN_SIDES,
+                                set_margin_end: GRID_MARGIN_SIDES,
+                                set_margin_top: 12,
+                                set_margin_bottom: 16,
                                 connect_child_activated[sender] => move |_, child| {
                                     sender.input(AppMsg::EntryActivatedIndex(child.index()));
                                 },
@@ -1201,7 +3706,44 @@ impl SimpleComponent for AppModel {
                                             None => sender.input(AppMsg::BackgroundMenuAt(x, y)),
                                         }
                                     }
-                                }
+                                },
+                                // Mismo indicador de panel activo que
+                                // entry_list — ver el comentario grande
+                                // ahí.
+                                add_controller = gtk::EventControllerFocus {
+                                    connect_enter => move |ctrl| {
+                                        if let Some(w) = ctrl.widget() { w.add_css_class("pane-active"); }
+                                    },
+                                    connect_leave => move |ctrl| {
+                                        if let Some(w) = ctrl.widget() { w.remove_css_class("pane-active"); }
+                                    },
+                                },
+                                // Mismo autocompletado por letra que
+                                // entry_list — ver el comentario grande
+                                // ahí.
+                                add_controller = gtk::EventControllerKey {
+                                    connect_key_pressed[sender] => move |_, key, _, state| {
+                                        use gtk::gdk::ModifierType;
+                                        if state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK) {
+                                            return gtk::glib::Propagation::Proceed;
+                                        }
+                                        match key.to_unicode() {
+                                            // Espacio NO es type-ahead — se
+                                            // deja pasar para que llegue al
+                                            // atajo global de la ventana
+                                            // (Espacio = vista previa). Sin
+                                            // esto el type-ahead se la
+                                            // comía y la preview nunca
+                                            // abría en lista/grilla.
+                                            Some(' ') => gtk::glib::Propagation::Proceed,
+                                            Some(ch) if !ch.is_control() => {
+                                                sender.input(AppMsg::TypeAhead(ch));
+                                                gtk::glib::Propagation::Stop
+                                            }
+                                            _ => gtk::glib::Propagation::Proceed,
+                                        }
+                                    }
+                                },
                             },
 
                             // Mismo host de vista simple que ya cuelga
@@ -1224,16 +3766,102 @@ impl SimpleComponent for AppModel {
                             set_visible: false,
                             set_can_target: false,
                         },
+                        // Mismo estado vacío que la vista de lista (A7).
+                        add_overlay = &gtk::Box {
+                            set_orientation: gtk::Orientation::Vertical,
+                            set_spacing: 12,
+                            set_halign: gtk::Align::Center,
+                            set_valign: gtk::Align::Center,
+                            set_can_target: false,
+                            #[watch]
+                            set_visible: model.mode == Mode::Folder && model.view_mode == ViewMode::Grid && model.groups.is_empty(),
+
+                            gtk::Image {
+                                set_icon_name: Some("folder-open-symbolic"),
+                                set_pixel_size: 64,
+                                add_css_class: "dim-label",
+                            },
+                            gtk::Label {
+                                set_label: "Esta carpeta está vacía",
+                                add_css_class: "dim-label",
+                            },
+                        },
                         }
                     },
 
-                    gtk::ScrolledWindow {
-                        set_vexpand: true,
+                    // Papelera — mismas columnas que las pestañas normales
+                    // (pedido real: "ponle las columnas que tienen las
+                    // demás pestañas") + márgenes laterales para poder
+                    // clickear a los lados y deseleccionar. Cabecera sin
+                    // orden ni resize (la papelera usa los mismos anchos
+                    // compartidos, pero no ordena por columna).
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Vertical,
                         #[watch]
                         set_visible: model.mode == Mode::Trash,
 
-                        #[local_ref]
-                        trash_list -> gtk::ListBox {}
+                        gtk::Box {
+                            set_orientation: gtk::Orientation::Horizontal,
+                            add_css_class: "toolbar-bar",
+                            set_margin_bottom: 4,
+
+                            gtk::Box { set_width_request: 20 },
+                            gtk::Box { set_width_request: 10 },
+                            gtk::Label { set_label: "NOMBRE", set_halign: gtk::Align::Start, set_hexpand: true, set_ellipsize: gtk::pango::EllipsizeMode::End, add_css_class: "dim-label", add_css_class: "col-head-label" },
+                            gtk::Box { set_width_request: 6 },
+                            gtk::Label {
+                                set_label: "MODIFICADO", set_halign: gtk::Align::Start, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
+                                #[watch]
+                                set_width_request: model.column_widths.get().0,
+                                add_css_class: "dim-label", add_css_class: "col-head-label",
+                            },
+                            gtk::Box { set_width_request: 6 },
+                            gtk::Label {
+                                set_label: "TIPO", set_halign: gtk::Align::Start, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
+                                #[watch]
+                                set_width_request: model.column_widths.get().1,
+                                add_css_class: "dim-label", add_css_class: "col-head-label",
+                            },
+                            gtk::Box { set_width_request: 6 },
+                            gtk::Label {
+                                set_label: "TAMAÑO", set_halign: gtk::Align::End, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
+                                #[watch]
+                                set_width_request: model.column_widths.get().2,
+                                add_css_class: "dim-label", add_css_class: "col-head-label",
+                            },
+                            gtk::Box { set_width_request: 6 },
+                            gtk::Box { set_width_request: 30 },
+                        },
+
+                        gtk::ScrolledWindow {
+                            set_vexpand: true,
+
+                            #[local_ref]
+                            trash_list -> gtk::ListBox {
+                                set_selection_mode: gtk::SelectionMode::Multiple,
+                                // Aire a los costados — "clic a los lados
+                                // para deseleccionar" (pedido real). El
+                                // clic en el fondo lo resuelve el
+                                // GestureClick de más abajo.
+                                set_margin_start: 16,
+                                set_margin_end: 16,
+                                set_margin_top: 8,
+                                set_margin_bottom: 8,
+
+                                add_controller = gtk::GestureClick {
+                                    set_button: 1,
+                                    connect_pressed[sender] => move |gesture, _, _x, y| {
+                                        // Solo si el clic cayó en el FONDO
+                                        // (ninguna fila debajo del punto).
+                                        let Some(list) = gesture.widget().and_then(|w| w.downcast::<gtk::ListBox>().ok()) else { return };
+                                        if list.row_at_y(y as i32).is_none() {
+                                            list.unselect_all();
+                                            sender.input(AppMsg::TrashSelectionChanged);
+                                        }
+                                    },
+                                },
+                            }
+                        },
                     }
                     }, // cierra el Box de start_child
 
@@ -1243,9 +3871,86 @@ impl SimpleComponent for AppModel {
                     // resize fantasma ocupando espacio de más).
                     #[watch]
                     set_end_child: if model.split_view { Some(model.split_pane.widget()) } else { None },
-                    } // cierra content_paned
-                }
-            }
+                    // Habilita el CSS de arriba (.split-active
+                    // .pane-active) SOLO durante pantalla dividida — ver
+                    // el comentario grande junto a esa regla.
+                    #[watch]
+                    set_css_classes: if model.split_view { &["split-active"] } else { &[] },
+                    }, // cierra content_paned
+                }, // cierra el Paned sidebar/contenido (ver comentario grande más arriba)
+
+                    // Barra de estado — pedido real: "abajo donde dice
+                    // 'N elementos', di la cantidad de archivos, de
+                    // carpetas y el tamaño completo de la carpeta". Ancho
+                    // completo (afuera de content_paned, no adentro del
+                    // panel principal) para que se vea igual con o sin
+                    // pantalla dividida prendida. El tamaño suma solo los
+                    // ARCHIVOS visibles en esta carpeta, sin bajar
+                    // recursivo a lo que haya adentro de cada subcarpeta
+                    // (eso es trabajo del analizador de espacio en disco
+                    // aparte — una barra de estado tiene que responder al
+                    // toque, no quedarse calculando).
+                    // Barra propia (papel + línea divisoria arriba, de
+                    // punta a punta) en vez de solo texto flotando sobre
+                    // el fondo — pedido real, con captura, comparando
+                    // contra la maqueta (mw-statusbar: dos mitades,
+                    // conteo general a la izquierda y selección actual a
+                    // la derecha — esto último no existía antes acá).
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Horizontal,
+                        set_spacing: 10,
+                        add_css_class: "statusbar",
+                        #[watch]
+                        set_visible: model.op_progress.is_some(),
+
+                        gtk::Label {
+                            #[watch]
+                            set_label: &model.progress_text(),
+                            add_css_class: "tabular-data",
+                            set_halign: gtk::Align::Start,
+                            set_ellipsize: gtk::pango::EllipsizeMode::Middle,
+                            set_width_chars: 28,
+                            set_max_width_chars: 40,
+                        },
+                        gtk::ProgressBar {
+                            set_hexpand: true,
+                            set_valign: gtk::Align::Center,
+                            #[watch]
+                            set_fraction: model.op_progress.as_ref().map(|p| p.fraction()).unwrap_or(0.0),
+                        },
+                        gtk::Button {
+                            set_label: "Cancelar",
+                            add_css_class: "flat",
+                            connect_clicked[sender] => move |_| sender.input(AppMsg::CancelOperation),
+                        },
+                    },
+                    gtk::Box {
+                        set_orientation: gtk::Orientation::Horizontal,
+                        add_css_class: "statusbar",
+                        // Pedido real (2ª vuelta): "en la papelera, deja la
+                        // barra inferior que da info" — antes se escondía
+                        // entera en modo Papelera; status_text()/
+                        // selection_status_text() ya saben responder para
+                        // ese modo, así que la barra queda SIEMPRE visible.
+                        set_visible: true,
+
+                        gtk::Label {
+                            #[watch]
+                            set_label: &model.status_text(),
+                            add_css_class: "tabular-data",
+                            set_halign: gtk::Align::Start,
+                            set_hexpand: true,
+                            set_ellipsize: gtk::pango::EllipsizeMode::End,
+                        },
+                        gtk::Label {
+                            #[watch]
+                            set_label: &model.selection_status_text(),
+                            add_css_class: "tabular-data",
+                            set_halign: gtk::Align::End,
+                            set_ellipsize: gtk::pango::EllipsizeMode::Start,
+                        },
+                    },
+                } // cierra el Box vertical de más afuera (barra de herramientas / Paned sidebar+contenido / barra de estado)
         }
     }
 
@@ -1261,119 +3966,138 @@ impl SimpleComponent for AppModel {
         // depender de .linked (que highlighteaba mal el borde izquierdo de
         // la primera pestaña — bug real reportado: "se corta la caja a la
         // izquierda"). Todo con colores con nombre que ya trae GTK4
-        // (@accent_bg_color, etc) — se adapta solo a cualquier tema/paleta
+        // (@explorador_accent, etc) — se adapta solo a cualquier tema/paleta
         // activa, no son colores fijos a mano.
         let css = gtk::CssProvider::new();
-        css.load_from_data(
-            "
-            .relation-badge {
-                background: @accent_bg_color; color: @accent_fg_color;
-                border-radius: 999px; min-width: 14px; min-height: 14px;
-                font-size: 9px; padding: 0 3px; margin: 2px;
-            }
-            .explorador-headerbar {
-                padding: 2px 6px; box-shadow: none;
-            }
-            .tab-pill { border-radius: 8px; padding: 0; margin: 0; border-bottom: 2px solid transparent; }
-            .tab-pill button { border-radius: 8px; }
-            .tab-pill:hover { background-color: alpha(currentColor, 0.08); }
-            /* Antes era un fondo azul sólido, igual al resaltado de
-            selección de archivos — pedido real: 'las pestañas no deberían
-            seleccionarse con ese highlight azul como tienen los archivos'.
-            Ahora es solo una línea abajo + negrita, se nota cuál es la
-            pestaña activa sin parecerse a 'archivo seleccionado'. */
-            .tab-pill.active-tab { border-bottom-color: @accent_bg_color; }
-            .tab-pill.active-tab label { font-weight: bold; }
-            /* Rectángulo de selección 'por goma elástica' (arrastrar
-            desde una zona vacía) — semitransparente, con el color de
-            acento, para que se note pero sin tapar lo que hay debajo. */
-            .rubber-band {
-                background-color: alpha(@accent_bg_color, 0.25);
-                border: 1px solid @accent_bg_color;
-            }
-            /* Manijas de resize de columna: sin resaltado al pasar el
-            mouse (pedido real) — el único indicio es que el cursor
-            cambia a una flecha de resize (ver set_cursor_from_name). */
-            .col-resize-handle, .col-resize-handle:hover { background: transparent; }
-            /* Botones de cabecera de columna: mismo padding que una
-            Label suelta (0), para que el texto quede arriba de su
-            columna de verdad y no corrido por el padding que trae un
-            botón normal (pedido real: 'los títulos de las columnas no
-            están arriba de su respectiva columna'). */
-            .column-header-btn { padding: 2px 0; }
-            /* Pedido real: 'todavía está la caja negra donde están los
-            archivos'. GtkListBox/GtkFlowBox traen su propio nodo CSS
-            'view'/'background' que en algunos temas se pinta con un
-            color fijo (a veces negro) en vez de heredar el fondo real de
-            la ventana — forzarlo a transparente hace que se vea la MISMA
-            superficie que el resto de la app detrás. */
-            list, flowbox { background-color: transparent; }
-            /* Pedido real: 'que se muestre un mini fondo gris donde sería
-            la caja del archivo al pasar el mouse por encima'. Se pone a
-            mano en vez de confiar en el hover que ya trae el tema (Breeze
-            lo dejaba demasiado sutil como para notarse). :not(:selected)
-            es clave acá — bug real reportado: 'el azul de seleccionado se
-            sobreescribe por el gris de hover, parece que el primer clic
-            no hace nada'. Sin eso, esta regla (cargada a prioridad
-            APPLICATION, más alta que la del tema) le ganaba SIEMPRE al
-            azul de :selected del tema en cualquier fila que estuviera
-            seleccionada Y con el mouse encima — que es prácticamente
-            cualquier fila que acabás de clickear. */
-            row:hover:not(:selected), flowboxchild:hover:not(:selected) { background-color: alpha(currentColor, 0.07); border-radius: 6px; }
-            /* Pedido real: 'al arrastrar un archivo sobre otro al que no
-            lo puedo meter, que no consiga una caja verde también'. La
-            fila/celda de cada EntryRow/GridEntryRow directamente NO
-            declara ningún tipo aceptado en su DropTarget si no es
-            carpeta (ver set_types ahí) — sin tipos, GTK ni la considera
-            candidata para SOLTAR ahí. Pero el resaltado VISUAL nativo de
-            GTK (':drop(active)') es otra cosa aparte: se prende igual en
-            cualquier fila-carpeta válida, pintado con el color de acento
-            del tema — en un tema con acento verde, eso ES la 'caja
-            verde' (pedido real, con captura: 'así se ve ahora mismo' —
-            un recuadro verde alrededor de SOLO la carpeta, nada en el
-            archivo de al lado). Van dos intentos previos de apagar esto
-            por CSS que no funcionaron por apuntar al nodo equivocado
-            ('row', después 'box') — acá se prueba con el comodín '*' para
-            no tener que adivinar el nombre exacto del nodo, y con
-            propiedades explícitas (no los atajos 'background'/'border',
-            que puede que este motor de CSS no soporte igual que un
-            navegador) por si el resaltado se pinta con alguna de éstas
-            en vez de otra. */
-            *:drop(active) {
-                background-color: transparent;
-                background-image: none;
-                border-color: transparent;
-                border-width: 0;
-                box-shadow: none;
-                outline-width: 0;
-            }
-            /* Pedido real: 'ahora ya no muestra nada, ahora pon que se
-            marque la CAJA (no el texto) con el blanco de antes'. Con el
-            nativo apagado del todo (arriba) no queda NINGÚN indicio de
-            que una carpeta acepta el archivo — se prende esto a mano en
-            vez, en blanco fijo (no @accent_bg_color — así no vuelve a
-            depender de qué color de acento tenga el tema de turno). Se
-            aplica sobre el row/flowboxchild — el 'botón seleccionable'
-            entero, la CAJA — no sobre el Label del nombre solo. Ver
-            connect_enter/leave en entry_row.rs/grid_entry_row.rs. */
-            /* outline, no border — pedido real: 'eso cambia el tamaño de
-            la caja, haciendo que salten las cajas alrededor'. Un border
-            de verdad ocupa espacio y empuja el layout; un outline se
-            pinta ENCIMA sin reservar espacio propio, así que prenderlo/
-            apagarlo no mueve nada alrededor. outline-offset negativo lo
-            mete un poco para adentro para que no se salga del borde de
-            la fila. */
-            .drop-ok { background-color: alpha(#ffffff, 0.18); outline: 2px solid #ffffff; outline-offset: -2px; border-radius: 6px; }
-            ",
-        );
+        let gtk_settings = gtk::Settings::default();
+        let is_dark_now = gtk_settings.as_ref().is_some_and(|s| s.is_gtk_application_prefer_dark_theme());
+        css.load_from_data(&full_css(is_dark_now));
         if let Some(display) = gtk::gdk::Display::default() {
             gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         }
+        // Recargar la paleta propia (@explorador_bg/paper/hair, ver
+        // theme_prefix) cada vez que cambia claro/oscuro EN VIVO — tanto
+        // por el selector de Apariencia de la app (preferences::apply_theme
+        // toca esta misma propiedad de GtkSettings) como por KDE cambiando
+        // el esquema de color del sistema mientras la app ya está abierta
+        // (con "Sistema" elegido en Apariencia). Sin esto, la primera carga
+        // quedaba bien pero un cambio de tema en caliente dejaba las
+        // superficies propias (headerbar/sidebar/toolbar) con la paleta
+        // vieja, mientras el resto de la ventana (chrome nativo, texto) sí
+        // saltaba al nuevo esquema — dos paletas mezcladas a la vez.
+        if let Some(settings) = gtk_settings {
+            let css_live = css.clone();
+            settings.connect_notify_local(Some("gtk-application-prefer-dark-theme"), move |s, _| {
+                css_live.load_from_data(&full_css(s.is_gtk_application_prefer_dark_theme()));
+            });
+        }
         let dirs = explorador_core::user_dirs::get_user_dirs();
         let home = dirs.home.clone();
+        let startup_prefs = preferences::load();
+        // Pedido real (revisión de comodidad): "el tamaño de la ventana
+        // no se recuerda al reiniciar" — set_default_width/height en el
+        // view! de abajo son solo el valor de la PRIMERA vez que se
+        // arranca sin ningún prefs.json todavía; achicando/agrandando
+        // acá antes de mostrar la ventana no se nota ningún salto
+        // visual. Maximizado se aplica recién al final de init() (ver
+        // root.maximize() más abajo) — se necesita que la ventana ya
+        // tenga su tamaño puesto primero.
+        root.set_default_size(startup_prefs.window_width.max(400), startup_prefs.window_height.max(300));
+        let startup_maximized = startup_prefs.window_maximized;
+        let busy_flag: Rc<Cell<bool>> = Rc::new(Cell::new(false));
         // Carpeta real donde arranca ESTA ventana — si vino un argumento
-        // de línea de comandos válido, esa; si no (o no existe más), Inicio.
-        let start_path = init_path.filter(|p| std::path::Path::new(p).is_dir()).unwrap_or_else(|| home.clone());
+        // de línea de comandos válido, esa; si no, la carpeta elegida en
+        // Preferencias (pedido real: "permite en config elegir en qué
+        // carpeta uno quiere que se abra el explorador de
+        // predeterminado") si existe todavía; si tampoco, Inicio.
+        let preferred_startup = Some(startup_prefs.startup_folder.clone())
+            .filter(|p| !p.is_empty() && std::path::Path::new(p).is_dir());
+        // Pedido real (revisión de comodidad): "las pestañas abiertas no
+        // se restauran entre sesiones" — antes solo volvía startup_folder
+        // (una sola carpeta fija), perdiendo el set real de pestañas que
+        // el usuario tenía. Si vino un argumento de línea de comandos
+        // puntual (init_path — abrir ESTA carpeta desde "Abrir con..." o
+        // Meta+E), eso manda solo: abrir una carpeta puntual no debería
+        // arrastrar de vuelta un set de pestañas viejo. Las rutas
+        // guardadas que ya no existen se descartan en silencio (mismo
+        // criterio "mejor esfuerzo" del resto de la app) — si eso deja
+        // la lista vacía, cae al mismo fallback preferred_startup/Inicio
+        // de siempre.
+        let restored_tabs: Vec<String> = if init_path.is_none() && startup_prefs.restore_tabs {
+            startup_prefs.open_tabs.iter().filter(|p| std::path::Path::new(p).is_dir()).cloned().collect()
+        } else {
+            Vec::new()
+        };
+        let initial_tabs: Vec<TabState> = if restored_tabs.is_empty() {
+            let single = init_path
+                .filter(|p| std::path::Path::new(p).is_dir())
+                .or(preferred_startup)
+                .unwrap_or_else(|| home.clone());
+            vec![TabState { path: single, back: Vec::new(), forward: Vec::new() }]
+        } else {
+            restored_tabs.iter().map(|p| TabState { path: p.clone(), back: Vec::new(), forward: Vec::new() }).collect()
+        };
+        let initial_active_tab = startup_prefs.active_tab_index.min(initial_tabs.len() - 1);
+        let start_path = initial_tabs[initial_active_tab].path.clone();
+
+        let open_tabs_snapshot: Rc<RefCell<(Vec<String>, usize)>> = Rc::new(RefCell::new((initial_tabs.iter().map(|t| t.path.clone()).collect(), initial_active_tab)));
+
+        // Guarda tamaño/maximizado y las pestañas abiertas al cerrar — no
+        // en cada resize/navegación (no hace falta persistir a mitad de
+        // un arrastre de esquina, y open_tabs_snapshot ya se mantiene al
+        // día solo — ver el final de load()). El resto de las
+        // preferencias (orden, columnas, zoom, vista) ya se guardan solas
+        // apenas cambian (ver ToggleColModified/SetSort/ZoomSettled/
+        // SetViewMode más abajo), así que leer de nuevo acá y solo pisar
+        // estos campos no pierde nada de lo que se haya tocado durante la
+        // sesión.
+        {
+            let root_for_close = root.clone();
+            let busy_flag = busy_flag.clone();
+            let open_tabs_snapshot = open_tabs_snapshot.clone();
+            // force_close: se prende justo antes de pedir el cierre de
+            // vuelta desde el botón "Salir igual" del diálogo de abajo —
+            // sin esto, ese segundo close() volvería a entrar acá con
+            // busy_flag todavía en true y mostraría el mismo diálogo de
+            // nuevo en bucle.
+            let force_close: Rc<Cell<bool>> = Rc::new(Cell::new(false));
+            root.connect_close_request(move |_| {
+                // Pedido real (revisión de comodidad): "cerrar la
+                // ventana a mitad de una copia la mata en silencio,
+                // dejando una copia a medias" — sin este chequeo, la
+                // única señal de que algo seguía corriendo era la barra
+                // de estado (ver busy_label/status_text), que nadie mira
+                // al apretar la X.
+                if busy_flag.get() && !force_close.get() {
+                    let root2 = root_for_close.clone();
+                    let force_close2 = force_close.clone();
+                    dialogs::confirm(
+                        &root_for_close,
+                        "Operación en curso",
+                        "Todavía se está copiando o moviendo algo. Si salís ahora, podría quedar a medias.\n\n¿Salir igual?",
+                        "Salir igual",
+                        true,
+                        move || {
+                            force_close2.set(true);
+                            root2.close();
+                        },
+                    );
+                    return gtk::glib::Propagation::Stop;
+                }
+                let mut p = preferences::load();
+                let (w, h) = (root_for_close.default_width(), root_for_close.default_height());
+                p.window_maximized = root_for_close.is_maximized();
+                if !p.window_maximized && w > 0 && h > 0 {
+                    p.window_width = w;
+                    p.window_height = h;
+                }
+                let (tabs, active) = open_tabs_snapshot.borrow().clone();
+                p.open_tabs = tabs;
+                p.active_tab_index = active;
+                preferences::save(&p);
+                gtk::glib::Propagation::Proceed
+            });
+        }
 
         let sidebar = SidebarModel::builder()
             .launch(dirs)
@@ -1381,6 +4105,7 @@ impl SimpleComponent for AppModel {
                 SidebarOutput::Navigate(p) => AppMsg::Navigate(p),
                 SidebarOutput::OpenTrash => AppMsg::OpenTrash,
                 SidebarOutput::FilesMoved => AppMsg::Refresh,
+                SidebarOutput::DropFailed(e) => AppMsg::DropMoveDone(Err(e)),
             });
 
         // .forward (no .detach) en las dos — necesario para que soltar un
@@ -1389,14 +4114,18 @@ impl SimpleComponent for AppModel {
         // el listado después de moverlo de verdad.
         let entries: FactoryVecDeque<EntryRow> = FactoryVecDeque::builder().launch(gtk::ListBox::new()).forward(sender.input_sender(), |out| match out {
             entry_row::EntryRowOutput::Refresh => AppMsg::Refresh,
+            entry_row::EntryRowOutput::Error(e) => AppMsg::DropMoveDone(Err(e)),
         });
         let grid_entries: FactoryVecDeque<GridEntryRow> = FactoryVecDeque::builder().launch(gtk::FlowBox::new()).forward(sender.input_sender(), |out| match out {
             grid_entry_row::GridEntryRowOutput::Refresh => AppMsg::Refresh,
+            grid_entry_row::GridEntryRowOutput::Error(e) => AppMsg::DropMoveDone(Err(e)),
+            grid_entry_row::GridEntryRowOutput::Activated(path) => AppMsg::EntryActivatedPath(path),
         });
         let trash_entries: FactoryVecDeque<TrashRow> = FactoryVecDeque::builder()
             .launch(gtk::ListBox::new())
             .forward(sender.input_sender(), |out| match out {
                 TrashRowOutput::Restore(entry) => AppMsg::RestoreTrashItem(entry),
+                TrashRowOutput::SelectionChanged => AppMsg::TrashSelectionChanged,
             });
         let context_popover = gtk::Popover::new();
         context_popover.set_has_arrow(true);
@@ -1408,53 +4137,166 @@ impl SimpleComponent for AppModel {
         // solos, GtkListBox se encarga (no hay que reinventar nada de eso).
         list_widget.set_selection_mode(gtk::SelectionMode::Multiple);
 
+        // Vista simple compartida — el panel dividido aplica el mismo
+        // filtro de ruido que el principal (ver split_pane.rs).
+        let split_pane_controller = SplitPaneModel::builder().launch(home.clone()).detach();
+        split_pane_controller.emit(split_pane::SplitPaneMsg::SetSimpleMode(startup_prefs.simple_mode));
+        // Puente del desarme de la goma nativa de la grilla (ver el
+        // EventControllerLegacy `mode_defuser` más abajo): rutas
+        // seleccionadas al momento del press, re-seleccionadas por la
+        // celda/el arrastre propio después del pase a SINGLE.
+        let grid_press_backup: std::rc::Rc<std::cell::RefCell<Vec<String>>> = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        // Estado del ciclo F2 del renombrado — Rc compartido entre el
+        // controlador de teclado del Entry (init) y start_rename.
+        let rename_sel_state: std::rc::Rc<std::cell::Cell<u8>> = std::rc::Rc::new(std::cell::Cell::new(0));
+        let rename_hidden_label: std::rc::Rc<std::cell::RefCell<Option<gtk::Widget>>> = std::rc::Rc::new(std::cell::RefCell::new(None));
+
         let mut model = AppModel {
             sidebar,
             entries,
             current_path: start_path.clone(),
             error: None,
+            theme_pref: startup_prefs.theme,
+            winbtn_pref: startup_prefs.window_buttons,
             back: Vec::new(),
             forward: Vec::new(),
-            tabs: vec![TabState { path: start_path.clone(), back: Vec::new(), forward: Vec::new() }],
-            active_tab: 0,
+            tabs: initial_tabs,
+            active_tab: initial_active_tab,
             tab_bar_host: gtk::Box::new(gtk::Orientation::Horizontal, 2),
+            breadcrumb_host: gtk::Box::new(gtk::Orientation::Horizontal, 2), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
+            path_entry_widget: gtk::Entry::new(), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
+            search_entry_widget: gtk::SearchEntry::new(), // ídem
+            path_edit_mode: false,
             context_popover,
             context_idx: None,
             secondary_menu_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
+            context_new_tab_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver comentario cerca de new_tab_btn
             open_with_popover,
             background_popover,
             context_pos: (0.0, 0.0),
+            background_pos: (0.0, 0.0),
             list_widget,
             grid_widget: gtk::FlowBox::new(), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
             grid_entries,
-            view_mode: ViewMode::List,
+            // Pedido real: recordar vista simple/ocultos/lista-o-grilla
+            // entre sesiones — antes siempre arrancaba en los defaults
+            // (ViewMode::List, false, false) sin importar qué había
+            // dejado el usuario la vez anterior.
+            view_mode: if std::env::var("EXPLORADOR_DEBUG_GRID").is_ok() {
+                ViewMode::Grid // debug: forzar grilla para medir columnas
+            } else if startup_prefs.view_mode == "grid" { ViewMode::Grid } else { ViewMode::List },
             groups: Vec::new(),
-            split_pane: SplitPaneModel::builder().launch(home.clone()).detach(),
+            load_flat_entries: Vec::new(),
+            notice: None,
+            busy_label: None,
+            busy_flag,
+            open_tabs_snapshot,
+            notice_gen: std::rc::Rc::new(std::cell::Cell::new(0)),
+            recursive_total_size: None,
+            split_pane: split_pane_controller,
             split_view: false,
             mode: Mode::Folder,
             trash_entries,
             window: root.clone(),
-            show_hidden: false,
-            simple_mode: false,
+            headerbar: gtk::HeaderBar::new(), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
+            show_hidden: startup_prefs.show_hidden,
+            simple_mode: startup_prefs.simple_mode,
+            show_installed_apps: startup_prefs.show_installed_apps,
             downloads_dir: explorador_core::user_dirs::get_user_dirs().download,
             installed_apps_host: gtk::Box::new(gtk::Orientation::Vertical, 0),
             installed_apps_host_grid: gtk::Box::new(gtk::Orientation::Vertical, 0),
+            installed_apps_gen: 0,
+            render_smooth_token: std::rc::Rc::new(std::cell::Cell::new(0)),
             clipboard: None,
+            last_undo: None,
             search_query: String::new(),
+            search_gen: Rc::new(Cell::new(0)),
+            type_ahead_buffer: String::new(),
+            type_ahead_last: None,
+            last_activation: None,
+            trash_sel_gen: 0,
+            search_recursive: startup_prefs.search_recursive_default,
+            search_content: startup_prefs.search_content_default,
             load_gen: 0,
+            zoom_gen: Rc::new(Cell::new(0)),
+            watch_gen: Rc::new(Cell::new(0)),
             loading: false,
             load_gen_cleared: 0,
             last_batch_render: std::time::Instant::now(),
             pending_history_push: None,
-            sort_field: SortField::Name,
-            sort_ascending: true,
+            load_prev_path: None,
+            rendered_keys: Vec::new(),
+            rendered_view: None,
+            reloading_same_path: false,
+            load_started: std::time::Instant::now(),
+            swapped_primaries: std::collections::HashSet::new(),
+            folders_first: startup_prefs.folders_first,
+            op_progress: None,
+            thumb_flush_pending: Rc::new(Cell::new(false)),
+            search_cancel_gen: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            // Pedido real (revisión de comodidad): "el orden no se
+            // recuerda al reiniciar" — antes siempre arrancaba en
+            // Nombre/ascendente sin importar qué había dejado el
+            // usuario la vez anterior, a diferencia de view_mode (que
+            // sí se guardaba).
+            sort_field: match startup_prefs.sort_field.as_str() {
+                "modified" => SortField::Modified,
+                "kind" => SortField::Kind,
+                "size" => SortField::Size,
+                _ => SortField::Name,
+            },
+            sort_ascending: startup_prefs.sort_ascending,
             column_widths: Rc::new(Cell::new((140, 110, 80))),
-            icon_size: 20,
-            rename_popover: gtk::Popover::new(),
-            rename_entry: gtk::Entry::new(),
+            column_visible: Rc::new(Cell::new((startup_prefs.col_modified_visible, startup_prefs.col_kind_visible, startup_prefs.col_size_visible))),
+            column_handles: Rc::new(Vec::new()), // placeholder — reemplazado abajo, ver comentario cerca de "let handles"
+            selection_anchor: Rc::new(Cell::new(None)),
+            date_size_group: gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal),
+            kind_size_group: gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal),
+            size_size_group: gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal),
+            // De vuelta a 20 — el intento de subirlo a 24 para que se
+            // notara el chip de color detrás del ícono terminó siendo
+            // "gigante" (pedido real, con captura). El chip de color ya
+            // se resuelve con más alpha (ver .chip-* en el CSS), no hacía
+            // falta agrandar la fila entera para eso. Si la vista guardada
+            // era grilla, arranca en su tamaño (48) — antes siempre
+            // arrancaba en 20 sin importar qué vista se haya recordado.
+            // Si además se guardó un zoom a mano (Ctrl+rueda, > 0), ese
+            // manda por sobre el tamaño prolijo del modo — pedido real:
+            // "el zoom no se recuerda al reiniciar".
+            icon_size: {
+                // Bug real reportado dos veces: "los íconos siguen
+                // diminutos". El zoom guardado (Ctrl+rueda) manda sobre el
+                // default, y en este prefs había un icon_size=16 (zoom
+                // accidental, casi seguro): en grilla el ícono se dibujaba
+                // a ~12px dentro de celdas de 130px. Piso para grilla: 64 —
+                // hacia arriba el zoom libre; en LISTA el guardado se
+                // respeta tal cual (ahí el default es 20 y un valor chico
+                // es razonable).
+                let is_grid = std::env::var("EXPLORADOR_DEBUG_GRID").is_ok()
+                    || startup_prefs.view_mode == "grid";
+                let saved = startup_prefs.icon_size;
+                if saved <= 0 {
+                    if is_grid { 64 } else { 20 }
+                } else if is_grid {
+                    saved.max(64)
+                } else {
+                    saved
+                }
+            },
+            rename_entry: gtk::TextView::new(),
+
+            rename_sel_state: rename_sel_state.clone(),
+            rename_hidden_label: rename_hidden_label.clone(),
+            grid_press_backup: grid_press_backup.clone(),
+            list_wrap_box: gtk::Box::new(gtk::Orientation::Vertical, 0), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
+            grid_wrap_box: gtk::Box::new(gtk::Orientation::Vertical, 0), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
+            list_overlay: gtk::Overlay::new(), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
+            grid_overlay: gtk::Overlay::new(), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
             renaming_path: None,
             renaming_is_dir: false,
             pending_rename_after_load: None,
+            pending_select_after_load: None,
+            pending_select_index_after_load: None,
             content_paned: gtk::Paned::new(gtk::Orientation::Horizontal), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
         };
         // Antes de tomar prestado `model.entries`/`model.trash_entries`
@@ -1466,6 +4308,15 @@ impl SimpleComponent for AppModel {
         let entry_list = model.entries.widget();
         let trash_list = model.trash_entries.widget();
         let grid_widget = model.grid_entries.widget();
+        // Ver connect_drag_begin/drag_end de los dos GestureDrag de la envoltura: true
+        // cuando el press de la secuencia cayó sobre una fila/celda (o un botón de apps
+        // instaladas) — en ese caso el drag se auto-niega, y GTK emite drag-end(0,0) al
+        // cortar una secuencia reconocida (gtkgesture.c: negar emite ::end). El handler
+        // de drag_end NO debe interpretar eso como "clic en vacío → deseleccionar": era
+        // exactamente lo que borraba la selección que Ctrl/Shift acababa de hacer en el
+        // press (bug real reportado: shift/ctrl+clic "no hacía nada").
+        let list_press_on_entry: std::rc::Rc<std::cell::Cell<bool>> = std::rc::Rc::new(std::cell::Cell::new(false));
+        let grid_press_on_entry: std::rc::Rc<std::cell::Cell<bool>> = std::rc::Rc::new(std::cell::Cell::new(false));
         let widgets = view_output!();
         // Reemplaza el Box vacío del struct literal (placeholder, nunca se
         // llegó a mostrar) por el de verdad que armó el view! — no hace
@@ -1476,120 +4327,720 @@ impl SimpleComponent for AppModel {
         model.installed_apps_host_grid = widgets.installed_apps_host_grid.clone();
         model.tab_bar_host = widgets.tab_bar_host.clone();
         model.grid_widget = grid_widget.clone();
-        model.content_paned = widgets.content_paned.clone();
-        model.rebuild_tab_bar(&sender);
+        model.list_overlay = widgets.list_overlay.clone();
+        model.grid_overlay = widgets.grid_overlay.clone();
 
-        // Manijas de resize de columnas — conectadas a mano (ver el
-        // comentario grande en el view!, cerca de #[name(resize_date)]):
-        // cada manija necesita compartir un Rc<Cell<i32>> "ancho al
-        // arrancar el arrastre" entre su propio drag-begin y drag-update,
-        // algo que la sintaxis connect_xxx[...] del macro no permite
-        // declarar una sola vez y reusar en dos conexiones del mismo
-        // widget.
+
+        model.list_wrap_box = widgets.list_wrap_box.clone();
+        model.grid_wrap_box = widgets.grid_wrap_box.clone();
+
+        // BLOQUEO de todo el manejo nativo de botón 1 del FlowBox de la
+        // grilla — CAUSA RAÍZ del bug "arrastrar desde el centro de un
+        // archivo saca la selección web" (reportado tres veces, dos
+        // "arregladas" sin éxito real): GtkDragSource tiene una valla de
+        // TIEMPO de 100 ms (MIN_TIME_TO_DND en gtkdragsource.c) antes de
+        // poder arrancar el arrastre, pero la goma elástica NATIVA de
+        // GtkFlowBox reclama la secuencia a los 32 px (RUBBERBAND_START_
+        // DISTANCE en gtkflowbox.c) SIN ninguna espera — un arrastre a
+        // velocidad normal cruza 32 px en menos de 100 ms, la nativa gana
+        // la carrera, cancela el DragSource (es su ancestro) y sale la
+        // selección. Ni la fase Capture del gesto propio ni los umbrales
+        // pueden ganarle: la única salida es que los gestos nativos
+        // NUNCA vean un press de botón 1. Este controlador corre en
+        // Bubble sobre el FlowBox — DESPUÉS de los gestos de la celda
+        // (más adentro: DragSource y GestureClick ya procesaron el
+        // evento) y ANTES de los nativos (agregados al crear el widget,
+        // los más viejos van al final) — y corta la propagación de cada
+        // press de botón 1. Las responsabilidades nativas se reimplementan
+        // en la app: selección del clic simple, toggle y doble clic (ver
+        // grid_entry_row.rs), foco al clickear (grab_focus ahí), y la
+        // goma elástica propia (GestureDrag de la envoltura).
+        let block_native_button1 = gtk::EventControllerLegacy::new();
+        block_native_button1.connect_event(move |_, event| {
+            if let Some(btn) = event.downcast_ref::<gtk::gdk::ButtonEvent>() {
+                if btn.button() == 1 {
+                    return gtk::glib::Propagation::Stop;
+                }
+            }
+            gtk::glib::Propagation::Proceed
+        });
+        model.grid_widget.add_controller(block_native_button1);
+
+        // DESARME de la goma elástica NATIVA de GtkFlowBox — la causa raíz
+        // definitiva del bug "arrastrar desde el centro de un archivo saca
+        // la selección web": el gesto de goma nativo corre en fase CAPTURE
+        // sobre el FlowBox (gtkflowbox.c:4016, verificado contra la GTK
+        // instalada, 4.22.5) — mi bloqueador en Bubble llegaba TARDE y el
+        // gesto ya estaba activo. Y no se lo puede ganar por umbral: la
+        // goma reclama a los 32px SIN espera, mientras GtkDragSource tiene
+        // una valla de TIEMPO de 100 ms (MIN_TIME_TO_DND,
+        // gtkdragsource.c) — un arrastre rápido siempre pierde.
+        //
+        // La salida: gtk_flow_box_drag_gesture_begin SE AUTODENIEGA si el
+        // modo de selección no es MULTIPLE (gtkflowbox.c). Este controlador
+        // corre en CAPTURE sobre el FlowBox y, por orden REVERSO de
+        // agregado (gtkwidget.c: event_controllers es g_list_prepend,
+        // iterado desde la cabeza — el último agregado va primero), queda
+        // DELANTE del gesto nativo: al presionar botón 1 guarda la
+        // selección vigente y pasa el FlowBox a SINGLE → la goma nativa se
+        // deniega sola, siempre. El modo y la selección se restauran en los
+        // tres puntos donde sigue el manejo propio de la app (pressed de la
+        // celda, drag_update y drag_end del arrastre propio), vía
+        // grid_press_backup (el backup es necesario porque
+        // set_selection_mode(SINGLE) LIMPIA las marcas — gtkflowbox.c).
+        let mode_defuser = gtk::EventControllerLegacy::new();
+        mode_defuser.set_propagation_phase(gtk::PropagationPhase::Capture);
         {
-            let connect_resize = |handle: &gtk::Box, get: fn((i32, i32, i32)) -> i32, set: fn(&mut (i32, i32, i32), i32), min: i32, max: i32, invert: bool| {
-                let drag = gtk::GestureDrag::new();
-                let start = Rc::new(Cell::new(0i32));
-                {
-                    let cw = model.column_widths.clone();
-                    let start = start.clone();
-                    drag.connect_drag_begin(move |_, _, _| start.set(get(cw.get())));
+            let grid = model.grid_widget.clone();
+            let backup = grid_press_backup.clone();
+            mode_defuser.connect_event(move |_, event| {
+                if let Some(btn) = event.downcast_ref::<gtk::gdk::ButtonEvent>() {
+                    // SOLO en el press: en el release el manejo propio ya
+                    // restauró el modo (re-defusar en release limpiaría la
+                    // selección de nuevo).
+                    if btn.button() == 1 && event.event_type() == gtk::gdk::EventType::ButtonPress {
+                        // Guarda la selección vigente ANTES de tocar el modo.
+                        let mut saved = Vec::new();
+                        let mut next = grid.first_child();
+                        while let Some(c) = next {
+                            next = c.next_sibling();
+                            if let Some(child) = c.downcast_ref::<gtk::FlowBoxChild>() {
+                                if child.is_selected() {
+                                    if let Some(inner) = child.child() {
+                                        saved.push(inner.widget_name().to_string());
+                                    }
+                                }
+                            }
+                        }
+                        *backup.borrow_mut() = saved;
+                        grid.set_selection_mode(gtk::SelectionMode::Single);
+                    }
                 }
-                {
-                    let cw = model.column_widths.clone();
-                    let start = start.clone();
-                    let sender = sender.clone();
-                    drag.connect_drag_update(move |_, offset_x, _| {
-                        let offset = if invert { -offset_x } else { offset_x };
-                        let raw = (start.get() as f64 + offset).round() as i32;
-                        let clamped_val = raw.clamp(min, max);
-                        let mut v = cw.get();
-                        set(&mut v, clamped_val);
-                        cw.set(v);
-                        sender.input(AppMsg::Noop);
-                    });
+                gtk::glib::Propagation::Proceed
+            });
+        }
+        model.grid_widget.add_controller(mode_defuser);
+
+        // Ver AppMsg::SelectionChanged — un clic nativo de GTK sobre una
+        // fila/celda no manda ningún AppMsg por su cuenta, así que sin
+        // esto la barra de estado ("archivo(s) seleccionado(s)") se
+        // quedaba siempre en "Ningún elemento seleccionado" pase lo que
+        // pase, más allá de lo que devuelva selection_status_text().
+        {
+            let s = sender.clone();
+            model.list_widget.connect_selected_rows_changed(move |_| {
+                s.input(AppMsg::SelectionChanged);
+            });
+        }
+        {
+            let s = sender.clone();
+            model.grid_widget.connect_selected_children_changed(move |_| {
+                s.input(AppMsg::SelectionChanged);
+            });
+        }
+
+        // Contexto histórico del cálculo de columnas: GtkFlowBox homogéneo
+        // con min-children-per-line en 0 (el default) colapsaba a UNA
+        // columna sin importar cuánto ancho sobrara — limitación conocida
+        // de GTK4 con hijos "height-for-width" (nuestro gtk::Picture, ver
+        // grid_entry_row.rs). Por eso el cálculo es manual, con min fijo
+        // en 1 y max dinámico. HISTORIA completa del callback porque costó
+        // encontrarlo: (1) el tick callback ORIGINAL estaba conectado al
+        // placeholder de AppModel — `model.grid_widget` se reemplaza por el
+        // de verdad en `model.grid_widget = grid_widget.clone()` (arriba),
+        // y el callback vivía ANTES de esa línea → nunca corrió, max quedó
+        // en 64 del view!, y las celdas (homogéneas) tomaron el natural del
+        // hijo más ancho: celdas gigantes, íconos "diminutos" y sin
+        // reacomodo nunca. (2) El intento de reemplazarlo por
+        // `connect_notify_local(Some("width"))` también fue silenciosamente
+        // inerte: en GTK 4.22 GtkWidget NO tiene propiedad "width" (ver
+        // gtkwidget.c — no hay ningún PROP_WIDTH; WidgetExt::width() es un
+        // método que lee la asignación, no una propiedad notificable) —
+        // conectar una propiedad inexistente no paniquea, no hace NADA.
+        // (3) La versión que sí funciona: tick callback conectado DESPUÉS
+        // de la asignación de arriba, sobre el widget de verdad. Corre por
+        // frame pero es una resta/división con early-returns.
+        {
+            let last_cols = std::rc::Rc::new(std::cell::Cell::new(0u32));
+            let debug_grid = std::env::var("EXPLORADOR_DEBUG_GRID").is_ok();
+            model.grid_widget.add_tick_callback(move |flow, _clock| {
+                let avail = flow.width();
+                if avail <= 0 {
+                    return gtk::glib::ControlFlow::Continue;
                 }
-                {
-                    let sender = sender.clone();
-                    drag.connect_drag_end(move |_, _, _| sender.input(AppMsg::ResizeColumnEnd));
+                let Some(first) = flow.first_child() else {
+                    return gtk::glib::ControlFlow::Continue;
+                };
+                let (_, nat, _, _) = first.measure(gtk::Orientation::Horizontal, -1);
+                if nat <= 0 {
+                    return gtk::glib::ControlFlow::Continue;
                 }
-                handle.add_controller(drag);
+                // cols*nat + (cols-1)*spacing <= avail — despejando cols:
+                // (avail + spacing) / (nat + spacing). Los márgenes
+                // laterales (GRID_MARGIN_SIDES, puestos en el view!) se
+                // descuentan: `flow.width()` los incluye y el FlowBox
+                // acomoda columnas solo DESPUÉS de sus márgenes.
+                let avail_inner = (avail - 2 * GRID_MARGIN_SIDES).max(0);
+                let cols = ((avail_inner + GRID_SPACING) / (nat + GRID_SPACING)).max(1) as u32;
+                if debug_grid && cols != last_cols.get() {
+                    eprintln!("[grid-cols] avail={avail} nat={nat} cols={cols}");
+                }
+                if cols != last_cols.get() {
+                    last_cols.set(cols);
+                    // SOLO max — min_children_per_line queda fijo en 1 (el
+                    // view!): min eleva el ancho MÍNIMO del FlowBox a cols
+                    // columnas, y GTK jamás asigna menos que el mínimo —
+                    // con min=max, agrandar la ventana fijaba el mínimo
+                    // nuevo y al ACHICAR la asignación quedaba anclada.
+                    flow.set_max_children_per_line(cols);
+                }
+                gtk::glib::ControlFlow::Continue
+            });
+        }
+
+        // DIAGNÓSTICO renombrado (EXPLORADOR_DEBUG_MENU=1): a los 4s
+        // dispara el renombrado del índice 80 (fuera de pantalla) y a los
+        // 7s termina el proceso.
+        if std::env::var("EXPLORADOR_DEBUG_MENU").is_ok() {
+            let s = sender.clone();
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(4000), move || {
+                s.input(AppMsg::DebugTriggerRename(80));
+            });
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(7000), move || {
+                std::process::exit(0);
+            });
+        }
+
+        // SONDA TEMPORAL (EXPLORADOR_DEBUG_GRID=1): mueve el divisor del
+        // panel para cambiar el ancho de la grilla y volca el ancho ASIGNADO
+        // de cada label de la primera fila — diagnostico del bug "los
+        // nombres cambian renglones al redimensionar (uno por fila)".
+        if std::env::var("EXPLORADOR_DEBUG_GRID").is_ok() {
+            let grid = model.grid_widget.clone();
+            let paned = widgets.content_paned.clone();
+            let paned2 = widgets.content_paned.clone();
+            let grid3 = model.grid_widget.clone();
+            let dump = move |tag: &str, grid: &gtk::FlowBox| {
+                let mut out = format!("[labels-{tag}] flow={} ", grid.width());
+                let mut child = grid.first_child();
+                let mut n = 0;
+                while let Some(c) = child {
+                    child = c.next_sibling();
+                    if n >= 10 {
+                        break;
+                    }
+                    let lbl = find_descendant_by_css_class(&c, "grid-name-label");
+                    out.push_str(&format!("{}:cell={},lbl={} | ", n, c.width(), lbl.map(|l| l.width()).unwrap_or(-1)));
+                    n += 1;
+                }
+                eprintln!("{out}");
             };
-            // invert:true en las tres — bug real reportado ("arrastra al
-            // lado contrario al que se mueve"): Nombre es la ÚNICA
-            // columna flexible (hexpand), así que agrandar CUALQUIER otra
-            // columna la ACHICA a ella, lo que corre la manija hacia la
-            // IZQUIERDA aunque el mouse se mueva a la derecha. Para que
-            // la manija seguí al cursor de verdad, arrastrar a la derecha
-            // tiene que ACHICAR la columna que le toca a esa manija (así
-            // Nombre crece y la manija avanza con el mouse).
-            connect_resize(&widgets.resize_date, |w| w.0, |w, v| w.0 = v, 60, 400, true);
-            connect_resize(&widgets.resize_kind, |w| w.1, |w, v| w.1 = v, 60, 300, true);
-            connect_resize(&widgets.resize_size, |w| w.2, |w, v| w.2 = v, 50, 200, true);
+            {
+                let dump = dump.clone();
+                let grid2 = grid.clone();
+                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(2000), move || {
+                    dump("antes", &grid2);
+                    paned.set_position(360);
+                    let dump = dump.clone();
+                    let grid2 = grid2.clone();
+                    gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(800), move || {
+                        dump("achicado", &grid2);
+                    });
+                });
+            }
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(3200), move || {
+                paned2.set_position(120);
+                let dump = dump.clone();
+                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(800), move || {
+                    dump("mas-angosto", &grid3);
+                    std::process::exit(0);
+                });
+            });
+        }
+
+        model.content_paned = widgets.content_paned.clone();
+        model.headerbar = widgets.headerbar.clone();
+        model.breadcrumb_host = widgets.breadcrumb_host.clone();
+        model.path_entry_widget = widgets.path_entry.clone();
+        model.search_entry_widget = widgets.search_entry.clone();
+        preferences::apply_window_buttons(&model.headerbar, &preferences::load().window_buttons);
+        model.rebuild_tab_bar(&sender);
+        model.rebuild_breadcrumb(&sender);
+
+        // Los tres SizeGroup (ver el campo en AppModel) se arman con la
+        // cabecera como único miembro que PIDE un ancho — las filas se
+        // suman después, en populate_active_factory, sin pedir nada, así
+        // que siguen a la cabecera automáticamente.
+        model.date_size_group.add_widget(&widgets.date_header_btn);
+        model.kind_size_group.add_widget(&widgets.kind_header_btn);
+        model.size_size_group.add_widget(&widgets.size_header_btn);
+
+        // Manijas de resize de columnas — UN SOLO GestureDrag, pegado a
+        // la FILA ENTERA de la cabecera (column_header_row), no a cada
+        // manija de 6px suelta como antes. Bug real reportado con la
+        // versión anterior (un GestureDrag por manija, pegado a la
+        // manija misma): "la columna tiembla" — la manija en sí se MUEVE
+        // en pantalla mientras se arrastra (achicar una columna corre a
+        // las columnas/manijas siguientes), y GTK traduce la posición
+        // del mouse a coordenadas LOCALES del widget que tiene el gesto
+        // encima — si ESE widget se mueve a mitad de arrastre, la
+        // traducción se corrompe y el cálculo rebota. La FILA de la
+        // cabecera (el Box entero) no se mueve ni cambia de tamaño
+        // durante el arrastre — solo lo de ADENTRO se reacomoda — así
+        // que pegar el gesto acá le da a GTK un marco de referencia fijo
+        // de verdad. Como ahora es un solo gesto para las tres manijas,
+        // el hit-test de drag-begin (¿la posición del clic cae en el
+        // rango de qué manija?) decide cuál columna se está
+        // arrastrando — medido de nuevo en cada arrastre, no una sola
+        // vez al arrancar, porque la posición de cada manija cambia con
+        // cada resize anterior.
+        //
+        // Ancho del botón de cabecera puesto DIRECTO acá (set_width_
+        // request), sin pasar por un mensaje de relm4 — bug real
+        // reportado (dos veces seguidas, con dos enfoques a mensajes
+        // que no lo arreglaron del todo): "la info se queda atrás".
+        // Mandarle un mensaje a CADA fila (broadcast) para que se
+        // actualice pasa por su propio canal async interno de relm4 —
+        // con muchos archivos esa cola se atrasa respecto de la
+        // cabecera. Ahora las filas ni se enteran de esto: están en el
+        // mismo GtkSizeGroup que este botón (ver más arriba), así que
+        // en cuanto ESTA línea cambia el ancho del botón, GTK las
+        // reacomoda solo, en la misma pasada de layout — sin mensajes,
+        // sin async, sin forma de que se atrasen.
+        {
+            // Siempre "invert" (restar el offset, no sumarlo): Nombre es
+            // la ÚNICA columna flexible (hexpand), así que agrandar
+            // CUALQUIER otra columna la ACHICA a ella, lo que corre la
+            // manija hacia la IZQUIERDA aunque el mouse se mueva a la
+            // derecha. Para que la manija siga al cursor de verdad,
+            // arrastrar a la derecha tiene que ACHICAR la columna que le
+            // toca a esa manija (así Nombre crece y la manija avanza con
+            // el mouse).
+            let handles: Rc<Vec<ColumnHandle>> = Rc::new(vec![
+                ColumnHandle { widget: widgets.resize_date.clone(), header_btn: widgets.date_header_btn.clone(), row_css_class: "row-col-date", get: |w| w.0, set: |w, v| w.0 = v, min: 60, max: 400 },
+                ColumnHandle { widget: widgets.resize_kind.clone(), header_btn: widgets.kind_header_btn.clone(), row_css_class: "row-col-kind", get: |w| w.1, set: |w, v| w.1 = v, min: 60, max: 300 },
+                ColumnHandle { widget: widgets.resize_size.clone(), header_btn: widgets.size_header_btn.clone(), row_css_class: "row-col-size", get: |w| w.2, set: |w, v| w.2 = v, min: 50, max: 200 },
+            ]);
+            model.column_handles = handles.clone();
+            let header_row = widgets.column_header_row.clone();
+            let drag = gtk::GestureDrag::new();
+            let active: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
+            let start = Rc::new(Cell::new(0i32));
+            {
+                let cw = model.column_widths.clone();
+                let start = start.clone();
+                let active = active.clone();
+                let handles = handles.clone();
+                let header_row = header_row.clone();
+                let sender = sender.clone();
+                drag.connect_drag_begin(move |gesture, x, _y| {
+                    let hit = handles.iter().position(|h| {
+                        h.widget
+                            .translate_coordinates(&header_row, 0.0, 0.0)
+                            .map(|(hx, _)| x >= hx && x < hx + h.widget.width() as f64)
+                            .unwrap_or(false)
+                    });
+                    active.set(hit);
+                    if let Some(i) = hit {
+                        start.set((handles[i].get)(cw.get()));
+                        // Sin esto, el mismo arrastre del mouse también
+                        // lo recogían otros GestureDrag más arriba en el
+                        // árbol de widgets (goma elástica de selección
+                        // del panel, la manija del Paned del split-view)
+                        // — bug real reportado: "mueve otros paneles con
+                        // el [arrastre de columna]".
+                        gesture.set_state(gtk::EventSequenceState::Claimed);
+                        // Repuebla las filas UNA vez, al agarrar la
+                        // manija (no en cada píxel) — así el ancho "de
+                        // arranque" de cada fila (ver populate_active_
+                        // factory) nunca tiene más de UN arrastre de
+                        // antigüedad, y el bug de "SizeGroup atrapado en
+                        // un ancho viejo al achicar" (ver el comentario
+                        // grande ahí) no puede volver a aparecer.
+                        sender.input(AppMsg::PopulateActiveFactory);
+                    }
+                    // Si NO cayó en ninguna manija (ej. el usuario clic-
+                    // arrastra sobre uno de los botones NOMBRE/
+                    // MODIFICADO/TIPO/TAMAÑO), active queda en None y
+                    // esta secuencia no se reclama — el botón de abajo
+                    // sigue recibiendo su propio clic normal para
+                    // ordenar, sin interferencia.
+                });
+            }
+            {
+                let cw = model.column_widths.clone();
+                let start = start.clone();
+                let active = active.clone();
+                let handles = handles.clone();
+                let list_widget_for_drag = model.list_widget.clone();
+                drag.connect_drag_update(move |_, offset_x, _| {
+                    let Some(i) = active.get() else { return };
+                    let h = &handles[i];
+                    let raw = (start.get() as f64 - offset_x).round() as i32;
+                    let clamped_val = raw.clamp(h.min, h.max);
+                    let mut v = cw.get();
+                    (h.set)(&mut v, clamped_val);
+                    cw.set(v);
+                    h.header_btn.set_width_request(clamped_val);
+                    // Bug real reportado, MUCHAS veces seguidas ("la
+                    // info de las columnas sigue moviéndose más lento
+                    // que la columna en sí"): confiar en que GtkSizeGroup
+                    // (date_size_group/kind_size_group/size_size_group)
+                    // propague este cambio a las filas YA REGISTRADAS
+                    // deja un desfasaje real de painting — el botón de
+                    // la cabecera se repinta en el mismo instante en que
+                    // cambia su propio width_request, pero las FILAS
+                    // (potencialmente cientos) recién se re-miden/
+                    // repintan en el ciclo de layout siguiente, un frame
+                    // completo atrás — con un arrastre rápido y continuo
+                    // (drag-update dispara en cada micro-movimiento del
+                    // mouse) ese desfasaje de un frame se nota TODO el
+                    // tiempo, no como un salto puntual. Acá se le pone
+                    // el mismo ancho DIRECTO a cada Label de cada fila
+                    // visible, en la MISMA llamada que ya actualiza la
+                    // cabecera — mismo frame, sin depender de que
+                    // SizeGroup decida propagarlo a tiempo. SizeGroup
+                    // (ver populate_active_factory) sigue existiendo
+                    // para cuando una fila NUEVA se crea a mitad de un
+                    // arrastre (carga progresiva) — acá solo se refuerza
+                    // la sincronía en vivo de las que YA existen.
+                    let mut i = 0;
+                    while let Some(r) = list_widget_for_drag.row_at_index(i) {
+                        if let Some(w) = find_descendant_by_css_class(r.upcast_ref(), h.row_css_class) {
+                            w.set_width_request(clamped_val);
+                        }
+                        i += 1;
+                    }
+                });
+            }
+            {
+                let active = active.clone();
+                drag.connect_drag_end(move |_, _, _| active.set(None));
+            }
+            header_row.add_controller(drag);
         }
 
         // El popover se arma acá (a mano, no en el view! declarativo — no
-        // hace falta que se reconstruya en cada render) y queda pegado al
-        // propio listado: `set_pointing_to` con la posición del clic lo
-        // hace aparecer justo donde se hizo clic derecho, como cualquier
-        // menú contextual de verdad.
-        model.context_popover.set_parent(entry_list);
-        model.open_with_popover.set_parent(entry_list);
-        model.background_popover.set_parent(entry_list);
+        // hace falta que se reconstruya en cada render) y queda pegado a la
+        // Box envoltorio de la vista de lista: `set_pointing_to` con la
+        // posición del clic (traducida a ese espacio, ver
+        // ContextMenuAt/BackgroundMenuAt) lo hace aparecer justo donde se
+        // hizo clic derecho, como cualquier menú contextual de verdad.
+        // NUNCA entry_list directo: un widget no-ListBoxRow dentro del
+        // ListBox puede colgar los recorridos while-first_child-remove de
+        // GTK (bind_model/dispose) en un bucle infinito — ver el comentario
+        // en reparent_popover_to_active_view.
+        model.context_popover.set_parent(&widgets.list_wrap_box);
+        model.open_with_popover.set_parent(&widgets.list_wrap_box);
+        model.background_popover.set_parent(&widgets.list_wrap_box);
         model.background_popover.set_has_arrow(false);
 
-        // Renombrar in-line — pedido real: "no debe abrirse como una caja
-        // nueva, sino dentro del mismo nombre que ahí está". Un Popover
-        // SIN flecha, pegado justo sobre la fila/ítem (set_pointing_to
-        // con su rectángulo, ver start_rename), con nada más que un
-        // Entry adentro — visualmente queda mucho más "encima del
-        // nombre" que un diálogo modal aparte en otro lado de la
-        // pantalla. Enter confirma; Escape/clic afuera cancela solo
-        // (autohide de fábrica del Popover, no hace falta cablearlo).
-        model.rename_popover.set_parent(entry_list);
-        model.rename_popover.set_has_arrow(false);
-        model.rename_popover.set_autohide(true);
-        model.rename_entry.set_width_chars(20);
-        model.rename_popover.set_child(Some(&model.rename_entry));
+        // Renombrar/crear in-line — pedido real (repetido, con captura):
+        // "no quiero que se cree una nueva caja para poner el nombre,
+        // quiero editar en el mismo nombre que ya estaba ahí, no abajo
+        // de él". Un gtk::Popover NUNCA iba a lograr esto por más CSS
+        // que se le aplane — por DISEÑO se posiciona ADYACENTE a su
+        // "pointing_to" (normalmente debajo), nunca ENCIMA/reemplazando
+        // el contenido — de ahí que siguiera apareciendo "una caja nueva
+        // abajo" pese a sacarle el fondo/sombra. rename_entry ahora es
+        // un hijo de OVERLAY de verdad (ver list_overlay/grid_overlay,
+        // #[name] en el view!) reposicionado a mano con margin_start/
+        // margin_top + size_request PIXEL A PIXEL sobre el Label real de
+        // cada fila/ítem (ver start_rename, que ubica ese Label exacto
+        // por su clase CSS 'row-name-label'/'grid-name-label' y usa sus
+        // coordenadas/tamaño reales) — mismo mecanismo que ya usa el
+        // rectángulo de la goma elástica para dibujarse encima de la
+        // lista. Con esto el Entry cae EXACTAMENTE donde estaba el
+        // texto, ni un píxel más abajo.
+        model.rename_entry.add_css_class("rename-entry");
+        model.rename_entry.set_visible(false);
+        model.rename_entry.set_halign(gtk::Align::Start);
+        model.rename_entry.set_valign(gtk::Align::Start);
+        model.rename_entry.set_wrap_mode(gtk::WrapMode::WordChar);
+        model.rename_entry.set_left_margin(2);
+        model.rename_entry.set_right_margin(2);
+        model.rename_entry.set_top_margin(0);
+        model.rename_entry.set_bottom_margin(0);
+        model.list_overlay.add_overlay(&model.rename_entry);
+
+        // Confirmar con Enter (TextView no tiene "activate" como el Entry
+        // viejo) — Enter confirmaba antes, sigue confirmando ahora.
         {
             let s = sender.clone();
-            model.rename_entry.connect_activate(move |e| {
-                s.input(AppMsg::PerformRenamePopover(e.text().to_string()));
+            let tv = model.rename_entry.clone();
+            let enter = gtk::EventControllerKey::new();
+            enter.set_propagation_phase(gtk::PropagationPhase::Capture);
+            enter.connect_key_pressed(move |_, keyval, _, state| {
+                if (keyval == gtk::gdk::Key::Return || keyval == gtk::gdk::Key::KP_Enter)
+                    && !state.intersects(gtk::gdk::ModifierType::SHIFT_MASK)
+                {
+                    let buf = tv.buffer();
+                    let text = buf
+                        .text(&buf.start_iter(), &buf.end_iter(), false)
+                        .trim_end_matches('\n')
+                        .trim_end_matches('\r')
+                        .to_string();
+                    s.input(AppMsg::PerformRenamePopover(text));
+                    return gtk::glib::Propagation::Stop;
+                }
+                gtk::glib::Propagation::Proceed
             });
+            model.rename_entry.add_controller(enter);
+        }
+        // Escape cancela — antes lo daba gratis el autohide del Popover,
+        // ahora hay que cablearlo a mano. F2 DENTRO del Entry avanza el
+        // ciclo de selección (nombre → extensión → todo → nombre, pedido
+        // real) — va acá, no en el atajo global de la ventana (ese
+        // re-dispararía start_rename y reiniciaría el renombrado entero):
+        // el controller del Entry corre antes que el de la ventana y con
+        // Stop se queda con la tecla.
+        {
+            let s = sender.clone();
+            let entry_state = model.rename_entry.clone();
+            let sel_state = model.rename_sel_state.clone();
+            let key = gtk::EventControllerKey::new();
+            key.connect_key_pressed(move |_, keyval, _, state| {
+                use gtk::gdk::ModifierType;
+                if keyval == gtk::gdk::Key::Escape {
+                    s.input(AppMsg::CancelRename);
+                    return gtk::glib::Propagation::Stop;
+                }
+                if keyval == gtk::gdk::Key::F2
+                    && !state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SHIFT_MASK)
+                {
+                    // Ciclo: 0 nombre → 1 extensión → 2 todo → 0...
+                    let next = (sel_state.get() + 1) % 3;
+                    sel_state.set(next);
+                    rename_select(&entry_state.buffer(), next);
+                    return gtk::glib::Propagation::Stop;
+                }
+                gtk::glib::Propagation::Proceed
+            });
+            model.rename_entry.add_controller(key);
+        }
+
+
+
+
+
+
+        // Clic afuera cancela — mismo criterio/mecanismo que ya usa
+        // path_entry más arriba en el view! (chequea geometría real, no
+        // el foco: un clic sobre el fondo vacío del panel no le saca el
+        // foco al Entry por sí solo). Va acá, imperativo, porque rename_
+        // entry no es un widget del view! declarativo (ver el comentario
+        // grande de arriba).
+        {
+            let s = sender.clone();
+            let rename_entry_ref = model.rename_entry.clone();
+            let root_ref = root.clone();
+            let gesture = gtk::GestureClick::new();
+            gesture.set_propagation_phase(gtk::PropagationPhase::Capture);
+            gesture.connect_pressed(move |_, _, x, y| {
+                if !gtk::prelude::WidgetExt::is_visible(&rename_entry_ref) {
+                    return;
+                }
+                let inside = rename_entry_ref
+                    .compute_bounds(&root_ref)
+                    .is_some_and(|b| b.contains_point(&gtk::graphene::Point::new(x as f32, y as f32)));
+                if !inside {
+                    s.input(AppMsg::CancelRename);
+                }
+            });
+            root.add_controller(gesture);
+        }
+        // Pedido real: "al seleccionar 'buscar en esta carpeta' y luego
+        // hago clic en cualquier otro lado, el cursor sigue ahí, solo se
+        // quita al hacer clic afuera de la ventana" — clickear un botón/
+        // el panel vacío no siempre le saca el foco a un Entry por su
+        // cuenta (mismo motivo exacto que ya empujó el mecanismo de
+        // path_entry/rename_entry: GTK solo mueve el foco cuando el
+        // clic cae sobre OTRO widget que en particular lo pida, no por
+        // default). Mismo criterio acá: cualquier clic que no caiga dentro
+        // de la barra de búsqueda le saca el foco A MANO, sin cancelar ni
+        // borrar nada (a diferencia de path_entry/rename_entry, buscar
+        // no tiene "modo" que cerrar — el texto se queda, solo se apaga
+        // el cursor parpadeante).
+        {
+            let search_entry_ref = widgets.search_entry.clone();
+            let root_ref = root.clone();
+            let gesture = gtk::GestureClick::new();
+            gesture.set_propagation_phase(gtk::PropagationPhase::Capture);
+            gesture.connect_pressed(move |_, _, x, y| {
+                if !search_entry_ref.has_focus() {
+                    return;
+                }
+                let inside = search_entry_ref
+                    .compute_bounds(&root_ref)
+                    .is_some_and(|b| b.contains_point(&gtk::graphene::Point::new(x as f32, y as f32)));
+                if !inside {
+                    gtk::prelude::RootExt::set_focus(&root_ref, None::<&gtk::Widget>);
+                }
+            });
+            root.add_controller(gesture);
         }
         {
             let bg_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
             bg_box.set_margin_all(4);
-            let mk = |label: &str, icon: &str| {
+            let mk_into = |target: &gtk::Box, label: &str, icon: &str| {
                 let btn = gtk::Button::builder().build();
                 let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                 inner.append(&gtk::Image::from_icon_name(icon));
                 let lbl = gtk::Label::new(Some(label));
                 lbl.set_halign(gtk::Align::Start);
+                lbl.set_hexpand(true);
                 inner.append(&lbl);
                 btn.set_child(Some(&inner));
                 btn.add_css_class("flat");
                 btn.set_halign(gtk::Align::Fill);
-                bg_box.append(&btn);
+                target.append(&btn);
                 btn
             };
-            let new_folder_btn = mk("Nueva carpeta", "folder-new");
-            let new_file_btn = mk("Nuevo archivo", "document-new");
-            let new_template_btn = mk("Nuevo desde plantilla…", "text-x-generic-template");
+            let mk = |label: &str, icon: &str| mk_into(&bg_box, label, icon);
+
+            // "Nuevo ▸" — pedido real: "todo lo de 'crear X archivo'
+            // debería de estar en un desplegable, y aprovechar ese
+            // espacio extra para funciones como: abrir carpeta con,
+            // ordenar por, abrir terminal aquí, comprimir, propiedades".
+            // Antes los 6 ítems de creación estaban SUELTOS acá arriba,
+            // ocupando casi todo el menú. Mismo patrón de submenú con
+            // hover retrasado que "Compartir" en el menú de archivo (ver
+            // wire_hover_open_submenu).
+            let new_btn = mk("Nuevo", "list-add");
+            new_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
+            let new_submenu = gtk::Popover::new();
+            new_submenu.set_parent(&new_btn);
+            new_submenu.set_position(gtk::PositionType::Right);
+            let new_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            new_box.set_margin_all(4);
+            let new_folder_btn = mk_into(&new_box, "Carpeta", "folder-new");
+            // Pedido real: "las opciones de nuevo son decepcionantes".
+            // Tipos de texto plano comunes con su ícono real; Word/Excel
+            // y demás binarios salen del submenú de plantillas (un
+            // archivo vacío con esa extensión no abriría en nada).
+            let new_text_btn = mk_into(&new_box, "Documento de texto", "text-x-generic");
+            let new_md_btn = mk_into(&new_box, "Documento Markdown", "text-markdown");
+            let new_html_btn = mk_into(&new_box, "Página web (HTML)", "text-html");
+            let new_json_btn = mk_into(&new_box, "Datos JSON", "application-json");
+            let new_sh_btn = mk_into(&new_box, "Script de shell", "text-x-script");
+            let new_py_btn = mk_into(&new_box, "Script de Python", "text-x-python");
+            new_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            // "Desde plantilla ▸" como submenú desplegable de este mismo
+            // menú, con el ícono real de cada tipo; se vuelve a llenar
+            // cada vez que se abre (las plantillas cambian).
+            let tmpl_btn = mk_into(&new_box, "Desde plantilla", "text-x-generic-template");
+            tmpl_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
+            let tmpl_submenu = gtk::Popover::new();
+            tmpl_submenu.set_parent(&tmpl_btn);
+            tmpl_submenu.set_position(gtk::PositionType::Right);
+            let tmpl_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            tmpl_box.set_margin_all(4);
+            tmpl_submenu.set_child(Some(&tmpl_box));
+            {
+                let tmpl_box = tmpl_box.clone();
+                let s = sender.clone();
+                let bg_pop = model.background_popover.clone();
+                let new_pop = new_submenu.clone();
+                let tmpl_pop = tmpl_submenu.clone();
+                tmpl_submenu.connect_show(move |_| {
+                    while let Some(c) = tmpl_box.first_child() {
+                        tmpl_box.remove(&c);
+                    }
+                    let dir = explorador_core::user_dirs::get_or_create_templates_dir();
+                    let items: Vec<_> = fs_ops::list_dir(dir).map(|v| v.into_iter().filter(|e| !e.is_dir).collect()).unwrap_or_default();
+                    if items.is_empty() {
+                        let lbl = gtk::Label::new(Some("Todavía no hay plantillas. Agregá una desde Propiedades de cualquier archivo."));
+                        lbl.add_css_class("dim-label");
+                        lbl.set_wrap(true);
+                        lbl.set_max_width_chars(28);
+                        lbl.set_margin_all(8);
+                        tmpl_box.append(&lbl);
+                        return;
+                    }
+                    for item in items {
+                        let btn = gtk::Button::builder().build();
+                        let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                        let (ctype, _) = gtk::gio::content_type_guess(Some(&item.name), &[]);
+                        inner.append(&gtk::Image::from_gicon(&gtk::gio::content_type_get_icon(&ctype)));
+                        let lbl = gtk::Label::new(Some(&item.name));
+                        lbl.set_halign(gtk::Align::Start);
+                        lbl.set_hexpand(true);
+                        inner.append(&lbl);
+                        btn.set_child(Some(&inner));
+                        btn.add_css_class("flat");
+                        let (s, tp, name) = (s.clone(), item.path.clone(), item.name.clone());
+                        let (bg_pop, new_pop, tmpl_pop) = (bg_pop.clone(), new_pop.clone(), tmpl_pop.clone());
+                        btn.connect_clicked(move |_| {
+                            tmpl_pop.popdown();
+                            new_pop.popdown();
+                            bg_pop.popdown();
+                            s.input(AppMsg::PerformNewFromTemplate(tp.clone(), name.clone()));
+                        });
+                        tmpl_box.append(&btn);
+                    }
+                });
+            }
+            wire_hover_open_submenu(&tmpl_btn, &tmpl_submenu);
+            new_submenu.set_child(Some(&new_box));
+            wire_hover_open_submenu(&new_btn, &new_submenu);
+
+            // "Ordenar por ▸" — la barra de herramientas YA tiene su
+            // propio desplegable de ordenamiento (con marcas de cuál está
+            // activo); este es solo un atajo más a mano, clic derecho en
+            // vacío sin tener que ir hasta la barra.
+            let sort_btn = mk("Ordenar por", "view-sort-ascending-symbolic");
+            sort_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
+            let sort_submenu = gtk::Popover::new();
+            sort_submenu.set_parent(&sort_btn);
+            sort_submenu.set_position(gtk::PositionType::Right);
+            let sort_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            sort_box.set_margin_all(4);
+            let sort_name_btn = mk_into(&sort_box, "Nombre", "sort-name-symbolic");
+            let sort_mod_btn = mk_into(&sort_box, "Modificado", "document-open-recent-symbolic");
+            let sort_kind_btn = mk_into(&sort_box, "Tipo", "text-x-generic-symbolic");
+            let sort_size_btn = mk_into(&sort_box, "Tamaño", "drive-harddisk-symbolic");
+            sort_submenu.set_child(Some(&sort_box));
+            wire_hover_open_submenu(&sort_btn, &sort_submenu);
+
+            bg_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            // Espacio que liberó el submenú "Nuevo" de arriba — pedido
+            // real: "aprovecha ese espacio extra para funciones como:
+            // abrir carpeta con, abrir terminal aquí, comprimir".
+            let open_with_btn = mk("Abrir carpeta con…", "system-run-symbolic");
+            let terminal_btn = mk("Abrir terminal aquí", "utilities-terminal-symbolic");
+            let compress_btn = mk("Comprimir carpeta", "package-x-generic-symbolic");
             bg_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
             let paste_btn = mk("Pegar", "edit-paste");
             let refresh_btn = mk("Actualizar", "view-refresh");
+            bg_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            let props_btn = mk("Propiedades", "document-properties-symbolic");
             for (btn, msg) in [
                 (&new_folder_btn, AppMsg::NewFolder),
-                (&new_file_btn, AppMsg::NewFile),
-                (&new_template_btn, AppMsg::NewFromTemplate),
+                (&new_text_btn, AppMsg::NewFile),
+                (&new_md_btn, AppMsg::NewFileWithName("Documento nuevo.md")),
+                (&new_html_btn, AppMsg::NewFileWithName("Página nueva.html")),
+                (&new_json_btn, AppMsg::NewFileWithName("Datos nuevos.json")),
+                (&new_sh_btn, AppMsg::NewFileWithName("Script nuevo.sh")),
+                (&new_py_btn, AppMsg::NewFileWithName("Script nuevo.py")),
+                (&sort_name_btn, AppMsg::SetSort(SortField::Name)),
+                (&sort_mod_btn, AppMsg::SetSort(SortField::Modified)),
+                (&sort_kind_btn, AppMsg::SetSort(SortField::Kind)),
+                (&sort_size_btn, AppMsg::SetSort(SortField::Size)),
+                (&open_with_btn, AppMsg::BackgroundOpenWith),
+                (&terminal_btn, AppMsg::BackgroundOpenTerminal),
+                (&compress_btn, AppMsg::BackgroundCompress),
                 (&paste_btn, AppMsg::Paste),
                 (&refresh_btn, AppMsg::Refresh),
+                (&props_btn, AppMsg::BackgroundProperties),
             ] {
                 let popover_ref = model.background_popover.clone();
+                let new_submenu_ref = new_submenu.clone();
+                let sort_submenu_ref = sort_submenu.clone();
                 let s = sender.clone();
                 btn.connect_clicked(move |_| {
                     popover_ref.popdown();
+                    new_submenu_ref.popdown();
+                    sort_submenu_ref.popdown();
                     s.input(msg.clone());
                 });
             }
@@ -1643,15 +5094,24 @@ impl SimpleComponent for AppModel {
         // directo, extraer) — no hace falta aclarar dónde si no hay otra
         // alternativa en el menú.
         let open_btn = mk_item("Abrir", "document-open-symbolic", &[]);
+        // Pedido real (revisión a fondo de UX): "no hay 'abrir en pestaña
+        // nueva'". Solo tiene sentido para carpetas — su visibilidad se
+        // decide a mano en ContextMenuAt (este menú se arma UNA sola vez
+        // acá, no hay #[watch] reactivo posible como en el view!
+        // declarativo).
+        let new_tab_btn = mk_item("Abrir en pestaña nueva", "tab-new-symbolic", &[]);
+        model.context_new_tab_btn = new_tab_btn.clone();
         let open_with_btn = mk_item("Abrir con…", "system-run-symbolic", &[]);
         let copy_btn = mk_item("Copiar", "edit-copy-symbolic", &[]);
         let cut_btn = mk_item("Cortar", "edit-cut-symbolic", &[]);
         let rename_btn = mk_item("Renombrar", "document-edit-symbolic", &[]);
-        let note_btn = mk_item("Nota…", "text-editor-symbolic", &[]);
         let bookmark_btn = mk_item("Agregar a marcadores", "bookmark-new-symbolic", &[]);
-        let template_btn = mk_item("Agregar como plantilla", "text-x-generic-template-symbolic", &[]);
         let shortcut_btn = mk_item("Crear acceso directo", "insert-link-symbolic", &[]);
         let extract_btn = mk_item("Extraer", "archive-extract-symbolic", &[]);
+        // Pedido real (revisión de comodidad): "no se puede comprimir
+        // una selección de archivos, solo la carpeta entera desde el
+        // menú de fondo".
+        let compress_btn = mk_item("Comprimir", "package-x-generic-symbolic", &[]);
         let share_btn = mk_item("Compartir", "send-to-symbolic", &[]);
         // Flecha de "esto abre un submenú" — mismo ícono que usan los
         // expansores de GTK.
@@ -1663,13 +5123,14 @@ impl SimpleComponent for AppModel {
         // de acciones secundarias | Propiedades | Eliminar (aparte, es
         // destructiva).
         menu_box.append(&open_btn);
+        menu_box.append(&new_tab_btn);
         menu_box.append(&open_with_btn);
         menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         menu_box.append(&cut_btn);
         menu_box.append(&copy_btn);
         menu_box.append(&rename_btn);
         menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        for b in [&note_btn, &bookmark_btn, &template_btn, &shortcut_btn, &extract_btn, &share_btn] {
+        for b in [&bookmark_btn, &shortcut_btn, &extract_btn, &compress_btn, &share_btn] {
             menu_box.append(b);
         }
         menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -1695,27 +5156,29 @@ impl SimpleComponent for AppModel {
             share_box.append(b);
         }
         share_submenu.set_child(Some(&share_box));
-        {
-            let hover = gtk::EventControllerMotion::new();
-            let submenu = share_submenu.clone();
-            hover.connect_enter(move |_, _, _| submenu.popup());
-            share_btn.add_controller(hover);
-        }
+        // Pedido real: "los desplegables que requieren poner el mouse
+        // encima son demasiado sensibles, deberían de esperar a que el
+        // mouse esté por encima de ellos por un momento antes de abrirse
+        // solos" — antes se abría en el instante mismo de entrar
+        // (connect_enter directo), así que pasar el mouse DE PASADA
+        // (yendo hacia otro ítem del menú, sin intención real de entrar a
+        // "Compartir") ya lo disparaba. Ver wire_hover_open_submenu.
+        wire_hover_open_submenu(&share_btn, &share_submenu);
 
         // Cada botón: cerrar el popover y mandar el mensaje que le toca —
         // se repite el mismo par de líneas a propósito (clonar popover+
         // sender por botón), es más claro que armar un helper genérico acá.
         for (btn, msg) in [
             (&open_btn, AppMsg::ContextOpen),
+            (&new_tab_btn, AppMsg::ContextOpenInNewTab),
             (&open_with_btn, AppMsg::ContextOpenWith),
             (&copy_btn, AppMsg::ContextCopy),
             (&cut_btn, AppMsg::ContextCut),
             (&rename_btn, AppMsg::ContextRename),
-            (&note_btn, AppMsg::ContextNote),
             (&bookmark_btn, AppMsg::ContextAddBookmark),
-            (&template_btn, AppMsg::ContextAddAsTemplate),
             (&shortcut_btn, AppMsg::ContextCreateShortcut),
             (&extract_btn, AppMsg::ContextExtract),
+            (&compress_btn, AppMsg::ContextCompress),
             (&share_mail_btn, AppMsg::ContextShareEmail),
             (&share_bt_btn, AppMsg::ContextShareBluetooth),
             (&share_kde_btn, AppMsg::ContextShareKdeConnect),
@@ -1737,49 +5200,271 @@ impl SimpleComponent for AppModel {
             btn.connect_clicked(move |_| submenu.popdown());
         }
 
+        if startup_maximized {
+            root.maximize();
+        }
+
         ComponentParts { model, widgets }
     }
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
         match msg {
-            AppMsg::Navigate(path) => self.navigate(path, &sender),
+            AppMsg::SelectionChanged => {}
+            AppMsg::DismissError => {
+                self.error = None;
+            }
+            AppMsg::ShowNotice(msg) => {
+                self.notice = Some(msg);
+                let my_gen = self.notice_gen.get().wrapping_add(1);
+                self.notice_gen.set(my_gen);
+                let s = sender.clone();
+                gtk::glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || {
+                    s.input(AppMsg::ClearNoticeGen(my_gen));
+                });
+            }
+            AppMsg::ClearNoticeGen(g) => {
+                if self.notice_gen.get() == g {
+                    self.notice = None;
+                }
+            }
+            AppMsg::Navigate(path) => {
+                // Pedido real: "al poner una dirección de un archivo (no
+                // una carpeta) pon la opción de abrir el archivo o
+                // simplemente ir a esa carpeta y seleccionar el
+                // archivo" — antes, escribir la ruta de un ARCHIVO en la
+                // barra de dirección y darle Enter intentaba LISTARLA
+                // como si fuera una carpeta, y fallaba. Mismo criterio
+                // que Windows Explorer/Nautilus: si lo que se escribió
+                // es un archivo de verdad, navega a la carpeta que lo
+                // contiene y lo deja seleccionado ahí — abrir el archivo
+                // en sí sigue siendo un solo doble clic de distancia una
+                // vez que se ve, sin arriesgarse a lanzar algo por typo.
+                let p = std::path::Path::new(&path);
+                if p.is_file() {
+                    if let Some(parent) = p.parent() {
+                        self.pending_select_after_load = Some(path.clone());
+                        self.navigate(parent.to_string_lossy().to_string(), &sender);
+                        return;
+                    }
+                }
+                self.navigate(path, &sender);
+            }
             AppMsg::OpenTrash => {
                 self.mode = Mode::Trash;
                 self.current_path = "Papelera".to_string();
+                // Salir del modo carpeta libera el watcher del panel — sin
+                // esto quedaba vivo observando la última carpeta visitada
+                // mientras se mira la papelera (inofensivo, pero es un
+                // inotify al viento).
+                explorador_core::watch::unwatch_dir();
+                // Mismo motivo que navegar a una carpeta distinta (ver
+                // load()) — un filtro que quedó escrito en una carpeta
+                // no debería seguir aplicándose acá, ahora que la
+                // búsqueda también filtra la papelera (ver
+                // AppMsg::SearchChanged).
+                self.search_query.clear();
+                self.search_entry_widget.set_text("");
+                self.reload_trash();
+                // Bug real reportado: "la barra de dirección se queda en
+                // la carpeta donde estaba" al entrar a la papelera —
+                // rebuild_breadcrumb() solo se llamaba desde load()
+                // (navegación normal de carpeta), reload_trash() no pasa
+                // por ahí.
+                self.rebuild_breadcrumb(&sender);
+                // Bug real reportado: "la carpeta activa no se muestra en
+                // el panel izquierdo" al entrar a la papelera — mismo
+                // motivo, load() es el único lugar que mandaba esto.
+                self.sidebar.emit(sidebar::SidebarMsg::SetCurrentPath("Papelera".to_string()));
+                // Bug real reportado: "se queda la caja seleccionada
+                // vieja" al entrar a la papelera — la selección real de
+                // la vista de carpeta (list_widget/grid_widget) no se
+                // limpiaba al cambiar a modo Papelera, así que quedaba
+                // "seleccionado" un archivo de la carpeta anterior que ni
+                // siquiera se ve ahora.
+                self.list_widget.unselect_all();
+                self.grid_widget.unselect_all();
+                // Bug real reportado: "el nombre de la papelera no se
+                // actualiza en la pestaña" — mismo motivo que los tres
+                // de arriba, rebuild_tab_bar() también solo se llamaba
+                // desde load().
+                self.rebuild_tab_bar(&sender);
+            }
+            AppMsg::ConfirmEmptyTrash => {
+                let s = sender.clone();
+                dialogs::confirm(
+                    &self.window,
+                    "Vaciar papelera",
+                    "Todo lo que hay en la papelera se va a borrar para siempre. Esto NO se puede deshacer. ¿Continuar?",
+                    "Vaciar papelera",
+                    true,
+                    move || s.input(AppMsg::PerformEmptyTrash),
+                );
+            }
+            AppMsg::PerformEmptyTrash => {
+                // Corre en un hilo aparte (revisión a fondo) — vaciar una
+                // papelera de 20 GB era un borrado sincrónico en el hilo de
+                // GTK con la ventana entera congelada y sin ningún indicio de
+                // qué pasaba. busy_label/busy_flag dan el feedback y el freno
+                // de "¿salir igual?" al cerrar la ventana a mitad de vaciado.
+                self.busy_label = Some("Vaciando papelera…".to_string());
+                self.busy_flag.set(true);
+                let s = sender.clone();
+                std::thread::spawn(move || {
+                    s.input(AppMsg::EmptyTrashDone(fs_ops::empty_trash()));
+                });
+            }
+            AppMsg::EmptyTrashDone(result) => {
+                self.busy_label = None;
+                self.busy_flag.set(false);
+                match result {
+                    Err(e) => self.error = Some(format!("No se pudo vaciar la papelera: {e}")),
+                    Ok(()) => sender.input(AppMsg::ShowNotice("Papelera vaciada".to_string())),
+                }
+                self.reload_trash();
+            }
+            AppMsg::RestoreSelectedTrash => {
+                let entries: Vec<TrashEntry> = self.trash_entries.widget().selected_rows().into_iter().filter_map(|r| self.trash_entries.get(r.index() as usize).map(|row| row.entry.clone())).collect();
+                if entries.is_empty() {
+                    return;
+                }
+                let n = entries.len();
+                // Corre en un hilo aparte — restaurar cientos de ítems era
+                // un loop sincrónico en el handler (un .trashinfo por ítem).
+                let s = sender.clone();
+                std::thread::spawn(move || {
+                    let mut had_error = false;
+                    for entry in entries {
+                        if fs_ops::restore_trash_item(entry.name, entry.original_path).is_err() {
+                            had_error = true;
+                        }
+                    }
+                    s.input(AppMsg::RestoreSelectedTrashDone(n, had_error));
+                });
+            }
+            AppMsg::RestoreSelectedTrashDone(n, had_error) => {
+                if had_error {
+                    self.error = Some("No se pudieron restaurar algunos ítems".to_string());
+                } else {
+                    sender.input(AppMsg::ShowNotice(format!("{n} elemento{} restaurado{}", if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" })));
+                }
+                self.reload_trash();
+            }
+            AppMsg::ConfirmDeleteSelectedTrashForever => {
+                let pairs: Vec<(String, String)> = self.trash_entries.widget().selected_rows().into_iter().filter_map(|r| self.trash_entries.get(r.index() as usize).map(|row| (row.entry.name.clone(), row.entry.original_path.clone()))).collect();
+                if pairs.is_empty() {
+                    return;
+                }
+                let n = pairs.len();
+                let msg = if n == 1 {
+                    format!("'{}' se va a borrar para siempre, no va a quedar en ningún lado. Esto NO se puede deshacer. ¿Continuar?", pairs[0].0)
+                } else {
+                    format!("{n} elementos se van a borrar para siempre, no van a quedar en ningún lado. Esto NO se puede deshacer. ¿Continuar?")
+                };
+                let s = sender.clone();
+                dialogs::confirm(&self.window, "Eliminar para siempre", &msg, "Eliminar para siempre", true, move || {
+                    s.input(AppMsg::PerformDeleteSelectedTrashForever(pairs.clone()));
+                });
+            }
+            AppMsg::PerformDeleteSelectedTrashForever(pairs) => {
+                match fs_ops::delete_trash_items_forever(pairs) {
+                    Ok(()) => sender.input(AppMsg::ShowNotice("Eliminado para siempre".to_string())),
+                    Err(e) => self.error = Some(format!("No se pudo eliminar: {e}")),
+                }
                 self.reload_trash();
             }
             AppMsg::EntryActivatedIndex(idx) => {
                 if let Some(entry) = self.groups.get(idx as usize).map(|g| g.primary.clone()) {
-                    if entry.is_dir {
-                        self.navigate(entry.path, &sender);
-                    } else {
-                        let _ = fs_ops::open_path(entry.path);
-                    }
+                    self.activate_entry(entry, &sender);
                 }
+            }
+            AppMsg::EntryActivatedPath(path) => {
+                if let Some(entry) = self.groups.iter().find(|g| g.primary.path == path).map(|g| g.primary.clone()) {
+                    self.activate_entry(entry, &sender);
+                }
+            }
+            AppMsg::TrashSelectionChanged => {
+                // Nada que calcular acá: el único propósito del mensaje es
+                // generar un update del modelo para que los #[watch] de la
+                // barra de estado re-evalúen (el contador de abajo es lo
+                // que fuerza que el update "cambie" algo).
+                self.trash_sel_gen = self.trash_sel_gen.wrapping_add(1);
             }
             AppMsg::GoBack => {
                 if let Some(prev) = self.back.pop() {
+                    // Pedido real: "la app pierde muy fácil el foco de
+                    // qué carpeta/archivo estaba seleccionada a la hora
+                    // de avanzar/retroceder entre carpetas". Mismo
+                    // mecanismo que ya existe para "escribir la ruta de
+                    // un archivo en la barra de dirección" (pending_
+                    // select_after_load, ver handle_dir_load_done): si
+                    // la carpeta de la que nos vamos resulta ser hija
+                    // DIRECTA de a dónde volvemos, queda seleccionada de
+                    // una — si no lo es (atrás/adelante saltó a algo sin
+                    // relación de parentesco), reselect_by_paths
+                    // simplemente no encuentra nada que resaltar, sin
+                    // ningún efecto raro.
+                    self.pending_select_after_load = Some(self.current_path.clone());
                     self.forward.push(self.current_path.clone());
                     self.load(&prev, &sender);
                 }
             }
             AppMsg::GoForward => {
                 if let Some(next) = self.forward.pop() {
+                    self.pending_select_after_load = Some(self.current_path.clone());
                     self.back.push(self.current_path.clone());
                     self.load(&next, &sender);
                 }
             }
             AppMsg::GoUp => {
-                if let Some(parent) = std::path::Path::new(&self.current_path).parent() {
+                // Adentro de un comprimido, "subir" tiene DOS casos —
+                // std::path::Path no entiende nuestro separador "!/", así
+                // que esto necesita su propia lógica en vez de la de
+                // siempre.
+                // Mismo mecanismo que GoBack/GoForward (ver ese
+                // comentario grande) — "subir" es el caso MÁS común de
+                // perder el rastro de dónde estabas, así que acá importa
+                // todavía más: la carpeta de la que subimos SIEMPRE es
+                // hija directa de a dónde vamos, así que esto va a
+                // encontrar algo para resaltar prácticamente siempre.
+                let leaving = self.current_path.clone();
+                if let Some((archive_path, internal)) = explorador_core::archive::parse_virtual_path(&self.current_path) {
+                    if internal.is_empty() {
+                        // Ya en la raíz del comprimido — "subir" sale del
+                        // todo, a la carpeta real que lo contiene.
+                        if let Some(parent) = std::path::Path::new(&archive_path).parent() {
+                            self.pending_select_after_load = Some(leaving);
+                            self.navigate(parent.to_string_lossy().to_string(), &sender);
+                        }
+                    } else {
+                        // Un nivel más arriba ADENTRO del comprimido.
+                        let trimmed = internal.trim_end_matches('/');
+                        let up_internal = trimmed.rsplit_once('/').map(|(head, _)| head).unwrap_or("");
+                        let target = if up_internal.is_empty() {
+                            explorador_core::archive::make_virtual_root(&archive_path)
+                        } else {
+                            format!("{archive_path}{}{up_internal}", explorador_core::archive::VIRTUAL_SEP)
+                        };
+                        self.pending_select_after_load = Some(leaving);
+                        self.navigate(target, &sender);
+                    }
+                } else if let Some(parent) = std::path::Path::new(&self.current_path).parent() {
                     let parent = parent.to_string_lossy().to_string();
                     if !parent.is_empty() {
+                        self.pending_select_after_load = Some(leaving);
                         self.navigate(parent, &sender);
                     }
                 }
             }
             AppMsg::ContextMenuAt(idx, x, y) => {
                 self.context_idx = Some(idx);
-                self.context_pos = (x, y);
+                // Coordenadas en espacio de la Box ENVOLTORIO (el nuevo padre
+                // del popover, ver reparent_popover_to_active_view) — las que
+                // llegan vienen en espacio de entry_list/grid_widget.
+                let (wx, wy) = match self.view_mode {
+                    ViewMode::List => self.list_widget.translate_coordinates(&self.list_wrap_box, x, y).unwrap_or((x, y)),
+                    ViewMode::Grid => self.grid_widget.translate_coordinates(&self.grid_wrap_box, x, y).unwrap_or((x, y)),
+                };
+                self.context_pos = (wx, wy);
                 // Clic derecho también selecciona — pedido real: "que los
                 // archivos se seleccionen con clic izquierdo O derecho".
                 // Si el ítem ya era parte de la selección actual, se deja
@@ -1807,25 +5492,40 @@ impl SimpleComponent for AppModel {
                     }
                 }
                 self.fill_secondary_menu(idx, &sender);
+                self.context_new_tab_btn.set_visible(self.groups.get(idx as usize).is_some_and(|g| g.primary.is_dir));
                 self.reparent_popover_to_active_view(&self.context_popover.clone());
-                let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
+                // wx/wy ya están en espacio de la envoltorio (padre del popover).
+                let rect = gtk::gdk::Rectangle::new(wx as i32, wy as i32, 1, 1);
                 self.context_popover.set_pointing_to(Some(&rect));
                 self.context_popover.popup();
+            }
+            AppMsg::SwapPrimary(path) => {
+                // Si el archivo ya es el principal "intercambiado", se deshace; si no, se
+                // intercambia con el principal actual de su grupo.
+                if !self.swapped_primaries.remove(&path) {
+                    // El principal actual de ese grupo deja de estar intercambiado.
+                    if let Some(g) = self.groups.iter().find(|g| g.secondary.iter().any(|e| e.path == path)) {
+                        self.swapped_primaries.remove(&g.primary.path);
+                    }
+                    self.swapped_primaries.insert(path);
+                }
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
             }
             AppMsg::OpenSecondary(path) => {
                 let _ = fs_ops::open_path(path);
             }
             AppMsg::BackgroundMenuAt(x, y) => {
-                // Reparentado contra lo que esté REALMENTE visible ahora
-                // (lista o grilla) antes de posicionar — pedido real: "el
-                // menú de fondo aparece abajo del todo de la ventana, no
-                // en la posición del mouse". Antes quedaba siempre pegado
-                // a entry_list, que en vista de grilla está oculto (sin
-                // asignación de tamaño válida) — de ahí la posición
-                // rota. x,y ya vienen traducidos al sistema del widget
-                // que corresponda (ver los GestureClick del view!).
+                // Coordenadas en espacio de la Box ENVOLTORIO (el nuevo padre
+                // del popover) — las que llegan vienen traducidas a espacio
+                // de entry_list/grid_widget por los gestos del view!.
+                let (wx, wy) = match self.view_mode {
+                    ViewMode::List => self.list_widget.translate_coordinates(&self.list_wrap_box, x, y).unwrap_or((x, y)),
+                    ViewMode::Grid => self.grid_widget.translate_coordinates(&self.grid_wrap_box, x, y).unwrap_or((x, y)),
+                };
+                self.background_pos = (wx, wy);
                 self.reparent_popover_to_active_view(&self.background_popover.clone());
-                let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
+                let rect = gtk::gdk::Rectangle::new(wx as i32, wy as i32, 1, 1);
                 self.background_popover.set_pointing_to(Some(&rect));
                 self.background_popover.popup();
             }
@@ -1838,40 +5538,119 @@ impl SimpleComponent for AppModel {
                     }
                 }
             }
-            AppMsg::ContextDelete => {
+            AppMsg::ContextOpenInNewTab => {
                 if let Some(entry) = self.context_entry() {
-                    self.confirm_delete(vec![entry.path], &sender);
+                    if entry.is_dir {
+                        sender.input(AppMsg::NewTabAt(entry.path));
+                    }
+                }
+            }
+            AppMsg::ContextDelete => {
+                let paths = self.context_paths_cascaded(|g| g.cascade_delete);
+                if !paths.is_empty() {
+                    if needs_delete_confirmation(&paths) {
+                        self.confirm_delete(paths, &sender);
+                    } else {
+                        sender.input(AppMsg::PerformDelete(paths));
+                    }
                 }
             }
             AppMsg::Refresh => {
                 let path = self.current_path.clone();
                 self.load(&path, &sender);
             }
+            AppMsg::PopulateActiveFactory => {
+                self.populate_active_factory(true);
+            }
             AppMsg::DeleteSelected => {
-                let paths = self.selected_entries().into_iter().map(|e| e.path).collect::<Vec<_>>();
-                if !paths.is_empty() {
+                let paths = self.selected_paths_cascaded(|g| g.cascade_delete);
+                if paths.is_empty() {
+                    // nada seleccionado, no hay nada que hacer
+                } else if needs_delete_confirmation(&paths) {
+                    // Pedido real: "no hace falta que pida confirmación
+                    // para eliminar todos los archivos, solo carpetas con
+                    // archivos adentro" — antes SIEMPRE pedía confirmación,
+                    // hasta para un solo archivo suelto. Ahora solo si hay
+                    // alguna carpeta CON CONTENIDO en la selección (perder
+                    // eso de un clic de más sí duele) — un archivo suelto,
+                    // o una carpeta vacía, van directo a la papelera (no
+                    // se borran de verdad, no hace falta frenar el flujo).
+                    // Adentro de un comprimido esto SIEMPRE confirma (ver
+                    // needs_delete_confirmation) — ahí no hay papelera.
                     self.confirm_delete(paths, &sender);
+                } else {
+                    sender.input(AppMsg::PerformDelete(paths));
                 }
             }
             AppMsg::PerformDelete(paths) => self.delete_paths(paths, &sender),
+            AppMsg::DeleteDone(result, min_index, undo_items) => {
+                if let Err(e) = result {
+                    self.error = Some(format!("No se pudo eliminar: {e}"));
+                } else {
+                    // Pedido real: "al eliminar se selecciona solo otro archivo". Ya no se
+                    // selecciona nada; el scroll se conserva porque el repoblado quita solo
+                    // las filas borradas (ver populate_active_factory).
+                    let _ = min_index;
+                    self.pending_select_index_after_load = None;
+                    if !undo_items.is_empty() {
+                        self.last_undo = Some(UndoAction::Delete(undo_items));
+                    }
+                    let path = self.current_path.clone();
+                    self.load(&path, &sender);
+                }
+            }
             AppMsg::RestoreTrashItem(entry) => {
-                if let Err(e) = fs_ops::restore_trash_item(entry.name, entry.original_path) {
-                    self.error = Some(format!("No se pudo restaurar: {e}"));
+                // Pedido real (revisión de comodidad): "restaurar de la
+                // papelera no avisa que funcionó" — antes de esto, el
+                // ítem solo desaparecía de la lista de la papelera sin
+                // ningún indicio de que de verdad volvió a su carpeta (o
+                // de a dónde volvió), a diferencia de todas las demás
+                // operaciones (deshacer, extraer, comprimir...) que ya
+                // usan ShowNotice para confirmar.
+                let name = entry.name.clone();
+                let original_path = entry.original_path.clone();
+                match fs_ops::restore_trash_item(entry.name, entry.original_path) {
+                    Ok(()) => {
+                        let folder_name = std::path::Path::new(&original_path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(original_path);
+                        sender.input(AppMsg::ShowNotice(format!("'{name}' restaurado en {folder_name}")));
+                    }
+                    Err(e) => self.error = Some(format!("No se pudo restaurar: {e}")),
                 }
                 self.reload_trash();
             }
-            AppMsg::ContextRename => {
-                if let Some(entry) = self.context_entry() {
-                    self.start_rename(entry);
+            AppMsg::ContextRename => self.start_rename_or_batch(&sender),
+            AppMsg::RenameSelected => self.start_rename_or_batch(&sender),
+            AppMsg::PerformBatchRename(paths, base_name) => {
+                // Para deshacer — batch_rename es determinístico dado
+                // (paths, base_name), así que se puede reconstruir el par
+                // (ruta vieja, ruta nueva) de acá mismo sin que fs_ops
+                // tenga que devolver nada extra.
+                let dir = paths.first().and_then(|p| std::path::Path::new(p).parent()).map(|p| p.to_path_buf());
+                let new_names = fs_ops::batch_rename_preview(&paths, &base_name);
+                match fs_ops::batch_rename(paths.clone(), base_name) {
+                    Err(e) => self.error = Some(format!("No se pudo renombrar en lote: {e}")),
+                    Ok(()) => {
+                        if let Some(dir) = dir {
+                            let pairs: Vec<(String, String)> = paths.into_iter().zip(new_names).map(|(old, name)| (old, dir.join(name).to_string_lossy().to_string())).collect();
+                            self.last_undo = Some(UndoAction::BatchRename(pairs));
+                        }
+                    }
                 }
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
             }
-            AppMsg::RenameSelected => {
-                if let Some(entry) = self.selected_entries().into_iter().next() {
-                    self.start_rename(entry);
+            AppMsg::CancelRename => {
+                self.rename_entry.set_visible(false);
+                if let Some(lbl) = self.rename_hidden_label.borrow_mut().take() {
+                    lbl.set_visible(true);
                 }
+                self.renaming_path = None;
             }
             AppMsg::PerformRenamePopover(new_name) => {
-                self.rename_popover.popdown();
+                self.rename_entry.set_visible(false);
+                if let Some(lbl) = self.rename_hidden_label.borrow_mut().take() {
+                    lbl.set_visible(true);
+                }
                 let Some(path) = self.renaming_path.take() else { return };
                 if new_name.trim().is_empty() {
                     return;
@@ -1896,23 +5675,92 @@ impl SimpleComponent for AppModel {
                         move || s.input(AppMsg::ConfirmedRename(path2.clone(), new_name2.clone())),
                     );
                 } else {
-                    if let Err(e) = fs_ops::rename_path(path, new_name) {
-                        self.error = Some(format!("No se pudo renombrar: {e}"));
-                    }
+                    self.perform_rename_and_record_undo(path, new_name);
                     let cur = self.current_path.clone();
                     self.load(&cur, &sender);
                 }
             }
             AppMsg::ConfirmedRename(path, new_name) => {
-                if let Err(e) = fs_ops::rename_path(path, new_name) {
-                    self.error = Some(format!("No se pudo renombrar: {e}"));
-                }
+                self.perform_rename_and_record_undo(path, new_name);
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
+            }
+            AppMsg::EnterPathEditMode => {
+                self.path_edit_mode = true;
+                // grab_focus acá mismo no serviría — la Entry todavía
+                // está con set_visible:false en este instante (el
+                // #[watch] recién se aplica después de que update()
+                // termine) y GTK no deja enfocar un widget escondido.
+                // idle_add_local_once difiere un tick, mismo truco que ya
+                // usa icon_theme_dialog.rs para "dejar que la ventana se
+                // muestre primero".
+                let entry = self.path_entry_widget.clone();
+                gtk::glib::idle_add_local_once(move || {
+                    entry.grab_focus();
+                    entry.select_region(0, -1);
+                });
+            }
+            AppMsg::ExitPathEditMode => {
+                self.path_edit_mode = false;
+            }
+            AppMsg::DebugTriggerRename(i) => {
+                if let Some(g) = self.groups.get(i) {
+                    let entry = g.primary.clone();
+                    self.reselect_by_paths(&[entry.path.clone()]);
+                    self.start_rename(entry);
+                }
+            }
+            AppMsg::SelectAll => {
+                match self.view_mode {
+                    ViewMode::List => self.list_widget.select_all(),
+                    ViewMode::Grid => self.grid_widget.select_all(),
+                }
+            }
+            AppMsg::FocusSearch => {
+                let entry = self.search_entry_widget.clone();
+                entry.grab_focus();
+                entry.select_region(0, -1);
             }
             AppMsg::ContextProperties => {
                 if let Some(entry) = self.context_entry() {
                     self.show_properties(entry.path, &sender);
+                }
+            }
+            // Vista previa rápida (barra espaciadora) — solo con un único
+            // archivo seleccionado (sin ambigüedad de cuál mostrar) y que
+            // no sea una carpeta (para eso ya está navegar adentro).
+            AppMsg::TogglePreview => {
+                let selected = self.selected_entries();
+                if selected.len() == 1 && !selected[0].is_dir {
+                    // Pedido real (revisión de comodidad): "la vista
+                    // previa no tiene siguiente/anterior" — se le pasa la
+                    // carpeta entera (en el mismo orden que ya se ve,
+                    // filtrando carpetas) para que Izquierda/Derecha
+                    // puedan recorrerla sin cerrar la ventana.
+                    let previewable: Vec<EntryMeta> = self.groups.iter().map(|g| g.primary.clone()).filter(|e| !e.is_dir).collect();
+                    let idx = previewable.iter().position(|e| e.path == selected[0].path).unwrap_or(0);
+                    preview_dialog::show(&self.window, previewable, idx);
+                }
+            }
+            AppMsg::TypeAhead(ch) => {
+                // Pedido real (revisión de comodidad): "no hay
+                // autocompletado por letra en la lista" — GtkListBox/
+                // GtkFlowBox no traen esto de fábrica (a diferencia de
+                // GtkTreeView/ColumnView, que sí tienen interactive-search
+                // incorporado). Reinicia el buffer si pasó más de medio
+                // segundo desde la última tecla — mismo umbral que usa
+                // GTK internamente para su propio interactive-search.
+                const TYPE_AHEAD_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(500);
+                let now = std::time::Instant::now();
+                let fresh = self.type_ahead_last.is_none_or(|last| now.duration_since(last) > TYPE_AHEAD_TIMEOUT);
+                if fresh {
+                    self.type_ahead_buffer.clear();
+                }
+                self.type_ahead_buffer.push(ch.to_lowercase().next().unwrap_or(ch));
+                self.type_ahead_last = Some(now);
+                let buffer = self.type_ahead_buffer.clone();
+                if let Some(path) = self.groups.iter().find(|g| g.primary.name.to_lowercase().starts_with(&buffer)).map(|g| g.primary.path.clone()) {
+                    self.reselect_by_paths(&[path]);
                 }
             }
             AppMsg::NewFolder => {
@@ -1925,7 +5773,10 @@ impl SimpleComponent for AppModel {
                 let parent = self.current_path.clone();
                 let name = fs_ops::unique_create_name(&parent, "Carpeta nueva");
                 match fs_ops::create_dir(parent.clone(), name) {
-                    Ok(path) => self.pending_rename_after_load = Some(path),
+                    Ok(path) => {
+                        self.last_undo = Some(UndoAction::Create { path: path.clone() });
+                        self.pending_rename_after_load = Some(path);
+                    }
                     Err(e) => self.error = Some(format!("No se pudo crear la carpeta: {e}")),
                 }
                 self.load(&parent, &sender);
@@ -1933,33 +5784,134 @@ impl SimpleComponent for AppModel {
             AppMsg::NewFile => {
                 // Mismo criterio que Nueva carpeta.
                 let parent = self.current_path.clone();
-                let name = fs_ops::unique_create_name(&parent, "Archivo nuevo.txt");
+                let name = fs_ops::unique_create_name(&parent, "Documento nuevo.txt");
                 match fs_ops::create_file(parent.clone(), name) {
-                    Ok(path) => self.pending_rename_after_load = Some(path),
+                    Ok(path) => {
+                        self.last_undo = Some(UndoAction::Create { path: path.clone() });
+                        self.pending_rename_after_load = Some(path);
+                    }
                     Err(e) => self.error = Some(format!("No se pudo crear el archivo: {e}")),
                 }
                 self.load(&parent, &sender);
             }
-            AppMsg::NewFromTemplate => {
-                self.show_template_picker(&sender);
+            AppMsg::NewFileWithName(base_name) => {
+                let parent = self.current_path.clone();
+                let name = fs_ops::unique_create_name(&parent, base_name);
+                match fs_ops::create_file(parent.clone(), name) {
+                    Ok(path) => {
+                        self.last_undo = Some(UndoAction::Create { path: path.clone() });
+                        self.pending_rename_after_load = Some(path);
+                    }
+                    Err(e) => self.error = Some(format!("No se pudo crear el archivo: {e}")),
+                }
+                self.load(&parent, &sender);
+            }
+            AppMsg::BackgroundOpenWith => {
+                let path = self.current_path.clone();
+                self.show_open_with_for(path, "inode/directory".to_string(), &sender);
+            }
+            AppMsg::BackgroundOpenTerminal => {
+                if let Err(e) = explorador_core::terminal::open_terminal(self.current_path.clone()) {
+                    self.error = Some(format!("No se pudo abrir una terminal: {e}"));
+                }
+            }
+            AppMsg::BackgroundCompress => {
+                // Comprimido AL LADO de la carpeta actual (no adentro),
+                // mismo criterio espejado que "Extraer aquí" — pedido
+                // real: "aprovecha el espacio extra [del menú de fondo]
+                // para funciones como... comprimir". Corre en un hilo
+                // aparte (ver CompressDone) — comprimir una carpeta
+                // grande de verdad tarda, y esto antes trababa la
+                // ventana entera mientras tanto.
+                let source = self.current_path.clone();
+                let src_path = std::path::Path::new(&source);
+                match src_path.parent() {
+                    None => self.error = Some("No se puede comprimir esta carpeta".to_string()),
+                    Some(parent) => {
+                        let folder_name = src_path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Comprimido".to_string());
+                        let mut dest = parent.join(format!("{folder_name}.zip"));
+                        let mut i = 2;
+                        while dest.exists() {
+                            dest = parent.join(format!("{folder_name} ({i}).zip"));
+                            i += 1;
+                        }
+                let s = sender.clone();
+                self.busy_label = Some("Comprimiendo…".to_string());
+                self.busy_flag.set(true);
+                std::thread::spawn(move || {
+                    let result = explorador_core::archive::compress_dir_contents(&source, &dest.to_string_lossy())
+                        .map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                    s.input(AppMsg::CompressDone(result));
+                });
+            }
+        }
+    }
+            // Pedido real (revisión de comodidad): "no se puede comprimir
+            // una selección de archivos, solo la carpeta entera desde el
+            // menú de fondo". El .zip resultante queda en la carpeta
+            // actual, nombrado según el primer elemento seleccionado (o
+            // "Comprimido.zip" si hay varios) — mismo criterio de nombre
+            // único que unique_create_name, mismo hilo aparte que
+            // BackgroundCompress.
+            AppMsg::ContextCompress => {
+                let paths = self.context_paths_cascaded(|g| g.cascade_move);
+                if paths.is_empty() {
+                    return;
+                }
+                let base_name = if paths.len() == 1 {
+                    std::path::Path::new(&paths[0]).file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Comprimido".to_string())
+                } else {
+                    "Comprimido".to_string()
+                };
+                let unique_name = fs_ops::unique_create_name(&self.current_path, &format!("{base_name}.zip"));
+                let dest = std::path::Path::new(&self.current_path).join(unique_name);
+                let s = sender.clone();
+                self.busy_label = Some("Comprimiendo…".to_string());
+                self.busy_flag.set(true);
+                std::thread::spawn(move || {
+                    let result = explorador_core::archive::compress_paths(&paths, &dest.to_string_lossy()).map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                    s.input(AppMsg::CompressDone(result));
+                });
+            }
+            AppMsg::CompressDone(result) => {
+                // Apaga el indicador de "Comprimiendo…" que prendió
+                // BackgroundCompress/ContextCompress.
+                self.busy_label = None;
+                self.busy_flag.set(false);
+                match result {
+                    Ok(name) => sender.input(AppMsg::ShowNotice(format!("Comprimido en '{name}'"))),
+                    Err(e) => self.error = Some(format!("No se pudo comprimir: {e}")),
+                }
+            }
+            AppMsg::ExtractDone(result) => {
+                // Apaga el indicador de "Extrayendo…" de ContextExtract.
+                self.busy_label = None;
+                self.busy_flag.set(false);
+                match result {
+                    Ok(dest) => {
+                        let folder_name = std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(dest);
+                        sender.input(AppMsg::ShowNotice(format!("Extraído en '{folder_name}'")));
+                    }
+                    Err(e) => self.error = Some(format!("No se pudo extraer: {e}")),
+                }
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
+            }
+            AppMsg::BackgroundProperties => {
+                let path = self.current_path.clone();
+                self.show_properties(path, &sender);
             }
             AppMsg::PerformNewFromTemplate(template_path, name) => {
                 let parent = self.current_path.clone();
                 let unique_name = fs_ops::unique_create_name(&parent, &name);
                 match fs_ops::new_from_template(template_path, parent.clone(), unique_name) {
-                    Ok(path) => self.pending_rename_after_load = Some(path),
+                    Ok(path) => {
+                        self.last_undo = Some(UndoAction::Create { path: path.clone() });
+                        self.pending_rename_after_load = Some(path);
+                    }
                     Err(e) => self.error = Some(format!("No se pudo crear desde la plantilla: {e}")),
                 }
                 self.load(&parent, &sender);
-            }
-            AppMsg::ContextAddAsTemplate => {
-                if let Some(entry) = self.context_entry() {
-                    let s = sender.clone();
-                    dialogs::prompt_text(&self.window, "Agregar como plantilla", "Nombre de la plantilla:", &entry.name, move |name| {
-                        let _ = explorador_core::user_dirs::add_template(entry.path.clone(), name);
-                        s.input(AppMsg::Refresh);
-                    });
-                }
             }
             AppMsg::ContextCreateShortcut => {
                 if let Some(entry) = self.context_entry() {
@@ -1973,14 +5925,62 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ToggleHidden => {
                 self.show_hidden = !self.show_hidden;
+                // Pedido real: "la app debería poder recordar si tengo la
+                // vista simple activa o no, además de otras configs" —
+                // antes esto vivía solo en memoria, se perdía al reabrir.
+                let mut p = preferences::load();
+                p.show_hidden = self.show_hidden;
+                preferences::save(&p);
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
+            }
+            AppMsg::SetShowInstalledApps(v) => {
+                self.show_installed_apps = v;
+                let mut p = preferences::load();
+                p.show_installed_apps = v;
+                preferences::save(&p);
+                // refresh_installed_apps limpia los dos hosts y repuebla
+                // solo si corresponde — apagarlo vacía la sección al toque.
+                self.refresh_installed_apps(&sender);
             }
             AppMsg::ToggleSimpleMode => {
                 self.simple_mode = !self.simple_mode;
+                let mut p = preferences::load();
+                p.simple_mode = self.simple_mode;
+                preferences::save(&p);
+                // El panel dividido aplica el mismo filtro (ver split_pane.rs).
+                self.split_pane.emit(split_pane::SplitPaneMsg::SetSimpleMode(self.simple_mode));
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
             }
+            AppMsg::ToggleSearchRecursive => {
+                self.search_recursive = !self.search_recursive;
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
+            }
+            AppMsg::ToggleSearchContent => {
+                self.search_content = !self.search_content;
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
+            }
+            AppMsg::ToggleColModified => self.toggle_column_visible(0),
+            AppMsg::ToggleColKind => self.toggle_column_visible(1),
+            AppMsg::ToggleColSize => self.toggle_column_visible(2),
+            AppMsg::Undo => {
+                let Some(action) = self.last_undo.take() else { return };
+                let s = sender.clone();
+                std::thread::spawn(move || {
+                    s.input(AppMsg::UndoDone(perform_undo(action)));
+                });
+            }
+            AppMsg::UndoDone(result) => match result {
+                Ok(()) => {
+                    sender.input(AppMsg::ShowNotice("Deshecho".to_string()));
+                    let cur = self.current_path.clone();
+                    self.load(&cur, &sender);
+                }
+                Err(e) => self.error = Some(format!("No se pudo deshacer: {e}")),
+            },
             AppMsg::SetViewMode(mode) => {
                 self.view_mode = mode;
                 // Tamaño de ícono a un valor prolijo de cada modo —
@@ -1988,10 +5988,18 @@ impl SimpleComponent for AppModel {
                 // Ctrl+rueda (ver AppMsg::ZoomStep) dejaba un tamaño raro
                 // a medio camino entre lista y grilla.
                 self.icon_size = if mode == ViewMode::List { 20 } else { 48 };
+                let mut p = preferences::load();
+                p.view_mode = if mode == ViewMode::List { "list".to_string() } else { "grid".to_string() };
+                preferences::save(&p);
                 // Sin releer la carpeta — self.groups ya tiene todo,
                 // populate_active_factory arma la vista que corresponda
                 // sola a partir de ahí.
-                self.populate_active_factory();
+                self.smooth_repopulate(true);
+                // Mismo motivo que handle_dir_load_done — cambiar de
+                // vista repuebla la factory entera, y GTK deja una
+                // selección espontánea en la primera fila si no se
+                // limpia (diferido, ver deselect_all_deferred).
+                self.deselect_all_deferred();
             }
             AppMsg::SetSort(field) => {
                 if self.sort_field == field {
@@ -2000,19 +6008,23 @@ impl SimpleComponent for AppModel {
                     self.sort_field = field;
                     self.sort_ascending = true;
                 }
+                // Pedido real (revisión de comodidad): "el orden no se
+                // recuerda al reiniciar" — mismo mecanismo que view_mode.
+                let mut p = preferences::load();
+                p.sort_field = match self.sort_field {
+                    SortField::Name => "name",
+                    SortField::Modified => "modified",
+                    SortField::Kind => "kind",
+                    SortField::Size => "size",
+                }
+                .to_string();
+                p.sort_ascending = self.sort_ascending;
+                preferences::save(&p);
                 self.sort_groups();
-                self.populate_active_factory();
+                self.smooth_repopulate(true);
+                // Mismo motivo que SetViewMode/handle_dir_load_done.
+                self.deselect_all_deferred();
             }
-            AppMsg::ResizeColumnEnd => {
-                // El ancho en sí ya se actualizó en vivo (Rc<Cell<...>>
-                // compartido, ver connect_resize en init()) — acá solo
-                // hace falta reconstruir las filas para que tomen el
-                // ancho final. Reconstruir en cada pixel de arrastre
-                // (drag-update) sería carísimo en una carpeta grande, por
-                // eso se pospone hasta soltar el botón.
-                self.populate_active_factory();
-            }
-            AppMsg::Noop => {}
             AppMsg::DeselectAll => {
                 // Los dos a la vez y sin mirar view_mode — barato, y así
                 // no queda selección "fantasma" en la vista oculta si el
@@ -2035,10 +6047,7 @@ impl SimpleComponent for AppModel {
                 // mínimo/máximo entra o sale del modo lista sola, de
                 // forma continua (mismo self.icon_size maneja las dos
                 // vistas, populate_active_factory arma la que
-                // corresponda). Reconstruye la factory entera en cada
-                // paso — barato para carpetas de tamaño normal, se
-                // podría volver un mensaje en vivo por fila si algún día
-                // hace falta más fluidez en carpetas enormes.
+                // corresponda).
                 const STEP: i32 = 6;
                 const THRESHOLD: i32 = 34; // <= esto es lista, > esto es grilla
                 let step = if delta > 0.0 { STEP } else { -STEP };
@@ -2046,7 +6055,107 @@ impl SimpleComponent for AppModel {
                 if new_size != self.icon_size {
                     self.icon_size = new_size;
                     self.view_mode = if self.icon_size <= THRESHOLD { ViewMode::List } else { ViewMode::Grid };
-                    self.populate_active_factory();
+                    // Bug real reportado: "hacer zoom in/out con ctrl +
+                    // Scroll lagea bastante" — reconstruir TODA la
+                    // factory (populate_active_factory) en CADA muesca de
+                    // la rueda era carísimo, y un solo gesto de zoom
+                    // dispara muchas muescas seguidas en poco tiempo. Acá
+                    // se debounce: el tamaño de ícono ya quedó puesto
+                    // arriba (así el widget "resize handle" en vivo — si
+                    // algo lo mira — ve el valor al toque), pero la
+                    // reconstrucción cara de verdad se pospone hasta que
+                    // la rueda se queda quieta un rato. Mismo criterio
+                    // "generación" que load_gen: si llega otra muesca
+                    // antes de que se cumpla el timer, esta entrega
+                    // vieja se descarta sola.
+                    self.zoom_gen.set(self.zoom_gen.get() + 1);
+                    let gen = self.zoom_gen.get();
+                    let zoom_gen = self.zoom_gen.clone();
+                    let s = sender.clone();
+                    gtk::glib::source::timeout_add_local_once(std::time::Duration::from_millis(90), move || {
+                        if zoom_gen.get() == gen {
+                            s.input(AppMsg::ZoomSettled(gen));
+                        }
+                    });
+                }
+            }
+            AppMsg::ZoomSettled(gen) => {
+                if gen == self.zoom_gen.get() {
+                    // Pedido real (revisión de comodidad): "el zoom no se
+                    // recuerda al reiniciar" — se guarda recién acá
+                    // (asentado, ver el debounce de ZoomStep) y no en
+                    // cada muesca de rueda, mismo criterio que evita
+                    // reconstruir la factory en cada una.
+                    let mut p = preferences::load();
+                    p.icon_size = self.icon_size;
+                    preferences::save(&p);
+                    // Acordarse de la selección de ANTES de repoblar —
+                    // a diferencia de navegar/ordenar/cambiar de vista,
+                    // acercar/alejar con la rueda es la MISMA carpeta, no
+                    // tiene sentido perder lo seleccionado por el solo
+                    // hecho de haber hecho zoom (mismo motivo que
+                    // reselect_by_paths ya usa para Ctrl+X).
+                    let selected: Vec<String> = self.selected_entries().into_iter().map(|e| e.path).collect();
+                    self.smooth_repopulate(true);
+                    if selected.is_empty() {
+                        self.deselect_all_deferred();
+                    } else {
+                        self.reselect_by_paths(&selected);
+                    }
+                }
+            }
+            AppMsg::ExternalChangeDetected(path) => {
+                // Si para cuando llega esto ya se navegó a otro lado, o
+                // no estamos mostrando una carpeta (Papelera/Apps...),
+                // no hace nada — la próxima carpeta que se abra arranca
+                // su propio watch_dir de cero (ver load()).
+                if self.mode == Mode::Folder && path == self.current_path {
+                    self.watch_gen.set(self.watch_gen.get() + 1);
+                    let gen = self.watch_gen.get();
+                    let watch_gen = self.watch_gen.clone();
+                    let s = sender.clone();
+                    gtk::glib::source::timeout_add_local_once(std::time::Duration::from_millis(400), move || {
+                        if watch_gen.get() == gen {
+                            s.input(AppMsg::Refresh);
+                        }
+                    });
+                }
+            }
+            AppMsg::ThumbnailReady(gen, path, thumb_path) => {
+                // Si ya se navegó a otro lado, esta miniatura es de una
+                // carpeta que ya no se está mostrando — se descarta (el
+                // archivo en disco queda igual, sirve la próxima vez que
+                // se entre a esa carpeta, ver cached_thumbnail).
+                if gen == self.load_gen {
+                    let mut changed = false;
+                    for g in &mut self.groups {
+                        if g.primary.path == path {
+                            g.primary.icon_path = Some(thumb_path.clone());
+                            changed = true;
+                        }
+                        for s in &mut g.secondary {
+                            if s.path == path {
+                                s.icon_path = Some(thumb_path.clone());
+                                changed = true;
+                            }
+                        }
+                    }
+                    // Varias miniaturas suelen llegar juntas: se junta todo en
+                    // un solo repoblado (por diferencias, solo las filas que
+                    // cambiaron) en vez de uno por miniatura.
+                    if changed && !self.thumb_flush_pending.replace(true) {
+                        let flag = self.thumb_flush_pending.clone();
+                        let s = sender.clone();
+                        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+                            flag.set(false);
+                            s.input(AppMsg::PopulateActiveFactory);
+                        });
+                    }
+                }
+            }
+            AppMsg::InstalledAppsReady(gen, view) => {
+                if gen == self.installed_apps_gen {
+                    self.populate_installed_apps_sections(&view, &sender);
                 }
             }
             AppMsg::ToggleSplitView => {
@@ -2074,13 +6183,36 @@ impl SimpleComponent for AppModel {
             AppMsg::DirLoadDone(gen, path, result) => {
                 self.handle_dir_load_done(gen, path, result, &sender);
             }
+            AppMsg::RecursiveSizeComputed(gen, total) => {
+                if gen == self.load_gen {
+                    self.recursive_total_size = Some(total);
+                }
+                // Si no coincide, se navegó a otro lado mientras se
+                // calculaba — se descarta en silencio, la carpeta nueva
+                // ya tiene su propio cálculo en camino (ver load()).
+            }
             AppMsg::DroppedFromSplit(path) => {
                 let dest = self.current_path.clone();
                 let paths: Vec<String> = path.split('\n').map(str::to_string).collect();
-                if fs_ops::move_paths(paths, dest).is_ok() {
-                    let cur = self.current_path.clone();
-                    self.load(&cur, &sender);
+                // Bug real reportado: "arrastrar un archivo y volverlo a
+                // soltar en la misma carpeta (sin cambios) se reinicia
+                // la carpeta igual". `move_paths` (core) ya trataba esto
+                // como no-op de verdad (no renombra el archivo contra sí
+                // mismo) — pero acá arriba SIEMPRE se mandaba a recargar
+                // la carpeta apenas terminaba, sin mirar si en realidad
+                // se movió algo. Si TODOS los archivos soltados ya
+                // estaban en esta carpeta, ni vale la pena tirar el
+                // hilo — nada va a cambiar.
+                if paths.iter().all(|p| std::path::Path::new(p).parent() == Some(std::path::Path::new(&dest))) {
+                    return;
                 }
+                // Corre en un hilo aparte (revisión a fondo) — antes esto
+                // también se tragaba el error en silencio (.is_ok(), sin
+                // avisar nada si fallaba) además de trabar la ventana.
+                let s = sender.clone();
+                std::thread::spawn(move || {
+                    s.input(AppMsg::DropMoveDone(explorador_core::archive::move_paths_smart(paths, dest)));
+                });
             }
             AppMsg::DroppedOnTab(idx, dragged) => {
                 // Resuelve la carpeta ACTUAL de esa pestaña recién ACÁ
@@ -2096,19 +6228,36 @@ impl SimpleComponent for AppModel {
                 if paths.iter().any(|p| p == &dest) {
                     return; // soltar en la pestaña que ya tiene ESTA carpeta — no-op
                 }
-                if fs_ops::move_paths(paths, dest).is_ok() {
+                // Mismo motivo que DroppedFromSplit — soltar sobre la
+                // pestaña de la carpeta donde YA está el archivo no
+                // debería recargar nada.
+                if paths.iter().all(|p| std::path::Path::new(p).parent() == Some(std::path::Path::new(&dest))) {
+                    return;
+                }
+                let s = sender.clone();
+                std::thread::spawn(move || {
+                    s.input(AppMsg::DropMoveDone(explorador_core::archive::move_paths_smart(paths, dest)));
+                });
+            }
+            AppMsg::DropMoveDone(result) => {
+                if let Err(e) = result {
+                    self.error = Some(format!("No se pudo mover: {e}"));
+                } else {
                     let cur = self.current_path.clone();
                     self.load(&cur, &sender);
                 }
             }
             AppMsg::CopySelected => {
-                let paths = self.selected_entries().into_iter().map(|e| e.path).collect::<Vec<_>>();
+                // cascade_move (no cascade_delete) — copiar es, en el
+                // fondo, "esto va a terminar viviendo en otro lado", el
+                // mismo criterio de "no separar" que mover/cortar.
+                let paths = self.selected_paths_cascaded(|g| g.cascade_move);
                 if !paths.is_empty() {
                     self.clipboard = Some((ClipMode::Copy, paths));
                 }
             }
             AppMsg::CutSelected => {
-                let paths = self.selected_entries().into_iter().map(|e| e.path).collect::<Vec<_>>();
+                let paths = self.selected_paths_cascaded(|g| g.cascade_move);
                 if !paths.is_empty() {
                     self.clipboard = Some((ClipMode::Cut, paths.clone()));
                     // Pedido real: "no está implementado lo de al darle
@@ -2116,44 +6265,23 @@ impl SimpleComponent for AppModel {
                     // indicar eso" — repuebla ya mismo para que el
                     // atenuado se note al toque, no recién en la
                     // siguiente carga de la carpeta.
-                    self.populate_active_factory();
+                    self.smooth_repopulate(true);
                     self.reselect_by_paths(&paths);
                 }
             }
             AppMsg::ContextCopy => {
-                if let Some(entry) = self.context_entry() {
-                    self.clipboard = Some((ClipMode::Copy, vec![entry.path]));
+                let paths = self.context_paths_cascaded(|g| g.cascade_move);
+                if !paths.is_empty() {
+                    self.clipboard = Some((ClipMode::Copy, paths));
                 }
             }
             AppMsg::ContextCut => {
-                if let Some(entry) = self.context_entry() {
-                    let path = entry.path.clone();
-                    self.clipboard = Some((ClipMode::Cut, vec![path.clone()]));
-                    self.populate_active_factory();
-                    self.reselect_by_paths(&[path]);
+                let paths = self.context_paths_cascaded(|g| g.cascade_move);
+                if !paths.is_empty() {
+                    self.clipboard = Some((ClipMode::Cut, paths.clone()));
+                    self.smooth_repopulate(true);
+                    self.reselect_by_paths(&paths);
                 }
-            }
-            AppMsg::ContextNote => {
-                if let Some(entry) = self.context_entry() {
-                    let current_note = explorador_core::notes::get_note(entry.path.clone()).unwrap_or_default();
-                    let s = sender.clone();
-                    let path = entry.path.clone();
-                    dialogs::prompt_text(&self.window, "Nota", "Texto (vacío = borrar la nota):", &current_note, move |text| {
-                        s.input(AppMsg::PerformNote(path.clone(), text));
-                    });
-                }
-            }
-            AppMsg::PerformNote(path, text) => {
-                let result = if text.trim().is_empty() {
-                    explorador_core::notes::delete_note(path)
-                } else {
-                    explorador_core::notes::set_note(path, text)
-                };
-                if let Err(e) = result {
-                    self.error = Some(format!("No se pudo guardar la nota: {e}"));
-                }
-                let cur = self.current_path.clone();
-                self.load(&cur, &sender);
             }
             AppMsg::ContextOpenWith => {
                 if let Some(entry) = self.context_entry() {
@@ -2166,6 +6294,13 @@ impl SimpleComponent for AppModel {
                     self.error = Some(format!("No se pudo abrir con esa app: {e}"));
                 }
             }
+            AppMsg::SetDefaultAppForMime(mime, desktop_id) => {
+                self.open_with_popover.popdown();
+                match explorador_core::apps::set_default_app_for_mime(mime, desktop_id) {
+                    Ok(()) => sender.input(AppMsg::ShowNotice("App predeterminada actualizada".to_string())),
+                    Err(e) => self.error = Some(format!("No se pudo cambiar la app predeterminada: {e}")),
+                }
+            }
             AppMsg::ContextAddBookmark => {
                 if let Some(entry) = self.context_entry() {
                     if entry.is_dir {
@@ -2176,11 +6311,19 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ContextExtract => {
                 if let Some(entry) = self.context_entry() {
-                    if let Err(e) = explorador_core::archive::extract_archive_here(entry.path) {
-                        self.error = Some(format!("No se pudo extraer: {e}"));
-                    }
-                    let cur = self.current_path.clone();
-                    self.load(&cur, &sender);
+                    // Pedido real: "no hay nada de feedback de que un
+                    // archivo comprimido se ha extraído con éxito" — el
+                    // resultado (y el aviso/error) se aplican en
+                    // ExtractDone. Corre en un hilo aparte (revisión a
+                    // fondo: un archivo grande trababa la ventana entera
+                    // mientras 7z extraía todo, sin ningún indicio de qué
+                    // estaba pasando).
+                    let s = sender.clone();
+                    self.busy_label = Some("Extrayendo…".to_string());
+                    self.busy_flag.set(true);
+                    std::thread::spawn(move || {
+                        s.input(AppMsg::ExtractDone(explorador_core::archive::extract_archive_here(entry.path)));
+                    });
                 }
             }
             AppMsg::ContextShareEmail => {
@@ -2213,6 +6356,41 @@ impl SimpleComponent for AppModel {
             AppMsg::OpenDiskUsage => {
                 utility_dialogs::show_disk_usage(&self.window, self.current_path.clone());
             }
+            AppMsg::OpenPreferencesWindow => {
+                let s1 = sender.clone();
+                let s2 = sender.clone();
+                let s3 = sender.clone();
+                let s4 = sender.clone();
+                let s5 = sender.clone();
+                let s6 = sender.clone();
+                let s7 = sender.clone();
+                let s8 = sender.clone();
+                let s9 = sender.clone();
+                let s10 = sender.clone();
+                let startup_folder = preferences::load().startup_folder;
+                let show_apps = self.show_installed_apps;
+                let s11 = sender.clone();
+                preferences_window::show(
+                    &self.window,
+                    &self.theme_pref,
+                    &self.winbtn_pref,
+                    &startup_folder,
+                    show_apps,
+                    preferences_window::PrefsCallbacks {
+                        on_set_theme: Rc::new(move |t| s1.input(AppMsg::SetTheme(t))),
+                        on_set_winbtn: Rc::new(move |w| s2.input(AppMsg::SetWindowButtonStyle(w))),
+                        on_set_startup_folder: Rc::new(move |f| s9.input(AppMsg::SetStartupFolder(f))),
+                        on_set_show_apps: Rc::new(move |v| s10.input(AppMsg::SetShowInstalledApps(v))),
+                        on_prefs_changed: Rc::new(move || s11.input(AppMsg::PrefsChanged)),
+                        on_open_default_app: Rc::new(move || s3.input(AppMsg::OpenDefaultAppSettings)),
+                        on_open_icon_themes: Rc::new(move || s4.input(AppMsg::OpenIconThemes)),
+                        on_open_disk_usage: Rc::new(move || s5.input(AppMsg::OpenDiskUsage)),
+                        on_open_duplicates: Rc::new(move || s6.input(AppMsg::OpenDuplicates)),
+                        on_open_rules: Rc::new(move || s7.input(AppMsg::OpenRulesManager)),
+                        on_open_updater: Rc::new(move || s8.input(AppMsg::OpenDevUpdater)),
+                    },
+                );
+            }
             AppMsg::OpenDuplicates => {
                 let s = sender.clone();
                 utility_dialogs::show_duplicates(&self.window, self.current_path.clone(), move || {
@@ -2220,13 +6398,35 @@ impl SimpleComponent for AppModel {
                 });
             }
             AppMsg::NewTab => {
+                // Pedido real (revisión de comodidad): "'Nueva pestaña'
+                // siempre abre Inicio en vez de la carpeta actual" — antes
+                // el botón '+'/Ctrl+T siempre iba a Inicio sin importar
+                // dónde estuviera parado el usuario, a diferencia de
+                // Dolphin/GNOME Files (una pestaña nueva duplica la
+                // ubicación actual). "Abrir en pestaña nueva" del menú
+                // contextual (NewTabAt) ya hacía esto bien para una
+                // carpeta puntual — ahora el '+'/Ctrl+T genérico usa el
+                // mismo mecanismo con la carpeta donde ya se está parado.
+                sender.input(AppMsg::NewTabAt(self.current_path.clone()));
+            }
+            AppMsg::NavigateInNewTab(path) => {
+                let p = std::path::Path::new(&path);
+                if p.is_file() {
+                    if let Some(parent) = p.parent() {
+                        self.pending_select_after_load = Some(path.clone());
+                        sender.input(AppMsg::NewTabAt(parent.to_string_lossy().to_string()));
+                        return;
+                    }
+                }
+                sender.input(AppMsg::NewTabAt(path));
+            }
+            AppMsg::NewTabAt(path) => {
                 self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
-                let home = explorador_core::user_dirs::get_user_dirs().home;
-                self.tabs.push(TabState { path: home.clone(), back: Vec::new(), forward: Vec::new() });
+                self.tabs.push(TabState { path: path.clone(), back: Vec::new(), forward: Vec::new() });
                 self.active_tab = self.tabs.len() - 1;
                 self.back.clear();
                 self.forward.clear();
-                self.load(&home, &sender);
+                self.load(&path, &sender);
             }
             AppMsg::SwitchTab(idx) => {
                 if idx != self.active_tab && idx < self.tabs.len() {
@@ -2238,6 +6438,17 @@ impl SimpleComponent for AppModel {
                     self.load(&t.path, &sender);
                 }
             }
+            AppMsg::NextTab => {
+                let next = (self.active_tab + 1) % self.tabs.len();
+                sender.input(AppMsg::SwitchTab(next));
+            }
+            AppMsg::PrevTab => {
+                let prev = if self.active_tab == 0 { self.tabs.len() - 1 } else { self.active_tab - 1 };
+                sender.input(AppMsg::SwitchTab(prev));
+            }
+            AppMsg::CloseActiveTab => {
+                sender.input(AppMsg::CloseTab(self.active_tab));
+            }
             AppMsg::CloseTab(idx) => {
                 if self.tabs.len() > 1 && idx < self.tabs.len() {
                     self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
@@ -2248,13 +6459,35 @@ impl SimpleComponent for AppModel {
                         self.back = t.back;
                         self.forward = t.forward;
                         self.load(&t.path, &sender);
-                    } else if idx < self.active_tab {
-                        self.active_tab -= 1;
+                    } else {
+                        // Bug real: acá faltaba el caso "se cerró una
+                        // pestaña DESPUÉS de la activa" (idx > active_tab)
+                        // — ni se corría load() (la activa no cambió) ni
+                        // se llamaba rebuild_tab_bar(), así que la barra
+                        // se quedaba con una pastilla vieja/de más, con el
+                        // índice capturado en sus closures ahora apuntando
+                        // a la pestaña vecina equivocada.
+                        if idx < self.active_tab {
+                            self.active_tab -= 1;
+                        }
                         self.rebuild_tab_bar(&sender);
                     }
                 }
             }
-            AppMsg::TearOutTab(idx, path) => {
+            AppMsg::TearOutTab(idx) => {
+                // La carpeta se resuelve ACÁ, no en el closure del botón —
+                // ver el comentario en rebuild_tab_bar: una ruta capturada al
+                // armar la pastilla quedaba vieja si la pestaña navegó
+                // después (bug real: "abrir en ventana nueva" abría otra
+                // carpeta).
+                let path = if idx == self.active_tab {
+                    self.current_path.clone()
+                } else {
+                    self.tabs.get(idx).map(|t| t.path.clone()).unwrap_or_default()
+                };
+                if path.is_empty() {
+                    return;
+                }
                 if let Ok(exe) = std::env::current_exe() {
                     let _ = std::process::Command::new(exe).arg(&path).spawn();
                 }
@@ -2269,17 +6502,39 @@ impl SimpleComponent for AppModel {
                         self.back = t.back;
                         self.forward = t.forward;
                         self.load(&t.path, &sender);
-                    } else if idx < self.active_tab {
-                        self.active_tab -= 1;
+                    } else {
+                        // Mismo bug/arreglo que CloseTab — ver el comentario ahí.
+                        if idx < self.active_tab {
+                            self.active_tab -= 1;
+                        }
                         self.rebuild_tab_bar(&sender);
                     }
                 }
             }
-            AppMsg::OpenAppearance => {
-                preferences::show_picker(&self.window);
+            AppMsg::SetTheme(theme) => {
+                preferences::apply_theme(&theme);
+                let mut p = preferences::load();
+                p.theme = theme.clone();
+                preferences::save(&p);
+                self.theme_pref = theme;
+            }
+            AppMsg::SetStartupFolder(folder) => {
+                let mut p = preferences::load();
+                p.startup_folder = folder;
+                preferences::save(&p);
+            }
+            AppMsg::SetWindowButtonStyle(style) => {
+                preferences::apply_window_buttons(&self.headerbar, &style);
+                let mut p = preferences::load();
+                p.window_buttons = style.clone();
+                preferences::save(&p);
+                self.winbtn_pref = style;
             }
             AppMsg::OpenDefaultAppSettings => {
                 preferences::show_default_app_settings(&self.window);
+            }
+            AppMsg::OpenShortcuts => {
+                dialogs::show_shortcuts(&self.window);
             }
             AppMsg::OpenRulesManager => {
                 let s = sender.clone();
@@ -2290,30 +6545,340 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::SearchChanged(q) => {
                 self.search_query = q;
-                let cur = self.current_path.clone();
-                self.load(&cur, &sender);
+                // Debounce: el texto queda aplicado al toque, pero la carga
+                // real de la búsqueda se difiere 300 ms desde la última
+                // tecla. En modo Papelera sería barato sin debounce (filtra
+                // en memoria), pero unificar el camino evita que el filtro
+                // de la papelera "corra por tecla" y repinte a cada letra.
+                self.search_gen.set(self.search_gen.get() + 1);
+                let gen = self.search_gen.get();
+                let search_gen = self.search_gen.clone();
+                let s = sender.clone();
+                gtk::glib::source::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
+                    if search_gen.get() == gen {
+                        s.input(AppMsg::SearchSettled);
+                    }
+                });
+            }
+            AppMsg::SearchSettled => {
+                match self.mode {
+                    Mode::Folder => {
+                        let cur = self.current_path.clone();
+                        self.load(&cur, &sender);
+                    }
+                    // Pedido real (dos veces): "sigue sin haber barra de
+                    // búsqueda en la papelera". Antes esto no hacía nada
+                    // en modo Papelera — self.current_path ahí es el
+                    // string literal "Papelera" (ver AppMsg::OpenTrash),
+                    // no una ruta real, y load() la intentaba leer como
+                    // carpeta igual, tirando "esa carpeta no existe". La
+                    // papelera no es una carpeta navegable, pero SÍ se
+                    // puede filtrar por nombre sobre lo que ya se cargó
+                    // (ver reload_trash) — no hace falta ninguna carpeta
+                    // real de por medio para eso.
+                    Mode::Trash => self.reload_trash(),
+                }
             }
             AppMsg::Paste => {
                 if let Some((mode, paths)) = self.clipboard.clone() {
                     let dest = self.current_path.clone();
-                    let result = match mode {
-                        ClipMode::Copy => fs_ops::copy_paths(paths, dest),
-                        ClipMode::Cut => fs_ops::move_paths(paths, dest),
-                    };
-                    if let Err(e) = result {
-                        self.error = Some(format!("No se pudo pegar: {e}"));
-                    } else if matches!(mode, ClipMode::Cut) {
-                        self.clipboard = None;
+                    let dest_virtual = explorador_core::archive::parse_virtual_path(&dest);
+                    let src_virtual = paths.first().and_then(|p| explorador_core::archive::parse_virtual_path(p));
+
+                    match (src_virtual, dest_virtual) {
+                        // Origen y destino los DOS adentro de un
+                        // comprimido (mismo comprimido o distinto) —
+                        // extraer a una carpeta temporal y de ahí
+                        // agregar al destino, sin pasar por la carpeta
+                        // actual del usuario para nada. Si es Cortar,
+                        // recién se borra del ORIGEN una vez que agregar
+                        // al destino salió bien — nunca antes, así una
+                        // falla a mitad de camino no pierde nada.
+                        (Some((src_archive, _)), Some((dest_archive, dest_internal))) => {
+                            // Corre en un hilo aparte (revisión a fondo:
+                            // esto podía trabar la ventana entera con
+                            // comprimidos grandes) — PasteArchiveDone
+                            // aplica el resultado ya en el hilo de GTK.
+                            let internals: Vec<String> = paths.iter().filter_map(|p| explorador_core::archive::parse_virtual_path(p)).map(|(_, i)| i).collect();
+                            self.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
+                            self.busy_flag.set(true);
+                            let s = sender.clone();
+                            std::thread::spawn(move || {
+                                let tmp = std::env::temp_dir().join("explorador-archive-move").join(uuid::Uuid::new_v4().to_string());
+                                let result = explorador_core::archive::extract_entries(&src_archive, &internals, &tmp.to_string_lossy())
+                                    .and_then(|_| {
+                                        // extract_entries preserva la ruta
+                                        // COMPLETA de cada `i` adentro de
+                                        // `tmp` (ej. "Carlos Duty/audios/
+                                        // foo.mp3", no solo "foo.mp3") — acá
+                                        // se apunta directo a esa ruta
+                                        // completa por cada selección;
+                                        // add_entries ya se encarga de tomar
+                                        // solo su nombre propio (file_name())
+                                        // al agregarla, sin arrastrar a sus
+                                        // carpetas ancestras.
+                                        let sources: Vec<String> = internals.iter().map(|i| tmp.join(i).to_string_lossy().to_string()).collect();
+                                        explorador_core::archive::add_entries(&dest_archive, &sources, &dest_internal)
+                                    });
+                                let _ = std::fs::remove_dir_all(&tmp);
+                                let mut clear_clipboard = false;
+                                let outcome: Result<(), String> = match result {
+                                    Err(e) => Err(format!("No se pudo mover/copiar entre comprimidos: {e}")),
+                                    Ok(()) => {
+                                        if matches!(mode, ClipMode::Cut) {
+                                            clear_clipboard = true;
+                                            match explorador_core::archive::delete_entries(&src_archive, &internals) {
+                                                Err(e) => Err(format!("Se copió al destino, pero no se pudo borrar del comprimido de origen: {e}")),
+                                                Ok(()) => Ok(()),
+                                            }
+                                        } else {
+                                            Ok(())
+                                        }
+                                    }
+                                };
+                                s.input(AppMsg::PasteArchiveDone(outcome, clear_clipboard));
+                            });
+                        }
+                        // Origen real, destino ADENTRO de un comprimido —
+                        // pedido real: "poder cortar/pegar directamente,
+                        // sin estar abriendo ventanas extras de otras
+                        // apps". `add_entries` sigue los archivos reales
+                        // (no hace falta pasar por una carpeta temporal
+                        // acá, eso ya lo maneja archive.rs con symlinks).
+                        // Si es Cortar, recién se borra el original real
+                        // una vez que agregar al comprimido salió bien —
+                        // a la papelera, no un borrado permanente (mismo
+                        // criterio "red de seguridad" que Eliminar).
+                        (None, Some((dest_archive, dest_internal))) => {
+                            self.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
+                            self.busy_flag.set(true);
+                            let s = sender.clone();
+                            std::thread::spawn(move || {
+                                let mut clear_clipboard = false;
+                                let outcome: Result<(), String> = match explorador_core::archive::add_entries(&dest_archive, &paths, &dest_internal) {
+                                    Err(e) => Err(format!("No se pudo agregar al comprimido: {e}")),
+                                    Ok(()) => {
+                                        if matches!(mode, ClipMode::Cut) {
+                                            clear_clipboard = true;
+                                            match fs_ops::delete_to_trash(paths) {
+                                                Err(e) => Err(format!("Se agregó al comprimido, pero no se pudo borrar el original: {e}")),
+                                                Ok(()) => Ok(()),
+                                            }
+                                        } else {
+                                            Ok(())
+                                        }
+                                    }
+                                };
+                                s.input(AppMsg::PasteArchiveDone(outcome, clear_clipboard));
+                            });
+                        }
+                        // Origen ADENTRO de un comprimido, destino real —
+                        // copiar hacia afuera (ya soportado desde antes).
+                        // Si es Cortar Y el comprimido de origen soporta
+                        // escritura, también se borra de ahí adentro una
+                        // vez que la copia hacia afuera salió bien — así
+                        // Cortar se comporta como cortar de verdad, no
+                        // como una copia disfrazada.
+                        (Some((archive_path, _)), None) => {
+                            let internals: Vec<String> = paths.iter().filter_map(|p| explorador_core::archive::parse_virtual_path(p)).map(|(_, internal)| internal).collect();
+                            self.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
+                            self.busy_flag.set(true);
+                            let s = sender.clone();
+                            let dest = dest.clone();
+                            std::thread::spawn(move || {
+                                let mut clear_clipboard = false;
+                                let outcome: Result<(), String> = match explorador_core::archive::extract_entries(&archive_path, &internals, &dest) {
+                                    Err(e) => Err(format!("No se pudo copiar desde el comprimido: {e}")),
+                                    Ok(()) => {
+                                        if matches!(mode, ClipMode::Cut) {
+                                            clear_clipboard = true;
+                                            if explorador_core::archive::supports_write(&archive_path) {
+                                                match explorador_core::archive::delete_entries(&archive_path, &internals) {
+                                                    Err(e) => Err(format!("Se copió afuera, pero no se pudo borrar del comprimido: {e}")),
+                                                    Ok(()) => Ok(()),
+                                                }
+                                            } else {
+                                                Ok(())
+                                            }
+                                        } else {
+                                            Ok(())
+                                        }
+                                    }
+                                };
+                                s.input(AppMsg::PasteArchiveDone(outcome, clear_clipboard));
+                            });
+                        }
+                        // Origen y destino los DOS reales — el caso de
+                        // siempre. Pedido real (revisión a fondo de UX):
+                        // "copiar/mover nunca pregunta si reemplazar" —
+                        // antes esto auto-renombraba en silencio ante
+                        // CUALQUIER choque de nombre, sin ninguna forma
+                        // de decir "no, reemplazalo de verdad". Ahora se
+                        // pregunta primero si hace falta.
+                        (None, None) => {
+                            let conflicts = fs_ops::find_paste_conflicts(&paths, &dest);
+                            if conflicts.is_empty() {
+                                sender.input(AppMsg::PerformPasteReal(mode, paths, dest, fs_ops::ConflictMode::AutoRename));
+                            } else {
+                                // Pedido real (revisión de comodidad): "el
+                                // diálogo de conflictos puede mostrar una
+                                // pared de nombres sin resumir" — una
+                                // pegada con muchos choques armaba una
+                                // lista larguísima en una ventana de 360px
+                                // fija. Máximo 5 nombres, con un "y N
+                                // más" después.
+                                const MAX_NAMES_SHOWN: usize = 5;
+                                let names = if conflicts.len() > MAX_NAMES_SHOWN {
+                                    format!("{}, y {} más", conflicts[..MAX_NAMES_SHOWN].join(", "), conflicts.len() - MAX_NAMES_SHOWN)
+                                } else {
+                                    conflicts.join(", ")
+                                };
+                                let msg = if conflicts.len() == 1 {
+                                    format!("Ya existe algo llamado \"{names}\" en esta carpeta. ¿Reemplazarlo o mantener los dos?")
+                                } else {
+                                    format!("{} elementos ya existen en esta carpeta ({names}). ¿Reemplazarlos o mantener los dos?", conflicts.len())
+                                };
+                                let s1 = sender.clone();
+                                let s2 = sender.clone();
+                                let paths1 = paths.clone();
+                                let paths2 = paths.clone();
+                                let dest1 = dest.clone();
+                                let dest2 = dest.clone();
+                                dialogs::confirm_two_choices(
+                                    &self.window,
+                                    "¿Reemplazar?",
+                                    &msg,
+                                    "Reemplazar",
+                                    move || s1.input(AppMsg::PerformPasteReal(mode, paths1.clone(), dest1.clone(), fs_ops::ConflictMode::Overwrite)),
+                                    "Mantener los dos",
+                                    move || s2.input(AppMsg::PerformPasteReal(mode, paths2.clone(), dest2.clone(), fs_ops::ConflictMode::AutoRename)),
+                                );
+                            }
+                        }
                     }
-                    let cur = self.current_path.clone();
-                    self.load(&cur, &sender);
                 }
+            }
+            AppMsg::ProgressTick => {}
+            AppMsg::PrefsChanged => {
+                let p = preferences::load();
+                if self.folders_first != p.folders_first {
+                    self.folders_first = p.folders_first;
+                    self.sort_groups();
+                    self.populate_active_factory(true);
+                }
+            }
+            AppMsg::CancelOperation => {
+                if let Some(p) = &self.op_progress {
+                    p.cancel();
+                }
+            }
+            AppMsg::PerformPasteReal(mode, paths, dest, conflict_mode) => {
+                self.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
+                self.busy_flag.set(true);
+                let progress = std::sync::Arc::new(fs_ops::OpProgress::default());
+                self.op_progress = Some(progress.clone());
+                // Repinta la barra ~7 veces por segundo mientras dure.
+                {
+                    let s = sender.clone();
+                    let watch = progress.clone();
+                    gtk::glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
+                        if std::sync::Arc::strong_count(&watch) <= 2 {
+                            return gtk::glib::ControlFlow::Break; // terminó: solo quedan este y el modelo (o ninguno)
+                        }
+                        s.input(AppMsg::ProgressTick);
+                        gtk::glib::ControlFlow::Continue
+                    });
+                }
+                let s = sender.clone();
+                std::thread::spawn(move || {
+                    let result = match mode {
+                        ClipMode::Copy => fs_ops::copy_paths_progress(paths, dest, conflict_mode, Some(&progress)).map(|()| Vec::new()),
+                        ClipMode::Cut => fs_ops::move_paths_progress(paths, dest, conflict_mode, Some(&progress)),
+                    };
+                    s.input(AppMsg::PasteRealDone(result, mode, conflict_mode));
+                });
+            }
+            AppMsg::PasteRealDone(result, mode, conflict_mode) => {
+                self.op_progress = None;
+                self.busy_label = None;
+                self.busy_flag.set(false);
+                match result {
+                    Err(e) => self.error = Some(format!("No se pudo pegar: {e}")),
+                    Ok(pairs) => {
+                        if matches!(mode, ClipMode::Cut) {
+                            self.clipboard = None;
+                            // Sin grabar undo si hubo Overwrite de por medio
+                            // — lo que se pisó ya se fue a la papelera, y
+                            // este diseño de Ctrl+Z no sabe traerlo de
+                            // vuelta también (ver el comentario grande en
+                            // UndoAction) — mejor no ofrecer un "deshacer"
+                            // que deja las cosas a medias.
+                            if !pairs.is_empty() && conflict_mode == fs_ops::ConflictMode::AutoRename {
+                                self.last_undo = Some(UndoAction::Move(pairs));
+                            }
+                        }
+                    }
+                }
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
+            }
+            AppMsg::PasteArchiveDone(result, clear_clipboard) => {
+                self.busy_label = None;
+                self.busy_flag.set(false);
+                if let Err(e) = result {
+                    self.error = Some(e);
+                }
+                if clear_clipboard {
+                    self.clipboard = None;
+                }
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
             }
         }
     }
 }
 
 impl AppModel {
+    /// Abre una entrada del listado: carpeta → navegar, comprimido → entrar
+    /// a navegarlo como carpeta virtual, archivo adentro de un comprimido →
+    /// extraer a temp y abrir, lo demás → abrir con la app asociada.
+    fn activate_entry(&mut self, entry: EntryMeta, sender: &ComponentSender<Self>) {
+        // Ventana anti-duplicados (ver el comentario del campo
+        // last_activation): misma ruta activada de nuevo dentro de 500ms
+        // se ignora — un triple clic es DOS activaciones para GTK, no una.
+        const ACTIVATION_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(500);
+        if let Some((when, path)) = &self.last_activation {
+            if *path == entry.path && when.elapsed() < ACTIVATION_DEBOUNCE {
+                return;
+            }
+        }
+        self.last_activation = Some((std::time::Instant::now(), entry.path.clone()));
+        if entry.is_dir {
+            self.navigate(entry.path, sender);
+        } else if let Some((archive_path, internal)) = explorador_core::archive::parse_virtual_path(&entry.path) {
+            // Archivo ADENTRO de un comprimido — pedido real:
+            // "sin estar abriendo ventanas extras de otras
+            // apps". Se extrae solo ESE archivo a un temp
+            // propio y se abre igual que cualquier otro (el
+            // "Abrir" real corre sobre la copia extraída, no
+            // hay forma de editar directo adentro de un zip).
+            match explorador_core::archive::extract_single_to_temp(&archive_path, &internal) {
+                Ok(real_path) => {
+                    let _ = fs_ops::open_path(real_path);
+                }
+                Err(e) => self.error = Some(format!("No se pudo extraer para abrir: {e}")),
+            }
+        } else if explorador_core::archive::is_archive_extension(&entry.path) {
+            // Pedido real: "poder acceder a ellos como
+            // carpetas" — doble clic en un .zip/.7z/etc ya NO
+            // abre una app externa (Ark/File Roller), entra
+            // a navegarlo acá mismo, como una carpeta más.
+            self.navigate(explorador_core::archive::make_virtual_root(&entry.path), sender);
+        } else {
+            let _ = fs_ops::open_path(entry.path);
+        }
+    }
+
     /// Navegación "de verdad" — a diferencia de `load` (que solo relee y
     /// pinta), esta además mete la carpeta actual en el historial y vacía
     /// "adelante" (como cualquier navegador: ir a algo nuevo invalida el
@@ -2327,17 +6892,31 @@ impl AppModel {
         // podemos chequear self.error acá para decidir si empujar al
         // historial. Se deja anotado qué empujar, y DirLoaded lo aplica
         // recién cuando (y si) la carga de VERDAD termina bien.
-        self.pending_history_push = Some(self.current_path.clone());
+        if path.trim_start_matches('/') == "Papelera" {
+            self.back.push(self.current_path.clone());
+            self.forward.clear();
+        } else {
+            self.pending_history_push = Some(self.current_path.clone());
+        }
         self.load(&path, sender);
     }
 
     fn confirm_delete(&self, paths: Vec<String>, sender: &ComponentSender<Self>) {
         let s = sender.clone();
         let n = paths.len();
-        let msg = if n == 1 {
-            format!("'{}' va a la papelera. ¿Continuar?", std::path::Path::new(&paths[0]).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
-        } else {
-            format!("{n} ítems van a la papelera. ¿Continuar?")
+        // Adentro de un comprimido no hay papelera — 7z borra la entrada
+        // de una, sin red de seguridad — así que el aviso tiene que
+        // decirlo distinto (bug real evitado a propósito: el mensaje
+        // viejo decía "va a la papelera" para TODO, lo cual es falso
+        // acá y podría hacer que alguien borre algo pensando que puede
+        // recuperarlo después).
+        let is_virtual = paths.first().is_some_and(|p| explorador_core::archive::parse_virtual_path(p).is_some());
+        let name = std::path::Path::new(&paths[0]).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let msg = match (is_virtual, n) {
+            (true, 1) => format!("'{name}' se va a borrar del comprimido. Esto NO se puede deshacer. ¿Continuar?"),
+            (true, _) => format!("{n} ítems se van a borrar del comprimido. Esto NO se puede deshacer. ¿Continuar?"),
+            (false, 1) => format!("'{name}' va a la papelera. ¿Continuar?"),
+            (false, _) => format!("{n} ítems van a la papelera. ¿Continuar?"),
         };
         dialogs::confirm(&self.window, "Eliminar", &msg, "Eliminar", true, move || {
             s.input(AppMsg::PerformDelete(paths.clone()));
@@ -2345,12 +6924,50 @@ impl AppModel {
     }
 
     fn delete_paths(&mut self, paths: Vec<String>, sender: &ComponentSender<Self>) {
-        if let Err(e) = fs_ops::delete_to_trash(paths) {
-            self.error = Some(format!("No se pudo eliminar: {e}"));
+        // Menor índice entre lo que se va a borrar — ANTES de borrar
+        // nada, mientras self.groups todavía refleja el estado viejo.
+        // Ver el comentario grande en pending_select_index_after_load.
+        let min_index = self
+            .groups
+            .iter()
+            .position(|g| paths.iter().any(|p| p == &g.primary.path))
+            .map(|i| i as i32);
+        // Para deshacer (Ctrl+Z) — (nombre, carpeta padre ORIGINAL) de
+        // cada ítem, para restore_trash_item. Solo tiene sentido para
+        // archivos/carpetas REALES — adentro de un comprimido no hay
+        // papelera de por medio.
+        let is_virtual = paths.first().is_some_and(|p| explorador_core::archive::parse_virtual_path(p).is_some());
+        let undo_items: Vec<(String, String)> = if is_virtual {
+            Vec::new()
         } else {
-            let path = self.current_path.clone();
-            self.load(&path, sender);
-        }
+            paths
+                .iter()
+                .filter_map(|p| {
+                    let path = std::path::Path::new(p);
+                    let name = path.file_name()?.to_string_lossy().to_string();
+                    let parent = path.parent()?.to_string_lossy().to_string();
+                    Some((name, parent))
+                })
+                .collect()
+        };
+        // Corre en un hilo aparte — revisión a fondo: borrar muchos
+        // archivos/una carpeta grande trababa la ventana entera mientras
+        // el sistema movía todo a la papelera.
+        let s = sender.clone();
+        std::thread::spawn(move || {
+            // Si el primero es virtual, TODOS lo son y del MISMO
+            // comprimido — no se puede estar parado en dos carpetas
+            // (reales o virtuales) a la vez, así que la selección entera
+            // viene de la carpeta actual.
+            let result = match paths.first().and_then(|p| explorador_core::archive::parse_virtual_path(p)) {
+                Some((archive_path, _)) => {
+                    let internals: Vec<String> = paths.iter().filter_map(|p| explorador_core::archive::parse_virtual_path(p)).map(|(_, i)| i).collect();
+                    explorador_core::archive::delete_entries(&archive_path, &internals)
+                }
+                None => fs_ops::delete_to_trash(paths),
+            };
+            s.input(AppMsg::DeleteDone(result, min_index, undo_items));
+        });
     }
 
     /// "Abrir también: X" por cada archivo agrupado con la fila `idx`
@@ -2362,7 +6979,34 @@ impl AppModel {
             self.secondary_menu_host.remove(&c);
         }
         let Some(group) = self.groups.get(idx as usize) else { return };
+        // Si este grupo ya tiene un principal intercambiado, ofrecer volver al original.
+        if self.swapped_primaries.contains(&group.primary.path) {
+            let btn = gtk::Button::builder().label("Volver al archivo principal original").css_classes(["flat"]).build();
+            btn.set_halign(gtk::Align::Fill);
+            btn.child().unwrap().set_halign(gtk::Align::Start);
+            let s = sender.clone();
+            let popover_ref = self.context_popover.clone();
+            let path = group.primary.path.clone();
+            btn.connect_clicked(move |_| {
+                popover_ref.popdown();
+                s.input(AppMsg::SwapPrimary(path.clone()));
+            });
+            self.secondary_menu_host.append(&btn);
+        }
         for sec in group.secondary.iter().take(5) {
+            let swap_btn = gtk::Button::builder().label(format!("Mostrar como principal: {}", sec.name)).css_classes(["flat"]).build();
+            swap_btn.set_halign(gtk::Align::Fill);
+            swap_btn.child().unwrap().set_halign(gtk::Align::Start);
+            {
+                let s = sender.clone();
+                let popover_ref = self.context_popover.clone();
+                let path = sec.path.clone();
+                swap_btn.connect_clicked(move |_| {
+                    popover_ref.popdown();
+                    s.input(AppMsg::SwapPrimary(path.clone()));
+                });
+            }
+            self.secondary_menu_host.append(&swap_btn);
             let btn = gtk::Button::builder().label(format!("Abrir también: {}", sec.name)).css_classes(["flat"]).build();
             btn.set_halign(gtk::Align::Fill);
             btn.child().unwrap().set_halign(gtk::Align::Start);
@@ -2378,6 +7022,20 @@ impl AppModel {
         if !group.secondary.is_empty() {
             self.secondary_menu_host.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         }
+    }
+
+    /// Mismo criterio que selected_paths_cascaded pero para el menú
+    /// contextual de UN archivo puntual (context_idx) — mismo bug real:
+    /// "Cortar"/"Copiar" desde el clic derecho tampoco miraban cascade_*
+    /// del grupo, solo mandaban el archivo clickeado.
+    fn context_paths_cascaded(&self, cascade: impl Fn(&explorador_core::relations::FileGroup) -> bool) -> Vec<String> {
+        let Some(idx) = self.context_idx else { return Vec::new() };
+        let Some(g) = self.groups.get(idx as usize) else { return Vec::new() };
+        let mut out = vec![g.primary.path.clone()];
+        if cascade(g) {
+            out.extend(g.secondary.iter().map(|e| e.path.clone()));
+        }
+        out
     }
 
     fn context_entry(&self) -> Option<EntryMeta> {
@@ -2404,6 +7062,38 @@ impl AppModel {
         }
     }
 
+    /// Los FileGroup completos (no solo el "principal") de las filas
+    /// seleccionadas — hace falta para poder mirar secondary/cascade_*
+    /// de cada uno, cosa que selected_entries() (de arriba) tira a la
+    /// basura.
+    fn selected_groups(&self) -> Vec<&explorador_core::relations::FileGroup> {
+        match self.view_mode {
+            ViewMode::List => self.list_widget.selected_rows().into_iter().filter_map(|row| self.groups.get(row.index() as usize)).collect(),
+            ViewMode::Grid => self.grid_widget.selected_children().into_iter().filter_map(|child| self.groups.get(child.index() as usize)).collect(),
+        }
+    }
+
+    /// Rutas seleccionadas, expandidas con los "fantasmas" agrupados
+    /// (secondary) cuyo grupo tenga la cascada correspondiente activa —
+    /// bug real encontrado (pedido real: "asegúrate de que los archivos
+    /// linkeados nunca se puedan separar... y sí, tengo activo el check
+    /// de eliminar junto al archivo principal"): las casillas "eliminar/
+    /// mover los agrupados junto con el principal" del editor de reglas
+    /// (rules_dialog.rs) se guardaban bien pero NUNCA se leían acá —
+    /// Eliminar y Cortar/Copiar solo operaban sobre el "principal" de
+    /// cada fila seleccionada, dejando atrás cualquier fantasma
+    /// (.blend1, texturas...) sin importar qué tuviera tildado la regla.
+    fn selected_paths_cascaded(&self, cascade: impl Fn(&explorador_core::relations::FileGroup) -> bool) -> Vec<String> {
+        let mut out = Vec::new();
+        for g in self.selected_groups() {
+            out.push(g.primary.path.clone());
+            if cascade(g) {
+                out.extend(g.secondary.iter().map(|e| e.path.clone()));
+            }
+        }
+        out
+    }
+
     /// Vuelve a seleccionar exactamente estas rutas — pedido real: "al
     /// hacer Ctrl+X se selecciona automáticamente el primer archivo de la
     /// lista". repoblar la factory entera (populate_active_factory, para
@@ -2424,64 +7114,283 @@ impl AppModel {
                 ViewMode::List => {
                     if let Some(row) = self.list_widget.row_at_index(i as i32) {
                         self.list_widget.select_row(Some(&row));
+                        // Mismo motivo que en pending_select_index_after_
+                        // load — sin esto, "atrás/adelante/subir" deja
+                        // seleccionada la carpeta correcta pero el
+                        // scroll se queda arriba del todo si esa fila no
+                        // era de las primeras visibles.
+                        row.grab_focus();
                     }
                 }
                 ViewMode::Grid => {
                     if let Some(child) = self.grid_widget.child_at_index(i as i32) {
                         self.grid_widget.select_child(&child);
+                        child.grab_focus();
                     }
                 }
             }
         }
     }
 
-    /// In-line, sobre la fila/ítem de verdad — pedido real: "el renombrar
-    /// no debe abrirse como una caja nueva, sino dentro del mismo nombre
-    /// que ahí está". Reusa rename_popover (armado una vez en init())
-    /// reposicionándolo contra la fila que corresponda, mismo criterio
-    /// que context_popover.
+    /// In-line, sobre la fila/ítem de verdad — pedido real (repetido):
+    /// "no quiero que se cree una nueva caja para poner el nombre,
+    /// quiero editar en el mismo nombre que ya estaba ahí, no abajo de
+    /// él". rename_entry se posiciona con las coordenadas/tamaño REALES
+    /// del Label del nombre (encontrado por su clase CSS 'row-name-
+    /// label'/'grid-name-label', ver entry_row.rs/grid_entry_row.rs) —
+    /// pixel a pixel, no un rectángulo calculado a mano ni un Popover
+    /// adyacente (ver el comentario grande en reparent_rename_entry_to_
+    /// active_view/init() sobre por qué el Popover nunca iba a lograr
+    /// esto).
+    /// F2/"Renombrar" — un solo archivo seleccionado sigue usando el
+    /// renombrado in-line de siempre (start_rename); con varios, abre el
+    /// diálogo de renombrado en lote. Pedido real (revisión a fondo de
+    /// UX): "no hay renombrado en lote" — antes esto SIEMPRE renombraba
+    /// nomás el primero de la selección, ignorando el resto en silencio.
+    /// Mismo `selected_entries()` para ContextRename y RenameSelected —
+    /// ContextMenuAt ya deja la selección real en el estado correcto
+    /// ("solo esta fila" si se clickeó algo suelto, "la selección
+    /// entera" si se clickeó dentro de una ya armada), así que no hace
+    /// falta un camino aparte para el clic derecho.
+    /// Renombra (real o adentro de un comprimido) y, si salió bien Y no
+    /// era una ruta virtual, graba el Ctrl+Z correspondiente — mismo
+    /// resultado que antes en self.error si falla, solo que ahora
+    /// también deja algo para deshacer si no.
+    fn perform_rename_and_record_undo(&mut self, path: String, new_name: String) {
+        let is_virtual = explorador_core::archive::parse_virtual_path(&path).is_some();
+        // Archivos relacionados (secundarios del grupo): se renombran junto
+        // con el principal conservando lo que sigue al nombre base
+        // ("modelo.blend1" -> "nuevo.blend1"). Si alguno choca con un
+        // archivo existente, se deja como está.
+        let mut related: Vec<(String, String)> = Vec::new();
+        if !is_virtual {
+            if let Some(group) = self.groups.iter().find(|g| g.primary.path == path) {
+                let old_stem = std::path::Path::new(&path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                let new_stem = std::path::Path::new(&new_name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                if !old_stem.is_empty() && !new_stem.is_empty() && old_stem != new_stem {
+                    for sec in &group.secondary {
+                        if let Some(rest) = sec.name.strip_prefix(&old_stem) {
+                            related.push((sec.path.clone(), format!("{new_stem}{rest}")));
+                        }
+                    }
+                }
+            }
+        }
+        match rename_path_maybe_virtual(path.clone(), new_name) {
+            Ok(new_path) => {
+                for (sec_path, sec_new_name) in related {
+                    let _ = fs_ops::rename_path(sec_path, sec_new_name);
+                }
+                if !is_virtual {
+                    self.last_undo = Some(UndoAction::Rename { old_path: path, new_path });
+                }
+            }
+            Err(e) => self.error = Some(format!("No se pudo renombrar: {e}")),
+        }
+    }
+
+    fn start_rename_or_batch(&mut self, sender: &ComponentSender<Self>) {
+        let entries = self.selected_entries();
+        match entries.len() {
+            0 => {}
+            1 => self.start_rename(entries.into_iter().next().unwrap()),
+            _ => {
+                let paths: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
+                // El renombrado en lote no sabe de rutas virtuales (adentro
+                // de un comprimido) — mismo alcance que unique_dest/rename_path.
+                if paths.iter().any(|p| explorador_core::archive::parse_virtual_path(p).is_some()) {
+                    self.error = Some("El renombrado en lote no funciona adentro de un comprimido".to_string());
+                    return;
+                }
+                let s = sender.clone();
+                dialogs::batch_rename(&self.window, paths.clone(), move |base_name| {
+                    s.input(AppMsg::PerformBatchRename(paths.clone(), base_name));
+                });
+            }
+        }
+    }
+
     fn start_rename(&mut self, entry: EntryMeta) {
         self.renaming_path = Some(entry.path.clone());
         self.renaming_is_dir = entry.is_dir;
-        self.rename_entry.set_text(&entry.name);
-        match entry.name.rfind('.').filter(|&dot| dot > 0) {
-            Some(dot) => self.rename_entry.select_region(0, dot as i32),
-            None => self.rename_entry.select_region(0, -1),
+        // Buffer NUEVO en cada renombrado: GtkTextView valida las alturas de
+        // línea de forma diferida, así que reusar el buffer dejaba la altura
+        // del nombre anterior (varias líneas) en la caja del siguiente.
+        self.rename_entry.set_buffer(Some(&gtk::TextBuffer::new(None)));
+        self.rename_entry.set_size_request(-1, -1);
+        self.rename_entry.buffer().set_text(&entry.name);
+        // Justificación del texto como el Label que reemplaza: centrado en
+        // grilla, izquierda en lista (los Labels lo tienen así en las
+        // factories).
+        {
+            let buf = self.rename_entry.buffer();
+            buf.remove_all_tags(&buf.start_iter(), &buf.end_iter());
+            if self.view_mode == ViewMode::Grid {
+                let tag = buf.tag_table().lookup("rename-center").unwrap_or_else(|| {
+                    buf.create_tag(Some("rename-center"), &[("justification", &gtk::Justification::Center)])
+                        .expect("tag recién creado existe")
+                });
+                buf.apply_tag(&tag, &buf.start_iter(), &buf.end_iter());
+            }
         }
 
-        self.reparent_popover_to_active_view(&self.rename_popover.clone());
-        let idx = self.groups.iter().position(|g| g.primary.path == entry.path);
-        let rect = idx.and_then(|i| match self.view_mode {
-            // Apuntado a la FILA ENTERA (ícono+fecha+tipo+tamaño y todo)
-            // hacía que el popover apareciera centrado en medio de toda
-            // esa franja ancha, lejos del nombre de verdad — bug real
-            // reportado: "esta otra vez el sistema viejo... haz que sea
-            // en el mismo texto". Acá se recorta el rectángulo a
-            // exactamente donde cae el nombre: mismo cálculo que ya usa
-            // la cabecera de columnas para alinearse con esta misma fila
-            // (margen propio de la fila + ícono + separador, restando lo
-            // que ocupan fecha/tipo/tamaño del otro lado).
-            ViewMode::List => self.list_widget.row_at_index(i as i32).map(|row| {
-                let (x, y) = row.translate_coordinates(&self.list_widget, 0.0, 0.0).unwrap_or((0.0, 0.0));
-                let (cw0, cw1, cw2) = self.column_widths.get();
-                let leading = 8 + self.icon_size + 10; // margen propio de la fila + ícono + spacer
-                let trailing = 6 + cw0 + 6 + cw1 + 6 + cw2; // 3 spacers + Modificado/Tipo/Tamaño
-                let name_w = (row.allocated_width() - leading - trailing).max(80);
-                gtk::gdk::Rectangle::new(x as i32 + leading, y as i32, name_w, row.allocated_height())
-            }),
-            ViewMode::Grid => self.grid_widget.child_at_index(i as i32).map(|child| {
-                let (x, y) = child.translate_coordinates(&self.grid_widget, 0.0, 0.0).unwrap_or((0.0, 0.0));
-                gtk::gdk::Rectangle::new(x as i32, y as i32, child.allocated_width(), child.allocated_height())
-            }),
+        self.reparent_rename_entry_to_active_view();
+        let Some(idx) = self.groups.iter().position(|g| g.primary.path == entry.path) else {
+            // No está en self.groups — no hay ninguna fila que le
+            // corresponda, cancelar en vez de dejar el Entry flotando.
+            self.renaming_path = None;
+            return;
+        };
+
+        // Bug real reportado: "la barra del nombre... aparece siempre en
+        // la posición del primer archivo, a pesar de que por lo general
+        // este no se crea ahí". Causa real: justo antes de esto,
+        // smooth_repopulate() acaba de re-llenar la ListBox/FlowBox
+        // entera para reflejar la nueva carpeta/archivo — hasta que GTK
+        // no corra un ciclo de layout de verdad, CUALQUIER fila que se
+        // le pregunte devuelve una posición ~(0,0) por translate_
+        // coordinates (todavía sin asignar), así que el cálculo de más
+        // abajo terminaba anclando el Entry siempre en la esquina donde
+        // cae la fila 0 — sin importar cuál fuera el índice real. Mismo
+        // patrón que ya usa icon_theme_dialog.rs para un problema
+        // parecido (armar recién en el tick siguiente, no en el mismo).
+        let view_mode = self.view_mode;
+        let list_widget = self.list_widget.clone();
+        let grid_widget = self.grid_widget.clone();
+        let list_overlay = self.list_overlay.clone();
+        let grid_overlay = self.grid_overlay.clone();
+        let rename_entry = self.rename_entry.clone();
+        let sel_state = self.rename_sel_state.clone();
+        let rename_hidden_label = self.rename_hidden_label.clone();
+        let entry_name = entry.name.clone();
+        sel_state.set(0);
+        // Bug real reportado: "al darle F2 o renombrar a un archivo que no
+        // está al principio (por lo que se tuvo que hacer scroll para llegar
+        // a él), no cambia el nombre sino que simplemente lo lleva a uno al
+        // inicio de la carpeta". Era el mismo bug del comentario viejo de
+        // abajo PERO EN OTRA CARRERA: el idle corre ANTES del ciclo de
+        // layout del frame (el layout corre en el tick del reloj de cuadro,
+        // no en los idles) — con la grilla nueva (alto reservado de 3
+        // renglones por nombre, celdas sin estirar) la fila seguía sin
+        // asignar en el idle y translate_coordinates volvía a dar ~(0,0):
+        // el Entry anclaba arriba y grab_focus SCROLLEABA AL PRINCIPIO. El
+        // posicionamiento corre ahora en un TICK CALLBACK del overlay — los
+        // ticks corren DESPUÉS de medir/asignar el frame — y espera (hasta
+        // ~30 frames) a que la fila tenga ancho real.
+        //
+        // Bug real reportado: "la caja para renombrar se ve algo extraña,
+        // muy grande y como que no está bien adaptada realmente a la caja,
+        // por lo que en archivos con nombres largos uno solo ve el final".
+        // Causa: halign Start (líneas de arriba) hace que el Overlay le dé
+        // al Entry su tamaño NATURAL — y el natural de un Entry es el texto
+        // COMPLETO sin cortar: con un nombre largo la caja se inflaba a
+        // varios cientos de px y salía disparada fuera de la celda. El
+        // natural se CAPA a lo que mide el Label real: width_chars/max_
+        // width_chars calculados con el ancho de carácter aproximado de la
+        // fuente del Entry.
+        let list_overlay_cb = list_overlay.clone();
+        let grid_overlay_cb = grid_overlay.clone();
+        let frame_guard = std::rc::Rc::new(std::cell::Cell::new(0u32));
+        // REGRESIÓN corregida acá: el tick callback estaba SIEMPRE sobre
+        // list_overlay — pero los tick callbacks solo corren mientras el
+        // widget está MAPEADO, y en vista de grilla ese overlay está
+        // oculto: el callback nunca corría, el Entry nunca se mostraba y
+        // el renombrado entero quedaba muerto (F2 y menú). El tick va sobre
+        // el overlay de la VISTA ACTIVA.
+        let tick_overlay = match view_mode {
+            ViewMode::List => list_overlay.clone(),
+            ViewMode::Grid => grid_overlay.clone(),
+        };
+        tick_overlay.add_tick_callback(move |_, _| {
+            frame_guard.set(frame_guard.get() + 1);
+            if frame_guard.get() > 30 {
+                return gtk::glib::ControlFlow::Break; // la fila nunca se asignó — rendirse
+            }
+            let target = match view_mode {
+                ViewMode::List => list_widget
+                    .row_at_index(idx as i32)
+                    .and_then(|row| find_descendant_by_css_class(row.upcast_ref(), "row-name-label"))
+                    .map(|label| (label, list_overlay_cb.clone())),
+                ViewMode::Grid => grid_widget
+                    .child_at_index(idx as i32)
+                    .and_then(|child| find_descendant_by_css_class(child.upcast_ref(), "grid-name-label"))
+                    .map(|label| (label, grid_overlay_cb.clone())),
+            };
+            let Some((label, overlay)) = target else {
+                return gtk::glib::ControlFlow::Break;
+            };
+            // Filas recién creadas sin asignar: ancho 0/2px — esperar al
+            // layout real (tope 30 frames por si la fila nunca llega).
+            if label.width() < 2 {
+                return gtk::glib::ControlFlow::Continue;
+            }
+            let (x, y) = label.translate_coordinates(&overlay, 0.0, 0.0).unwrap_or((0.0, 0.0));
+            if std::env::var("EXPLORADOR_DEBUG_MENU").is_ok() {
+                eprintln!("[rename-debug] idx={idx} label(x={x},y={y},w={},h={}) frame={}", label.width(), label.height(), frame_guard.get());
+            }
+            // Pedido real: "quiero que sea idéntico a como se está
+            // mostrando el nombre normal; si está en varias líneas, que
+            // así sea" — el TextView es multilínea y pide EXACTAMENTE el
+            // bloque del Label (más 2px de aire para su borde). Dato
+            // empírico que lo hace fácil: un TextView con wrap tiene
+            // natural CHICO (solo sus márgenes de texto) — el que manda
+            // acá es el size_request, y la posición la ponen los márgenes
+            // (mismo mecanismo del Entry viejo, que posicionaba bien).
+            // CENTRADO vertical exacto — pedido real: "todavía salta hacia
+            // arriba, especialmente en archivos con nombres de 1-2
+            // renglones". El GtkLabel CENTRA su texto verticalmente dentro
+            // de su bloque (yalign default 0.5 de GTK4): un nombre de 1
+            // renglón en un bloque de 52px queda a ~17px del tope. Si la
+            // caja arranca en el tope del bloque, el texto "salta". Fix:
+            // medir el alto REAL del texto envuelto (PangoLayout directo
+            // con la fuente del propio editor — mide lo mismo que va a
+            // dibujar el TextView) y centrar LA CAJA sobre el bloque del
+            // label: el texto editable queda exactamente donde estaba el
+            // nombre, con 1, 2 o 3 renglones.
+            let ctx = rename_entry.pango_context();
+            let layout = gtk::pango::Layout::new(&ctx);
+            layout.set_width((label.width() - 2) * gtk::pango::SCALE);
+            layout.set_wrap(gtk::pango::WrapMode::WordChar);
+            layout.set_text(&entry_name);
+            let text_h = layout.pixel_size().1;
+            let center_off = ((label.height() - text_h) / 2).max(0);
+            rename_entry.set_margin_start(x as i32 - 2);
+            rename_entry.set_margin_top((y as i32) - 2 + center_off);
+            rename_entry.set_size_request(label.width() + 6, text_h + 8);
+            rename_entry.set_visible(true);
+            rename_entry.grab_focus();
+            // Estado 0 del ciclo F2: solo el nombre (sin extensión) —
+            // después de mostrar/enfocar (mismo orden que dialogs::prompt_
+            // text); los estados siguientes los avanza el EventControllerKey
+            // del Entry (init()).
+            // Oculta el Label original mientras el Entry lo reemplaza —
+            // en nombres de 2-3 renglones, las líneas debajo de la caja de
+            // una línea seguían mostrando el nombre viejo (bug reportado).
+            // Se restaura en CancelRename/PerformRenamePopover.
+            label.set_visible(false);
+            *rename_hidden_label.borrow_mut() = Some(label.upcast());
+            rename_select(&rename_entry.buffer(), sel_state.get());
+            if std::env::var("EXPLORADOR_DEBUG_MENU").is_ok() {
+                let re = rename_entry.clone();
+                let ov = overlay.clone();
+                for (tag, ms) in [("100ms", 100), ("500ms", 500), ("2000ms", 2000)] {
+                    let re = re.clone();
+                    let ov = ov.clone();
+                    gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
+                        let (ex, ey) = re.translate_coordinates(&ov, 0.0, 0.0).unwrap_or((-1.0, -1.0));
+                        eprintln!("[rename-debug] entry {tag}: (x={ex},y={ey}) w={} h={} visible={} mapped={} ptr={:p}", re.width(), re.height(), WidgetExt::is_visible(&re), re.is_mapped(), re.as_ptr());
+                    });
+                }
+            }
+            gtk::glib::ControlFlow::Break
         });
-        self.rename_popover.set_pointing_to(rect.as_ref());
-        self.rename_popover.popup();
-        self.rename_entry.grab_focus();
     }
 
     fn show_open_with(&mut self, entry: EntryMeta, sender: &ComponentSender<Self>) {
         self.context_popover.popdown();
-        let apps = entry.mime.as_deref().map(|m| explorador_core::apps::list_apps_for_mime(m.to_string())).unwrap_or_default();
+        let mime = entry.mime.clone();
+        let apps = mime.as_deref().map(|m| explorador_core::apps::list_apps_for_mime(m.to_string())).unwrap_or_default();
+        let current_default = mime.as_deref().and_then(|m| explorador_core::apps::get_default_app_for_mime(m.to_string())).map(|a| a.id);
 
         let list_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         list_box.set_margin_all(4);
@@ -2491,15 +7400,34 @@ impl AppModel {
             lbl.set_margin_all(8);
             list_box.append(&lbl);
         } else {
+            // Pedido real (revisión de comodidad): "'Abrir con…' no deja
+            // poner una app como predeterminada" — core/src/apps.rs ya
+            // tenía set_default_app_for_mime hecho y entero, simplemente
+            // nunca se llamaba desde acá. Estrellita al lado de cada app
+            // (rellena = ya es la predeterminada para este tipo).
             for app in apps {
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
                 let btn = gtk::Button::builder().label(&app.name).css_classes(["flat"]).build();
                 btn.set_halign(gtk::Align::Fill);
+                btn.set_hexpand(true);
                 btn.child().unwrap().set_halign(gtk::Align::Start);
                 let s = sender.clone();
                 let exec = app.exec.clone();
                 let path = entry.path.clone();
                 btn.connect_clicked(move |_| s.input(AppMsg::OpenWithApp(exec.clone(), path.clone())));
-                list_box.append(&btn);
+                row.append(&btn);
+
+                let is_default = current_default.as_deref() == Some(app.id.as_str());
+                let default_btn = gtk::Button::builder().icon_name("object-select-symbolic").css_classes(if is_default { vec!["flat"] } else { vec!["flat", "dim-label"] }).build();
+                default_btn.set_tooltip_text(Some(if is_default { "Ya es la app predeterminada para este tipo" } else { "Poner como predeterminada para este tipo" }));
+                default_btn.set_sensitive(!is_default);
+                if let Some(m) = mime.clone() {
+                    let s = sender.clone();
+                    let app_id = app.id.clone();
+                    default_btn.connect_clicked(move |_| s.input(AppMsg::SetDefaultAppForMime(m.clone(), app_id.clone())));
+                }
+                row.append(&default_btn);
+                list_box.append(&row);
             }
         }
         self.open_with_popover.set_child(Some(&list_box));
@@ -2511,51 +7439,39 @@ impl AppModel {
         self.open_with_popover.popup();
     }
 
-    /// Mismo Popover reusado una vez más — lista lo que haya en
-    /// ~/Plantillas (spec Nautilus: cualquier archivo ahí sirve de
-    /// molde). Sin posición de clic (esto sale de un botón de la barra de
-    /// herramientas, no del menú contextual de un ítem) — se centra solo
-    /// contra el listado.
-    fn show_template_picker(&mut self, sender: &ComponentSender<Self>) {
-        let templates_dir = explorador_core::user_dirs::get_or_create_templates_dir();
+    /// Mismo mecanismo que show_open_with, pero para una ruta/mime
+    /// sueltos en vez de un EntryMeta completo — usado por "Abrir carpeta
+    /// con…" del menú de fondo (BackgroundOpenWith), donde no hay ningún
+    /// EntryMeta a mano (la carpeta ACTUAL no es una fila de la lista).
+    fn show_open_with_for(&mut self, path: String, mime: String, sender: &ComponentSender<Self>) {
+        self.background_popover.popdown();
+        let apps = explorador_core::apps::list_apps_for_mime(mime);
+
         let list_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         list_box.set_margin_all(4);
-        match fs_ops::list_dir(templates_dir) {
-            Ok(items) if items.is_empty() => {
-                let lbl = gtk::Label::new(Some("No hay nada en ~/Plantillas todavía — clic derecho en un archivo > \"Agregar como plantilla\"."));
-                lbl.add_css_class("dim-label");
-                lbl.set_wrap(true);
-                lbl.set_margin_all(8);
-                list_box.append(&lbl);
-            }
-            Ok(items) => {
-                for item in items.into_iter().filter(|e| !e.is_dir) {
-                    let btn = gtk::Button::builder().label(format!("Nuevo: {}", item.name)).css_classes(["flat"]).build();
-                    btn.set_halign(gtk::Align::Fill);
-                    btn.child().unwrap().set_halign(gtk::Align::Start);
-                    let s = sender.clone();
-                    let popover_ref = self.open_with_popover.clone();
-                    let window = self.window.clone();
-                    let template_path = item.path.clone();
-                    let name = item.name.clone();
-                    btn.connect_clicked(move |_| {
-                        popover_ref.popdown();
-                        let s = s.clone();
-                        let template_path = template_path.clone();
-                        dialogs::prompt_text(&window, "Nuevo desde plantilla", "Nombre:", &name, move |new_name| {
-                            s.input(AppMsg::PerformNewFromTemplate(template_path.clone(), new_name));
-                        });
-                    });
-                    list_box.append(&btn);
-                }
-            }
-            Err(e) => {
-                let lbl = gtk::Label::new(Some(&format!("No se pudo leer ~/Plantillas: {e}")));
-                list_box.append(&lbl);
+        if apps.is_empty() {
+            let lbl = gtk::Label::new(Some("No hay otra app asociada a este tipo."));
+            lbl.add_css_class("dim-label");
+            lbl.set_margin_all(8);
+            list_box.append(&lbl);
+        } else {
+            for app in apps {
+                let btn = gtk::Button::builder().label(&app.name).css_classes(["flat"]).build();
+                btn.set_halign(gtk::Align::Fill);
+                btn.child().unwrap().set_halign(gtk::Align::Start);
+                let s = sender.clone();
+                let exec = app.exec.clone();
+                let path = path.clone();
+                btn.connect_clicked(move |_| s.input(AppMsg::OpenWithApp(exec.clone(), path.clone())));
+                list_box.append(&btn);
             }
         }
         self.open_with_popover.set_child(Some(&list_box));
-        self.open_with_popover.set_pointing_to(None);
+        self.reparent_popover_to_active_view(&self.open_with_popover.clone());
+
+        let (x, y) = self.background_pos;
+        let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
+        self.open_with_popover.set_pointing_to(Some(&rect));
         self.open_with_popover.popup();
     }
 
@@ -2621,16 +7537,132 @@ impl AppModel {
     /// contenido (search_dir) no tiene forma progresiva propia — llega
     /// como una única tanda grande, igual que antes.
     fn load(&mut self, path: &str, sender: &ComponentSender<Self>) {
+        // La papelera no es una carpeta real: current_path vale el literal
+        // "Papelera" en ese modo (ver AppMsg::OpenTrash). Pestañas, historial
+        // y migas guardan ese literal, así que al volver a él (cambiar de
+        // pestaña, atrás, restaurar sesión) hay que reabrir la papelera de
+        // verdad en vez de intentar leerlo como carpeta.
+        if path.trim_start_matches('/') == "Papelera" {
+            sender.input(AppMsg::OpenTrash);
+            return;
+        }
+        // Pedido real (revisión de comodidad): "la búsqueda se queda
+        // pegada al navegar" — un filtro escrito en una carpeta seguía
+        // aplicándose en silencio después de ir a otra (marcador, migas
+        // de pan, atrás/adelante...), mostrándola casi vacía sin
+        // explicación. Solo se limpia al ir a una carpeta DISTINTA —
+        // load() también se llama para refrescar la carpeta actual
+        // después de una operación (copiar/borrar/renombrar), y ahí SÍ
+        // hay que conservar el filtro que el usuario estaba usando.
+        if path != self.current_path {
+            self.swapped_primaries.clear();
+            self.search_query.clear();
+            self.search_entry_widget.set_text("");
+        }
+        self.reloading_same_path = path == self.current_path && self.mode == Mode::Folder && !self.groups.is_empty() && self.search_query.trim().is_empty();
+        self.load_started = std::time::Instant::now();
+        self.load_prev_path = (path != self.current_path && self.mode == Mode::Folder).then(|| self.current_path.clone());
         self.mode = Mode::Folder;
         self.load_gen += 1;
         let gen = self.load_gen;
         self.loading = true;
         self.current_path = path.to_string();
         self.error = None;
+        // Pedido real (revisión de comodidad): "las pestañas abiertas no
+        // se restauran entre sesiones" — mantiene al día el snapshot que
+        // lee connect_close_request (armado en init(), sin acceso a
+        // &self) en CADA navegación real, no solo en los puntos donde se
+        // crea/cierra/cambia de pestaña explícitamente — así no hace
+        // falta acordarse de llamarlo a mano en cada uno de esos sitios.
+        {
+            let mut paths: Vec<String> = self.tabs.iter().map(|t| t.path.clone()).collect();
+            if let Some(p) = paths.get_mut(self.active_tab) {
+                *p = self.current_path.clone();
+            }
+            *self.open_tabs_snapshot.borrow_mut() = (paths, self.active_tab);
+        }
+        // El ancla de Shift+clic es un ÍNDICE (ver selection_anchor) —
+        // sin resetearla acá, cambiar de carpeta deja un índice de la
+        // carpeta VIEJA dando vueltas, que un Shift+clic en la carpeta
+        // NUEVA podría usar sin sentido (apuntando a un archivo
+        // completamente distinto, o directamente fuera de rango).
+        self.selection_anchor.set(None);
         self.rebuild_tab_bar(sender);
+        self.rebuild_breadcrumb(sender);
+        // Marca la fila correspondiente en la barra lateral como activa
+        // (con transición suave) — ver sidebar.rs::SidebarMsg::SetCurrentPath.
+        self.sidebar.emit(sidebar::SidebarMsg::SetCurrentPath(self.current_path.clone()));
 
+        // Adentro de un comprimido (ver EntryActivatedIndex/GoUp) —
+        // "carpeta" virtual, no real. Nada de tamaño recursivo (no tiene
+        // sentido recorrer TODO el comprimido cada vez que se entra a una
+        // subcarpeta de adentro) ni de watch_dir (notify no entiende
+        // rutas "adentro" de un zip) — solo el listado, vía 7z, en un
+        // hilo aparte igual que el caso normal de más abajo.
+        if let Some((archive_path, internal)) = explorador_core::archive::parse_virtual_path(path) {
+            self.recursive_total_size = None;
+            let path_owned = path.to_string();
+            let s = sender.clone();
+            std::thread::spawn(move || {
+                // "7z l" ya trae TODO de una — el tamaño recursivo sale
+                // gratis del mismo listado, no hace falta un hilo aparte
+                // como en el caso real de abajo.
+                let total = explorador_core::archive::recursive_size(&archive_path, &internal);
+                s.input(AppMsg::RecursiveSizeComputed(gen, total));
+                let result = explorador_core::archive::list_archive_dir(&archive_path, &internal);
+                match result {
+                    Ok(list) => {
+                        s.input(AppMsg::DirLoadBatch(gen, list));
+                        s.input(AppMsg::DirLoadDone(gen, path_owned, Ok(None)));
+                    }
+                    Err(e) => s.input(AppMsg::DirLoadDone(gen, path_owned, Err(e))),
+                }
+            });
+            return;
+        }
+
+        // Tamaño recursivo real (subcarpetas incluidas) de la carpeta a la
+        // que se está entrando — en un hilo APARTE de la carga normal de
+        // arriba (list_dir_progressive), que tiene que responder al toque;
+        // recorrer un árbol completo puede tardar. None mientras tanto —
+        // status_text() muestra "calculando…" hasta que esto llega.
+        self.recursive_total_size = None;
+        {
+            let path_owned = path.to_string();
+            let s = sender.clone();
+            std::thread::spawn(move || {
+                let total = fs_ops::dir_size_recursive(&path_owned);
+                s.input(AppMsg::RecursiveSizeComputed(gen, total));
+            });
+        }
+
+        // Auto-refresh de verdad — pedido real: "la app parece no estar
+        // encontrando a veces archivos nuevos". watch_dir (core/src/
+        // watch.rs) ya existía pero nunca se llamaba desde ningún lado
+        // — sin esto, un archivo agregado/borrado/renombrado desde AFUERA
+        // de esta ventana (otra ventana de Explorador, una descarga
+        // terminando, git clonando algo) recién se notaba al navegar de
+        // nuevo o apretar F5 a mano. El callback corre en el hilo PROPIO
+        // del watcher, no en el de GTK — sender.input(...) es seguro de
+        // llamar desde cualquier hilo, mismo criterio que el resto de
+        // los hilos de fondo de esta función.
+        {
+            let s = sender.clone();
+            let _ = explorador_core::watch::watch_dir(path.to_string(), move |changed_path| {
+                s.input(AppMsg::ExternalChangeDetected(changed_path));
+            });
+        }
+
+        if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+            eprintln!("[timing] load({path}): parte sincrona {:?}", self.load_started.elapsed());
+        }
         let path_owned = path.to_string();
         let search_query = self.search_query.clone();
+        let search_recursive = self.search_recursive;
+        let search_content = self.search_content;
+        let show_hidden = self.show_hidden;
+        self.search_cancel_gen.store(gen, std::sync::atomic::Ordering::Relaxed);
+        let cancel_gen = self.search_cancel_gen.clone();
         let s = sender.clone();
         std::thread::spawn(move || {
             if search_query.trim().is_empty() {
@@ -2638,12 +7670,23 @@ impl AppModel {
                 let result = fs_ops::list_dir_progressive(path_owned.clone(), |batch| {
                     batch_sender.input(AppMsg::DirLoadBatch(gen, batch));
                 });
-                s.input(AppMsg::DirLoadDone(gen, path_owned, result));
+                s.input(AppMsg::DirLoadDone(gen, path_owned, result.map(|()| None)));
             } else {
-                match fs_ops::search_dir(path_owned.clone(), search_query, true, false) {
-                    Ok(list) => {
-                        s.input(AppMsg::DirLoadBatch(gen, list));
-                        s.input(AppMsg::DirLoadDone(gen, path_owned, Ok(())));
+                let cancel = cancel_gen.clone();
+                let batch_sender = s.clone();
+                let result = fs_ops::search_dir_progressive(
+                    path_owned.clone(),
+                    search_query,
+                    search_recursive,
+                    search_content,
+                    show_hidden,
+                    move || cancel.load(std::sync::atomic::Ordering::Relaxed) != gen,
+                    |batch| batch_sender.input(AppMsg::DirLoadBatch(gen, batch)),
+                );
+                match result {
+                    Ok(truncated) => {
+                        let note = truncated.then(|| "Hay más de 3000 resultados, mostrando los primeros. Probá con una búsqueda más específica.".to_string());
+                        s.input(AppMsg::DirLoadDone(gen, path_owned, Ok(note)));
                     }
                     Err(e) => s.input(AppMsg::DirLoadDone(gen, path_owned, Err(e))),
                 }
@@ -2656,6 +7699,7 @@ impl AppModel {
     fn filter_entries(&self, list: Vec<EntryMeta>) -> Vec<EntryMeta> {
         let show_hidden = self.show_hidden;
         let simple_mode = self.simple_mode;
+        let at_root = self.current_path == "/";
         list.into_iter()
             .filter(|entry| {
                 if !(show_hidden || (!entry.dotfile_hidden && !entry.app_hidden)) {
@@ -2665,6 +7709,15 @@ impl AppModel {
                 // CUALQUIER carpeta (mismo criterio que la versión web) —
                 // no solo en Descargas.
                 if simple_mode {
+                    // Carpetas a las que el usuario no puede entrar (/boot,
+                    // /lost+found...) y las carpetas del sistema en la raíz:
+                    // un usuario normal no tiene nada que hacer ahí.
+                    if entry.is_dir && !entry.accessible {
+                        return false;
+                    }
+                    if at_root && entry.is_dir && SYSTEM_ROOT_DIRS.contains(&entry.name.as_str()) {
+                        return false;
+                    }
                     if let Some(ext) = &entry.extension {
                         if NOISE_EXTENSIONS.contains(&ext.to_lowercase().as_str()) {
                             return false;
@@ -2690,18 +7743,13 @@ impl AppModel {
             // Primera tanda de esta carga: recién ACÁ se descarta el
             // listado de la carpeta anterior (no antes, para no parpadear
             // a vacío en una recarga rápida — ver el comentario en load()).
-            self.groups.clear();
+            if !self.reloading_same_path {
+                self.groups.clear();
+            }
+            self.load_flat_entries.clear();
             self.load_gen_cleared = gen;
         }
-        for entry in self.filter_entries(batch) {
-            self.groups.push(explorador_core::relations::FileGroup {
-                primary: entry,
-                secondary: Vec::new(),
-                rule_id: None,
-                cascade_delete: false,
-                cascade_move: false,
-            });
-        }
+        self.load_flat_entries.extend(self.filter_entries(batch));
         // populate_active_factory() vacía y VUELVE A CREAR cada fila de la
         // factory entera — repoblar en CADA tanda para una carpeta de
         // miles de archivos es O(n²) de trabajo de verdad en el hilo de
@@ -2713,33 +7761,93 @@ impl AppModel {
         // tanto (igual se ve progresivo, nada más que no en CADA tanda) —
         // la última tanda siempre repuebla de verdad en handle_dir_load_done,
         // así que el estado final termina completo pase lo que pase acá.
+        //
+        // Bug real reportado (con medidas reales, no a ciegas): "todas
+        // las columnas siguen diciendo ...", reproducido de verdad en
+        // una carpeta de ~1800 archivos (Música) — cada vaciado+
+        // repoblado de arriba deja las filas recién creadas SIN asignar
+        // (GTK difiere el layout real al siguiente tick del reloj de
+        // cuadro, no lo hace en el mismo instante) — confirmado
+        // imprimiendo el ancho real de una fila JUSTO después de uno de
+        // estos repoblados: 2px, contra un mínimo real de 400+. Con
+        // cientos de repoblados seguidos (uno cada ~120ms durante varios
+        // segundos, una carpeta grande tarda eso en terminar de listar)
+        // esa fila "recién nacida sin layout" se alcanza a pintar de
+        // verdad más de una vez — de ahí el parpadeo de "..." que
+        // reportaba, no solo un flash de un frame. Arriba de
+        // PROGRESSIVE_RENDER_LIMIT archivos ya acumulados, esta función
+        // deja de repoblar en cada tanda del todo — la carpeta sigue
+        // "cargando" (el spinner ya lo indica) pero la lista solo se
+        // pinta UNA vez, completa y ya bien asentada, en handle_dir_
+        // load_done. Perder el efecto "van apareciendo de a poco" en
+        // carpetas así de grandes es mejor trato que un parpadeo
+        // constante de varios segundos — folders chicas/medianas (la
+        // gran mayoría) ni tocan este límite, siguen viéndose
+        // progresivas como siempre.
         const RENDER_THROTTLE: std::time::Duration = std::time::Duration::from_millis(120);
-        if first_batch || self.last_batch_render.elapsed() >= RENDER_THROTTLE {
+        if !self.reloading_same_path
+            && self.load_flat_entries.len() <= PROGRESSIVE_RENDER_LIMIT
+            && (first_batch || self.last_batch_render.elapsed() >= RENDER_THROTTLE)
+        {
+            // Relaciones YA acá, no solo al final (ver el comentario en
+            // load_flat_entries) — así "1 canción + lyrics" entra
+            // agrupado desde la primera tanda que trae a los dos, en vez
+            // de mostrarse separado hasta que termine TODA la carga.
+            let rules = explorador_core::relations::list_relation_rules();
+            self.groups = explorador_core::relations::compute_groups(&self.load_flat_entries, &rules);
+            self.apply_swapped_primaries();
             self.sort_groups();
-            self.populate_active_factory();
+            self.smooth_repopulate(false);
             self.last_batch_render = std::time::Instant::now();
         }
     }
 
-    fn handle_dir_load_done(&mut self, gen: u64, path: String, result: Result<(), String>, sender: &ComponentSender<Self>) {
+    fn handle_dir_load_done(&mut self, gen: u64, path: String, result: Result<Option<String>, String>, sender: &ComponentSender<Self>) {
         if gen != self.load_gen {
             return; // resultado viejo — se navegó a otro lado mientras tanto
         }
         self.loading = false;
+        // Bug real encontrado (pedido real: "Vídeos... se actualiza en la
+        // barra de dirección y en la pestaña... pero no cambia nada en la
+        // lista, me deja en la misma en la que estaba"): self.groups solo
+        // se vaciaba en handle_dir_load_batch, en la PRIMERA tanda que
+        // llegara — pero una carpeta VACÍA no tiene ninguna tanda que
+        // enviar (list_dir_progressive nunca llama al callback si no hay
+        // entradas), así que ese vaciado nunca pasaba. Acá abajo se
+        // recalculaban relaciones sobre self.groups tal cual estuviera —
+        // que para una carpeta vacía significaba la lista de la carpeta
+        // ANTERIOR, intacta, mostrada como si fuera el contenido de la
+        // carpeta nueva. Mismo chequeo load_gen_cleared que ya usa
+        // handle_dir_load_batch, así que si YA se vació ahí (carpeta con
+        // contenido) esto no hace nada de más.
+        if self.load_gen_cleared != gen {
+            self.groups.clear();
+            self.load_flat_entries.clear();
+            self.load_gen_cleared = gen;
+        }
         match result {
-            Ok(()) => {
-                // Recién acá, con la lista COMPLETA ya acumulada por las
-                // tandas, se calcula el agrupamiento de relaciones de
-                // verdad (blend+backups, texturas PBR...) — durante la
-                // carga progresiva cada archivo se mostró suelto. Los
+            Ok(note) => {
+                // Recálculo final con la lista PLANA completa acumulada
+                // (self.load_flat_entries, no self.groups — self.groups ya
+                // viene agrupado desde handle_dir_load_batch, así que
+                // "aplanarlo" de vuelta perdería los secundarios que ya
+                // quedaron colgados adentro de cada grupo). Los
                 // "fantasmas" que agrupe esto quedan colgados en
                 // self.groups (accesibles desde "Abrir también") en vez
                 // de ocupar su propia fila.
                 let rules = explorador_core::relations::list_relation_rules();
-                let flat: Vec<EntryMeta> = self.groups.iter().map(|g| g.primary.clone()).collect();
-                self.groups = explorador_core::relations::compute_groups(&flat, &rules);
+                self.groups = explorador_core::relations::compute_groups(&self.load_flat_entries, &rules);
+                self.apply_swapped_primaries();
                 self.sort_groups();
-                self.populate_active_factory();
+                // Ver el comentario grande en smooth_repopulate — esta
+                // repoblación FINAL (siempre corre, con TODA la lista ya
+                // completa) es tan propensa al parpadeo de "..." como
+                // las de carga progresiva, medido de nuevo en Música
+                // (~950 archivos).
+                self.smooth_repopulate(true);
+                if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+                    eprintln!("[timing] {path}: lista pintada a los {:?} del inicio de la carga ({} filas)", self.load_started.elapsed(), self.groups.len());
+                }
                 // Repoblar la factory le deja a GTK una selección
                 // espontánea en la primera fila (mismo motivo que el
                 // Ctrl+X de la vuelta pasada) — CUALQUIER recarga normal
@@ -2747,9 +7855,20 @@ impl AppModel {
                 // archivo/carpeta...), así que se limpia acá una sola
                 // vez para todos esos casos en vez de en cada mensaje
                 // por separado. Pedido real: "al pegar un archivo
-                // también se selecciona el primer archivo".
-                self.list_widget.unselect_all();
-                self.grid_widget.unselect_all();
+                // también se selecciona el primer archivo" y "al entrar
+                // a una carpeta nueva... se termina seleccionando el
+                // primer archivo solo, no importa de qué manera".
+                // Diferido (ver deselect_all_deferred) — llamarlo
+                // synchrónico acá mismo no alcanzaba, la selección
+                // espontánea de GTK gana igual por correr en un paso
+                // posterior. SOLO cuando no hay ninguna selección
+                // puntual pendiente que restaurar más abajo — si la hay,
+                // ESA gana la carrera (ya hace su propio grab_focus
+                // synchrónico, que GTK respeta al asentar) y este
+                // deselect la pisaría también si corriera igual.
+                if self.pending_rename_after_load.is_none() && self.pending_select_after_load.is_none() && self.pending_select_index_after_load.is_none() {
+                    self.deselect_all_deferred();
+                }
 
                 // Recién ahora, con self.groups ya poblado de verdad, se
                 // puede entrar en el renombrado in-line de lo que se
@@ -2761,18 +7880,153 @@ impl AppModel {
                         self.start_rename(entry);
                     }
                 }
+                if let Some(target) = self.pending_select_after_load.take() {
+                    self.reselect_by_paths(&[target]);
+                }
+                if let Some(idx) = self.pending_select_index_after_load.take() {
+                    // Clampeado al último índice válido — si se borró
+                    // justo el ÚLTIMO archivo de la lista, "el mismo
+                    // lugar" ya no existe, así que cae en el que quedó
+                    // último (mismo criterio de siempre en este tipo de
+                    // UX).
+                    if !self.groups.is_empty() {
+                        let clamped = idx.min(self.groups.len() as i32 - 1).max(0);
+                        match self.view_mode {
+                            ViewMode::List => {
+                                if let Some(row) = self.list_widget.row_at_index(clamped) {
+                                    self.list_widget.select_row(Some(&row));
+                                    // Pedido real: "al eliminar un
+                                    // archivo, me lleva al inicio de la
+                                    // lista, haz que me deje justo donde
+                                    // estaba" — select_row SÍ dejaba
+                                    // seleccionado el lugar correcto,
+                                    // pero repoblar la lista entera
+                                    // vuelve a scrollear al TOPE (ver
+                                    // populate_active_factory) y nada
+                                    // scrolleaba de vuelta hacia la
+                                    // selección real — grab_focus le pide
+                                    // a GTK que traiga el widget enfocado
+                                    // a la vista, que es justo lo que
+                                    // hace falta acá.
+                                    row.grab_focus();
+                                }
+                            }
+                            ViewMode::Grid => {
+                                if let Some(child) = self.grid_widget.child_at_index(clamped) {
+                                    self.grid_widget.select_child(&child);
+                                    child.grab_focus();
+                                }
+                            }
+                        }
+                    }
+                }
 
                 if let Some(prev) = self.pending_history_push.take() {
                     self.back.push(prev);
                     self.forward.clear();
                 }
+                if note.is_some() {
+                    self.error = note;
+                }
+
+                // Miniaturas de video de verdad — pedido real: "los mp4/
+                // archivos de video no tienen preview" → "generalo con
+                // ffmpegthumbnailer". El filtro (¿es video? ¿ya tiene
+                // miniatura cacheada?) corre ACÁ, en el hilo de GTK — es
+                // barato, solo mira mime + un stat por archivo, nada de
+                // decodificar nada — así el hilo de fondo de abajo solo
+                // hace el trabajo de verdad caro (ffmpegthumbnailer,
+                // frame real) para los que hacen falta.
+                let pending: Vec<String> = self
+                    .groups
+                    .iter()
+                    .flat_map(|g| std::iter::once(&g.primary).chain(g.secondary.iter()))
+                    .filter(|e| e.mime.as_deref().is_some_and(|m| m.starts_with("video/")))
+                    .filter(|e| explorador_core::icon_resolve::cached_thumbnail(&e.path).is_none())
+                    .map(|e| e.path.clone())
+                    .collect();
+                if !pending.is_empty() {
+                    let s = sender.clone();
+                    std::thread::spawn(move || {
+                        for video_path in pending {
+                            if let Ok(thumb) = explorador_core::icon_resolve::generate_video_thumbnail(&video_path) {
+                                s.input(AppMsg::ThumbnailReady(gen, video_path, thumb));
+                            }
+                        }
+                    });
+                }
+
+                // Imágenes en formatos que GTK no decodifica (AVIF, WebP, HEIC,
+                // SVG, RAW...): se convierten a PNG chico con las herramientas
+                // del sistema, varias en paralelo, sin frenar el listado.
+                let pending_tool: Vec<String> = self
+                    .groups
+                    .iter()
+                    .flat_map(|g| std::iter::once(&g.primary).chain(g.secondary.iter()))
+                    .filter(|e| !e.is_dir && e.extension.as_deref().is_some_and(explorador_core::icon_resolve::is_tool_image_extension))
+                    .filter(|e| e.icon_path.as_deref().is_none_or(|p| !p.contains("/explorador-img/")))
+                    .map(|e| e.path.clone())
+                    .collect();
+                if !pending_tool.is_empty() {
+                    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 4);
+                    let queue = std::sync::Arc::new(std::sync::Mutex::new(pending_tool));
+                    for _ in 0..workers {
+                        let queue = queue.clone();
+                        let s = sender.clone();
+                        std::thread::spawn(move || loop {
+                            let next = queue.lock().ok().and_then(|mut q| q.pop());
+                            let Some(img_path) = next else { break };
+                            if let Ok(thumb) = explorador_core::icon_resolve::generate_tool_thumbnail(&img_path) {
+                                s.input(AppMsg::ThumbnailReady(gen, img_path, thumb));
+                            }
+                        });
+                    }
+                }
+
+                // Miniatura embebida de .blend — pedido real: "hay
+                // algunos archivos como el de blender que tienen un tipo
+                // de preview especial... esta app no lo muestra". Mismo
+                // criterio que arriba: filtro barato acá (extensión +
+                // ¿ya está cacheada?), el trabajo de verdad (leer y
+                // parsear el archivo, a veces descomprimirlo entero)
+                // pasa al hilo de fondo. No hace falta mirar el mime acá
+                // — la extensión ya alcanza, y evita depender de que
+                // mime_guess reconozca ".blend" con algo distintivo.
+                let pending_blend: Vec<String> = self
+                    .groups
+                    .iter()
+                    .flat_map(|g| std::iter::once(&g.primary).chain(g.secondary.iter()))
+                    .filter(|e| e.extension.as_deref() == Some("blend"))
+                    .filter(|e| explorador_core::icon_resolve::cached_thumbnail(&e.path).is_none())
+                    .map(|e| e.path.clone())
+                    .collect();
+                if !pending_blend.is_empty() {
+                    let s = sender.clone();
+                    std::thread::spawn(move || {
+                        for blend_path in pending_blend {
+                            if let Ok(thumb) = explorador_core::icon_resolve::generate_blend_thumbnail(&blend_path) {
+                                s.input(AppMsg::ThumbnailReady(gen, blend_path, thumb));
+                            }
+                        }
+                    });
+                }
             }
             Err(e) => {
-                self.error = Some(format!("No se pudo abrir '{path}': {e}"));
+                let msg = format!("No se pudo abrir '{path}': {e}");
                 self.pending_history_push = None;
+                // Volver a la carpeta anterior: sin esto la barra de
+                // dirección/pestaña quedaban apuntando a la carpeta que
+                // falló mientras la lista seguía mostrando la vieja.
+                if let Some(prev) = self.load_prev_path.take() {
+                    self.load(&prev, sender);
+                    self.load_prev_path = None; // evita rebote si la anterior también falla
+                    self.error = Some(msg);
+                    return;
+                }
+                self.error = Some(msg);
             }
         }
-        self.refresh_installed_apps();
+        self.refresh_installed_apps(sender);
         self.rebuild_tab_bar(sender);
     }
 
@@ -2789,17 +8043,254 @@ impl AppModel {
         matches!(&self.clipboard, Some((ClipMode::Cut, paths)) if paths.iter().any(|p| p == path))
     }
 
-    fn populate_active_factory(&mut self) {
+    /// `register_size_group`: si hay que recorrer TODAS las filas de la
+    /// lista (búsqueda CSS por cada una, ×3 columnas) para sumarlas al
+    /// SizeGroup — false en el llamador de las tandas de carga
+    /// progresiva (ver handle_dir_load_batch). Bug real reportado, una
+    /// vez arreglado el ancho "de arranque" (ver el comentario grande de
+    /// column_widths más abajo), TODAVÍA quedaba "...": el recorrido
+    /// entero de la lista para el SizeGroup se repetía en CADA tanda de
+    /// una carpeta grande (miles de archivos), cada vez más caro a
+    /// medida que crecía la lista — eso solo, sumado a docenas de tandas
+    /// seguidas, alcanzaba para tapar el hilo de GTK el tiempo
+    /// suficiente como para que ni siquiera termine de PINTAR un frame
+    /// (confirmado: `.width()` de una fila recién creada da 0 hasta que
+    /// GTK hace su propio paso de layout — no es que el valor esté mal,
+    /// es que ese paso nunca llega a correr en medio de la ráfaga).
+    /// Saltearlo durante la carga progresiva no pierde nada: cada fila
+    /// YA nace con el ancho correcto (ver column_widths de verdad, más
+    /// abajo) — el SizeGroup sólo hace falta para seguir un arrastre EN
+    /// VIVO, y nadie arrastra una columna mientras una carpeta todavía
+    /// está cargando. La tanda FINAL (handle_dir_load_done) sí lo hace
+    /// una vez, de verdad, dejando todo registrado para cuando haga
+    /// falta.
+    /// Envoltorio de populate_active_factory que además tapa el
+    /// parpadeo real de "..." — bug real reportado varias veces, seguido
+    /// buscando la causa hasta el final: medido de nuevo con una
+    /// carpeta de ~950 archivos (Música), CADA repoblado real (tanto los
+    /// de carga progresiva como el final) deja las filas recién creadas
+    /// con 2px de ancho (GTK todavía no corrió su paso de layout, que
+    /// queda diferido al siguiente tick del reloj de cuadro — no es un
+    /// valor mal calculado, es que ese paso nunca llegó a correr antes
+    /// de que algo lo mida/pinte) — confirmado que esto pasa desde tan
+    /// solo ~40 filas, no únicamente en repoblados gigantes.
+    ///
+    /// Con folders chicas (la gran mayoría, ver SMOOTH_THRESHOLD) este
+    /// paso extra ni se nota (populate_active_factory ya termina y
+    /// GTK ya asignó todo antes de que el usuario pueda ver nada) —
+    /// agregarle SIEMPRE la ocultación de acá metería un retraso
+    /// artificial en la navegación más común, así que solo entra en
+    /// juego arriba de ese umbral. Para folders grandes: la lista se
+    /// pone invisible por OPACIDAD (nunca por visibilidad — un widget
+    /// invisible en GTK4 deja de recibir layout del todo, lo que solo
+    /// movería este mismo problema a cuando se lo vuelve a mostrar,
+    /// nunca lo resolvería) justo antes de repoblar, y un token
+    /// compartido (render_smooth_token) decide si esta invocación en
+    /// particular sigue siendo la más reciente al momento de revelarla
+    /// de nuevo — sin esto, un repoblado nuevo que llega DURANTE la
+    /// espera de uno viejo (carga progresiva real: pasa seguido) podría
+    /// revelar la lista de vuelta ANTES de que el repoblado nuevo
+    /// termine de asentarse, mostrando el mismo parpadeo que se está
+    /// tratando de evitar.
+    /// Limpia la selección real DESPUÉS de que GTK termine su propio
+    /// ciclo de layout — bug real reportado: "al hacer muchas acciones,
+    /// se termina seleccionando el primer archivo solo (entrar a una
+    /// carpeta nueva, regresar de una carpeta, cambiar de orden/vista/
+    /// zoom, etc.) no importa de qué manera". Repoblar la ListBox/
+    /// FlowBox entera (smooth_repopulate/populate_active_factory) le
+    /// deja a GTK una selección REAL (no solo un anillo de foco) en la
+    /// primera fila nueva — llamar unselect_all() en el mismo instante
+    /// synchrónico que repuebla NO alcanza: esa selección espontánea de
+    /// GTK se asigna en un paso posterior (foco/layout diferido al
+    /// siguiente ciclo del bucle principal), así que pisa cualquier
+    /// unselect_all() que haya corrido ANTES — mismo patrón de timing ya
+    /// encontrado con el recuadro de renombrado y la selección de texto
+    /// del rename. Diferir el unselect_all acá (glib::idle_add_local_
+    /// once) hace que corra DESPUÉS de esa asignación espontánea, no
+    /// antes, así que gana de verdad.
+    fn deselect_all_deferred(&self) {
+        let list_widget = self.list_widget.clone();
+        let grid_widget = self.grid_widget.clone();
+        gtk::glib::idle_add_local_once(move || {
+            list_widget.unselect_all();
+            grid_widget.unselect_all();
+        });
+    }
+
+    fn smooth_repopulate(&mut self, register_size_group: bool) {
+        const SMOOTH_THRESHOLD: usize = 20;
+        // Menos filas que las ya pintadas, misma vista: probablemente un
+        // borrado, que populate_active_factory resuelve quitando solo las
+        // filas sobrantes, sin reconstruir (no hace falta ocultar nada).
+        let probable_removal = self.rendered_view == Some(self.view_mode) && self.groups.len() < self.rendered_keys.len();
+        if self.groups.len() <= SMOOTH_THRESHOLD || probable_removal {
+            self.populate_active_factory(register_size_group);
+            return;
+        }
+        self.render_smooth_token.set(self.render_smooth_token.get().wrapping_add(1));
+        let my_token = self.render_smooth_token.get();
+        self.list_widget.set_opacity(0.0);
+        self.grid_widget.set_opacity(0.0);
+        self.populate_active_factory(register_size_group);
+        let list_widget = self.list_widget.clone();
+        let grid_widget = self.grid_widget.clone();
+        let token_cell = self.render_smooth_token.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(90), move || {
+            if token_cell.get() == my_token {
+                list_widget.set_opacity(1.0);
+                grid_widget.set_opacity(1.0);
+            }
+        });
+    }
+
+    fn populate_active_factory(&mut self, register_size_group: bool) {
         // Calculado ANTES de pedir guard() — self.entries.guard() pide
         // prestado self.entries en modo mutable, y is_cut_path(&self)
         // necesita todo &self (no es un campo disjunto) para el
         // borrow-checker, así que no se pueden mezclar dentro del loop.
         let icon_size = self.icon_size;
         let column_widths = self.column_widths.clone();
+        let column_visible = self.column_visible.clone();
+        let selection_anchor = self.selection_anchor.clone();
         let is_cut = |path: &str| self.is_cut_path(path);
         let cuts: Vec<bool> = self.groups.iter().map(|g| is_cut(&g.primary.path)).collect();
+        // Repoblado por diferencias: si lo único que cambió es que
+        // DESAPARECIERON filas (borrar, mover afuera), se quitan solo esas
+        // en vez de vaciar y reconstruir todo (que parpadea y pierde el
+        // scroll). Cualquier otro cambio cae al repoblado completo.
+        let new_keys: Vec<String> = self
+            .groups
+            .iter()
+            .zip(cuts.iter())
+            .map(|(g, c)| {
+                let e = &g.primary;
+                format!("{}\u{1}{}|{}|{}|{}|{}|{:?}|{:?}", e.path, e.modified, e.size, g.secondary.len(), c, icon_size, e.icon_path, e.inner_icon_path)
+            })
+            .collect();
+        let same_view = self.rendered_view == Some(self.view_mode);
+        if same_view && new_keys.len() < self.rendered_keys.len() {
+            let mut removed = Vec::new();
+            let mut j = 0;
+            for (i, old) in self.rendered_keys.iter().enumerate() {
+                if j < new_keys.len() && *old == new_keys[j] {
+                    j += 1;
+                } else {
+                    removed.push(i);
+                }
+            }
+            if j == new_keys.len() {
+                match self.view_mode {
+                    ViewMode::List => {
+                        let mut guard = self.entries.guard();
+                        for i in removed.into_iter().rev() {
+                            guard.remove(i);
+                        }
+                    }
+                    ViewMode::Grid => {
+                        let mut guard = self.grid_entries.guard();
+                        for i in removed.into_iter().rev() {
+                            guard.remove(i);
+                        }
+                    }
+                }
+                self.rendered_keys = new_keys;
+                return;
+            }
+        }
+        // Misma lista (mismas rutas, mismo orden) y solo cambiaron algunas
+        // filas — típicamente llegó una miniatura: se reemplazan SOLO esas
+        // filas (conservando scroll y selección) en vez de reconstruir todo.
+        if same_view && new_keys.len() == self.rendered_keys.len() {
+            let path_of = |k: &str| k.split('\u{1}').next().unwrap_or("").to_string();
+            let same_paths = new_keys.iter().zip(self.rendered_keys.iter()).all(|(a, b)| path_of(a) == path_of(b));
+            if same_paths {
+                let changed: Vec<usize> = (0..new_keys.len()).filter(|&i| new_keys[i] != self.rendered_keys[i]).collect();
+                if changed.len() <= 200 {
+                    let mk = |i: usize, backup: std::rc::Rc<std::cell::RefCell<Vec<String>>>| entry_row::EntryInit {
+                        cut: cuts[i],
+                        entry: self.groups[i].primary.clone(),
+                        secondary_count: self.groups[i].secondary.len(),
+                        column_widths: column_widths.clone(),
+                        column_visible: column_visible.clone(),
+                        icon_size,
+                        selection_anchor: selection_anchor.clone(),
+                        grid_press_backup: backup,
+                    };
+                    match self.view_mode {
+                        ViewMode::List => {
+                            let was_selected: Vec<bool> = changed.iter().map(|&i| self.list_widget.row_at_index(i as i32).is_some_and(|r| r.is_selected())).collect();
+                            let inits: Vec<_> = changed.iter().map(|&i| mk(i, std::rc::Rc::new(std::cell::RefCell::new(Vec::new())))).collect();
+                            {
+                                let mut guard = self.entries.guard();
+                                for (&i, init) in changed.iter().zip(inits) {
+                                    guard.remove(i);
+                                    guard.insert(i, init);
+                                }
+                            }
+                            for (&i, sel) in changed.iter().zip(was_selected) {
+                                if sel {
+                                    if let Some(row) = self.list_widget.row_at_index(i as i32) {
+                                        self.list_widget.select_row(Some(&row));
+                                    }
+                                }
+                            }
+                            if register_size_group {
+                                let mut row = self.list_widget.first_child();
+                                while let Some(r) = row {
+                                    if let Some(w) = find_descendant_by_css_class(&r, "row-col-date") {
+                                        self.date_size_group.add_widget(&w);
+                                    }
+                                    if let Some(w) = find_descendant_by_css_class(&r, "row-col-kind") {
+                                        self.kind_size_group.add_widget(&w);
+                                    }
+                                    if let Some(w) = find_descendant_by_css_class(&r, "row-col-size") {
+                                        self.size_size_group.add_widget(&w);
+                                    }
+                                    row = r.next_sibling();
+                                }
+                            }
+                        }
+                        ViewMode::Grid => {
+                            let was_selected: Vec<bool> = changed.iter().map(|&i| self.grid_widget.child_at_index(i as i32).is_some_and(|c| c.is_selected())).collect();
+                            let inits: Vec<_> = changed.iter().map(|&i| mk(i, self.grid_press_backup.clone())).collect();
+                            {
+                                let mut guard = self.grid_entries.guard();
+                                for (&i, init) in changed.iter().zip(inits) {
+                                    guard.remove(i);
+                                    guard.insert(i, init);
+                                }
+                            }
+                            for (&i, sel) in changed.iter().zip(was_selected) {
+                                if sel {
+                                    if let Some(child) = self.grid_widget.child_at_index(i as i32) {
+                                        self.grid_widget.select_child(&child);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    self.rendered_keys = new_keys;
+                    return;
+                }
+            }
+        }
+        self.rendered_keys = new_keys;
+        self.rendered_view = Some(self.view_mode);
         match self.view_mode {
             ViewMode::List => {
+                // column_widths de VERDAD acá (no un valor fijo) — bug
+                // real reportado: con (0,0,0) fijo para TODA fila, las
+                // columnas se veían bien durante un arrastre pero
+                // aparecían vacías/con "..." mientras carga una carpeta
+                // grande. Volver al valor real arregla eso, pero reabre
+                // el bug de ANTES (ver connect_resize — "manija de
+                // tamaño mueve tipo, tamaño no se puede mover"): un
+                // ancho de fila viejo/congelado puede atrapar al
+                // SizeGroup en un máximo viejo durante un arrastre que
+                // ACHICA. Se resuelve ahí, no acá — cada arrastre nuevo
+                // repuebla una vez al agarrar la manija (drag_begin),
+                // así el "congelado" nunca tiene más de un arrastre de
+                // antigüedad.
                 let mut guard = self.entries.guard();
                 guard.clear();
                 for (group, cut) in self.groups.iter().zip(cuts.iter()) {
@@ -2808,10 +8299,45 @@ impl AppModel {
                         entry: group.primary.clone(),
                         secondary_count: group.secondary.len(),
                         column_widths: column_widths.clone(),
+                        column_visible: column_visible.clone(),
                         icon_size,
+                        selection_anchor: selection_anchor.clone(),
+                        // Ignorado por EntryRow (solo lo usa la celda de
+                        // grilla para restaurar la selección tras el desarme
+                        // de la goma nativa, ver mode_defuser en init()).
+                        grid_press_backup: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())),
                     });
                 }
+                // drop explícito (no esperar al fin del bloque) — el
+                // guard todavía no aplicó nada a los widgets de verdad
+                // hasta que se dropea (FactoryVecDequeGuard::drop llama
+                // a render_changes()); recién ADESPUÉS de eso existen las
+                // filas reales que hay que registrar acá abajo.
+                drop(guard);
                 self.grid_entries.guard().clear();
+                if register_size_group {
+                    // Registra Fecha/Tipo/Tamaño de CADA fila en los
+                    // SizeGroup compartidos con la cabecera (ver
+                    // date_size_group/kind_size_group/size_size_group) —
+                    // ver el comentario grande en connect_resize
+                    // (init()) sobre por qué esto reemplazó al
+                    // broadcast(()) manual, y el de arriba (parámetro
+                    // register_size_group) sobre por qué esto NO corre
+                    // en cada tanda de una carga progresiva.
+                    let mut row = self.list_widget.first_child();
+                    while let Some(r) = row {
+                        if let Some(w) = find_descendant_by_css_class(&r, "row-col-date") {
+                            self.date_size_group.add_widget(&w);
+                        }
+                        if let Some(w) = find_descendant_by_css_class(&r, "row-col-kind") {
+                            self.kind_size_group.add_widget(&w);
+                        }
+                        if let Some(w) = find_descendant_by_css_class(&r, "row-col-size") {
+                            self.size_size_group.add_widget(&w);
+                        }
+                        row = r.next_sibling();
+                    }
+                }
             }
             ViewMode::Grid => {
                 let mut grid_guard = self.grid_entries.guard();
@@ -2822,7 +8348,14 @@ impl AppModel {
                         entry: group.primary.clone(),
                         secondary_count: group.secondary.len(),
                         column_widths: column_widths.clone(),
+                        // Ignorado del todo por GridEntryRow (no tiene
+                        // columnas Modificado/Tipo/Tamaño) — solo hace
+                        // falta porque comparte el mismo EntryInit que
+                        // EntryRow.
+                        column_visible: column_visible.clone(),
                         icon_size,
+                        selection_anchor: selection_anchor.clone(),
+                        grid_press_backup: self.grid_press_backup.clone(),
                     });
                 }
                 self.entries.guard().clear();
@@ -2830,14 +8363,195 @@ impl AppModel {
         }
     }
 
+    /// "Copiando… 1.2 GB de 4.0 GB · archivo.iso" para la barra de progreso.
+    fn progress_text(&self) -> String {
+        let Some(p) = &self.op_progress else { return String::new() };
+        let done = p.done.load(std::sync::atomic::Ordering::Relaxed);
+        let total = p.total.load(std::sync::atomic::Ordering::Relaxed);
+        let verb = self.busy_label.clone().unwrap_or_else(|| "Trabajando…".to_string());
+        let name = p.current.lock().map(|c| c.clone()).unwrap_or_default();
+        if total == 0 {
+            return format!("{verb} {name}");
+        }
+        format!("{verb} {} de {} · {name}", format::human_size(done), format::human_size(total))
+    }
+
+    /// Texto de la barra de estado — cantidad de archivos, de carpetas, y
+    /// tamaño total REAL (recursivo, subcarpetas incluidas — pedido real:
+    /// "debería contar también el peso de las carpetas hijas, no solo los
+    /// archivos directos"). El conteo de archivos/carpetas sigue siendo
+    /// solo de esta carpeta (contar TODO recursivo ahí también sería otra
+    /// cuenta cara aparte, y no es lo que se pidió). Ítems agrupados (ver
+    /// relations.rs) cuentan solo por el "principal" de cada grupo, igual
+    /// que se ven en el listado. El tamaño recursivo se calcula aparte en
+    /// background (ver recursive_total_size/load()) — mientras no está
+    /// listo, se avisa en vez de mostrar un número que todavía no es real.
+    fn status_text(&self) -> String {
+        // Modo Papelera — conteo y peso de lo que hay en la papelera
+        // (pedido real: "deja la barra inferior que da info sobre la
+        // carpeta"). Los ítems vienen de la factory de papelera, así que
+        // respeta también el filtro de búsqueda activo.
+        if self.mode == Mode::Trash {
+            let n = self.trash_entries.len();
+            let total: u64 = (0..n)
+                .filter_map(|i| self.trash_entries.get(i))
+                .filter(|row| !row.entry.is_dir)
+                .map(|row| row.entry.size)
+                .sum();
+            let base = format!("{n} elemento{} en la papelera · {}", if n == 1 { "" } else { "s" }, crate::format::human_size(total));
+            return match &self.busy_label {
+                Some(label) => format!("{label} · {base}"),
+                None => base,
+            };
+        }
+        let dirs = self.groups.iter().filter(|g| g.primary.is_dir).count();
+        let files = self.groups.len() - dirs;
+        let size_str = match self.recursive_total_size {
+            Some(total) => format::human_size(total),
+            None => "calculando…".to_string(),
+        };
+        let base = format!(
+            "{files} archivo{} · {dirs} carpeta{} · {size_str} en total",
+            if files == 1 { "" } else { "s" },
+            if dirs == 1 { "" } else { "s" },
+        );
+        // Pedido real (revisión de comodidad): "copiar/mover no da
+        // ninguna señal mientras corre en segundo plano" — se antepone
+        // acá, en la misma barra de estado que ya existía, en vez de
+        // sumar otro indicador nuevo aparte.
+        match &self.busy_label {
+            Some(label) => format!("{label} · {base}"),
+            None => base,
+        }
+    }
+
+    /// Segunda mitad de la barra de estado — qué hay seleccionado ahora
+    /// mismo, igual que la maqueta (statusSel: "Ningún elemento
+    /// seleccionado" / '"archivo.ext" seleccionado' / "N elementos
+    /// seleccionados"). No existía ANTES — la barra de estado solo tenía
+    /// el conteo general, nunca decía qué estaba seleccionado.
+    fn selection_status_text(&self) -> String {
+        // Modo Papelera — lo seleccionado sale de la factory de papelera
+        // (mismos criterios que las carpetas: cuántos y cuánto pesan).
+        if self.mode == Mode::Trash {
+            let sel: Vec<&trash_row::TrashRow> = self
+                .trash_entries
+                .widget()
+                .selected_rows()
+                .iter()
+                .filter_map(|r| self.trash_entries.get(r.index() as usize))
+                .collect();
+            let n = sel.len();
+            if n == 0 {
+                return "Ningún elemento seleccionado".to_string();
+            }
+            let file_total: u64 = sel.iter().filter(|row| !row.entry.is_dir).map(|row| row.entry.size).sum();
+            let dirs = sel.iter().filter(|row| row.entry.is_dir).count();
+            if dirs > 0 {
+                return format!("{n} elemento{} seleccionado{} ({} + {dirs} carpeta{})", if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, crate::format::human_size(file_total), if dirs == 1 { "" } else { "s" });
+            }
+            return format!("{n} elemento{} seleccionado{} ({})", if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, crate::format::human_size(file_total));
+        }
+        let sel = self.selected_entries();
+        let n = sel.len();
+        if n == 0 {
+            return "Ningún elemento seleccionado".to_string();
+        }
+        // Pedido real: "no hace falta que diga el nombre del archivo
+        // seleccionado, solo haz que diga que hay 1 elemento
+        // seleccionado" — antes, con UN solo archivo, esto mostraba
+        // "archivo.ext" seleccionado (el nombre ya se ve clarísimo en la
+        // fila/celda misma, no hacía falta repetirlo acá). Ahora usa el
+        // mismo formato "N elemento(s) seleccionado(s)" que ya se usaba
+        // con selecciones de más de uno.
+        //
+        // Pedido real (revisión a fondo de UX): seleccionar varios
+        // archivos solo decía CUÁNTOS eran, nunca cuánto pesaban en
+        // total — algo que cualquier explorador de archivos muestra de
+        // una. Solo se suma el tamaño de ARCHIVOS sueltos: el "size" de
+        // una carpeta en el filesystem es el de su propio nodo (unos
+        // KB), no el de lo que tiene adentro — sumarlo ahí daría un
+        // total sin sentido, así que las carpetas se cuentan aparte, sin
+        // tamaño.
+        let file_total: u64 = sel.iter().filter(|e| !e.is_dir).map(|e| e.size).sum();
+        let dirs = sel.iter().filter(|e| e.is_dir).count();
+        let base = if n == 1 && dirs == 1 {
+            "1 elemento seleccionado".to_string()
+        } else if dirs > 0 {
+            format!("{n} elemento{} seleccionado{} ({} + {dirs} carpeta{})", if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, format::human_size(file_total), if dirs == 1 { "" } else { "s" })
+        } else {
+            format!("{n} elemento{} seleccionado{} ({})", if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, format::human_size(file_total))
+        };
+        // Pedido real: "que diga cuántos archivos hay relacionados, no
+        // importa cuántos archivos estén seleccionados" — antes solo se
+        // sumaba con UN elemento seleccionado (con varios, "relacionados
+        // con cuál de todos" no era una pregunta clara con nombre de por
+        // medio, pero ahora que ya no se nombra a nadie, sumar el total
+        // de todos los seleccionados sí tiene sentido).
+        let secondary_count: usize = self.selected_groups().iter().map(|g| g.secondary.len()).sum();
+        if secondary_count > 0 {
+            format!("{base} · {secondary_count} archivo{} relacionado{}", if secondary_count == 1 { "" } else { "s" }, if secondary_count == 1 { "" } else { "s" })
+        } else {
+            base
+        }
+    }
+
     /// Reordena self.groups según sort_field/sort_ascending — carpetas
     /// siempre primero (como el explorador de Windows), el campo elegido
     /// decide el orden DENTRO de cada uno de esos dos grupos.
+    /// Esconde/muestra una columna de datos (0=Modificado, 1=Tipo,
+    /// 2=Tamaño) — pedido real: "no se pueden ocultar columnas en vista
+    /// de lista". Actualiza la cabecera, la manija de resize y CADA fila
+    /// ya existente directo (mismo mecanismo que el resize en vivo —
+    /// ver connect_drag_update — no hay #[watch] posible sobre un
+    /// Rc<Cell<>> compartido, ver el comentario grande en ColumnWidths).
+    fn toggle_column_visible(&mut self, idx: usize) {
+        let mut v = self.column_visible.get();
+        let visible = match idx {
+            0 => { v.0 = !v.0; v.0 }
+            1 => { v.1 = !v.1; v.1 }
+            _ => { v.2 = !v.2; v.2 }
+        };
+        self.column_visible.set(v);
+        // Pedido real (revisión de comodidad): "las columnas no se
+        // recuerdan al reiniciar".
+        let mut p = preferences::load();
+        p.col_modified_visible = v.0;
+        p.col_kind_visible = v.1;
+        p.col_size_visible = v.2;
+        preferences::save(&p);
+        let Some(handle) = self.column_handles.get(idx) else { return };
+        handle.header_btn.set_visible(visible);
+        handle.widget.set_visible(visible);
+        let mut i = 0;
+        while let Some(r) = self.list_widget.row_at_index(i) {
+            if let Some(w) = find_descendant_by_css_class(r.upcast_ref(), handle.row_css_class) {
+                w.set_visible(visible);
+            }
+            i += 1;
+        }
+    }
+
+    /// Intercambia principal/secundario en los grupos donde el usuario lo pidió.
+    fn apply_swapped_primaries(&mut self) {
+        if self.swapped_primaries.is_empty() {
+            return;
+        }
+        for g in &mut self.groups {
+            if let Some(pos) = g.secondary.iter().position(|e| self.swapped_primaries.contains(&e.path)) {
+                let new_primary = g.secondary.remove(pos);
+                let old_primary = std::mem::replace(&mut g.primary, new_primary);
+                g.secondary.insert(0, old_primary);
+            }
+        }
+    }
+
     fn sort_groups(&mut self) {
         let field = self.sort_field;
         let ascending = self.sort_ascending;
+        let folders_first = self.folders_first;
         self.groups.sort_by(|a, b| {
-            let dir_order = b.primary.is_dir.cmp(&a.primary.is_dir);
+            let dir_order = if folders_first { b.primary.is_dir.cmp(&a.primary.is_dir) } else { std::cmp::Ordering::Equal };
             if dir_order != std::cmp::Ordering::Equal {
                 return dir_order;
             }
@@ -2851,18 +8565,44 @@ impl AppModel {
         });
     }
 
-    /// Reparenta un popover de clic derecho (contextual o de fondo)
-    /// contra el widget que esté REALMENTE visible ahora — sin esto,
-    /// abrir cualquiera de los dos desde la vista de grilla lo dejaba
-    /// pegado a entry_list (oculto en ese momento, sin asignación de
-    /// tamaño válida), lo que rompía por completo dónde terminaba
-    /// apareciendo. Reparentar de nuevo aunque ya esté en el widget
-    /// correcto es barato — no vale la pena chequear antes.
+    /// Reparenta un popover de clic derecho contra la Box envoltorio de la
+    /// vista activa — sin esto, abrir cualquiera de los dos desde la vista
+    /// de grilla lo dejaba pegado a entry_list (oculto en ese momento, sin
+    /// asignación de tamaño válida), lo que rompía por completo dónde
+    /// terminaba apareciendo. Reparentar de nuevo aunque ya esté en el
+    /// widget correcto es barato — no vale la pena chequear antes.
+    ///
+    /// IMPORTANTE: el padre es la Box ENVOLTORIO (list_wrap_box/
+    /// grid_wrap_box), NUNCA entry_list/grid_widget: un widget que no es un
+    /// FlowBoxChild/ListBoxRow parentado dentro del FlowBox/ListBox cuelga
+    /// los recorridos `while first_child { remove }` que GTK hace en
+    /// bind_model/remove_all/dispose — remove() rechaza al no-hijo con el
+    /// warning "Tried to remove non-child" SIN sacarlo, y el while vuelve a
+    /// preguntar por el mismo widget: bucle infinito (bug real: llenó 32 GB
+    /// de /tmp con ese warning en minutos). Las coordenadas que usan los
+    /// rects de set_pointing_to se traducen a espacio de la envoltorio en
+    /// ContextMenuAt/BackgroundMenuAt.
     fn reparent_popover_to_active_view(&self, popover: &gtk::Popover) {
         popover.unparent();
         match self.view_mode {
-            ViewMode::List => popover.set_parent(&self.list_widget),
-            ViewMode::Grid => popover.set_parent(&self.grid_widget),
+            ViewMode::List => popover.set_parent(&self.list_wrap_box),
+            ViewMode::Grid => popover.set_parent(&self.grid_wrap_box),
+        }
+    }
+
+    /// Mismo motivo que reparent_popover_to_active_view, versión para
+    /// rename_entry (que no es un Popover — ver el comentario grande en
+    /// start_rename/init()). add_overlay/remove_overlay (no set_parent)
+    /// es la API real de gtk::Overlay para sus hijos superpuestos.
+    fn reparent_rename_entry_to_active_view(&self) {
+        if let Some(parent) = self.rename_entry.parent() {
+            if let Some(overlay) = parent.downcast_ref::<gtk::Overlay>() {
+                overlay.remove_overlay(&self.rename_entry);
+            }
+        }
+        match self.view_mode {
+            ViewMode::List => self.list_overlay.add_overlay(&self.rename_entry),
+            ViewMode::Grid => self.grid_overlay.add_overlay(&self.rename_entry),
         }
     }
 
@@ -2950,14 +8690,42 @@ impl AppModel {
             let select_lbl = gtk::Label::new(Some(&label_text));
             select_lbl.set_margin_start(10);
             select_lbl.set_margin_end(10);
-            select_lbl.set_margin_top(4);
-            select_lbl.set_margin_bottom(4);
+            // Ellipsize + tope de caracteres: sin esto, un nombre de
+            // carpeta largo inflaba SU pestaña hasta el tope del
+            // ScrolledWindow (480px) y apretaba a todas las demás — mismo
+            // comportamiento que cualquier navegador ("…"). El nombre
+            // completo sigue en el tooltip de la pastilla.
+            select_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            select_lbl.set_max_width_chars(18);
+            select_lbl.set_single_line_mode(true);
+            // Pedido real: "pestañas un poco más chicas verticalmente"
+            // (para poder subir el padding de arriba del headerbar sin
+            // engordar la ventana entera) — bajado de 4px a 2px.
+            select_lbl.set_margin_top(2);
+            select_lbl.set_margin_bottom(2);
             btn.append(&select_lbl);
 
             let click = gtk::GestureClick::new();
             click.set_button(1);
             let s = sender.clone();
-            click.connect_pressed(move |g, _, _, _| {
+            let btn_for_pick = btn.clone();
+            click.connect_pressed(move |g, _, x, y| {
+                // Bug real reportado: "no se pueden cerrar pestañas con
+                // la X de la pestaña". Este gesture vive en TODA la
+                // pastilla (btn) para que cambiar de pestaña funcione
+                // clickeando en cualquier lado del texto — pero reclamar
+                // la secuencia acá sin mirar DÓNDE cayó el clic también
+                // se quedaba con los clics que caían sobre el botón
+                // "Cerrar pestaña" (hijo de btn, agregado más abajo),
+                // dejando a ESE botón sin el release que necesita para
+                // disparar su propia señal "clicked". Si el punto cae
+                // sobre un gtk::Button (el único hijo interactivo de
+                // acá), se deja pasar sin reclamar nada.
+                if let Some(picked) = btn_for_pick.pick(x, y, gtk::PickFlags::DEFAULT) {
+                    if picked.ancestor(gtk::Button::static_type()).is_some() {
+                        return;
+                    }
+                }
                 g.set_state(gtk::EventSequenceState::Claimed);
                 s.input(AppMsg::SwitchTab(i));
             });
@@ -2979,6 +8747,11 @@ impl AppModel {
             // solo se manda el ÍNDICE de la pestaña — AppMsg::DroppedOnTab
             // resuelve la carpeta ACTUAL de esa pestaña recién al
             // procesar el mensaje, siempre al día.
+            // Solo MOVE — se intentó sumar COPY con Ctrl (revisión de
+            // comodidad) pero GDK terminaba eligiendo COPY por defecto sin
+            // Ctrl (reportado: "arrastrar un archivo a otra carpeta lo
+            // copia, cuando debería mover") — revertido hasta rastrear el
+            // modificador en vivo con un mecanismo aparte.
             let drop = gtk::DropTarget::new(gtk::glib::types::Type::STRING, gtk::gdk::DragAction::MOVE);
             let s2 = sender.clone();
             drop.connect_drop(move |_, value, _, _| {
@@ -3024,27 +8797,39 @@ impl AppModel {
             // toda una lógica de releaseToken para no dejar el drag
             // pegado, ver tab-bar.ts), pero logra el mismo resultado
             // visible con muchísimo menos riesgo.
-            let gesture = gtk::GestureClick::new();
-            gesture.set_button(3);
-            let s2 = sender.clone();
-            let tab_path = tab.path.clone();
-            gesture.connect_pressed(move |g, _, _, _| {
-                g.set_state(gtk::EventSequenceState::Claimed);
-                let popover = gtk::Popover::new();
-                let tear_btn = gtk::Button::builder().label("Abrir en ventana nueva").css_classes(["flat"]).build();
-                popover.set_child(Some(&tear_btn));
-                let s3 = s2.clone();
-                let path = tab_path.clone();
-                let popover_ref = popover.clone();
+            //
+            // Popover armado UNA sola vez acá (no adentro del gesture) —
+            // mismo criterio que ya usa el resto de la app (context_popover,
+            // rename_popover...) y que add_removable_row en sidebar.rs:
+            // crear uno nuevo en cada clic derecho los iba dejando
+            // colgados del árbol de widgets sin nunca liberarse (bug real
+            // — un botón de pestaña clickeado muchas veces en una sesión
+            // larga acumulaba Popovers huérfanos).
+            let tear_popover = gtk::Popover::new();
+            tear_popover.set_parent(&btn);
+            let tear_btn = gtk::Button::builder().label("Abrir en ventana nueva").css_classes(["flat"]).build();
+            tear_popover.set_child(Some(&tear_btn));
+            {
+                let s3 = sender.clone();
+                // SIN capturar la ruta acá: la pastilla (cuando la cantidad
+                // de pestañas no cambia) solo actualiza texto/clase, así que
+                // un closure armado hace rato tenía una ruta VIEJA si esa
+                // pestaña navegó después — "abrir en ventana nueva" abría la
+                // carpeta vieja. El destino lo resuelve AppMsg::TearOutTab
+                // recién al procesar el mensaje, siempre al día (mismo
+                // criterio que DroppedOnTab, que solo manda el índice).
+                let popover_ref = tear_popover.clone();
                 let idx = i;
                 tear_btn.connect_clicked(move |_| {
                     popover_ref.popdown();
-                    s3.input(AppMsg::TearOutTab(idx, path.clone()));
+                    s3.input(AppMsg::TearOutTab(idx));
                 });
-                if let Some(w) = g.widget() {
-                    popover.set_parent(&w);
-                    popover.popup();
-                }
+            }
+            let gesture = gtk::GestureClick::new();
+            gesture.set_button(3);
+            gesture.connect_pressed(move |g, _, _, _| {
+                g.set_state(gtk::EventSequenceState::Claimed);
+                tear_popover.popup();
             });
             btn.add_controller(gesture);
             // Clic con la rueda del mouse: cerrar directo — pedido real,
@@ -3064,6 +8849,10 @@ impl AppModel {
             if self.tabs.len() > 1 {
                 let close_btn = gtk::Button::from_icon_name("window-close-symbolic");
                 close_btn.add_css_class("flat");
+                close_btn.set_margin_top(2);
+                close_btn.set_margin_bottom(2);
+                close_btn.set_margin_end(4);
+                close_btn.set_tooltip_text(Some("Cerrar pestaña"));
                 let s = sender.clone();
                 close_btn.connect_clicked(move |_| s.input(AppMsg::CloseTab(i)));
                 btn.append(&close_btn);
@@ -3073,20 +8862,217 @@ impl AppModel {
         }
     }
 
-    fn refresh_installed_apps(&mut self) {
+    // Migas de pan clicables (Inicio / Proyectos / Proyecto Nébula) en vez
+    // de un texto plano con la ruta completa — pedido real, comparando la
+    // maqueta contra la app de verdad: "son 2 UIs completamente
+    // diferentes". Convive con la barra de dirección de siempre
+    // (path_entry, que sigue permitiendo escribir/pegar una ruta a mano —
+    // pedido real de otra vuelta, "quiero poder escribir, copiar o
+    // pegar") en vez de reemplazarla: por default se ven las migas,
+    // clickear en el fondo (no en una miga puntual) entra en modo edición
+    // (ver EnterPathEditMode/ExitPathEditMode en update()), que muestra
+    // path_entry en su lugar. Enter navega y vuelve a migas; Escape o
+    // sacar el foco sin tocar Enter vuelve a migas sin navegar.
+    fn rebuild_breadcrumb(&self, sender: &ComponentSender<Self>) {
+        while let Some(c) = self.breadcrumb_host.first_child() {
+            self.breadcrumb_host.remove(&c);
+        }
+        // Adentro de un comprimido — el resto de esta función arma
+        // segmentos partiendo self.current_path por "/", que para una
+        // ruta virtual ("archivo.zip!/carpeta") reconstruiría rutas
+        // rotas al volver a unir con "/" (se perdería el separador "!/"
+        // que hace falta para reconocerla de nuevo como virtual). Rama
+        // aparte: segmentos reales hasta el comprimido (reusando
+        // rebuild_breadcrumb sobre la carpeta que lo contiene no sirve
+        // por la recursión, así que se arma la parte real acá mismo),
+        // el propio comprimido como una miga más, y recién después los
+        // segmentos de ADENTRO, con la ruta virtual reconstruida bien en
+        // cada una.
+        if let Some((archive_path, internal)) = explorador_core::archive::parse_virtual_path(&self.current_path) {
+            let home = explorador_core::user_dirs::get_user_dirs().home;
+            let real_parent = std::path::Path::new(&archive_path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+            let archive_name = std::path::Path::new(&archive_path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+
+            let mut all: Vec<(String, String)> = Vec::new();
+            if real_parent == home {
+                all.push(("Inicio".to_string(), home.clone()));
+            } else if let Some(relative) = real_parent.strip_prefix(&format!("{home}/")) {
+                all.push(("Inicio".to_string(), home.clone()));
+                let mut acc = home.clone();
+                for part in relative.split('/').filter(|s| !s.is_empty()) {
+                    acc = format!("{acc}/{part}");
+                    all.push((part.to_string(), acc.clone()));
+                }
+            } else {
+                let mut acc = String::new();
+                for part in real_parent.split('/').filter(|s| !s.is_empty()) {
+                    acc = format!("{acc}/{part}");
+                    all.push((part.to_string(), acc.clone()));
+                }
+            }
+            all.push((archive_name, explorador_core::archive::make_virtual_root(&archive_path)));
+            let mut acc_internal = String::new();
+            for part in internal.split('/').filter(|s| !s.is_empty()) {
+                acc_internal = if acc_internal.is_empty() { part.to_string() } else { format!("{acc_internal}/{part}") };
+                all.push((part.to_string(), format!("{archive_path}{}{acc_internal}", explorador_core::archive::VIRTUAL_SEP)));
+            }
+
+            let last_idx = all.len().saturating_sub(1);
+            for (i, (label, path)) in all.into_iter().enumerate() {
+                if i > 0 {
+                    let sep = gtk::Label::new(Some("/"));
+                    sep.add_css_class("crumb-sep");
+                    self.breadcrumb_host.append(&sep);
+                }
+                let btn = gtk::Button::builder().css_classes(["flat", "crumb-btn"]).build();
+            // Ellipsize — auditoría UI/UX: un nombre de carpeta largo
+            // inflaba SU miga y con ella toda la barra de herramientas
+            // (los botones creados con .label() no cortan nunca). Con
+            // Label propia, el nombre largo corta con "…" y el nombre
+            // completo queda en el tooltip.
+            let crumb_lbl = gtk::Label::new(Some(&label));
+            crumb_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            crumb_lbl.set_max_width_chars(24);
+            crumb_lbl.set_tooltip_text(Some(&label));
+            btn.set_child(Some(&crumb_lbl));
+                if i == last_idx {
+                    btn.add_css_class("crumb-btn-last");
+                }
+                let s = sender.clone();
+                btn.connect_clicked(move |_| s.input(AppMsg::Navigate(path.clone())));
+                self.breadcrumb_host.append(&btn);
+            }
+            return;
+        }
+        let home = explorador_core::user_dirs::get_user_dirs().home;
+        // Si la carpeta actual está adentro de Inicio, el primer segmento
+        // es "Inicio" (mismo criterio que ya usan las pestañas) y el
+        // resto son subcarpetas relativas a esa — si no (ej. una unidad
+        // externa montada en /mnt/...), se arman los segmentos desde la
+        // raíz tal cual, sin ningún "Inicio" artificial.
+        let (first_label, first_path, rest): (String, String, Vec<(String, String)>) = if self.current_path == home {
+            ("Inicio".to_string(), home.clone(), Vec::new())
+        } else if let Some(relative) = self.current_path.strip_prefix(&format!("{home}/")) {
+            let mut acc = home.clone();
+            let mut segs = Vec::new();
+            for part in relative.split('/').filter(|s| !s.is_empty()) {
+                acc = format!("{acc}/{part}");
+                segs.push((part.to_string(), acc.clone()));
+            }
+            ("Inicio".to_string(), home.clone(), segs)
+        } else {
+            let mut acc = String::new();
+            let mut segs = Vec::new();
+            for part in self.current_path.split('/').filter(|s| !s.is_empty()) {
+                acc = format!("{acc}/{part}");
+                segs.push((part.to_string(), acc.clone()));
+            }
+            if let Some((first_label, first_path)) = segs.first().cloned() {
+                (first_label, first_path, segs.into_iter().skip(1).collect())
+            } else {
+                // Ruta "/" pelada — el único segmento es la raíz misma.
+                ("/".to_string(), "/".to_string(), Vec::new())
+            }
+        };
+
+        let mut all = Vec::with_capacity(rest.len() + 1);
+        all.push((first_label, first_path));
+        all.extend(rest);
+
+        let last_idx = all.len().saturating_sub(1);
+        for (i, (label, path)) in all.into_iter().enumerate() {
+            if i > 0 {
+                let sep = gtk::Label::new(Some("/"));
+                sep.add_css_class("crumb-sep");
+                self.breadcrumb_host.append(&sep);
+            }
+            let btn = gtk::Button::builder().css_classes(["flat", "crumb-btn"]).build();
+            // Ellipsize — auditoría UI/UX: un nombre de carpeta largo
+            // inflaba SU miga y con ella toda la barra de herramientas
+            // (los botones creados con .label() no cortan nunca). Con
+            // Label propia, el nombre largo corta con "…" y el nombre
+            // completo queda en el tooltip.
+            let crumb_lbl = gtk::Label::new(Some(&label));
+            crumb_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            crumb_lbl.set_max_width_chars(24);
+            crumb_lbl.set_tooltip_text(Some(&label));
+            btn.set_child(Some(&crumb_lbl));
+            if i == last_idx {
+                btn.add_css_class("crumb-btn-last");
+            }
+            let s = sender.clone();
+            btn.connect_clicked(move |_| s.input(AppMsg::Navigate(path.clone())));
+            self.breadcrumb_host.append(&btn);
+        }
+    }
+
+    fn refresh_installed_apps(&mut self, sender: &ComponentSender<Self>) {
         for host in [&self.installed_apps_host, &self.installed_apps_host_grid] {
             while let Some(c) = host.first_child() {
                 host.remove(&c);
             }
         }
+        self.installed_apps_gen += 1;
+        let gen = self.installed_apps_gen;
         let is_downloads = self.downloads_dir.as_deref() == Some(self.current_path.as_str());
-        if self.simple_mode && is_downloads && self.mode == Mode::Folder {
-            // Vale para las dos vistas (lista/grilla) a la vez — el
-            // #[watch] de arriba se encarga de que solo una de las dos
-            // esté visible en cada momento, no hace falta elegir cuál
-            // llenar acá.
-            rebuild_installed_section(&self.installed_apps_host, &self.window);
-            rebuild_installed_section(&self.installed_apps_host_grid, &self.window);
+        // Pedido real: "haz que la lista de apps esté de predeterminado
+        // (configurable en configs)" — la sección aparece si la vista
+        // simple está prendida O si el nuevo interruptor de Preferencias
+        // lo pide (show_installed_apps, ON por default). La vista simple
+        // ADEMÁS filtra el ruido del listado — eso sigue atado a
+        // simple_mode, no al interruptor.
+        if (self.simple_mode || self.show_installed_apps) && is_downloads && self.mode == Mode::Folder {
+            // Pedido real: "se demora un momento al abrir la carpeta de
+            // descargas con la vista simple activa, haz que también
+            // carguen las cosas de manera progresiva para que sea más
+            // rápido" — get_simple_view() shellea a `flatpak list` y
+            // reparsea TODOS los .desktop del sistema instalados, nada
+            // de eso es instantáneo, y esto corría SINCRÓNICO en el
+            // hilo de GTK, bloqueando la ventana entera hasta terminar.
+            // Un hilo aparte (mismo patrón que las miniaturas de video/
+            // .blend) — el listado real de la carpeta (que YA es
+            // progresivo) no espera a esto para nada; la sección de
+            // apps aparece sola un instante después, sin trabar nada
+            // mientras tanto. `gen` descarta el resultado si para
+            // cuando termina el usuario ya navegó a otro lado o apagó
+            // vista simple.
+            let s = sender.clone();
+            std::thread::spawn(move || {
+                let view = explorador_core::downloads_view::get_simple_view();
+                s.input(AppMsg::InstalledAppsReady(gen, view));
+            });
+        }
+    }
+
+    fn populate_installed_apps_sections(&mut self, view: &explorador_core::downloads_view::SimpleView, sender: &ComponentSender<Self>) {
+        for host in [&self.installed_apps_host, &self.installed_apps_host_grid] {
+            while let Some(c) = host.first_child() {
+                host.remove(&c);
+            }
+            let host2 = host.clone();
+            let window2 = self.window.clone();
+            // Pedido real: "ahora abre bien la ubicación del archivo,
+            // pero quiero que también lo abra seleccionado" — en vez
+            // de que "Abrir ubicación" lance un proceso NUEVO con
+            // open::that (que ni sabe qué archivo resaltar), le pasa
+            // la ruta de vuelta a ESTA ventana con el mismo mensaje
+            // Navigate que ya usa la barra de dirección para "ir a
+            // este archivo" (detecta que es un archivo, navega a la
+            // carpeta contenedora Y lo deja seleccionado — ver
+            // AppMsg::Navigate).
+            let s = sender.clone();
+            let on_navigate = move |path: String| s.input(AppMsg::NavigateInNewTab(path));
+            let s2 = sender.clone();
+            let section = installed_apps::build_section(
+                &self.window,
+                &view.installed,
+                move || {
+                    let s3 = s2.clone();
+                    rebuild_installed_section(&host2, &window2, move |path: String| s3.input(AppMsg::NavigateInNewTab(path)));
+                },
+                on_navigate,
+            );
+            host.append(&section);
         }
     }
 
@@ -3096,8 +9082,21 @@ impl AppModel {
         match fs_ops::list_trash() {
             Ok(items) => {
                 self.error = None;
+                // Pedido real: "sigue sin haber barra de búsqueda en la
+                // papelera" — antes se escondía del todo (ver
+                // AppMsg::SearchChanged, bug real reportado: buscar en
+                // Papelera tiraba "esa carpeta no existe" porque
+                // current_path ahí es el string literal "Papelera", no
+                // una ruta real que load() pueda leer). En vez de volver
+                // a intentar leerla como carpeta, esto filtra la lista
+                // YA CARGADA por nombre — no hace falta ninguna carpeta
+                // real de por medio, la papelera no es jerárquica.
+                let q = self.search_query.trim().to_lowercase();
+                let column_widths = self.column_widths.clone();
                 for item in items {
-                    guard.push_back(item);
+                    if q.is_empty() || item.name.to_lowercase().contains(&q) {
+                        guard.push_back(trash_row::TrashRowInit { entry: item, column_widths: column_widths.clone() });
+                    }
                 }
             }
             Err(e) => {
@@ -3113,20 +9112,75 @@ impl AppModel {
 // vueltas (Rc<RefCell<Option<Rc<dyn Fn()>>>>, ver el comentario grande en
 // icon_theme_dialog.rs para el mismo problema resuelto distinto). Una
 // función común y corriente sí puede llamarse a sí misma por nombre.
-fn rebuild_installed_section(host: &gtk::Box, window: &gtk::Window) {
+fn rebuild_installed_section(host: &gtk::Box, window: &gtk::Window, on_navigate: impl Fn(String) + Clone + 'static) {
     while let Some(c) = host.first_child() {
         host.remove(&c);
     }
     let view = explorador_core::downloads_view::get_simple_view();
     let host2 = host.clone();
     let window2 = window.clone();
-    let section = installed_apps::build_section(window, &view.installed, move || {
-        rebuild_installed_section(&host2, &window2);
-    });
+    let on_navigate2 = on_navigate.clone();
+    let section = installed_apps::build_section(
+        window,
+        &view.installed,
+        move || {
+            rebuild_installed_section(&host2, &window2, on_navigate2.clone());
+        },
+        on_navigate,
+    );
     host.append(&section);
 }
 
 fn main() {
+    // Usado por release.sh para etiquetar la release con el número de build real.
+    if std::env::args().any(|a| a == "--build-number") {
+        println!("{}", updater::current_build());
+        return;
+    }
+    // Reaping automático de procesos hijos — la app lanza procesos TODO el
+    // día (apps del menú, 7z, ffmpegthumbnailer, kbuildsycoca, tear-out de
+    // pestañas, flatpak...) con spawn() sin wait(); sin esto cada uno que
+    // termina queda <defunct> hasta que la app muere (bug real: un
+    // explorador es un proceso longevo). SIG_IGN le dice al kernel que
+    // reapie solo, sin tocar ningún otro manejo de señales.
+        // SIGCHLD/SIG_IGN REMOVIDO: con SIG_IGN el kernel reapeaba los hijos al
+        // instante y TODA espera de proceso (Command::output — 7z, etc.)
+        // fallaba con ECHILD "No hay ningún proceso hijo (os error 10)" —
+        // no se podían extraer .deb ni abrir nada adentro de comprimidos.
+        // Los zombies de los spawns fire-and-forget los resuelve
+        // fs_ops::spawn_detached (un hilo que hace wait() por hijo).
+    // Carpetas temporales viejas de sesiones anteriores (preview de
+    // comprimidos, staging de escritura...) — antes /tmp crecía sin límite
+    // a lo largo de las sesiones.
+    explorador_core::archive::cleanup_stale_temp();
+    // TEMPORAL (diagnóstico): el warning "Tried to remove non-child" apareció
+    // en bucle infinito una vez (llenó 32 GB de /tmp) y no se pudo reproducir
+    // sin interacción. Este handler captura los primeros 5 backtraces de ese
+    // warning a /tmp/explorador-bt.log — con el backtrace se ve exactamente
+    // qué bucle lo dispara. Después de 5, los traga (para no volver a llenar
+    // el disco). SACAR cuando se encuentre el bucle.
+    let bt_count = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    gtk::glib::log_set_handler(Some("Gtk"), gtk::glib::LogLevels::LEVEL_WARNING, false, false, move |domain: Option<&str>, level: gtk::glib::LogLevel, message: &str| {
+        if message.contains("non-child") {
+            let n = bt_count.fetch_update(std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst, |c| (c < 5).then_some(c + 1));
+            if let Ok(n) = n {
+                let bt = std::backtrace::Backtrace::force_capture();
+                let _ = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open("/tmp/explorador-bt.log")
+                    .and_then(|mut f| {
+                        std::io::Write::write_all(
+                            &mut f,
+                            format!("=== ocurrencia {} (dominio {:?}, nivel {:?}) ===\n{}\n\n{bt}\n", n + 1, domain, level, message).as_bytes(),
+                        )
+                    });
+            } else {
+                return; // tragar el resto del spam (el bucle sigue, el disco no)
+            }
+        }
+        gtk::glib::log_default_handler(domain, level, Some(message));
+    });
     // Primer argumento (si vino uno) = carpeta donde arrancar esta
     // ventana — usado tanto para "abrir con Explorador" desde afuera
     // (asociación de mimetype) como para "arrancar" una pestaña en una
@@ -3139,6 +9193,23 @@ fn main() {
     // "This application can not open files." — bug real, no cosmético:
     // el proceso se caía antes de llegar a levantar la ventana siquiera.
     // Como el argumento ya lo leemos a mano arriba, GTK no necesita verlo.
-    let app = RelmApp::new("com.explorador.gtk").with_args(vec![]);
+    // Pedido real: "no quiero que se vaya al frente, quiero poder tener
+    // varias ventanas a la vez, no estar limitado a una que se abra al
+    // frente". Con las flags por default, GApplication fuerza una sola
+    // instancia por application-id — cualquier lanzamiento siguiente
+    // (Meta+E, ícono del escritorio, buscador) no abre nada nuevo, le
+    // manda "activate" a la ventana YA abierta (primer intento de
+    // arreglo de esto, ver git log — traía esa única ventana al frente,
+    // pero seguía sin dejar tener dos abiertas a la vez, que es lo que
+    // realmente se pidió). NON_UNIQUE apaga esa exclusividad de raíz:
+    // cada lanzamiento arranca su PROPIO proceso independiente con su
+    // propia ventana, mismo criterio que cualquier explorador de
+    // archivos de verdad (Dolphin incluido) — y de paso, ya no hace
+    // falta ningún manejo especial para ContextTearOutTab (arrancar una
+    // pestaña como ventana nueva relanzando este mismo binario): con
+    // NON_UNIQUE eso ya es el comportamiento normal de cualquier
+    // lanzamiento, no algo que dependía de esquivar la instancia única.
+    let gtk_app = gtk::Application::builder().application_id("com.explorador.gtk").flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
+    let app = RelmApp::from_app(gtk_app).with_args(vec![]);
     app.run::<AppModel>(start_path);
 }

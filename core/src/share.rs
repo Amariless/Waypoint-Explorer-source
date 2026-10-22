@@ -47,6 +47,9 @@ pub fn list_kdeconnect_devices() -> Vec<KdeConnectDevice> {
         .filter_map(|line| {
             let line = line.trim();
             let (id, name) = line.split_once(' ')?;
+            // trim del nombre: un dispositivo con doble espacio en la salida
+            // de kdeconnect-cli quedaba con un espacio inicial pegado.
+            let name = name.trim();
             if id.is_empty() || name.is_empty() {
                 return None;
             }

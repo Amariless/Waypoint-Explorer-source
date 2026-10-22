@@ -9,3 +9,7 @@ relm4 = "0.9"
 gtk = { version = "0.9", package = "gtk4", features = ["v4_10"] }
 serde = { version = "1", features = ["derive"] }
 uuid = { version = "1", features = ["v4"] }
+# signal(SIGCHLD, SIG_IGN) en main() — reaping automático de procesos hijos.
+libc = "0.2"
+# Respuesta de la API de releases de GitHub (updater.rs).
+serde_json = "1"

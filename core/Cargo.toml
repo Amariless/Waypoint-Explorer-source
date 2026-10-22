@@ -28,6 +28,36 @@ notify = "6"
 md5 = "0.8.1"
 sha1 = "0.10.7"
 imagesize = "0.15.0"
+# Escribe el PNG de las miniaturas .blend/.ico/.gif — y, desde
+# generate_cover_thumbnail, TAMBIÉN decodifica una portada de álbum
+# (folder.jpg/cover.png/etc.) para poder achicarla antes de guardarla:
+# el crate `png` sirve para las dos puntas (leer Y escribir PNG), no
+# hace falta uno aparte solo para decodificar.
+png = "0.17"
+# Decodificar portadas de álbum en JPEG (el formato más común de
+# folder.jpg/cover.jpg) — ver generate_cover_thumbnail. Mismo motivo que
+# gif/.ico: este sistema no tiene NINGÚN módulo de gdk-pixbuf instalado,
+# ni siquiera para JPEG, así que apuntar un gtk::Image directo al
+# archivo original (grande, sin achicar) no solo fallaba antes para
+# algunos formatos — acá el problema real es que SÍ "funciona" (PNG/JPEG
+# los decodifica GTK4 nativo) pero decodificando el archivo ENTERO a
+# resolución completa por cada álbum, lo que se sentía como "deja de
+# cargar portadas" en bibliotecas grandes (cientos de álbumes). Liviano,
+# de solo lectura, mismo criterio que gif — no hace falta el crate
+# `image` completo.
+jpeg-decoder = "0.3"
+# Decodificar el primer frame de un .gif a mano — mismo motivo que .ico
+# (ver icon_resolve::generate_gif_thumbnail): este sistema no tiene NINGÚN
+# módulo de formato de gdk-pixbuf instalado (ni gif, ni webp, ni bmp...),
+# así que apuntar un gtk::Image directo al archivo falla en silencio. gif
+# es el crate liviano de solo-lectura que ya usa el ecosistema image-rs
+# para esto, sin traer el crate `image` completo.
+gif = "0.13"
+# Solo para parsear las fechas "YYYY-MM-DD HH:MM:SS" que devuelve `7z l
+# -slt` al listar comprimidos (ver archive::list_archive_dir) — nada de
+# armar a mano la cuenta de calendario→timestamp, ese tipo de código
+# hecho a mano es justo donde se cuelan bugs de años bisiestos/etc.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 users = "0.11"

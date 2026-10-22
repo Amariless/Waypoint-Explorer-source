@@ -21,17 +21,27 @@ pub fn open_terminal(path: String) -> Result<(), String> {
         } else {
             command.args(*flag_parts).arg(&path);
         }
-        if command.spawn().is_ok() {
+        if crate::fs_ops::spawn_detached(command).is_ok() {
             return Ok(());
         }
     }
 
     // Último recurso genérico: casi todas las terminales entienden -e.
-    if std::process::Command::new("xterm")
-        .arg("-e")
-        .arg(format!("cd '{path}' && exec $SHELL"))
-        .spawn()
-        .is_ok()
+    // shell_quote (no comillas simples a mano como antes) — una carpeta
+    // con un apóstrofe legítimo en el nombre (ej. "L'appartement", nombre
+    // de archivo válido en Linux) rompía el comando a la mitad, y en el
+    // peor caso (una carpeta con comillas puestas a propósito, ej. una
+    // extraída de un .zip descargado con un nombre armado para esto) esto
+    // era una inyección de shell de verdad — el resto de este archivo
+    // (run_in_terminal, más abajo) ya usaba shell_quote para exactamente
+    // este mismo tipo de caso, esto había quedado afuera.
+    if crate::fs_ops::spawn_detached({
+        let mut c = std::process::Command::new("xterm");
+        c.arg("-e")
+            .arg(format!("cd {} && exec $SHELL", shell_quote(&path)));
+        c
+    })
+    .is_ok()
     {
         return Ok(());
     }
@@ -42,7 +52,7 @@ pub fn open_terminal(path: String) -> Result<(), String> {
 /// Comilla un valor para pasarlo seguro dentro de `sh -c "..."` — comillas
 /// simples, escapando cualquier comilla simple que el valor ya traiga
 /// (el truco de siempre: cerrar la comilla, meter una escapada, reabrir).
-fn shell_quote(value: &str) -> String {
+pub(crate) fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 

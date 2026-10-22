@@ -52,12 +52,14 @@ pacman, así que este es el camino real para que "Explorador" aparezca en
 el menú de aplicaciones de KDE con su ícono, buscable por nombre — no
 depende de ningún gestor de paquetes que esta distro no tenga.
 
-Una vez instalada, la propia app tiene un botón para actualizarse sin
-pasar por la terminal: barra de título → ⚙ → "Actualizar desde build…"
-(apunta a la carpeta del checkout, compila ahí y se reinicia sola con el
-binario nuevo — ver `app/src/preferences.rs::show_dev_updater`). Pensado
-para usarlo desde la copia YA INSTALADA, no desde una sesión de
-`cargo run` (ahí los cambios ya se ven recompilando a mano).
+La app tiene dos formas de actualizarse desde adentro:
+
+- **Preferencias, Sistema, Buscar actualizaciones**: consulta la última
+  release del repo público (ver "Repositorios" más abajo), la descarga y
+  reemplaza su propio binario. Ver `app/src/updater.rs`.
+- **Preferencias, Herramientas, Actualizar desde build…**: solo para
+  desarrollo. Compila una carpeta de código fuente y se relanza con ese
+  binario (`app/src/preferences.rs::show_dev_updater`).
 
 Para ponerla como explorador predeterminado (incluye el atajo Meta+E bajo
 KDE/KWin): dentro de la app, botón ⚙ → "Explorador predeterminado / Meta+E…".
@@ -79,6 +81,43 @@ KDE/KWin): dentro de la app, botón ⚙ → "Explorador predeterminado / Meta+E�
   componente principal (ventana, pestañas, listado, menús); el resto son
   diálogos/paneles propios (`preferences.rs`, `icon_theme_dialog.rs`,
   `rules_dialog.rs`, `sidebar.rs`, `split_pane.rs`...).
+
+## Repositorios y publicación
+
+- **Código fuente** (privado): `Amariless/explorador`. Este repositorio.
+- **Ejecutables** (público): `Amariless/explorador-releases`. Solo tiene un
+  README y las releases con el binario. La fuente de verdad de ese README
+  es `docs/README-publico.md`; si cambia, hay que copiarlo a mano al repo
+  público.
+
+El número de build es la hora Unix de la compilación (`app/build.rs`) y la
+etiqueta de cada release es `build-<número>`. El actualizador de la app
+compara su propio número contra el de la última release.
+
+Para publicar una build nueva:
+
+```bash
+./release.sh "Notas de esta versión"
+```
+
+El script compila en release, arma `explorador-gtk-linux-x86_64.tar.gz`
+(binario, íconos, `instalar.sh` y `desinstalar.sh`) y lo sube con `gh`.
+
+## Contexto para retomar el proyecto en otra sesión
+
+- [CLAUDE.md](CLAUDE.md): entorno real, ciclo de desarrollo obligatorio,
+  mapa del código y todos los gotchas ya pisados (gestos de GTK, CSS,
+  timing de layout). Leer primero.
+- [ROADMAP.md](ROADMAP.md): lo implementado y lo pendiente.
+- [INVESTIGACION-mejoras.md](INVESTIGACION-mejoras.md): librerías
+  recomendadas, revisión de UI y UX, funciones que faltan.
+- [auditoria-ui-ux-rediseno.md](auditoria-ui-ux-rediseno.md): auditoría de
+  diseño anterior.
+- [docs/notas-de-sesion/](docs/notas-de-sesion/): copia de las notas de
+  trabajo de las sesiones anteriores (bugs reportados, qué se arregló, qué
+  quedó abierto).
+- `graphify-out/`: grafo de conocimiento del código (`GRAPH_REPORT.md`,
+  `graph.json`).
 
 ## Roadmap
 

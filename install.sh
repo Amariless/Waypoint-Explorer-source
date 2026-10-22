@@ -29,6 +29,14 @@ DESKTOP_DEST="$HOME/.local/share/applications/com.explorador.app.desktop"
 ICON_THEME_DIR="$HOME/.local/share/icons/hicolor"
 
 mkdir -p "$(dirname "$BIN_DEST")" "$(dirname "$DESKTOP_DEST")"
+# rm primero, no "cp" directo sobre un binario que puede seguir corriendo
+# ("Actualizar desde build…" o una copia instalada abierta ahora mismo):
+# `cp` escribe/trunca el archivo EXISTENTE en el lugar, y eso falla con
+# "Text file busy" (ETXTBSY) si el kernel lo tiene mapeado en ejecución.
+# Borrando el nombre antes, el proceso viejo se queda con su propio inode
+# (sigue corriendo sin problema) y "explorador-gtk" queda libre para el
+# binario nuevo — el próximo lanzamiento ya toma la versión actualizada.
+rm -f "$BIN_DEST"
 cp "$BIN_SRC" "$BIN_DEST"
 chmod +x "$BIN_DEST"
 
@@ -57,6 +65,31 @@ EOF
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 gtk-update-icon-cache "$ICON_THEME_DIR" 2>/dev/null || true
 kbuildsycoca6 2>/dev/null || true
+
+# Fuentes tipográficas de la UI (Archivo = texto, IBM Plex Mono = datos
+# tabulares) — el CSS de la app las nombra pero casi ninguna distro las
+# trae; sin ellas todo cae a la fuente genérica del sistema y se pierde el
+# look pensado. Descarga no fatal: sin red (o si falla) la app sigue
+# funcionando igual con el fallback de siempre.
+FONT_DIR="$HOME/.local/share/fonts/explorador"
+mkdir -p "$FONT_DIR"
+fetch_font() {
+  local dest="$1" url="$2"
+  if [[ -f "$dest" ]]; then return 0; fi
+  curl -fsSL --max-time 30 -o "$dest" "$url" 2>/dev/null || {
+    rm -f "$dest"; return 1; }
+}
+# URLs: repo google/fonts (oficial, raw estático).
+fetch_font "$FONT_DIR/Archivo-VariableFont_wght.ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/archivo/Archivo%5Bwdth%2Cwght%5D.ttf" || true
+fetch_font "$FONT_DIR/IBMPlexMono-Regular.ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/IBMPlexMono-Regular.ttf" || true
+fetch_font "$FONT_DIR/IBMPlexMono-Medium.ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/IBMPlexMono-Medium.ttf" || true
+if ls "$FONT_DIR"/*.ttf >/dev/null 2>&1; then
+  fc-cache -f "$FONT_DIR" >/dev/null 2>&1 || true
+  echo "Fuentes tipográficas instaladas en ~/.local/share/fonts/explorador."
+else
+  echo "Aviso: no pude descargar las fuentes tipográficas (¿sin red?). La app"
+  echo "funciona igual con la fuente del sistema; la próxima instalación lo reintenta."
+fi
 
 echo
 echo "Instalado. 'Explorador' debería aparecer en el menú de aplicaciones en unos"

@@ -46,6 +46,28 @@ pub fn remove_bookmark(id: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Pedido real (revisión de comodidad): "los marcadores no se pueden
+/// reordenar" — antes el orden era fijo, siempre el de inserción (el
+/// mismo que ya da el Vec de toda la vida, `list_bookmarks` nunca lo
+/// reordenaba). Recibe el id del marcador arrastrado y el id de aquel
+/// sobre el que se soltó — no un índice numérico — así el llamador
+/// (sidebar.rs) no tiene que calcular posiciones a mano, alcanza con
+/// saber "encima de cuál otro marcador se soltó esto".
+pub fn reorder_bookmark_before(dragged_id: &str, target_id: &str) -> Result<(), String> {
+    if dragged_id == target_id {
+        return Ok(());
+    }
+    let mut list = store().lock().unwrap();
+    let Some(from) = list.iter().position(|b| b.id == dragged_id) else {
+        return Err("Marcador no encontrado".to_string());
+    };
+    let bm = list.remove(from);
+    let to = list.iter().position(|b| b.id == target_id).unwrap_or(list.len());
+    list.insert(to, bm);
+    persist(&list);
+    Ok(())
+}
+
 pub fn migrate_key(old_key: &str, new_key: &str) {
     let mut list = store().lock().unwrap();
     let mut changed = false;

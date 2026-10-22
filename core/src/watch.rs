@@ -23,11 +23,16 @@ fn state() -> &'static Mutex<WatchState> {
     STATE.get_or_init(|| Mutex::new(WatchState { watcher: None, path: None }))
 }
 
-pub fn watch_dir(path: String, on_changed: impl Fn(String) + Send + 'static) -> Result<(), String> {
-    let mut st = state().lock().unwrap();
-    if st.path.as_deref() == Some(path.as_str()) {
-        return Ok(()); // ya observando esta carpeta
-    }
+/// Núcleo compartido de los dos watchers — SIEMPRE recrea el watcher, aun
+/// con la misma ruta. El early-return viejo ("ya observando esta carpeta")
+/// conservaba el CLOSURE VIEJO para siempre: un consumidor que pidiera
+/// watch de la misma carpeta con un callback nuevo (destino del mensaje
+/// cambiado, panel re-creado...) quedaba pegado al callback anterior sin
+/// enterarse. El costo de recrear es el mismo que ya paga cada navegación
+/// (de hecho, cambiar de ruta YA recreaba y tiraba el watcher viejo — no
+/// hay watcher leak por navegar, se reemplaza solo).
+fn install_watcher(st: &Mutex<WatchState>, path: String, on_changed: impl Fn(String) + Send + 'static) -> Result<(), String> {
+    let mut st = st.lock().unwrap();
     let watch_path = path.clone();
     let mut watcher: RecommendedWatcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if res.is_ok() {
@@ -38,13 +43,43 @@ pub fn watch_dir(path: String, on_changed: impl Fn(String) + Send + 'static) -> 
     watcher
         .watch(std::path::Path::new(&path), RecursiveMode::NonRecursive)
         .map_err(|e| e.to_string())?;
+    // Reemplazar el watcher viejo LO DROPEA (libera sus inotify watches).
     st.watcher = Some(watcher);
     st.path = Some(path);
     Ok(())
 }
 
+pub fn watch_dir(path: String, on_changed: impl Fn(String) + Send + 'static) -> Result<(), String> {
+    install_watcher(state(), path, on_changed)
+}
+
 pub fn unwatch_dir() {
     let mut st = state().lock().unwrap();
+    st.watcher = None;
+    st.path = None;
+}
+
+// Pedido real (revisión a fondo): el panel de pantalla dividida nunca
+// llamaba a watch_dir — el auto-refresh (agregás/borrás algo desde
+// AFUERA de la app y la lista se actualiza sola) solo andaba en el panel
+// principal. No alcanzaba con hacer que split_pane.rs llamara a
+// watch_dir de arriba: ese es un ÚNICO watcher global — si el panel
+// dividido lo hubiera llamado, cada vez que uno de los dos paneles
+// navegara le robaría el watcher al otro (el que se watchea de último
+// gana, el otro se queda sin auto-refresh en silencio). Estado paralelo
+// separado, mismo mecanismo, para que los dos paneles puedan observar su
+// propia carpeta a la vez sin pisarse.
+fn state_secondary() -> &'static Mutex<WatchState> {
+    static STATE: OnceLock<Mutex<WatchState>> = OnceLock::new();
+    STATE.get_or_init(|| Mutex::new(WatchState { watcher: None, path: None }))
+}
+
+pub fn watch_dir_secondary(path: String, on_changed: impl Fn(String) + Send + 'static) -> Result<(), String> {
+    install_watcher(state_secondary(), path, on_changed)
+}
+
+pub fn unwatch_dir_secondary() {
+    let mut st = state_secondary().lock().unwrap();
     st.watcher = None;
     st.path = None;
 }

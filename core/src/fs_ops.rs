@@ -25,6 +25,14 @@ pub struct EntryMeta {
     pub note: Option<String>,
     pub custom_icon: Option<String>, // ruta a la imagen elegida a mano
     pub icon_path: Option<String>,   // ícono REAL del tema del sistema ya resuelto (o custom_icon)
+    // Pedido real: "cuando una carpeta no tiene un ícono personalizado,
+    // mira si esta tiene un archivo de ícono adentro, y ponlo en tamaño
+    // mediano frente a la carpeta". Solo se calcula para carpetas SIN
+    // custom_icon (ver find_inner_icon_preview en build_entry) — la app
+    // lo dibuja como una insignia CHICA superpuesta al ícono de carpeta
+    // normal (ver entry_row.rs/grid_entry_row.rs), nunca lo reemplaza
+    // del todo.
+    pub inner_icon_path: Option<String>,
     pub accessible: bool, // false = ni el usuario puede entrar (permisos) — "vista simple" las esconde
     pub executable: bool, // bit +x real — "Ejecutar en la consola" del menú contextual solo se ofrece si esto es true
 }
@@ -33,23 +41,12 @@ pub struct EntryMeta {
 /// permiso reales contra uid/gid del proceso — usado por "vista simple"
 /// para esconder sola carpetas como /boot o /lost+found, que un usuario
 /// normal jamás podría abrir de todos modos.
-fn is_accessible_dir(meta: &fs::Metadata) -> bool {
-    let mode = meta.permissions().mode();
-    let uid = unsafe { libc::getuid() };
-    let gid = unsafe { libc::getgid() };
-    // root siempre puede (y algunas apps con setcap corren como root real).
-    if uid == 0 {
-        return true;
-    }
-    let bits = if meta.uid() == uid {
-        (mode >> 6) & 0o7
-    } else if meta.gid() == gid {
-        (mode >> 3) & 0o7
-    } else {
-        mode & 0o7
-    };
-    // Hace falta lectura Y ejecución para poder listar el contenido.
-    bits & 0o5 == 0o5
+fn is_accessible_dir(path: &Path) -> bool {
+    // access(2) respeta uid, gid Y grupos suplementarios (la versión anterior
+    // miraba solo los bits contra el gid primario).
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else { return true };
+    unsafe { libc::access(c.as_ptr(), libc::R_OK | libc::X_OK) == 0 }
 }
 
 /// Lee la línea `Icon=` de un `.directory` (spec freedesktop, lo que
@@ -71,6 +68,59 @@ fn read_directory_icon(dir: &Path) -> Option<String> {
     None
 }
 
+/// Busca un archivo de ícono "obvio" adentro de una carpeta (típico de
+/// carpetas de juegos/apps portables: "icon.ico"/"folder.png" en la raíz)
+/// para mostrarlo como insignia sobre el ícono normal de carpeta — pedido
+/// real: "cuando una carpeta no tiene un ícono personalizado, mira si
+/// esta tiene un archivo de ícono adentro, y ponlo en tamaño mediano
+/// frente a la carpeta". Nombres candidatos en orden de preferencia, cada
+/// uno con las extensiones más comunes — un puñado de stats directos
+/// (`Path::exists`), no un `read_dir` entero, así que es barato aunque se
+/// llame por cada carpeta listada. .ico pasa por el mismo decoder propio
+/// que ya usa esta app para mostrarlos (generate_ico_thumbnail) — gdk-
+/// pixbuf no trae loaders instalados en este sistema, así que un
+/// set_filename directo a un .ico no muestra nada (ver el comentario
+/// grande de icon_path más abajo).
+fn find_inner_icon_preview(dir: &Path) -> Option<String> {
+    const NAMES: &[&str] = &["icon", "folder", "logo", "cover"];
+    const EXTS: &[&str] = &["ico", "png", "svg", "jpg", "jpeg"];
+    for name in NAMES {
+        for ext in EXTS {
+            let candidate = dir.join(format!("{name}.{ext}"));
+            if !candidate.is_file() {
+                continue;
+            }
+            if *ext == "ico" {
+                if let Ok(preview) = crate::icon_resolve::generate_ico_thumbnail(&candidate.to_string_lossy()) {
+                    return Some(preview);
+                }
+                continue;
+            }
+            // Bug real reportado: "en carpetas muy grandes de archivos
+            // con portadas (como música), parece que llega a un límite
+            // de cuántas portadas carga" — esto devolvía la ruta del
+            // archivo de portada TAL CUAL (a veces varios MB, resolución
+            // de sobra para un ícono de carpeta), así que gtk::Image
+            // terminaba decodificando el original entero por cada
+            // álbum. Para png/jpg/jpeg, generate_cover_thumbnail achica
+            // y cachea una vez — de ahí en más es solo leer un PNG chico
+            // ya listo. .svg queda AFUERA a propósito: es vectorial,
+            // escala sin decodificar nada pesado, no tiene el mismo
+            // problema.
+            if *ext == "png" || *ext == "jpg" || *ext == "jpeg" {
+                if let Ok(preview) = crate::icon_resolve::generate_cover_thumbnail(&candidate.to_string_lossy()) {
+                    return Some(preview);
+                }
+                // Si falla achicarlo (formato no soportado, .jpg
+                // corrupto...), mejor mostrar el original tal cual que
+                // no mostrar nada.
+            }
+            return Some(candidate.to_string_lossy().to_string());
+        }
+    }
+    None
+}
+
 fn to_unix_ms(t: std::io::Result<std::time::SystemTime>) -> i64 {
     t.ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
@@ -78,32 +128,95 @@ fn to_unix_ms(t: std::io::Result<std::time::SystemTime>) -> i64 {
         .unwrap_or(0)
 }
 
-/// mime_guess solo mira la EXTENSIÓN — para un archivo sin extensión o con
-/// una rara (típico de instaladores/scripts, ej. "resolume-installer.run"
-/// o directamente sin extensión) eso devuelve el fallback genérico
-/// "application/octet-stream", que no alcanza para saber qué ícono real le
-/// corresponde. `xdg-mime query filetype` sí mira el CONTENIDO (magic
-/// bytes, vía shared-mime-info) — es el mismo mecanismo que usa Dolphin,
-/// así que un ejecutable random termina con el ícono correcto en vez de
-/// uno genérico. Solo se llama para el caso ambiguo (nunca para archivos
-/// con extensión reconocida) porque lanzar un proceso por archivo listado
-/// sería lento si se hiciera siempre.
-fn sniff_mime_via_xdg(path: &Path) -> Option<String> {
-    let output = std::process::Command::new("xdg-mime")
-        .arg("query")
-        .arg("filetype")
-        .arg(path)
-        .output()
-        .ok()?;
-    if !output.status.success() {
+/// Detección de mimetype POR CONTENIDO, in-process — reemplaza a
+/// `xdg-mime query filetype`, que se lanzaba como UN PROCESO POR ARCHIVO en
+/// cada listing: abrir /usr/bin o /usr/lib (miles de ejecutables sin
+/// extensión) lanzaba miles de procesos (~5-15 ms cada uno) y la carpeta
+/// tardaba decenas de segundos en abrirse (bug real de rendimiento). No
+/// cubre todo shared-mime-info, pero sí los formatos que se distinguen por
+/// magic bytes claros; lo que no matchea, y no parece texto, cae en el
+/// fallback por extensión de siempre.
+fn sniff_mime_local(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut buf = [0u8; 1024];
+    let mut f = fs::File::open(path).ok()?;
+    let n = f.read(&mut buf).ok()?;
+    let b = &buf[..n];
+    if b.is_empty() {
+        // Vacío no dice nada — dejar que decida la extensión.
         return None;
     }
-    let s = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if s.is_empty() {
-        None
+    let starts = |sig: &[u8]| b.starts_with(sig);
+    let mime = if starts(b"\x7fELF") {
+        Some("application/x-executable")
+    } else if starts(b"MZ") {
+        Some("application/x-dosexec")
+    } else if starts(b"#!") {
+        Some("application/x-shellscript")
+    } else if starts(b"PK\x03\x04") || starts(b"PK\x05\x06") || starts(b"PK\x07\x08") {
+        // Zip genérico (los .docx/.xlsx/.odt también son zip — para el
+        // ícono/chip alcanza; la extensión ya los distingue a ellos).
+        Some("application/zip")
+    } else if starts(b"%PDF") {
+        Some("application/pdf")
+    } else if starts(b"\x89PNG") {
+        Some("image/png")
+    } else if starts(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if starts(b"GIF8") {
+        Some("image/gif")
+    } else if starts(b"BM") {
+        Some("image/bmp")
+    } else if starts(b"\x00\x00\x01\x00") {
+        Some("image/vnd.microsoft.icon")
+    } else if starts(b"RIFF") && b.len() >= 12 && &b[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if starts(b"OggS") {
+        Some("audio/ogg")
+    } else if starts(b"fLaC") {
+        Some("audio/flac")
+    } else if starts(b"ID3") || starts(b"\xff\xfb") || starts(b"\xff\xf3") {
+        Some("audio/mpeg")
+    } else if b.len() >= 12 && &b[4..8] == b"ftyp" {
+        Some("video/mp4")
+    } else if starts(b"\x1a\x45\xdf\xa3") {
+        Some("video/webm")
+    } else if starts(b"\x1f\x8b") {
+        Some("application/gzip")
+    } else if starts(b"7z\xbc\xaf\x27\x1c") {
+        Some("application/x-7z-compressed")
+    } else if starts(b"Rar!") {
+        Some("application/vnd.rar")
+    } else if starts(b"BZh") {
+        Some("application/x-bzip2")
+    } else if starts(b"\xfd7zXZ\x00") {
+        Some("application/x-xz")
+    } else if starts(b"%!") {
+        Some("application/postscript")
+    } else if starts(b"{\\rtf") {
+        Some("application/rtf")
+    } else if b.len() >= 262 && &b[257..262] == b"ustar" {
+        Some("application/x-tar")
+    } else if starts(b"SQLite format 3\x00") {
+        Some("application/vnd.sqlite3")
+    } else if starts(b"BLENDER") {
+        // .blend comprimido (gzip/7z internamente) o no — para el ícono
+        // alcanza con marcarlo; el detalle lo resuelve icon_resolve.
+        Some("application/x-blender")
     } else {
-        Some(s)
+        None
+    };
+    if let Some(m) = mime {
+        return Some(m.to_string());
     }
+    // Sin firma conocida: si no hay NUL y es mayormente texto imprimible/
+    // whitespace, es texto plano (scripts/configs sin shebang — xdg-mime
+    // también los reportaba text/plain).
+    let printable = b.iter().all(|&c| c == b'\t' || c == b'\n' || c == b'\r' || (0x20..=0x7e).contains(&c) || c >= 0x80);
+    if printable {
+        return Some("text/plain".to_string());
+    }
+    None
 }
 
 /// Nombre de ícono de tema para las carpetas especiales del usuario
@@ -154,7 +267,7 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
         None
     };
     if real_meta.is_file() && (extension.is_none() || mime.as_deref() == Some("application/octet-stream")) {
-        if let Some(sniffed) = sniff_mime_via_xdg(path) {
+        if let Some(sniffed) = sniff_mime_local(path) {
             mime = Some(sniffed);
         }
     }
@@ -169,6 +282,13 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
     } else {
         crate::file_icons::get_icon_sync(&key)
     };
+    // Sin custom_icon (nadie eligió un ícono a mano para ESTA carpeta) —
+    // mira si la carpeta trae su propio archivo de ícono adentro (mismo
+    // criterio que un juego/app portable: "icon.ico" o similar en la
+    // raíz) para mostrarlo como insignia. Solo un puñado de stats fijos
+    // (no un read_dir entero) — barato incluso llamado una vez por cada
+    // carpeta listada.
+    let inner_icon_path = if is_dir && custom_icon.is_none() { find_inner_icon_preview(path) } else { None };
     // Orden: ícono elegido a mano PARA ESTE archivo/carpeta puntual (nunca
     // se pisa) > miniatura REAL para imágenes (ver abajo) > el tema de
     // íconos activo (si el usuario armó uno y define algo para este
@@ -189,8 +309,103 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
             // carpeta. PDFs quedan pendientes (esos si necesitan un motor
             // de render aparte, no hay forma de mostrar su contenido con
             // un simple set_from_file) — no entró en esta vuelta.
-            if !is_dir && mime.as_deref().map(|m| m.starts_with("image/")).unwrap_or(false) {
+            // .ico y .gif quedan AFUERA de este atajo — pedido real
+            // (confirmado a fondo, no a ciegas): "todavía no se puede ver
+            // el ícono de los .ico". En este sistema, gdk-pixbuf no trae
+            // ningún módulo de formato instalado (ni reinstalando el
+            // paquete a la fuerza aparece uno) — apuntar directo al
+            // archivo hace que GTK intente decodificarlo y falle en
+            // silencio, sin mostrar nada. PNG/JPG no tienen este problema
+            // (GTK4 los decodifica con su propio código, sin pasar por
+            // gdk-pixbuf) — .ico y .gif sí necesitan ese mecanismo, así
+            // que se resuelven aparte más abajo (generate_ico_thumbnail/
+            // generate_gif_thumbnail, Rust puro). El caso de .gif se
+            // encontró por captura de pantalla (no reportado a mano): un
+            // .gif en Descargas aparecía sin ícono mientras que el resto
+            // de archivos al lado sí se veían bien — mismo síntoma y
+            // misma causa que .ico.
+            if !is_dir
+                && !matches!(extension.as_deref(), Some("ico") | Some("gif"))
+                && !extension.as_deref().is_some_and(crate::icon_resolve::is_tool_image_extension)
+                && mime.as_deref().map(|m| m.starts_with("image/")).unwrap_or(false)
+            {
                 Some(path.to_string_lossy().to_string())
+            } else {
+                None
+            }
+        })
+        .or_else(|| {
+            if is_dir || extension.as_deref() != Some("ico") {
+                None
+            } else {
+                crate::icon_resolve::generate_ico_thumbnail(&path.to_string_lossy()).ok()
+            }
+        })
+        .or_else(|| {
+            if is_dir || extension.as_deref() != Some("gif") {
+                None
+            } else {
+                crate::icon_resolve::generate_gif_thumbnail(&path.to_string_lossy()).ok()
+            }
+        })
+        .or_else(|| {
+            // AVIF/WebP/HEIC/SVG/RAW/etc.: acá SOLO se mira la caché; si no
+            // está, la app la genera después en segundo plano (ver
+            // handle_dir_load_done) para no frenar el listado.
+            if is_dir || !extension.as_deref().is_some_and(crate::icon_resolve::is_tool_image_extension) {
+                None
+            } else {
+                crate::icon_resolve::cached_tool_thumbnail(&path.to_string_lossy())
+            }
+        })
+        .or_else(|| {
+            // Miniatura real CACHEADA — pedido real: "hay algunos archivos
+            // como el de blender que tienen un tipo de preview especial
+            // (mostrando mi escena 3D), pero esta app no lo muestra" y
+            // "los mp4/archivos de video no tienen preview". En vez de
+            // generar nada nuevo (reimplementar el formato binario de
+            // .blend, o decodificar video, es arriesgado sin poder ver el
+            // resultado), esto lee lo que Dolphin/cualquier otro
+            // explorador YA haya generado antes en ~/.cache/thumbnails —
+            // misma caché, spec freedesktop.org estándar. Si el usuario
+            // nunca vio este archivo en ningún explorador todavía, no hay
+            // nada que leer y esto no hace nada (cae al ícono genérico de
+            // siempre).
+            if is_dir {
+                None
+            } else {
+                crate::icon_resolve::cached_thumbnail(&path.to_string_lossy())
+            }
+        })
+        .or_else(|| {
+            // Portada EMBEBIDA de audio — pedido real: "en mi carpeta de
+            // música solo carga alrededor de 1/4 de las portadas de las
+            // canciones". Las que se veían salían de la caché de Dolphin
+            // (cached_thumbnail, arriba); el resto caía al ícono genérico
+            // porque la app nunca extraía el arte embebido en los tags.
+            // Extrae la primera imagen del tag, la achica y la cachea
+            // (mismo mecanismo que las portadas de carpeta) — la primera
+            // pasada de una biblioteca grande demora un poco más, de ahí
+            // en más es caché. wav/aiff van incluidos (algunos traen ID3).
+            if is_dir {
+                return None;
+            }
+            match extension.as_deref() {
+                Some("mp3") | Some("flac") | Some("ogg") | Some("oga") | Some("opus") | Some("m4a") | Some("mp4") | Some("wav") | Some("aiff") | Some("wma") | Some("ape") => {
+                    crate::icon_resolve::generate_audio_cover_thumbnail(&path.to_string_lossy()).ok()
+                }
+                _ => None,
+            }
+        })
+        .or_else(|| {
+            // Bug real reportado: "tengo varios .desktop en mi escritorio,
+            // a ninguno se le ve el ícono" — un .desktop declara su
+            // propio ícono real en la clave Icon= (mismo mecanismo que ya
+            // usa "Aplicaciones instaladas"), pero un archivo listado acá
+            // como CUALQUIER otro archivo (no a través de apps.rs) antes
+            // solo caía en el ícono genérico por mimetype.
+            if !is_dir && extension.as_deref() == Some("desktop") {
+                crate::icon_resolve::desktop_file_icon(path, 128)
             } else {
                 None
             }
@@ -235,7 +450,8 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
         note: crate::notes::get_note_sync(&key),
         custom_icon,
         icon_path,
-        accessible: !is_dir || is_accessible_dir(&real_meta),
+        inner_icon_path,
+        accessible: !is_dir || is_accessible_dir(&path),
         executable: !is_dir && real_meta.permissions().mode() & 0o111 != 0,
     })
 }
@@ -278,7 +494,17 @@ pub fn list_dir(path: String) -> Result<Vec<EntryMeta>, String> {
 /// mal, solo un orden de llegada ligeramente distinto en ese caso puntual.
 pub fn list_dir_progressive(path: String, mut on_batch: impl FnMut(Vec<EntryMeta>)) -> Result<(), String> {
     let dir = PathBuf::from(&path);
-    let read = fs::read_dir(&dir).map_err(|e| format!("No se pudo abrir '{path}': {e}"))?;
+    // Sin el prefijo "No se pudo abrir '{path}'" acá — los dos llamadores
+    // (main.rs/split_pane.rs) ya lo agregan ellos mismos al mostrarlo, así
+    // que ponerlo acá TAMBIÉN duplicaba el mensaje entero ("No se pudo
+    // abrir 'X': No se pudo abrir 'X': ..."). Mensajes en criollo para los
+    // dos casos más comunes (carpeta borrada/movida desde afuera, permisos)
+    // en vez del texto crudo de std::io::Error.
+    let read = fs::read_dir(&dir).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => "esa carpeta no existe".to_string(),
+        std::io::ErrorKind::PermissionDenied => "no hay permiso para verla".to_string(),
+        _ => e.to_string(),
+    })?;
     let hidden_set = crate::hidden::hidden_set();
     let dirs = crate::user_dirs::get_user_dirs();
 
@@ -334,6 +560,39 @@ pub struct Properties {
     pub item_count: Option<u64>, // para carpetas: hijos directos
 }
 
+/// ¿Qué puede hacer el usuario ACTUAL con un nodo de uid/gid/mode dados —
+/// igual que `access(2)`: NO alcanza con mirar los bits del dueño (un
+/// archivo `rwx------` de otro usuario se reportaba legible/escribible para
+/// cualquiera). Chequea dueño → grupo (incluidos grupos SUPLEMENTARIOS vía
+/// getgroups, que el chequeo anterior ignoraba) → otros, con el caso
+/// especial de root (lee/escribe todo, ejecuta solo si algún bit x está).
+fn effective_rwx(mode: u32, uid: u32, gid: u32) -> (bool, bool, bool) {
+    let euid = unsafe { libc::geteuid() };
+    if euid == 0 {
+        return (true, true, mode & 0o111 != 0);
+    }
+    let in_group = gid == unsafe { libc::getegid() } || {
+        let n = unsafe { libc::getgroups(0, std::ptr::null_mut()) };
+        let in_gids = if n <= 0 {
+            false
+        } else {
+            let mut gids: Vec<libc::gid_t> = vec![0; n as usize];
+            unsafe { libc::getgroups(n, gids.as_mut_ptr()) };
+            gids.contains(&(gid as libc::gid_t))
+        };
+        in_gids
+    };
+    let shift = if uid == euid {
+        6
+    } else if in_group {
+        3
+    } else {
+        0
+    };
+    let bits = (mode >> shift) & 7;
+    (bits & 4 != 0, bits & 2 != 0, bits & 1 != 0)
+}
+
 pub fn get_properties(path: String) -> Result<Properties, String> {
     let p = PathBuf::from(&path);
     let meta = fs::metadata(&p).map_err(|e| e.to_string())?;
@@ -366,14 +625,42 @@ pub fn get_properties(path: String) -> Result<Properties, String> {
         owner,
         group,
         mode_octal: format!("{:o}", mode & 0o7777),
-        readable: mode & 0o400 != 0,
-        writable: mode & 0o200 != 0,
-        executable: mode & 0o100 != 0,
+        // Permiso EFECTIVO del usuario actual (ver effective_rwx) — los bits
+        // del dueño solos mentían para archivos de otros usuarios.
+        readable: effective_rwx(mode, meta.uid(), meta.gid()).0,
+        writable: effective_rwx(mode, meta.uid(), meta.gid()).1,
+        executable: effective_rwx(mode, meta.uid(), meta.gid()).2,
         modified: to_unix_ms(meta.modified()),
         accessed: to_unix_ms(meta.accessed()),
         mime,
         item_count,
     })
+}
+
+/// Tamaño real de una carpeta — sumando todo lo que hay ADENTRO
+/// (recursivo). `Properties::size` (arriba, `get_properties`) usa
+/// `meta.len()` para TODO nodo, archivo o carpeta por igual — para un
+/// archivo eso es el tamaño real, pero para una carpeta en Linux es el
+/// tamaño de la propia tabla de entradas del directorio (típicamente
+/// 4096 bytes, sin importar cuánto pese lo que hay adentro) — bug real
+/// reportado: "en la info del peso, no muestra el peso de los archivos
+/// adentro de las carpetas". Separada de `get_properties` a propósito:
+/// recorrer TODO un árbol de carpetas puede tardar segundos en una
+/// carpeta grande, y `get_properties` corre síncrono en el hilo de GTK
+/// (ver show_properties en main.rs) — mezclar esto ahí trabaría la
+/// ventana entera. Quien llame a esto debe hacerlo en un hilo aparte
+/// (ver dialogs.rs::show_properties, que arranca este cálculo en
+/// background y actualiza la fila 'Tamaño' cuando termina).
+/// Entradas que no se pueden leer (permisos, symlinks rotos) se
+/// ignoran en silencio en vez de cortar el cálculo entero.
+pub fn dir_size_recursive(path: &str) -> u64 {
+    walkdir::WalkDir::new(path)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .filter_map(|e| e.metadata().ok())
+        .map(|m| m.len())
+        .sum()
 }
 
 pub fn set_permissions(path: String, mode_octal: String) -> Result<(), String> {
@@ -382,6 +669,19 @@ pub fn set_permissions(path: String, mode_octal: String) -> Result<(), String> {
 }
 
 pub fn rename_path(path: String, new_name: String) -> Result<String, String> {
+    // Validar el nombre ANTES de nada: sin esto, "a/b" hacía parent.join()
+    // y MOVÍA el archivo a una subcarpeta en vez de dar error, y ""/".."
+    // producían mensajes confusos del kernel. Un nombre nuevo es SOLO un
+    // nombre (ver también rename_path_maybe_virtual en main.rs).
+    if new_name.is_empty() {
+        return Err("El nombre no puede estar vacío".to_string());
+    }
+    if new_name.contains('/') || new_name.contains('\0') {
+        return Err("El nombre no puede contener '/'".to_string());
+    }
+    if new_name == "." || new_name == ".." {
+        return Err("El nombre no puede ser '.' ni '..'".to_string());
+    }
     let p = PathBuf::from(&path);
     let parent = p.parent().ok_or("Sin carpeta padre")?;
     let new_path = parent.join(&new_name);
@@ -395,32 +695,106 @@ pub fn rename_path(path: String, new_name: String) -> Result<String, String> {
     Ok(new_path.to_string_lossy().to_string())
 }
 
-pub fn change_extension(path: String, new_extension: String) -> Result<String, String> {
-    let p = PathBuf::from(&path);
-    let stem = p
-        .file_stem()
-        .ok_or("Nombre de archivo inválido")?
-        .to_string_lossy()
-        .to_string();
-    let clean_ext = new_extension.trim_start_matches('.');
-    let new_name = if clean_ext.is_empty() {
-        stem
-    } else {
-        format!("{stem}.{clean_ext}")
-    };
-    rename_path(path, new_name)
+/// Vista previa del renombrado en lote — "base_name 1.ext", "base_name
+/// 2.ext"... conservando la extensión ORIGINAL de cada archivo (mismo
+/// criterio "sin comillas/copia, solo un número" que ya usa unique_dest
+/// para colisiones). No toca nada en disco — solo calcula los nombres
+/// nuevos para mostrarlos en el diálogo antes de confirmar.
+pub fn batch_rename_preview(paths: &[String], base_name: &str) -> Vec<String> {
+    paths
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let ext = Path::new(p).extension().map(|e| e.to_string_lossy().to_string());
+            match &ext {
+                Some(e) => format!("{base_name} {}.{e}", i + 1),
+                None => format!("{base_name} {}", i + 1),
+            }
+        })
+        .collect()
+}
+
+/// Pedido real (revisión a fondo de UX): "no hay renombrado en lote" —
+/// F2 sobre varios archivos seleccionados solo renombraba el primero,
+/// ignorando el resto en silencio. `paths` en el MISMO orden que se
+/// usó para armar la vista previa (batch_rename_preview) — el nombre
+/// nuevo de cada uno sale de aplicar la misma fórmula acá.
+///
+/// Dos fases (a nombres temporales, después a los finales) para evitar
+/// choques ENTRE los archivos del propio lote durante la transición —
+/// ej. si el archivo #3 ya se llamaba tal cual el nombre nuevo que le
+/// va a tocar al #4, renombrar en un solo paso pisaría al #3 antes de
+/// que le llegue su turno.
+pub fn batch_rename(paths: Vec<String>, base_name: String) -> Result<(), String> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let sources: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+    let dir = sources[0].parent().ok_or("Ruta inválida")?.to_path_buf();
+    let finals: Vec<PathBuf> = batch_rename_preview(&paths, &base_name).into_iter().map(|name| dir.join(name)).collect();
+
+    let source_set: std::collections::HashSet<&PathBuf> = sources.iter().collect();
+    for target in &finals {
+        if target.exists() && !source_set.contains(target) {
+            let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            return Err(format!("Ya existe '{name}' en esta carpeta, elegí otro nombre base"));
+        }
+    }
+
+    let tmp_suffix = format!(".explorador-batch-{}", std::process::id());
+    let mut tmp_paths = Vec::with_capacity(sources.len());
+    for src in &sources {
+        let name = src.file_name().ok_or("Nombre inválido")?.to_string_lossy().to_string();
+        let tmp = src.with_file_name(format!("{name}{tmp_suffix}"));
+        fs::rename(src, &tmp).map_err(|e| format!("Renombrando '{name}': {e}"))?;
+        tmp_paths.push(tmp);
+    }
+    let mut done: Vec<(PathBuf, PathBuf)> = Vec::new(); // (tmp ya renombrado, su original)
+    for ((tmp, final_path), original) in tmp_paths.iter().zip(finals.iter()).zip(sources.iter()) {
+        let final_name = final_path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if let Err(e) = fs::rename(tmp, final_path) {
+            // ROLLBACK — sin esto, un fallo a mitad de la fase 2 (permisos,
+            // archivo bloqueado...) dejaba a los restantes con el sufijo
+            // temporal ".explorador-batch-PID" a la vista y sus notas/
+            // ocultos huérfanos. Se intenta devolver TODO a su nombre
+            // original; los que no se puedan revertir se listan en el
+            // error para que el usuario sepa qué quedó mal.
+            let mut stuck: Vec<String> = Vec::new();
+            for (done_tmp, done_src) in done.iter().rev() {
+                if let Err(_) = fs::rename(done_tmp, done_src) {
+                    stuck.push(done_tmp.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                }
+            }
+            let _ = fs::rename(tmp, original); // el que estaba a mitad de camino
+            let base = format!("Renombrando a '{final_name}': {e}");
+            return Err(if stuck.is_empty() {
+                format!("{base}, se revirtió todo el lote")
+            } else {
+                format!("{base}, ATENCIÓN, no se pudo revertir: {}", stuck.join(", "))
+            });
+        }
+        done.push((final_path.clone(), original.clone()));
+        let old_key = sidecar::canon_key_path(original);
+        let new_key = sidecar::canon_key_path(final_path);
+        metadata_migrate::on_path_moved(&old_key, &new_key);
+    }
+    Ok(())
 }
 
 pub fn create_dir(parent: String, name: String) -> Result<String, String> {
     let p = PathBuf::from(&parent).join(&name);
     fs::create_dir(&p).map_err(|e| e.to_string())?;
-    Ok(p.to_string_lossy().to_string())
+    let path_str = p.to_string_lossy().to_string();
+    metadata_migrate::clear_stale(&path_str);
+    Ok(path_str)
 }
 
 pub fn create_file(parent: String, name: String) -> Result<String, String> {
     let p = PathBuf::from(&parent).join(&name);
     fs::File::create(&p).map_err(|e| e.to_string())?;
-    Ok(p.to_string_lossy().to_string())
+    let path_str = p.to_string_lossy().to_string();
+    metadata_migrate::clear_stale(&path_str);
+    Ok(path_str)
 }
 
 /// Crea un archivo nuevo a partir de una plantilla (copia el contenido tal
@@ -433,18 +807,156 @@ pub fn new_from_template(template_path: String, dest_dir: String, name: String) 
         return Err(format!("Ya existe '{name}' en esta carpeta"));
     }
     fs::copy(&template_path, &dest).map_err(|e| e.to_string())?;
-    Ok(dest.to_string_lossy().to_string())
+    let path_str = dest.to_string_lossy().to_string();
+    metadata_migrate::clear_stale(&path_str);
+    Ok(path_str)
 }
 
-fn copy_recursive(from: &Path, to: &Path) -> std::io::Result<()> {
-    if from.is_dir() {
+/// Progreso compartido de una copia/movida larga: la UI lo lee cada tanto
+/// (bytes hechos / total, archivo actual) y puede pedir cancelar.
+#[derive(Default)]
+pub struct OpProgress {
+    pub done: std::sync::atomic::AtomicU64,
+    pub total: std::sync::atomic::AtomicU64,
+    pub cancelled: std::sync::atomic::AtomicBool,
+    pub current: std::sync::Mutex<String>,
+}
+
+impl OpProgress {
+    pub fn fraction(&self) -> f64 {
+        let t = self.total.load(std::sync::atomic::Ordering::Relaxed);
+        if t == 0 {
+            return 0.0;
+        }
+        (self.done.load(std::sync::atomic::Ordering::Relaxed) as f64 / t as f64).clamp(0.0, 1.0)
+    }
+    pub fn cancel(&self) {
+        self.cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    fn is_cancelled(&self) -> bool {
+        self.cancelled.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+/// Suma de bytes de todos los archivos bajo `path` (sin seguir symlinks).
+pub fn tree_size_bytes(path: &Path) -> u64 {
+    walkdir::WalkDir::new(path)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.metadata().ok())
+        .filter(|m| m.is_file())
+        .map(|m| m.len())
+        .sum()
+}
+
+/// Copia un archivo en tandas de 8 MiB con copy_file_range (rápido, sin
+/// pasar los datos por memoria cuando el kernel/FS lo permite), avisando el
+/// avance y respetando la cancelación. Si copy_file_range no sirve (otro
+/// FS, kernel viejo) cae a leer/escribir normal.
+fn copy_file_progress(from: &Path, to: &Path, prog: &OpProgress) -> std::io::Result<()> {
+    use std::io::{Read, Write};
+    use std::os::unix::io::AsRawFd;
+    use std::sync::atomic::Ordering;
+    let mut src = fs::File::open(from)?;
+    let mut dst = fs::File::create(to)?;
+    if let Ok(mut cur) = prog.current.lock() {
+        *cur = from.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    }
+    const CHUNK: usize = 8 * 1024 * 1024;
+    let mut use_cfr = true;
+    let mut buf: Vec<u8> = Vec::new();
+    loop {
+        if prog.is_cancelled() {
+            drop(dst);
+            let _ = fs::remove_file(to);
+            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelado"));
+        }
+        let n: usize = if use_cfr {
+            let r = unsafe { libc::copy_file_range(src.as_raw_fd(), std::ptr::null_mut(), dst.as_raw_fd(), std::ptr::null_mut(), CHUNK, 0) };
+            if r < 0 {
+                use_cfr = false;
+                continue;
+            }
+            r as usize
+        } else {
+            if buf.is_empty() {
+                buf = vec![0u8; 1024 * 1024];
+            }
+            let n = src.read(&mut buf)?;
+            dst.write_all(&buf[..n])?;
+            n
+        };
+        if n == 0 {
+            break;
+        }
+        prog.done.fetch_add(n as u64, Ordering::Relaxed);
+    }
+    Ok(())
+}
+
+/// Copia recursiva que NO sigue symlinks (mismo criterio que `cp -r`): un
+/// symlink se RECREA como symlink apuntando al mismo destino, no se copia el
+/// contenido de adentro. El bug que reemplaza: `from.is_dir()` desreferencia,
+/// así que (a) un symlink auto-referente (`ln -s . loop`) mandaba la
+/// recursión hasta ELOOP y ABORTABA toda la copia que ya estaba bien, y (b)
+/// copiar una carpeta con un symlink metía una copia COMPLETA del destino
+/// apuntado en vez del enlace (gigas duplicados sin querer). Además fija
+/// permisos y mtimes de cada nodo copiado (fs::copy preserva los permisos
+/// del archivo suelto, pero no los de las carpetas ni ningún mtime).
+fn copy_recursive(from: &Path, to: &Path, prog: Option<&OpProgress>) -> std::io::Result<()> {
+    // symlink_metadata: NUNCA desreferencia — el tipo REAL del nodo decide.
+    let meta = fs::symlink_metadata(from)?;
+    let ft = meta.file_type();
+    if ft.is_symlink() {
+        // Un symlink roto se recrea igual: también es contenido válido a
+        // copiar (mismo criterio que cp -r).
+        let target = fs::read_link(from)?;
+        match std::os::unix::fs::symlink(&target, to) {
+            Ok(()) => {}
+            // Con ConflictMode::Overwrite el destino puede existir de antes.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                fs::remove_file(to)?;
+                std::os::unix::fs::symlink(&target, to)?;
+            }
+            Err(e) => return Err(e),
+        }
+        return Ok(());
+    }
+    if ft.is_dir() {
         fs::create_dir_all(to)?;
         for entry in fs::read_dir(from)?.flatten() {
             let dest = to.join(entry.file_name());
-            copy_recursive(&entry.path(), &dest)?;
+            copy_recursive(&entry.path(), &dest, prog)?;
         }
+    } else if let Some(p) = prog {
+        copy_file_progress(from, to, p)?;
     } else {
         fs::copy(from, to)?;
+    }
+    // Permisos + mtimes al FINAL de cada nodo: para carpetas, después de
+    // copiar su contenido (copiar adentro les toca el mtime; fijarlo antes
+    // no serviría de nada).
+    fs::set_permissions(to, fs::Permissions::from_mode(meta.permissions().mode()))?;
+    copy_timestamps(to, &meta)?;
+    Ok(())
+}
+
+/// Fija atime/mtime de `path` desde `meta` — vía `utimensat` (libc, ya es
+/// dependencia del core) para no sumar un crate solo para esto. Best effort:
+/// un filesystem que no soporte mtimes no debería abortar la copia entera,
+/// así que el llamador ignora el error.
+fn copy_timestamps(path: &Path, meta: &fs::Metadata) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::MetadataExt;
+    let times = [
+        libc::timespec { tv_sec: meta.atime(), tv_nsec: meta.atime_nsec() },
+        libc::timespec { tv_sec: meta.mtime(), tv_nsec: meta.mtime_nsec() },
+    ];
+    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "ruta con NUL interno"))?;
+    let rc = unsafe { libc::utimensat(libc::AT_FDCWD, c_path.as_ptr(), times.as_ptr(), 0) };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
     }
     Ok(())
 }
@@ -486,19 +998,97 @@ pub fn unique_create_name(dir: &str, base_name: &str) -> String {
     unique_dest(Path::new(dir), base_name).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| base_name.to_string())
 }
 
-pub fn copy_paths(paths: Vec<String>, dest_dir: String) -> Result<(), String> {
-    let dest = PathBuf::from(&dest_dir);
-    for path in paths {
-        let src = PathBuf::from(&path);
-        let name = src.file_name().ok_or("Nombre inválido")?.to_string_lossy().to_string();
-        let target = unique_dest(&dest, &name);
-        copy_recursive(&src, &target).map_err(|e| format!("Copiando '{name}': {e}"))?;
+/// Qué hacer cuando el destino de un Copiar/Pegar YA tiene algo con el
+/// mismo nombre — pedido real: "copiar/mover nunca pregunta si
+/// reemplazar", antes SIEMPRE auto-renombraba en silencio ("archivo
+/// 1.txt", "archivo 2.txt"...) sin ninguna forma de decir "no, quiero
+/// reemplazarlo de verdad" salvo borrando el original a mano primero.
+/// `find_paste_conflicts` detecta el choque ANTES de pegar (barato, un
+/// stat por archivo) para que quien llame (main.rs) le pregunte al
+/// usuario qué modo usar — arrastrar y soltar sigue auto-renombrando
+/// siempre sin preguntar (`move_paths_smart`/`archive.rs`), a propósito:
+/// es una acción más "de pasada" que un Ctrl+V deliberado, no vale la
+/// pena interrumpirla con un diálogo cada vez.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConflictMode {
+    AutoRename,
+    Overwrite,
+}
+
+/// Nombres (no rutas completas) de `paths` que YA existen en `dest_dir` —
+/// ver ConflictMode. Se llama en el hilo de GTK, antes de lanzar la
+/// operación real en un hilo aparte — son puros `Path::exists`, no hace
+/// falta hilo propio para esto.
+pub fn find_paste_conflicts(paths: &[String], dest_dir: &str) -> Vec<String> {
+    let dest = Path::new(dest_dir);
+    paths
+        .iter()
+        .filter_map(|p| {
+            let src = Path::new(p);
+            let name = src.file_name()?.to_string_lossy().to_string();
+            if src.parent() == Some(dest) {
+                return None; // misma carpeta — no es un choque real, ver move_paths
+            }
+            if dest.join(&name).is_dir() || dest.join(&name).exists() {
+                Some(name)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// Si `mode` es Overwrite y ya hay algo en `target`, lo manda a la
+/// papelera primero (no un borrado permanente — mismo criterio "red de
+/// seguridad" que el resto de la app, ver delete_to_trash) para que
+/// reemplazar por accidente siga siendo recuperable.
+fn make_room_if_overwriting(target: &Path, mode: ConflictMode) -> Result<(), String> {
+    if mode == ConflictMode::Overwrite && target.exists() {
+        trash::delete(target).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
 
-pub fn move_paths(paths: Vec<String>, dest_dir: String) -> Result<(), String> {
+pub fn copy_paths(paths: Vec<String>, dest_dir: String, mode: ConflictMode) -> Result<(), String> {
+    copy_paths_progress(paths, dest_dir, mode, None)
+}
+
+/// Igual que `copy_paths`, pero informa el avance y se puede cancelar.
+pub fn copy_paths_progress(paths: Vec<String>, dest_dir: String, mode: ConflictMode, prog: Option<&OpProgress>) -> Result<(), String> {
     let dest = PathBuf::from(&dest_dir);
+    if let Some(p) = prog {
+        let total: u64 = paths.iter().map(|x| tree_size_bytes(Path::new(x))).sum();
+        p.total.store(total, std::sync::atomic::Ordering::Relaxed);
+    }
+    for path in paths {
+        let src = PathBuf::from(&path);
+        let name = src.file_name().ok_or("Nombre inválido")?.to_string_lossy().to_string();
+        let target = match mode {
+            ConflictMode::AutoRename => unique_dest(&dest, &name),
+            ConflictMode::Overwrite => dest.join(&name),
+        };
+        make_room_if_overwriting(&target, mode).map_err(|e| format!("Reemplazando '{name}': {e}"))?;
+        copy_recursive(&src, &target, prog).map_err(|e| if e.kind() == std::io::ErrorKind::Interrupted { "Cancelado".to_string() } else { format!("Copiando '{name}': {e}") })?;
+    }
+    Ok(())
+}
+
+/// Devuelve (ruta original, dónde terminó quedando cada uno) — pedido
+/// real: "no hay ningún mecanismo de undo". El destino REAL puede
+/// diferir de "carpeta + mismo nombre" si `mode` es AutoRename y hubo
+/// que resolver un choque (unique_dest elige el próximo número libre),
+/// así que quien llame necesita que ESTA función le diga qué pasó de
+/// verdad en vez de adivinarlo — deshacer un movimiento tiene que saber
+/// el nombre EXACTO que terminó quedando.
+pub fn move_paths(paths: Vec<String>, dest_dir: String, mode: ConflictMode) -> Result<Vec<(String, String)>, String> {
+    move_paths_progress(paths, dest_dir, mode, None)
+}
+
+/// Igual que `move_paths`, con avance/cancelación (solo se nota cuando hay
+/// que copiar+borrar entre discos distintos; un rename es instantáneo).
+pub fn move_paths_progress(paths: Vec<String>, dest_dir: String, mode: ConflictMode, prog: Option<&OpProgress>) -> Result<Vec<(String, String)>, String> {
+    let dest = PathBuf::from(&dest_dir);
+    let mut moved = Vec::with_capacity(paths.len());
     for path in paths {
         let src = PathBuf::from(&path);
         // Soltar un archivo en la MISMA carpeta en la que ya está (pasa
@@ -510,11 +1100,18 @@ pub fn move_paths(paths: Vec<String>, dest_dir: String) -> Result<(), String> {
             continue;
         }
         let name = src.file_name().ok_or("Nombre inválido")?.to_string_lossy().to_string();
-        let target = unique_dest(&dest, &name);
+        let target = match mode {
+            ConflictMode::AutoRename => unique_dest(&dest, &name),
+            ConflictMode::Overwrite => dest.join(&name),
+        };
+        make_room_if_overwriting(&target, mode).map_err(|e| format!("Reemplazando '{name}': {e}"))?;
         let old_key = sidecar::canon_key(&path);
         // rename() falla entre distintos filesystems/particiones -> fallback a copiar + borrar.
         if fs::rename(&src, &target).is_err() {
-            copy_recursive(&src, &target).map_err(|e| format!("Moviendo '{name}': {e}"))?;
+            if let Some(p) = prog {
+                p.total.fetch_add(tree_size_bytes(&src), std::sync::atomic::Ordering::Relaxed);
+            }
+            copy_recursive(&src, &target, prog).map_err(|e| if e.kind() == std::io::ErrorKind::Interrupted { "Cancelado".to_string() } else { format!("Moviendo '{name}': {e}") })?;
             if src.is_dir() {
                 fs::remove_dir_all(&src).map_err(|e| e.to_string())?;
             } else {
@@ -523,8 +1120,45 @@ pub fn move_paths(paths: Vec<String>, dest_dir: String) -> Result<(), String> {
         }
         let new_key = sidecar::canon_key_path(&target);
         metadata_migrate::on_path_moved(&old_key, &new_key);
+        moved.push((path, target.to_string_lossy().to_string()));
     }
-    Ok(())
+    Ok(moved)
+}
+
+/// ¿Es una carpeta CON algo adentro? — usado para decidir si eliminar
+/// pide confirmación (ver AppMsg::DeleteSelected en main.rs: "no hace
+/// falta que pida confirmación para eliminar todos los archivos, solo
+/// carpetas con archivos adentro"). `false` para un archivo suelto o una
+/// carpeta vacía — ninguno de los dos pierde nada al mandarse a la
+/// papelera sin preguntar. No hace falta mirar más de una entrada, un
+/// `next()` sobre el iterador alcanza (no hace falta contar CUÁNTAS
+/// entradas tiene, solo si tiene AL MENOS una).
+pub fn dir_has_contents(path: &str) -> bool {
+    fs::read_dir(path).ok().and_then(|mut d| d.next()).is_some()
+}
+
+/// ¿Hay algún ARCHIVO (no solo subcarpetas vacías) dentro de `path`, a
+/// cualquier profundidad? Una carpeta que solo contiene carpetas vacías no
+/// pierde nada al mandarse a la papelera, así que no hace falta confirmar.
+/// Corta en el primer archivo que encuentra; tope de visitas para no
+/// recorrer un árbol enorme solo para decidir si preguntar.
+pub fn dir_has_files(path: &str) -> bool {
+    let mut stack = vec![PathBuf::from(path)];
+    let mut visited = 0usize;
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for entry in rd.flatten() {
+            visited += 1;
+            if visited > 5000 {
+                return true; // árbol enorme: ante la duda, preguntar
+            }
+            match entry.file_type() {
+                Ok(ft) if ft.is_dir() => stack.push(entry.path()),
+                _ => return true,
+            }
+        }
+    }
+    false
 }
 
 pub fn delete_to_trash(paths: Vec<String>) -> Result<(), String> {
@@ -537,17 +1171,57 @@ pub struct TrashEntry {
     pub name: String,
     pub original_path: String,
     pub deleted_at: i64,
+    // Columnas de la vista de papelera (Modificado/Tipo/Tamaño, mismo
+    // criterio que las pestañas normales) — el tamaño sale de la misma
+    // metadata que ya se leía para saber si es carpeta.
+    pub size: u64,
+    pub is_dir: bool,
+    // Pedido real: "en la papelera de reciclaje, todavía quiero ver los
+    // íconos de cada archivo, no ese ícono de papelera" — antes trash_row
+    // pintaba SIEMPRE "user-trash" para todo, sin mirar de qué archivo se
+    // trataba. None si no se pudo resolver nada (fallback genérico en la
+    // UI, igual que antes).
+    pub icon_path: Option<String>,
 }
 
 pub fn list_trash() -> Result<Vec<TrashEntry>, String> {
     let items = trash::os_limited::list().map_err(|e| e.to_string())?;
     Ok(items
         .into_iter()
-        .map(|it| TrashEntry {
-            id: format!("{:?}", it.id),
-            name: it.name.to_string_lossy().to_string(),
-            original_path: it.original_parent.to_string_lossy().to_string(),
-            deleted_at: it.time_deleted,
+        .map(|it| {
+            // TrashItemSize::Entries(_) = carpeta, Bytes(_) = archivo —
+            // el único indicio de "es carpeta" que da esta librería para
+            // un ítem YA en la papelera (no queda el archivo real en su
+            // ubicación original para poder hacerle stat directo). Si la
+            // llamada falla (ítem corrupto/ya no está) se asume archivo,
+            // que es el caso común. La misma metadata da el TAMAÑO.
+            let meta = trash::os_limited::metadata(&it).ok();
+            let (is_dir, size) = match meta.map(|m| m.size) {
+                Some(trash::TrashItemSize::Entries(n)) => (true, n as u64),
+                Some(trash::TrashItemSize::Bytes(n)) => (false, n),
+                None => (false, 0),
+            };
+            let name = it.name.to_string_lossy().to_string();
+            let icon_path = if is_dir {
+                crate::icon_resolve::resolve("folder", 128)
+            } else {
+                let mime = mime_guess::from_path(&name).first_or_octet_stream().to_string();
+                let icon_name = crate::icon_resolve::icon_name_for_mime(&mime);
+                crate::icon_resolve::resolve(&icon_name, 128)
+            }
+            // Último fallback — un tema de íconos instalado de verdad
+            // siempre tiene "text-x-generic", así que esto en la práctica
+            // nunca deja icon_path en None.
+            .or_else(|| crate::icon_resolve::resolve("text-x-generic", 128));
+            TrashEntry {
+                id: format!("{:?}", it.id),
+                name,
+                original_path: it.original_parent.to_string_lossy().to_string(),
+                deleted_at: it.time_deleted,
+                size,
+                is_dir,
+                icon_path,
+            }
         })
         .collect())
 }
@@ -567,8 +1241,135 @@ pub fn restore_trash_item(name: String, original_path: String) -> Result<(), Str
     trash::os_limited::restore_all(matches).map_err(|e| format!("{e:?}"))
 }
 
+/// "Vaciar papelera" — pedido real (revisión a fondo): no existía ninguna
+/// forma de borrar TODO lo que hay en la papelera de una, había que
+/// restaurar y volver a borrar uno por uno, o purgarlo desde otro
+/// explorador. purge_all sobre TODOS los ítems listados en este momento —
+/// mismo mecanismo real (XDG trash spec) que usa cualquier otro
+/// explorador, no un borrado manual de archivos a mano.
+/// "Eliminar para siempre" un subconjunto puntual de la papelera — pedido
+/// real (revisión de comodidad): "la papelera no tiene selección múltiple
+/// ni borrado permanente por ítem", solo "Restaurar" (uno a la vez) o
+/// "Vaciar papelera" (todo) existían antes. Mismo mecanismo
+/// (`trash::os_limited`) que `restore_trash_item`/`empty_trash`, filtrando
+/// a los que matchean (nombre, carpeta original) en vez de la papelera
+/// entera — `purge_all` no es "vaciar TODA la papelera", es "purgar TODOS
+/// los ítems de esta lista", da igual si la lista es parcial.
+pub fn delete_trash_items_forever(items: Vec<(String, String)>) -> Result<(), String> {
+    let all = trash::os_limited::list().map_err(|e| e.to_string())?;
+    let matches: Vec<_> = all
+        .into_iter()
+        .filter(|it| items.iter().any(|(name, original_path)| it.name.to_string_lossy() == *name && it.original_parent.to_string_lossy() == *original_path))
+        .collect();
+    if matches.is_empty() {
+        return Err("No se encontraron los ítems en la papelera".into());
+    }
+    trash::os_limited::purge_all(matches).map_err(|e| format!("{e:?}"))
+}
+
+pub fn empty_trash() -> Result<(), String> {
+    let items = trash::os_limited::list().map_err(|e| e.to_string())?;
+    if items.is_empty() {
+        return Ok(());
+    }
+    trash::os_limited::purge_all(items).map_err(|e| format!("{e:?}"))
+}
+
+/// true para extensiones que son inequívocamente "para correr", no "para
+/// abrir con algo" — .sh queda AFUERA a propósito (mucha gente espera que
+/// un doble clic en un .sh lo abra en un editor de texto, no que lo
+/// ejecute solo).
+fn is_directly_launchable_binary(path: &std::path::Path) -> bool {
+    matches!(
+        path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).as_deref(),
+        Some("appimage") | Some("exe") | Some("bin") | Some("run")
+    )
+}
+
+/// true si los primeros bytes del archivo son ELF (0x7F "ELF") o un
+/// shebang ("#!") — un ejecutable REAL sin importar la extensión: binarios
+/// compilados sin nombre terminado en .bin/.run, scripts con shebang, etc.
+/// Los .sh quedan afuera por política (ver is_directly_launchable_binary).
+fn has_executable_magic(path: &std::path::Path) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(path) else { return false };
+    let mut buf = [0u8; 4];
+    if f.read_exact(&mut buf).is_err() {
+        return false;
+    }
+    buf == [0x7f, b'E', b'L', b'F'] || buf[..2] == [b'#', b'!']
+}
+
+/// Pedido real: "al intentar abrir ciertos archivos (como .AppImage), da
+/// un error diciendo 'por motivos de seguridad, el lanzamiento de
+/// ejecutables no se permite en este contexto', cuando en Dolphin sí me
+/// deja pidiendo permisos". `open::that` (usado para TODO archivo, ver
+/// más abajo) shellea al abridor de URIs por defecto del sistema — bajo
+/// Wayland/KDE eso pasa por el portal xdg-desktop-portal, que rechaza a
+/// propósito ejecutar binarios arbitrarios por esa vía genérica (una
+/// política de seguridad real del portal, no un bug de esta app).
+/// Dolphin no pasa por ahí para esto: ejecuta el archivo DIRECTO (con un
+/// diálogo de permiso antes). Acá se hace lo mismo — Command::spawn
+/// directo, sin pasar por el portal — para las extensiones que son
+/// inequívocamente ejecutables Y (vuelta 2026-09-26: mismo reporte con
+/// binarios SIN extensión obvia) para cualquier archivo cuyo CONTENIDO sea
+/// ELF o shebang — un binario compilado sin extensión va a caer al portal
+/// y rechazado si no se mira el contenido. Los .sh siguen abriendo en el
+/// editor de siempre (política declarada arriba, no se cambia de
+/// contrabanda).
+
+/// Lanza un proceso y NO espera su resultado — pero lo reapado de verdad:
+/// un hilo mínimo hace `wait()` del hijo. Reemplaza al SIGCHLD/SIG_IGN
+/// global (REMVIDO de main()): con SIG_IGN el kernel reapeaba los hijos
+/// al instante, y TODA llamada que espera el resultado de un proceso
+/// (Command::output — 7z, el abridor de archivos...) fallaba con
+/// "No hay ningún proceso hijo (os error 10)" / ECHILD — de ahí que no
+/// se pudieran extraer .deb ni abrir .tar.xz adentro de comprimidos.
+pub fn spawn_detached(mut cmd: std::process::Command) -> Result<(), String> {
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 pub fn open_path(path: String) -> Result<(), String> {
-    open::that(&path).map_err(|e| e.to_string())
+    let p = std::path::Path::new(&path);
+    let is_shell = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("sh"))
+        .unwrap_or(false);
+    let launchable = is_directly_launchable_binary(p) || (!is_shell && has_executable_magic(p));
+    if launchable {
+        // La mayoría de los .AppImage descargados NO traen el bit
+        // ejecutable puesto — sin él, ni esto ni Dolphin podrían
+        // correrlo. Mismo criterio que Dolphin/Nautilus (asumen que si
+        // el usuario pidió "abrir" un .AppImage, quiere correrlo).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(meta) = std::fs::metadata(p) {
+                let mut perms = meta.permissions();
+                if perms.mode() & 0o111 == 0 {
+                    perms.set_mode(perms.mode() | 0o111);
+                    let _ = std::fs::set_permissions(p, perms);
+                }
+            }
+        }
+        return spawn_detached(std::process::Command::new(p));
+    }
+    // xdg-open DIRECTO (spawn sin esperar resultado) — pedido real:
+    // "abrir un archivo lo abre 3 veces". `open::that` prueba VARIOS
+    // abridores en fila (xdg-open, gio, kde-open...) y considera "fallado"
+    // cualquier abridor que salga con código != 0 — algunos abren BIEN y
+    // salen con error, así que el archivo se lanzaba 2-3 veces seguidas.
+    // Un solo abridor, un solo spawn, cero repeticiones.
+    spawn_detached({
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(&path);
+        c
+    })
 }
 
 // Tope de tamaño para mirar el CONTENIDO de un archivo durante la búsqueda
@@ -580,6 +1381,11 @@ const CONTENT_SEARCH_MAX_BYTES: u64 = 2 * 1024 * 1024;
 /// true si el archivo es texto legible y contiene `needle_lower` (ya en
 /// minúsculas). Cualquier archivo binario, ilegible o más grande que el
 /// tope de arriba se descarta sin error — es una búsqueda "best effort".
+/// Búsqueda case-insensitive A NIVEL DE BYTES (con to_uppercase byte a
+/// byte para ASCII y pasando de largo los no-ASCII): la versión anterior
+/// hacía `String::from_utf8` + `to_lowercase()` = dos allocaciones del
+/// archivo entero POR ARCHIVO buscado; y los bytes >= 0x80 (UTF-8
+/// multi-byte, Latin-1) matchean en minúscula sin desarmar el encoding.
 fn file_contains_text(path: &std::path::Path, needle_lower: &str) -> bool {
     let Ok(meta) = fs::metadata(path) else { return false };
     if meta.len() == 0 || meta.len() > CONTENT_SEARCH_MAX_BYTES {
@@ -588,15 +1394,26 @@ fn file_contains_text(path: &std::path::Path, needle_lower: &str) -> bool {
     let Ok(bytes) = fs::read(path) else { return false };
     // Corte simple de "¿esto es binario?": un byte nulo en el arranque
     // (los formatos de texto de verdad nunca lo tienen) descarta el archivo
-    // sin gastar tiempo decodificando UTF-8 de un binario entero.
+    // sin gastar tiempo buscando en un binario entero.
     let probe = &bytes[..bytes.len().min(512)];
     if probe.contains(&0u8) {
         return false;
     }
-    match String::from_utf8(bytes) {
-        Ok(text) => text.to_lowercase().contains(needle_lower),
-        Err(_) => false,
+    // needle ya viene en minúscula (search_dir) — una sola pasada de bytes.
+    let needle = needle_lower.as_bytes();
+    if needle.is_empty() || bytes.len() < needle.len() {
+        return false;
     }
+    for i in 0..=(bytes.len() - needle.len()) {
+        let window = &bytes[i..i + needle.len()];
+        let matches = window.iter().zip(needle.iter()).all(|(b, n)| {
+            b == n || b.to_ascii_lowercase() == *n
+        });
+        if matches {
+            return true;
+        }
+    }
+    false
 }
 
 // Si la búsqueda arranca desde la raíz de verdad ("/" — "buscar en todo
@@ -606,11 +1423,112 @@ fn file_contains_text(path: &std::path::Path, needle_lower: &str) -> bool {
 // tardarían una eternidad en recorrerse sin encontrar nada útil.
 const SEARCH_SKIP_FROM_ROOT: &[&str] = &["proc", "sys", "dev", "run"];
 
-pub fn search_dir(root: String, query: String, recursive: bool, search_content: bool) -> Result<Vec<EntryMeta>, String> {
+// Tope de COINCIDENCIAS (no de entradas recorridas) — antes el tope era de
+// entradas visitadas, así que una búsqueda recursiva en un árbol grande se
+// cortaba aunque casi nada coincidiera ("Búsqueda cortada" con 3 resultados).
+// Ahora recorre todo (se puede cancelar en cualquier momento) y solo corta
+// cuando ya hay más resultados de los que tiene sentido mostrar.
+const SEARCH_RESULT_LIMIT: usize = 3000;
+
+/// Minúsculas y sin acentos comunes del español/portugués/francés, para que
+/// "camion" encuentre "Camión" y "ano" no se confunda con "año" al revés
+/// (los dos lados pasan por la misma función).
+fn fold_search(s: &str) -> String {
+    s.chars()
+        .flat_map(|c| c.to_lowercase())
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            other => other,
+        })
+        .collect()
+}
+
+/// Coincidencia simple con comodines `*` (cualquier cosa) y `?` (un carácter).
+fn glob_match(pat: &[char], text: &[char]) -> bool {
+    let (mut p, mut t) = (0, 0);
+    let (mut star, mut mark) = (None, 0);
+    while t < text.len() {
+        if p < pat.len() && (pat[p] == '?' || pat[p] == text[t]) {
+            p += 1;
+            t += 1;
+        } else if p < pat.len() && pat[p] == '*' {
+            star = Some(p);
+            mark = t;
+            p += 1;
+        } else if let Some(sp) = star {
+            p = sp + 1;
+            mark += 1;
+            t = mark;
+        } else {
+            return false;
+        }
+    }
+    while p < pat.len() && pat[p] == '*' {
+        p += 1;
+    }
+    p == pat.len()
+}
+
+enum SearchTerm {
+    Substr(String),
+    Glob(Vec<char>),
+}
+
+/// Varias palabras = TODAS tienen que estar en el nombre (en cualquier
+/// orden); una palabra con `*` o `?` se trata como patrón.
+fn parse_search_terms(query: &str) -> Vec<SearchTerm> {
+    fold_search(query)
+        .split_whitespace()
+        .map(|w| {
+            if w.contains('*') || w.contains('?') {
+                SearchTerm::Glob(format!("*{w}*").chars().collect())
+            } else {
+                SearchTerm::Substr(w.to_string())
+            }
+        })
+        .collect()
+}
+
+fn name_matches(terms: &[SearchTerm], folded_name: &str, name_chars: &mut Option<Vec<char>>) -> bool {
+    terms.iter().all(|t| match t {
+        SearchTerm::Substr(w) => folded_name.contains(w.as_str()),
+        SearchTerm::Glob(p) => {
+            let chars = name_chars.get_or_insert_with(|| folded_name.chars().collect());
+            glob_match(p, chars)
+        }
+    })
+}
+
+/// Búsqueda por nombre (y opcionalmente por contenido) que entrega los
+/// resultados EN TANDAS a medida que los encuentra y se puede cancelar
+/// (`is_cancelled`) apenas el usuario escribe otra cosa o navega. Devuelve
+/// `true` si se cortó por tener más resultados de los que se muestran.
+pub fn search_dir_progressive(
+    root: String,
+    query: String,
+    recursive: bool,
+    search_content: bool,
+    include_hidden: bool,
+    is_cancelled: impl Fn() -> bool,
+    mut on_batch: impl FnMut(Vec<EntryMeta>),
+) -> Result<bool, String> {
+    if !Path::new(&root).is_dir() {
+        return Err("esa carpeta no existe".to_string());
+    }
     let hidden_set = crate::hidden::hidden_set();
     let dirs = crate::user_dirs::get_user_dirs();
-    let q = query.to_lowercase();
-    let mut out = Vec::new();
+    let terms = parse_search_terms(&query);
+    if terms.is_empty() {
+        return Ok(false);
+    }
+    // Para la búsqueda en contenido se usa la frase completa en minúscula.
+    let content_needle = query.trim().to_lowercase();
     let walker = if recursive {
         walkdir::WalkDir::new(&root)
     } else {
@@ -618,32 +1536,56 @@ pub fn search_dir(root: String, query: String, recursive: bool, search_content: 
     };
     let skip_pseudo = root == "/";
     let iter = walker.into_iter().filter_entry(move |e| {
-        if skip_pseudo && e.depth() == 1 {
-            if let Some(name) = e.file_name().to_str() {
-                if SEARCH_SKIP_FROM_ROOT.contains(&name) {
-                    return false;
-                }
-            }
+        if e.depth() == 0 {
+            return true;
+        }
+        let name = e.file_name().to_string_lossy();
+        if !include_hidden && name.starts_with('.') {
+            return false; // ni entra a carpetas ocultas (.git, .cache...)
+        }
+        if skip_pseudo && e.depth() == 1 && SEARCH_SKIP_FROM_ROOT.contains(&name.as_ref()) {
+            return false;
         }
         true
     });
-    for entry in iter.filter_map(|e| e.ok()).take(5000) {
-        if entry.path().to_string_lossy() == root {
+    const BATCH: usize = 40;
+    let mut batch: Vec<EntryMeta> = Vec::with_capacity(BATCH);
+    let mut total = 0usize;
+    let mut last_flush = std::time::Instant::now();
+    let mut truncated = false;
+    for entry in iter.filter_map(|e| e.ok()) {
+        if is_cancelled() {
+            return Ok(false);
+        }
+        if entry.depth() == 0 {
             continue;
         }
-        let name = entry.file_name().to_string_lossy().to_lowercase();
-        let matched = name.contains(&q)
-            || (search_content && entry.file_type().is_file() && file_contains_text(entry.path(), &q));
+        let folded = fold_search(&entry.file_name().to_string_lossy());
+        let mut chars = None;
+        let matched = name_matches(&terms, &folded, &mut chars)
+            || (search_content && entry.file_type().is_file() && file_contains_text(entry.path(), &content_needle));
         if matched {
             if let Some(m) = build_entry(entry.path(), &hidden_set, &dirs) {
-                out.push(m);
+                batch.push(m);
+                total += 1;
+            }
+            if total >= SEARCH_RESULT_LIMIT {
+                truncated = true;
+                break;
             }
         }
+        if !batch.is_empty() && (batch.len() >= BATCH || last_flush.elapsed() >= std::time::Duration::from_millis(250)) {
+            on_batch(std::mem::take(&mut batch));
+            last_flush = std::time::Instant::now();
+        }
     }
-    Ok(out)
+    if !batch.is_empty() {
+        on_batch(batch);
+    }
+    Ok(truncated)
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct DriveInfo {
     pub mount_point: String,
     pub label: String,
@@ -660,13 +1602,35 @@ fn label_by_device() -> std::collections::HashMap<String, String> {
     let Ok(read) = fs::read_dir("/dev/disk/by-label") else { return map };
     for entry in read.flatten() {
         if let Ok(target) = fs::canonicalize(entry.path()) {
-            // El nombre del symlink viene con secuencias \xNN escapadas
-            // (ej. espacios como \x20) — udev las arma así.
-            let label = entry.file_name().to_string_lossy().replace("\\x20", " ");
+            // El nombre del symlink viene con TODAS las secuencias \xNN
+            // escapadas por udev (espacios \x20, guiones \x2d, "y" \x26...).
+            // Antes solo se des-escapaba \x20 y las etiquetas se veían
+            // "Disco\x2dDuro"; acá se decodifican todas.
+            let label = decode_udev_escapes(&entry.file_name().to_string_lossy());
             map.insert(target.to_string_lossy().to_string(), label);
         }
     }
     map
+}
+
+/// Decodifica las secuencias \xNN de udev ("Datos\x20de\x20Juegos" →
+/// "Datos de Juegos"). Una \x suelta o un hex inválido se deja tal cual.
+fn decode_udev_escapes(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 3 < bytes.len() && bytes[i + 1] == b'x' {
+            if let Ok(v) = u8::from_str_radix(&s[i + 2..i + 4], 16) {
+                out.push(v);
+                i += 4;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
 }
 
 /// Nombre más presentable para un punto de montaje MTP de gvfs (teléfonos/
@@ -757,8 +1721,13 @@ pub fn list_drives() -> Result<Vec<DriveInfo>, String> {
 
 fn disk_space(path: &str) -> (u64, u64) {
     use std::mem::MaybeUninit;
+    // Un punto de montaje con un byte nulo en el medio no debería pasar
+    // nunca en la práctica (las rutas de Linux no lo permiten) — pero
+    // encontrarlo NO tiene por qué tirar abajo la app entera con un
+    // panic, con (0, 0) alcanza para que list_drives lo muestre como
+    // "sin datos" en vez de crashear.
+    let Ok(cpath) = std::ffi::CString::new(path) else { return (0, 0) };
     unsafe {
-        let cpath = std::ffi::CString::new(path).unwrap();
         let mut stat: MaybeUninit<libc::statvfs> = MaybeUninit::zeroed();
         if libc::statvfs(cpath.as_ptr(), stat.as_mut_ptr()) == 0 {
             let s = stat.assume_init();
@@ -768,5 +1737,183 @@ fn disk_space(path: &str) -> (u64, u64) {
         } else {
             (0, 0)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Carpeta aparte por test (nombrada con el pid del proceso de test más
+    // una etiqueta) para no chocar entre tests corriendo en paralelo ni
+    // con una corrida anterior que haya dejado algo.
+    fn temp_subdir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("explorador_fsops_test_{tag}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn unique_dest_sin_choque_mantiene_el_nombre() {
+        let dir = temp_subdir("sin_choque");
+        let dest = unique_dest(&dir, "archivo.txt");
+        assert_eq!(dest.file_name().unwrap().to_str().unwrap(), "archivo.txt");
+    }
+
+    #[test]
+    fn unique_dest_con_choque_pone_un_numero_sin_parentesis() {
+        // Pedido real: "archivo 1.txt", no "archivo (copia).txt".
+        let dir = temp_subdir("choque");
+        fs::write(dir.join("archivo.txt"), b"x").unwrap();
+        let dest = unique_dest(&dir, "archivo.txt");
+        assert_eq!(dest.file_name().unwrap().to_str().unwrap(), "archivo 1.txt");
+    }
+
+    #[test]
+    fn unique_dest_salta_los_numeros_ya_ocupados() {
+        let dir = temp_subdir("cadena_choques");
+        fs::write(dir.join("archivo.txt"), b"x").unwrap();
+        fs::write(dir.join("archivo 1.txt"), b"x").unwrap();
+        let dest = unique_dest(&dir, "archivo.txt");
+        assert_eq!(dest.file_name().unwrap().to_str().unwrap(), "archivo 2.txt");
+    }
+
+    #[test]
+    fn unique_dest_sin_extension() {
+        let dir = temp_subdir("sin_extension");
+        fs::write(dir.join("Carpeta nueva"), b"x").unwrap();
+        let dest = unique_dest(&dir, "Carpeta nueva");
+        assert_eq!(dest.file_name().unwrap().to_str().unwrap(), "Carpeta nueva 1");
+    }
+
+    #[test]
+    fn unique_create_name_devuelve_solo_el_nombre() {
+        let dir = temp_subdir("create_name");
+        let name = unique_create_name(dir.to_str().unwrap(), "Carpeta nueva");
+        assert_eq!(name, "Carpeta nueva");
+    }
+
+    #[test]
+    fn move_paths_a_la_misma_carpeta_no_hace_nada() {
+        // Bug real ya pisado: soltar un archivo en la carpeta donde ya
+        // está lo veía como choque de nombre contra sí mismo y lo
+        // renombraba a "archivo 1.txt" en vez de no hacer nada.
+        let dir = temp_subdir("mismo_lugar");
+        let file = dir.join("archivo.txt");
+        fs::write(&file, b"contenido").unwrap();
+        move_paths(vec![file.to_string_lossy().to_string()], dir.to_string_lossy().to_string(), ConflictMode::AutoRename).unwrap();
+        assert!(file.exists());
+        assert!(!dir.join("archivo 1.txt").exists());
+    }
+
+    #[test]
+    fn find_paste_conflicts_detecta_nombres_que_ya_existen() {
+        let src_dir = temp_subdir("conflictos_src");
+        let dest_dir = temp_subdir("conflictos_dest");
+        fs::write(src_dir.join("a.txt"), b"nuevo").unwrap();
+        fs::write(src_dir.join("b.txt"), b"nuevo").unwrap();
+        fs::write(dest_dir.join("a.txt"), b"viejo").unwrap();
+        let paths = vec![src_dir.join("a.txt").to_string_lossy().to_string(), src_dir.join("b.txt").to_string_lossy().to_string()];
+        let conflicts = find_paste_conflicts(&paths, dest_dir.to_str().unwrap());
+        assert_eq!(conflicts, vec!["a.txt".to_string()]);
+    }
+
+    #[test]
+    fn copy_paths_autorename_no_toca_el_original_ni_pisa_nada() {
+        let src_dir = temp_subdir("autorename_src");
+        let dest_dir = temp_subdir("autorename_dest");
+        fs::write(src_dir.join("a.txt"), b"nuevo").unwrap();
+        fs::write(dest_dir.join("a.txt"), b"viejo").unwrap();
+        copy_paths(vec![src_dir.join("a.txt").to_string_lossy().to_string()], dest_dir.to_string_lossy().to_string(), ConflictMode::AutoRename).unwrap();
+        assert_eq!(fs::read_to_string(dest_dir.join("a.txt")).unwrap(), "viejo");
+        assert_eq!(fs::read_to_string(dest_dir.join("a 1.txt")).unwrap(), "nuevo");
+    }
+
+    #[test]
+    fn copy_paths_overwrite_reemplaza_el_contenido_sin_autorenombrar() {
+        let src_dir = temp_subdir("overwrite_src");
+        let dest_dir = temp_subdir("overwrite_dest");
+        fs::write(src_dir.join("a.txt"), b"contenido nuevo").unwrap();
+        fs::write(dest_dir.join("a.txt"), b"contenido viejo").unwrap();
+        copy_paths(vec![src_dir.join("a.txt").to_string_lossy().to_string()], dest_dir.to_string_lossy().to_string(), ConflictMode::Overwrite).unwrap();
+        assert_eq!(fs::read_to_string(dest_dir.join("a.txt")).unwrap(), "contenido nuevo");
+        assert!(!dest_dir.join("a 1.txt").exists());
+    }
+
+    #[test]
+    fn batch_rename_preview_numera_conservando_la_extension_de_cada_uno() {
+        let paths = vec!["/x/foo.jpg".to_string(), "/x/bar.png".to_string(), "/x/sin_extension".to_string()];
+        let preview = batch_rename_preview(&paths, "Vacaciones");
+        assert_eq!(preview, vec!["Vacaciones 1.jpg".to_string(), "Vacaciones 2.png".to_string(), "Vacaciones 3".to_string()]);
+    }
+
+    #[test]
+    fn batch_rename_renombra_todo_el_lote_sin_pisarse_entre_si() {
+        let dir = temp_subdir("batch_rename");
+        // A propósito: el archivo que YA se llama "Vacaciones 2.txt" es
+        // justo el nombre que le va a tocar a OTRO archivo del lote — si
+        // el renombrado fuera en un solo paso (sin la fase temporal),
+        // esto se pisaría a la mitad del proceso.
+        fs::write(dir.join("z_primero.txt"), b"1").unwrap();
+        fs::write(dir.join("Vacaciones 2.txt"), b"2").unwrap();
+        let paths = vec![dir.join("z_primero.txt").to_string_lossy().to_string(), dir.join("Vacaciones 2.txt").to_string_lossy().to_string()];
+        batch_rename(paths, "Vacaciones".to_string()).unwrap();
+        assert_eq!(fs::read_to_string(dir.join("Vacaciones 1.txt")).unwrap(), "1");
+        assert_eq!(fs::read_to_string(dir.join("Vacaciones 2.txt")).unwrap(), "2");
+    }
+
+    #[test]
+    fn batch_rename_rechaza_si_choca_con_un_archivo_ajeno_al_lote() {
+        let dir = temp_subdir("batch_rename_choque");
+        fs::write(dir.join("a.txt"), b"a").unwrap();
+        fs::write(dir.join("b.txt"), b"b").unwrap();
+        fs::write(dir.join("Nuevo 2.txt"), b"ajeno").unwrap(); // no es parte del lote
+        let paths = vec![dir.join("a.txt").to_string_lossy().to_string(), dir.join("b.txt").to_string_lossy().to_string()];
+        let result = batch_rename(paths, "Nuevo".to_string());
+        assert!(result.is_err());
+        // Nada se tocó — ni "a.txt" ni "b.txt" deberían haber cambiado.
+        assert!(dir.join("a.txt").exists());
+        assert!(dir.join("b.txt").exists());
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+
+    fn m(q: &str, name: &str) -> bool {
+        name_matches(&parse_search_terms(q), &fold_search(name), &mut None)
+    }
+
+    #[test]
+    fn search_ignores_case_and_accents() {
+        assert!(m("camion", "Camión rojo.png"));
+        assert!(m("CAMIÓN", "camion.txt"));
+        assert!(!m("camion", "tren.txt"));
+    }
+
+    #[test]
+    fn search_multiple_words_any_order() {
+        assert!(m("rojo camion", "Camión rojo.png"));
+        assert!(!m("rojo azul", "Camión rojo.png"));
+    }
+
+    #[test]
+    fn search_wildcards() {
+        assert!(m("*.png", "foto.png"));
+        assert!(!m("*.png", "foto.jpg"));
+        assert!(m("f?to", "foto.jpg"));
+    }
+
+    #[test]
+    fn dir_with_only_empty_dirs_has_no_files() {
+        let base = std::env::temp_dir().join(format!("explorador-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("a/b")).unwrap();
+        assert!(!dir_has_files(base.to_str().unwrap()));
+        fs::write(base.join("a/b/x.txt"), "x").unwrap();
+        assert!(dir_has_files(base.to_str().unwrap()));
+        let _ = fs::remove_dir_all(&base);
     }
 }

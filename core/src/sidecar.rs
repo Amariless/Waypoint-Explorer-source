@@ -33,7 +33,13 @@ fn dirs_data_dir() -> PathBuf {
 pub fn load<T: DeserializeOwned + Default>(filename: &str) -> T {
     let path = data_dir().join(filename);
     match fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str(&text).unwrap_or_default(),
+        // Con save() atómico un JSON truncado ya no debería ocurrir, pero si
+        // pasa (corrupción externa, disco lleno) queda registrado en vez de
+        // caer en Default() en silencio total.
+        Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+            eprintln!("explorador: '{filename}' no se pudo parsear ({e}), se usan los valores por defecto");
+            T::default()
+        }),
         Err(_) => T::default(),
     }
 }
@@ -41,7 +47,16 @@ pub fn load<T: DeserializeOwned + Default>(filename: &str) -> T {
 pub fn save<T: Serialize>(filename: &str, value: &T) -> anyhow::Result<()> {
     let path = data_dir().join(filename);
     let text = serde_json::to_string_pretty(value)?;
-    fs::write(path, text)?;
+    // Escritura ATÓMICA: tmp + rename (mismo patrón que las miniaturas de
+    // icon_resolve.rs). fs::write directo truncaba el JSON si la app moría a
+    // mitad de escritura, y load() cae en Default() silenciosamente sobre un
+    // JSON roto — o sea, UN CORTE DE LUZ borraba todas las notas, marcadores,
+    // ocultos, reglas y temas de íconos del usuario sin ningún error visible.
+    // rename() dentro del mismo filesystem es atómico: el archivo viejo queda
+    // intacto hasta el instante en que el nuevo está completo en disco.
+    let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
+    fs::write(&tmp, text)?;
+    fs::rename(&tmp, &path)?;
     Ok(())
 }
 

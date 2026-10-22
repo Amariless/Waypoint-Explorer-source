@@ -1,18 +1,29 @@
-// Panel secundario de pantalla dividida — navegación básica e
-// independiente del panel principal (path/atrás/subir, doble clic para
-// entrar/abrir), reusando la MISMA fila de factory que el panel principal
-// (entry_row.rs — así el arrastre y el ícono real ya vienen gratis). A
-// propósito NO tiene el menú contextual completo del panel principal
-// (renombrar, notas, compartir...) — es un panel para navegar y
-// arrastrar/soltar entre las dos carpetas, no una segunda copia 1:1 de
-// toda la barra de herramientas.
+// Panel secundario de pantalla dividida — reusa la MISMA fila de factory
+// que el panel principal (entry_row.rs — así el arrastre, el ícono real,
+// Ctrl/Shift+clic para selección múltiple, todo eso ya viene gratis).
+// Pedido real (revisión a fondo): "el panel de pantalla dividida no tiene
+// paridad de funciones — no hay renombrar, eliminar, copiar/cortar/pegar,
+// selección múltiple, menú contextual". Antes SOLO tenía navegar/atrás/
+// subir/activar/soltar-para-mover — ahora suma las operaciones básicas de
+// archivo, con alcance más chico a propósito que el panel principal
+// (nada de notas/marcadores/plantillas/compartir/extraer — ver el menú
+// contextual más abajo) y con su PROPIO portapapeles (no comparte el del
+// panel principal — copiar acá y pegar en el otro panel sigue siendo
+// cosa de arrastrar y soltar, que ya funciona bien para eso).
 use entry_row::EntryRow;
 use explorador_core::fs_ops;
 use gtk::prelude::*;
 use relm4::factory::FactoryVecDeque;
 use relm4::prelude::*;
 
+use crate::dialogs;
 use crate::entry_row;
+
+#[derive(Clone, Copy, Debug)]
+pub enum ClipMode {
+    Copy,
+    Cut,
+}
 
 pub struct SplitPaneModel {
     current_path: String,
@@ -23,6 +34,14 @@ pub struct SplitPaneModel {
     // tiene la fila de columnas del principal) — solo hace falta para
     // que EntryRow tenga algo que leer al construirse.
     column_widths: entry_row::ColumnWidths,
+    // Siempre todo visible acá — este panel no tiene checkboxes propios
+    // para esconder columnas (ver AppModel::column_visible en main.rs
+    // para el panel principal). Solo hace falta porque EntryRow comparte
+    // el mismo EntryInit.
+    column_visible: entry_row::ColumnVisible,
+    // Ver el mismo campo en AppModel (main.rs) — ancla de Shift+clic,
+    // panel propio así que Rc propio también.
+    selection_anchor: std::rc::Rc<std::cell::Cell<Option<i32>>>,
     // Misma carga progresiva + "requestId" que el panel principal (ver
     // main.rs, fn load) — pedido real: "lo mismo para cuando se hace eso
     // [abrir de una con spinner] al abrir una pantalla dividida". Antes
@@ -33,9 +52,30 @@ pub struct SplitPaneModel {
     load_gen_cleared: u64,
     loading: bool,
     pending_history_push: Option<String>,
+    // Debounce del auto-refresh — mismo criterio que watch_gen en
+    // main.rs (una ráfaga de cambios, ej. una copia grande en curso, no
+    // dispara un Refresh por cada evento suelto, solo el último de la
+    // ráfaga).
+    watch_gen: std::rc::Rc<std::cell::Cell<u64>>,
+    // Portapapeles PROPIO de este panel — ver el comentario grande al
+    // inicio del archivo sobre por qué no comparte el del panel principal.
+    clipboard: Option<(ClipMode, Vec<String>)>,
+    // Espejo de la vista simple del panel principal — aplica el mismo
+    // filtro de "ruido" (NOISE_EXTENSIONS en main.rs) que él. Antes este
+    // panel ignoraba la vista simple: con ella prendida, el principal
+    // escondía los .part/.crdownload y acá seguían viéndose.
+    simple_mode: bool,
+    context_popover: gtk::Popover,
+    context_idx: Option<i32>,
+    // Botones del menú contextual que solo tienen sentido con un ítem
+    // puntual seleccionado — se deshabilitan a mano cuando el menú se
+    // abre sobre fondo vacío (ver ContextMenuAtBackground). "Pegar" NO
+    // está acá porque tiene sentido en los dos casos (pega en
+    // self.current_path, no en el ítem clickeado).
+    context_item_only_btns: std::rc::Rc<Vec<gtk::Button>>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum SplitPaneMsg {
     Navigate(String),
     GoBack,
@@ -45,6 +85,41 @@ pub enum SplitPaneMsg {
     Refresh,
     DirLoadBatch(u64, Vec<fs_ops::EntryMeta>),
     DirLoadDone(u64, String, Result<(), String>),
+    // Pedido real (revisión a fondo): el panel principal (main.rs) ya
+    // tenía auto-refresh (algo cambia desde AFUERA de la app y la lista
+    // se actualiza sola) — este panel nunca lo tuvo, era el único lugar
+    // de la app donde hacía falta apretar Actualizar a mano. Ver
+    // watch::watch_dir_secondary (core) — watcher SEPARADO del panel
+    // principal, para que navegar acá no le robe el watcher a ese panel.
+    ExternalChangeDetected(String),
+    // Soltar un archivo arrastrado sobre una fila-carpeta ahora corre en
+    // un hilo aparte (ver entry_row.rs) — esto recibe el error si falló.
+    DropFailed(String),
+    // Resultado de mover lo soltado sobre el panel (Dropped) — el move
+    // corre en un hilo aparte porque era sincrónico en el hilo de GTK y
+    // congelaba la ventana entera con un archivo pesado.
+    DropMovedDone(Result<(), String>),
+    // Menú contextual + operaciones básicas de archivo — ver el
+    // comentario grande al inicio del archivo (paridad de funciones,
+    // alcance más chico que el panel principal a propósito).
+    ContextMenuAt(i32, f64, f64),
+    ContextMenuAtBackground(f64, f64),
+    ContextOpen,
+    ContextRename,
+    PerformRename(String, String),
+    RenameDone(Result<String, String>),
+    SelectAll,
+    ContextDelete,
+    PerformDelete(Vec<String>),
+    DeleteDone(Result<(), String>),
+    ContextCopy,
+    ContextCut,
+    ContextPaste,
+    PasteDone(Result<(), String>, ClipMode),
+    ContextProperties,
+    // Espejo de la vista simple del panel principal (ver el campo) —
+    // main.rs lo manda al inicializar y en cada ToggleSimpleMode.
+    SetSimpleMode(bool),
 }
 
 #[relm4::component(pub)]
@@ -57,6 +132,41 @@ impl SimpleComponent for SplitPaneModel {
         #[root]
         gtk::Box {
             set_orientation: gtk::Orientation::Vertical,
+            // Pedido real: "no permitas tanta libertad a la hora de
+            // mover el panel derecho, ahora se puede cerrar del todo,
+            // empujándolo afuera de la pantalla" — content_paned (ver
+            // main.rs) tiene shrink_end_child en true a propósito (para
+            // poder achicar el panel de pantalla dividida más de lo que
+            // dejaba antes, pedido real de una vuelta anterior), pero
+            // sin ningún piso eso también dejaba arrastrarlo hasta 0.
+            // Un width_request acá alcanza como piso — ver el gotcha ya
+            // documentado (shrink_*_child y width_request son dos topes
+            // INDEPENDIENTES: sacar uno no alcanza si el otro sigue sin
+            // ninguno puesto).
+            set_width_request: 220,
+
+            // Atajos básicos — mismas teclas que el panel principal,
+            // alcance más chico (ver el comentario grande al inicio del
+            // archivo).
+            add_controller = gtk::EventControllerKey {
+                connect_key_pressed[sender] => move |_, key, _, state| {
+                    use gtk::gdk::{Key, ModifierType};
+                    let ctrl = state.contains(ModifierType::CONTROL_MASK);
+                    let msg = match (key, ctrl) {
+                        (Key::Delete, _) => Some(SplitPaneMsg::ContextDelete),
+                        (Key::F2, _) => Some(SplitPaneMsg::ContextRename),
+                        (Key::a, true) => Some(SplitPaneMsg::SelectAll),
+                        (Key::c, true) => Some(SplitPaneMsg::ContextCopy),
+                        (Key::x, true) => Some(SplitPaneMsg::ContextCut),
+                        (Key::v, true) => Some(SplitPaneMsg::ContextPaste),
+                        _ => None,
+                    };
+                    match msg {
+                        Some(m) => { sender.input(m); gtk::glib::Propagation::Stop }
+                        None => gtk::glib::Propagation::Proceed,
+                    }
+                }
+            },
 
             gtk::Box {
                 set_orientation: gtk::Orientation::Horizontal,
@@ -94,22 +204,89 @@ impl SimpleComponent for SplitPaneModel {
 
                 #[local_ref]
                 entry_list -> gtk::ListBox {
+                    // Pedido real (revisión a fondo): "no hay selección
+                    // múltiple" — Multiple alcanza sola acá: entry_row.rs
+                    // (la misma factory que ya usa el panel principal) YA
+                    // trae su propio manejo de Ctrl/Shift+clic, así que
+                    // esto queda gratis con solo prender el modo.
+                    set_selection_mode: gtk::SelectionMode::Multiple,
+                    set_activate_on_single_click: false,
                     connect_row_activated[sender] => move |_, row| {
                         sender.input(SplitPaneMsg::EntryActivated(row.index()));
+                    },
+                    add_controller = gtk::GestureClick {
+                        set_button: 3,
+                        connect_pressed[sender] => move |gesture, _, x, y| {
+                            let Some(list) = gesture.widget().and_then(|w| w.downcast::<gtk::ListBox>().ok()) else { return };
+                            gesture.set_state(gtk::EventSequenceState::Claimed);
+                            match list.row_at_y(y as i32) {
+                                Some(row) => sender.input(SplitPaneMsg::ContextMenuAt(row.index(), x, y)),
+                                // Pedido real (revisión de comodidad): clic
+                                // derecho sobre el espacio vacío (una
+                                // carpeta vacía, o el hueco debajo del
+                                // último ítem) antes no hacía nada — sin
+                                // menú, la única forma de pegar ahí era
+                                // arrastrar y soltar.
+                                None => sender.input(SplitPaneMsg::ContextMenuAtBackground(x, y)),
+                            }
+                        }
                     },
                     // Soltar acá (desde el panel principal, o desde este
                     // mismo panel arrastrando entre dos subcarpetas) mueve
                     // el archivo a la carpeta que este panel esté mostrando
                     // ahora — mismo criterio que ya usa la barra lateral.
                     add_controller = gtk::DropTarget {
+                        // Solo MOVE — se intentó sumar COPY con Ctrl
+                        // (revisión de comodidad) pero GDK terminaba
+                        // eligiendo COPY por defecto sin Ctrl (reportado:
+                        // "arrastrar un archivo a otra carpeta lo copia,
+                        // cuando debería mover") — revertido hasta
+                        // rastrear el modificador en vivo con un
+                        // mecanismo aparte.
                         set_actions: gtk::gdk::DragAction::MOVE,
                         set_types: &[gtk::glib::types::Type::STRING],
-                        connect_drop[sender] => move |_, value, _, _| {
+                        // Pedido real (revisión de comodidad): "arrastrar
+                        // hacia el panel dividido no muestra ningún
+                        // indicio visual" — mismo .drop-ok que ya usan las
+                        // filas del listado principal y la barra lateral
+                        // (el resaltado nativo de GTK está apagado
+                        // globalmente, ver el CSS `*:drop(active)`).
+                        connect_enter => move |target, _, _| {
+                            if let Some(w) = target.widget() {
+                                w.add_css_class("drop-ok");
+                            }
+                            gtk::gdk::DragAction::MOVE
+                        },
+                        connect_leave => move |target| {
+                            if let Some(w) = target.widget() {
+                                w.remove_css_class("drop-ok");
+                            }
+                        },
+                        connect_drop[sender] => move |target, value, _, _| {
+                            if let Some(w) = target.widget() {
+                                w.remove_css_class("drop-ok");
+                            }
                             let Ok(path) = value.get::<String>() else { return false };
                             sender.input(SplitPaneMsg::Dropped(path));
                             true
                         }
-                    }
+                    },
+                    // Pedido real (revisión de comodidad): "no hay
+                    // indicio de cuál panel está activo" — el mismo
+                    // .pane-active que main.rs usa para su propio panel;
+                    // el CSS (.split-active .pane-active, definido en
+                    // main.rs) ya se aplica acá también porque este
+                    // widget termina siendo descendiente de content_paned
+                    // cuando la pantalla dividida está prendida (que es
+                    // la única vez que este panel existe en pantalla).
+                    add_controller = gtk::EventControllerFocus {
+                        connect_enter => move |ctrl| {
+                            if let Some(w) = ctrl.widget() { w.add_css_class("pane-active"); }
+                        },
+                        connect_leave => move |ctrl| {
+                            if let Some(w) = ctrl.widget() { w.remove_css_class("pane-active"); }
+                        },
+                    },
                 }
             }
         }
@@ -121,22 +298,103 @@ impl SimpleComponent for SplitPaneModel {
         // ahora también refresca este panel.
         let entries: FactoryVecDeque<EntryRow> = FactoryVecDeque::builder().launch(gtk::ListBox::new()).forward(sender.input_sender(), |out| match out {
             entry_row::EntryRowOutput::Refresh => SplitPaneMsg::Refresh,
+            entry_row::EntryRowOutput::Error(e) => SplitPaneMsg::DropFailed(e),
         });
         let column_widths: entry_row::ColumnWidths = std::rc::Rc::new(std::cell::Cell::new((140, 110, 80)));
+        // Panel angosto: solo el nombre (las columnas Modificado/Tipo/Tamaño le
+        // comían el ancho y dejaban los nombres como "...").
+        let column_visible: entry_row::ColumnVisible = std::rc::Rc::new(std::cell::Cell::new((false, false, false)));
         let mut model = SplitPaneModel {
             current_path: home.clone(),
             back: Vec::new(),
             error: None,
             entries,
             column_widths,
+            column_visible,
+            selection_anchor: std::rc::Rc::new(std::cell::Cell::new(None)),
             load_gen: 0,
             load_gen_cleared: 0,
             loading: false,
             pending_history_push: None,
+            watch_gen: std::rc::Rc::new(std::cell::Cell::new(0)),
+            clipboard: None,
+            context_popover: gtk::Popover::new(),
+            context_idx: None,
+            simple_mode: crate::preferences::load().simple_mode,
+            context_item_only_btns: std::rc::Rc::new(Vec::new()), // placeholder — reemplazado abajo, una vez armados los botones del popover
         };
         model.load(&home, &sender);
 
         let entry_list = model.entries.widget();
+
+        // Menú contextual — alcance más chico que el del panel principal
+        // a propósito (ver el comentario grande al inicio del archivo):
+        // Abrir/Copiar/Cortar/Pegar/Renombrar/Eliminar/Propiedades, sin
+        // notas/marcadores/plantillas/compartir/extraer.
+        model.context_popover.set_parent(entry_list);
+        model.context_popover.set_has_arrow(true);
+        {
+            let menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            menu.set_margin_all(4);
+            let mk = |label: &str, icon: &str, css: &[&str]| {
+                let btn = gtk::Button::builder().build();
+                let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                inner.append(&gtk::Image::from_icon_name(icon));
+                let lbl = gtk::Label::new(Some(label));
+                lbl.set_halign(gtk::Align::Start);
+                inner.append(&lbl);
+                btn.set_child(Some(&inner));
+                btn.add_css_class("flat");
+                for c in css {
+                    btn.add_css_class(c);
+                }
+                btn.set_halign(gtk::Align::Fill);
+                btn
+            };
+            let open_btn = mk("Abrir", "document-open-symbolic", &[]);
+            let copy_btn = mk("Copiar", "edit-copy-symbolic", &[]);
+            let cut_btn = mk("Cortar", "edit-cut-symbolic", &[]);
+            let paste_btn = mk("Pegar", "edit-paste-symbolic", &[]);
+            let rename_btn = mk("Renombrar", "document-edit-symbolic", &[]);
+            let props_btn = mk("Propiedades", "document-properties-symbolic", &[]);
+            let delete_btn = mk("Eliminar", "user-trash-symbolic", &["destructive-action"]);
+            menu.append(&open_btn);
+            menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            menu.append(&copy_btn);
+            menu.append(&cut_btn);
+            menu.append(&paste_btn);
+            menu.append(&rename_btn);
+            menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            menu.append(&props_btn);
+            menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            menu.append(&delete_btn);
+            model.context_popover.set_child(Some(&menu));
+            // Pedido real (revisión de comodidad): "el menú contextual
+            // del panel dividido solo aparece sobre un ítem, no se puede
+            // pegar en una carpeta vacía" — estos son los botones que NO
+            // tienen sentido sin un ítem puntual (Pegar sí, pega en
+            // self.current_path); se deshabilitan a mano cuando el menú
+            // se abre sobre fondo vacío (ver ContextMenuAtBackground).
+            model.context_item_only_btns = std::rc::Rc::new(vec![open_btn.clone(), copy_btn.clone(), cut_btn.clone(), rename_btn.clone(), props_btn.clone(), delete_btn.clone()]);
+
+            for (btn, msg) in [
+                (&open_btn, SplitPaneMsg::ContextOpen),
+                (&copy_btn, SplitPaneMsg::ContextCopy),
+                (&cut_btn, SplitPaneMsg::ContextCut),
+                (&paste_btn, SplitPaneMsg::ContextPaste),
+                (&rename_btn, SplitPaneMsg::ContextRename),
+                (&props_btn, SplitPaneMsg::ContextProperties),
+                (&delete_btn, SplitPaneMsg::ContextDelete),
+            ] {
+                let popover_ref = model.context_popover.clone();
+                let s = sender.clone();
+                btn.connect_clicked(move |_| {
+                    popover_ref.popdown();
+                    s.input(msg.clone());
+                });
+            }
+        }
+
         let widgets = view_output!();
         ComponentParts { model, widgets }
     }
@@ -161,23 +419,29 @@ impl SimpleComponent for SplitPaneModel {
                     }
                 }
             }
-            SplitPaneMsg::EntryActivated(idx) => {
-                if let Some(row) = self.entries.get(idx as usize) {
-                    if row.entry.is_dir {
-                        let path = row.entry.path.clone();
-                        self.pending_history_push = Some(self.current_path.clone());
-                        self.load(&path, &sender);
-                    } else {
-                        let _ = fs_ops::open_path(row.entry.path.clone());
-                    }
-                }
-            }
+            SplitPaneMsg::EntryActivated(idx) => self.activate_entry(idx, &sender),
             SplitPaneMsg::Dropped(path) => {
                 let dest = self.current_path.clone();
                 let paths: Vec<String> = path.split('\n').map(str::to_string).collect();
-                if fs_ops::move_paths(paths, dest).is_ok() {
-                    let cur = self.current_path.clone();
-                    self.load(&cur, &sender);
+                // Corre en un hilo aparte — esto era move_paths SINCRÓNICO en
+                // el handler: soltar un archivo/carpeta pesado congelaba la
+                // ventana entera (mismo criterio que el panel principal, que
+                // ya hace esto en hilo desde una revisión anterior).
+                let s = sender.clone();
+                std::thread::spawn(move || {
+                    let result = fs_ops::move_paths(paths, dest, fs_ops::ConflictMode::AutoRename).map(|_pairs| ());
+                    s.input(SplitPaneMsg::DropMovedDone(result));
+                });
+            }
+            SplitPaneMsg::DropMovedDone(result) => {
+                match result {
+                    Ok(()) => {
+                        let cur = self.current_path.clone();
+                        self.load(&cur, &sender);
+                    }
+                    Err(e) => {
+                        self.error = Some(format!("No se pudo mover: {e}"));
+                    }
                 }
             }
             SplitPaneMsg::Refresh => {
@@ -195,8 +459,191 @@ impl SimpleComponent for SplitPaneModel {
                 }
                 for entry in batch {
                     if !entry.dotfile_hidden && !entry.app_hidden {
-                        guard.push_back(entry_row::EntryInit { entry, secondary_count: 0, column_widths: self.column_widths.clone(), icon_size: 20, cut: false });
+                        // Mismo filtro de "ruido" que filter_entries en
+                        // main.rs — el panel dividido ahora respeta la
+                        // vista simple igual que el principal.
+                        if self.simple_mode {
+                            if let Some(ext) = &entry.extension {
+                                if crate::NOISE_EXTENSIONS.contains(&ext.to_lowercase().as_str()) {
+                                    continue;
+                                }
+                            }
+                        }
+                        guard.push_back(entry_row::EntryInit { entry, secondary_count: 0, column_widths: self.column_widths.clone(), column_visible: self.column_visible.clone(), icon_size: 20, cut: false, selection_anchor: self.selection_anchor.clone(), grid_press_backup: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())) });
                     }
+                }
+            }
+            SplitPaneMsg::DropFailed(e) => {
+                self.error = Some(format!("No se pudo mover: {e}"));
+            }
+            SplitPaneMsg::SetSimpleMode(on) => {
+                self.simple_mode = on;
+                // Repoblar con el filtro nuevo sin releer la carpeta —
+                // las tandas ya acumuladas en la factory incluyen lo que
+                // ahora hay que esconder (y viceversa), así que hace
+                // falta una recarga real.
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
+            }
+            SplitPaneMsg::ContextMenuAt(idx, x, y) => {
+                self.context_idx = Some(idx);
+                for btn in self.context_item_only_btns.iter() {
+                    btn.set_sensitive(true);
+                }
+                let list = self.entries.widget();
+                let already = list.row_at_index(idx).map(|r| r.is_selected()).unwrap_or(false);
+                if !already {
+                    list.unselect_all();
+                    if let Some(row) = list.row_at_index(idx) {
+                        list.select_row(Some(&row));
+                    }
+                }
+                let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
+                self.context_popover.set_pointing_to(Some(&rect));
+                self.context_popover.popup();
+            }
+            SplitPaneMsg::ContextMenuAtBackground(x, y) => {
+                self.context_idx = None;
+                for btn in self.context_item_only_btns.iter() {
+                    btn.set_sensitive(false);
+                }
+                self.entries.widget().unselect_all();
+                let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
+                self.context_popover.set_pointing_to(Some(&rect));
+                self.context_popover.popup();
+            }
+            SplitPaneMsg::ContextOpen => {
+                if let Some(idx) = self.context_idx {
+                    self.activate_entry(idx, &sender);
+                }
+            }
+            SplitPaneMsg::SelectAll => {
+                self.entries.widget().select_all();
+            }
+            SplitPaneMsg::ContextRename => {
+                if let Some(idx) = self.context_idx {
+                    if let Some(row) = self.entries.get(idx as usize) {
+                        if let Some(window) = self.window() {
+                            let old_path = row.entry.path.clone();
+                            let s = sender.clone();
+                            dialogs::prompt_text(&window, "Renombrar", "Nombre:", &row.entry.name, move |new_name| {
+                                s.input(SplitPaneMsg::PerformRename(old_path.clone(), new_name));
+                            });
+                        }
+                    }
+                }
+            }
+            SplitPaneMsg::PerformRename(old_path, new_name) => {
+                let s = sender.clone();
+                std::thread::spawn(move || {
+                    s.input(SplitPaneMsg::RenameDone(fs_ops::rename_path(old_path, new_name)));
+                });
+            }
+            SplitPaneMsg::RenameDone(result) => {
+                if let Err(e) = result {
+                    self.error = Some(format!("No se pudo renombrar: {e}"));
+                }
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
+            }
+            SplitPaneMsg::ContextDelete => {
+                let paths = self.selected_paths();
+                if paths.is_empty() {
+                    return;
+                }
+                let Some(window) = self.window() else { return };
+                let n = paths.len();
+                let name = std::path::Path::new(&paths[0]).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let msg = if n == 1 { format!("'{name}' va a la papelera. ¿Continuar?") } else { format!("{n} ítems van a la papelera. ¿Continuar?") };
+                let s = sender.clone();
+                dialogs::confirm(&window, "Eliminar", &msg, "Eliminar", true, move || {
+                    s.input(SplitPaneMsg::PerformDelete(paths.clone()));
+                });
+            }
+            SplitPaneMsg::PerformDelete(paths) => {
+                let s = sender.clone();
+                std::thread::spawn(move || {
+                    s.input(SplitPaneMsg::DeleteDone(fs_ops::delete_to_trash(paths)));
+                });
+            }
+            SplitPaneMsg::DeleteDone(result) => {
+                if let Err(e) = result {
+                    self.error = Some(format!("No se pudo eliminar: {e}"));
+                }
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
+            }
+            SplitPaneMsg::ContextCopy => {
+                let paths = self.selected_paths();
+                if !paths.is_empty() {
+                    self.clipboard = Some((ClipMode::Copy, paths));
+                }
+            }
+            SplitPaneMsg::ContextCut => {
+                let paths = self.selected_paths();
+                if !paths.is_empty() {
+                    self.clipboard = Some((ClipMode::Cut, paths));
+                }
+            }
+            SplitPaneMsg::ContextPaste => {
+                if let Some((mode, paths)) = self.clipboard.clone() {
+                    let dest = self.current_path.clone();
+                    let s = sender.clone();
+                    std::thread::spawn(move || {
+                        let result = match mode {
+                            ClipMode::Copy => fs_ops::copy_paths(paths, dest, fs_ops::ConflictMode::AutoRename),
+                            ClipMode::Cut => fs_ops::move_paths(paths, dest, fs_ops::ConflictMode::AutoRename).map(|_pairs| ()),
+                        };
+                        s.input(SplitPaneMsg::PasteDone(result, mode));
+                    });
+                } else {
+                    // Pedido real (revisión de comodidad): "el
+                    // portapapeles del panel dividido falla en silencio
+                    // si está vacío" — este panel tiene su propio
+                    // portapapeles, separado del principal (ver el
+                    // comentario grande de ClipMode más arriba); pegar
+                    // sin haber copiado/cortado ACÁ antes antes no
+                    // avisaba nada.
+                    self.error = Some("No hay nada copiado/cortado en este panel para pegar".to_string());
+                }
+            }
+            SplitPaneMsg::PasteDone(result, mode) => {
+                if let Err(e) = result {
+                    self.error = Some(format!("No se pudo pegar: {e}"));
+                } else {
+                    if matches!(mode, ClipMode::Cut) {
+                        self.clipboard = None;
+                    }
+                    let cur = self.current_path.clone();
+                    self.load(&cur, &sender);
+                }
+            }
+            SplitPaneMsg::ContextProperties => {
+                if let Some(idx) = self.context_idx {
+                    if let Some(row) = self.entries.get(idx as usize) {
+                        if let Some(window) = self.window() {
+                            match fs_ops::get_properties(row.entry.path.clone()) {
+                                Ok(props) => {
+                                    let s = sender.clone();
+                                    dialogs::show_properties(&window, props, move || s.input(SplitPaneMsg::Refresh));
+                                }
+                                Err(e) => self.error = Some(format!("No se pudieron leer las propiedades: {e}")),
+                            }
+                        }
+                    }
+                }
+            }
+            SplitPaneMsg::ExternalChangeDetected(path) => {
+                if path == self.current_path {
+                    self.watch_gen.set(self.watch_gen.get() + 1);
+                    let gen = self.watch_gen.get();
+                    let watch_gen = self.watch_gen.clone();
+                    let s = sender.clone();
+                    gtk::glib::source::timeout_add_local_once(std::time::Duration::from_millis(400), move || {
+                        if watch_gen.get() == gen {
+                            s.input(SplitPaneMsg::Refresh);
+                        }
+                    });
                 }
             }
             SplitPaneMsg::DirLoadDone(gen, path, result) => {
@@ -221,6 +668,34 @@ impl SimpleComponent for SplitPaneModel {
 }
 
 impl SplitPaneModel {
+    /// Rutas de TODO lo seleccionado ahora mismo — usado por Copiar/
+    /// Cortar/Eliminar (mismo criterio que selected_entries() en
+    /// main.rs, ahora que este panel tiene selección múltiple de verdad).
+    fn selected_paths(&self) -> Vec<String> {
+        self.entries.widget().selected_rows().into_iter().filter_map(|row| self.entries.get(row.index() as usize).map(|e| e.entry.path.clone())).collect()
+    }
+
+    /// La ventana real de verdad — este panel no la recibe en Init (solo
+    /// la ruta de arranque), así que se resuelve on-demand subiendo por
+    /// el árbol de widgets (root()) recién cuando hace falta (Renombrar/
+    /// Eliminar/Propiedades) — para entonces el panel ya está anclado a
+    /// la ventana real, root() no puede dar None salvo un bug de verdad.
+    fn window(&self) -> Option<gtk::Window> {
+        self.entries.widget().root().and_then(|r| r.downcast::<gtk::Window>().ok())
+    }
+
+    fn activate_entry(&mut self, idx: i32, sender: &ComponentSender<Self>) {
+        if let Some(row) = self.entries.get(idx as usize) {
+            if row.entry.is_dir {
+                let path = row.entry.path.clone();
+                self.pending_history_push = Some(self.current_path.clone());
+                self.load(&path, sender);
+            } else {
+                let _ = fs_ops::open_path(row.entry.path.clone());
+            }
+        }
+    }
+
     /// Ver el comentario grande junto a `load_gen` arriba — carga en otro
     /// hilo, en tandas, y "entra" a la carpeta (current_path) de una,
     /// antes de que termine de leer nada.
@@ -230,6 +705,13 @@ impl SplitPaneModel {
         self.loading = true;
         self.current_path = path.to_string();
         self.error = None;
+
+        {
+            let s = sender.clone();
+            let _ = explorador_core::watch::watch_dir_secondary(path.to_string(), move |changed_path| {
+                s.input(SplitPaneMsg::ExternalChangeDetected(changed_path));
+            });
+        }
 
         let path_owned = path.to_string();
         let s = sender.clone();

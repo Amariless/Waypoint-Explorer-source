@@ -71,6 +71,36 @@ pub fn set_active_icon_theme(id: Option<String>) {
     persist(&cfg);
 }
 
+/// Pedido real (revisión de comodidad): "se pueden crear/copiar/renombrar
+/// temas de íconos con nombres duplicados" — copiar dos veces el mismo
+/// tema dejaba dos filas idénticas ("Mi tema (copia)") en "Mis temas",
+/// indistinguibles salvo abriendo cada una. Mismo criterio "número sin
+/// paréntesis" que `fs_ops::unique_dest` ya usa para archivos en disco —
+/// no hace falta inventar una convención nueva. `exclude_id` deja que
+/// renombrar un tema a SU PROPIO nombre actual no dispare un número de
+/// más.
+pub fn unique_theme_name(base: &str, exclude_id: Option<&str>) -> String {
+    let existing: std::collections::HashSet<String> = store()
+        .lock()
+        .unwrap()
+        .themes
+        .iter()
+        .filter(|t| exclude_id != Some(t.id.as_str()))
+        .map(|t| t.name.clone())
+        .collect();
+    if !existing.contains(base) {
+        return base.to_string();
+    }
+    let mut n = 2;
+    loop {
+        let candidate = format!("{base} {n}");
+        if !existing.contains(&candidate) {
+            return candidate;
+        }
+        n += 1;
+    }
+}
+
 pub fn create_icon_theme(name: String) -> IconTheme {
     let theme = IconTheme {
         id: uuid::Uuid::new_v4().to_string(),

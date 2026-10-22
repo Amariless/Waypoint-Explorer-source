@@ -43,6 +43,9 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
         .default_width(680)
         .default_height(460)
         .build();
+    // win.close() dispara connect_close_request (ver más abajo) — Escape
+    // pasa por el MISMO chequeo de cambios sin guardar, no lo saltea.
+    crate::dialogs::bind_escape_to_close(&win);
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
     root.set_margin_all(12);
@@ -167,7 +170,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             let id = selected_id.borrow().clone();
             if id == DEFAULT_THEME_ID {
                 activate_btn.set_visible(false);
-                let lbl = gtk::Label::new(Some("El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE) — no tiene nada propio que editar. Elegí o creá un tema de la izquierda para personalizar íconos."));
+                let lbl = gtk::Label::new(Some("El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elegí o creá un tema de la izquierda para personalizar íconos."));
                 lbl.set_wrap(true);
                 lbl.add_css_class("dim-label");
                 editor_box.append(&lbl);
@@ -177,7 +180,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             activate_btn.set_visible(true);
             activate_btn.set_sensitive(icon_themes::get_active_theme_id().as_deref() != Some(id.as_str()));
 
-            editor_box.append(&gtk::Label::builder().label(format!("Carpetas — {}", theme.name)).halign(gtk::Align::Start).css_classes(["heading"]).build());
+            editor_box.append(&gtk::Label::builder().label(format!("Carpetas: {}", theme.name)).halign(gtk::Align::Start).css_classes(["heading"]).build());
             for (slot, label) in FOLDER_SLOTS {
                 let current = theme.folder_icons.get(*slot).cloned();
                 editor_box.append(&icon_slot_row(&win, label, current, {
@@ -354,7 +357,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             let rebuild_themes = rebuild_themes.clone();
             let selected_id = selected_id.clone();
             crate::dialogs::prompt_text(&win, "Nuevo tema de íconos", "Nombre:", "Mi tema", move |name| {
-                let t = icon_themes::create_icon_theme(name);
+                let t = icon_themes::create_icon_theme(icon_themes::unique_theme_name(&name, None));
                 *selected_id.borrow_mut() = t.id;
                 rebuild_themes();
             });
@@ -372,7 +375,8 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             }
             flush_draft();
             let Some(original) = icon_themes::get_theme(&id) else { return };
-            let copy = icon_themes::create_icon_theme(format!("{} (copia)", original.name));
+            let copy_name = icon_themes::unique_theme_name(&format!("{} (copia)", original.name), None);
+            let copy = icon_themes::create_icon_theme(copy_name);
             let mut with_icons = copy.clone();
             with_icons.folder_icons = original.folder_icons.clone();
             with_icons.extension_icons = original.extension_icons.clone();
@@ -400,6 +404,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             let Some(theme) = icon_themes::get_theme(&id) else { return };
             let rebuild_themes = rebuild_themes.clone();
             crate::dialogs::prompt_text(&win, "Renombrar tema", "Nombre:", &theme.name, move |name| {
+                let name = icon_themes::unique_theme_name(&name, Some(&id));
                 icon_themes::rename_icon_theme(id.clone(), name);
                 rebuild_themes();
             });
@@ -477,6 +482,10 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
                 return gtk::glib::Propagation::Proceed;
             }
             let prompt = gtk::Window::builder().transient_for(w).modal(true).icon_name("explorador-gtk").title("Cambios sin guardar").default_width(320).build();
+            // Escape acá == cerrar esta confirmación sin elegir nada
+            // (mismo efecto que la X de la ventana, que ya se podía usar
+            // para "no, seguí editando" sin un botón de Cancelar propio).
+            crate::dialogs::bind_escape_to_close(&prompt);
             let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
             body.set_margin_all(16);
             body.append(&gtk::Label::builder().label("Tenés cambios de íconos sin guardar en este tema.").wrap(true).build());
@@ -585,6 +594,7 @@ fn icon_slot_row(parent: &gtk::Window, label: &str, current: Option<String>, on_
 pub fn choose_icon_dialog(parent: &gtk::Window, current: Option<String>, on_pick: impl Fn(Option<String>) + 'static) {
     let on_pick = Rc::new(on_pick);
     let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("explorador-gtk").title("Elegir ícono").default_width(360).build();
+    crate::dialogs::bind_escape_to_close(&win);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
     body.set_margin_all(14);
 

@@ -1,8 +1,8 @@
 // Reglas de "detección de relaciones" (agrupar .blend con .blend1, texturas
 // roughness/metallic/normal con su base, etc). La regla se guarda acá; el
-// AGRUPAMIENTO en sí se calcula en el frontend sobre la lista que ya tiene
-// en memoria (evita ida y vuelta por cada carpeta que se abre) — ver
-// src/lib/relations-store.ts.
+// AGRUPAMIENTO en sí (compute_groups, más abajo) se calcula sobre la lista
+// que app/src/main.rs ya tiene en memoria después de leer la carpeta —
+// evita una ida y vuelta aparte por cada carpeta que se abre.
 
 use crate::sidecar;
 use serde::{Deserialize, Serialize};
@@ -68,16 +68,47 @@ fn defaults() -> Vec<RelationRule> {
     ]
 }
 
+/// Formato en disco — un WRAPPER y no la lista cruda para poder distinguir
+/// "no hay archivo todavía" (aún no se tocó nada → defaults) de "el usuario
+/// BORRÓ todas las reglas a propósito" ([] persistido). Antes ambas cosas
+/// se veían igual (lista vacía) y borrar todas las reglas las RESUCITABA al
+/// reiniciar (bug real).
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+struct StoredRules {
+    #[serde(default = "stored_version")]
+    version: u32,
+    rules: Vec<RelationRule>,
+}
+fn stored_version() -> u32 {
+    1
+}
+
 fn store() -> &'static Mutex<Vec<RelationRule>> {
     static STORE: OnceLock<Mutex<Vec<RelationRule>>> = OnceLock::new();
     STORE.get_or_init(|| {
-        let loaded: Vec<RelationRule> = sidecar::load(FILE);
-        Mutex::new(if loaded.is_empty() { defaults() } else { loaded })
+        let file = sidecar::data_dir().join(FILE);
+        let loaded = if file.exists() {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            // Formato nuevo (wrapper con version) o viejo (lista cruda,
+            // pre-wrapper) — el viejo se migra sin perder nada. Un archivo
+            // corrupto cae en vacío (se avisa por stderr).
+            serde_json::from_str::<StoredRules>(&text)
+                .map(|s| s.rules)
+                .unwrap_or_else(|_| {
+                    eprintln!("explorador: {FILE} en formato viejo o corrupto, se intenta migrar");
+                    serde_json::from_str::<Vec<RelationRule>>(&text).unwrap_or_default()
+                })
+        } else {
+            // Aún no se tocó nada — defaults.
+            defaults()
+        };
+        Mutex::new(loaded)
     })
 }
 
 fn persist(list: &Vec<RelationRule>) {
-    let _ = sidecar::save(FILE, list);
+    let wrapper = StoredRules { version: 1, rules: list.clone() };
+    let _ = sidecar::save(FILE, &wrapper);
 }
 
 pub fn list_relation_rules() -> Vec<RelationRule> {
@@ -103,10 +134,8 @@ pub fn delete_relation_rule(id: String) -> Result<(), String> {
 }
 
 /// Un archivo "principal" con sus "fantasmas" agrupados debajo (o solo,
-/// sin nada agrupado — rule_id queda None en ese caso). Portado de
-/// src/lib/relations-store.ts (computeGroups) — en la versión web esto
-/// vivía en el FRONTEND (nunca fue un comando de Tauri, por eso no había
-/// quedado portado junto con el resto de fs_ops/etc en la primera pasada).
+/// sin nada agrupado — rule_id queda None en ese caso). compute_groups,
+/// más abajo, recibe la lista completa de una carpeta y arma esto.
 #[derive(Serialize, Clone, Debug)]
 pub struct FileGroup {
     pub primary: crate::fs_ops::EntryMeta,
@@ -188,6 +217,23 @@ pub fn compute_groups(entries: &[crate::fs_ops::EntryMeta], rules: &[RelationRul
                     if siblings.len() < 2 {
                         continue;
                     }
+                    // Bug real reportado: "dice que mi cactus.png está
+                    // relacionado a mi cactus.blend, pero no tengo
+                    // ninguna regla así" — el problema: si NINGUNO de
+                    // los archivos con el mismo nombre base (sin
+                    // extensión) tiene en realidad un sufijo de textura
+                    // (_basecolor, _roughness...), esto los agrupaba
+                    // igual, solo por compartir nombre — dos archivos
+                    // sueltos sin ninguna relación real (un .blend y un
+                    // .png que casualmente se llaman "cactus" los dos)
+                    // terminaban "relacionados" sin que exista ninguna
+                    // regla que diga eso. Un grupo de texturas de VERDAD
+                    // necesita que AL MENOS UNO tenga el sufijo — si
+                    // nadie lo tiene, no es un grupo, es una coincidencia
+                    // de nombre.
+                    if !siblings.iter().any(|(_, has_suffix)| *has_suffix) {
+                        continue;
+                    }
                     let bare = siblings.iter().find(|(_, has_suffix)| !has_suffix);
                     let primary = bare.map(|(e, _)| *e).unwrap_or(siblings[0].0);
                     let secondary: Vec<crate::fs_ops::EntryMeta> = siblings
@@ -222,4 +268,89 @@ pub fn compute_groups(entries: &[crate::fs_ops::EntryMeta], rules: &[RelationRul
     groups
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fs_ops::EntryMeta;
+
+    fn entry(name: &str, is_dir: bool) -> EntryMeta {
+        EntryMeta {
+            name: name.to_string(),
+            path: format!("/carpeta/{name}"),
+            is_dir,
+            is_symlink: false,
+            symlink_target: None,
+            size: 0,
+            modified: 0,
+            extension: name.rfind('.').map(|i| name[i + 1..].to_lowercase()),
+            mime: None,
+            dotfile_hidden: name.starts_with('.'),
+            app_hidden: false,
+            note: None,
+            custom_icon: None,
+            icon_path: None,
+            inner_icon_path: None,
+            accessible: true,
+            executable: false,
+        }
+    }
+
+    #[test]
+    fn agrupa_blend_con_sus_backups_el_blend_queda_primario() {
+        let entries = vec![entry("escena.blend", false), entry("escena.blend1", false), entry("otro.txt", false)];
+        let groups = compute_groups(&entries, &defaults());
+        let blend_group = groups.iter().find(|g| g.primary.name == "escena.blend").expect("debería agrupar el .blend");
+        assert_eq!(blend_group.secondary.len(), 1);
+        assert_eq!(blend_group.secondary[0].name, "escena.blend1");
+        assert_eq!(blend_group.rule_id.as_deref(), Some("builtin-blend"));
+        // "otro.txt" no matchea la regla — tiene que quedar solo, sin agrupar.
+        let lone = groups.iter().find(|g| g.primary.name == "otro.txt").expect("otro.txt debería seguir estando");
+        assert!(lone.secondary.is_empty());
+        assert!(lone.rule_id.is_none());
+    }
+
+    #[test]
+    fn agrupa_texturas_pbr_por_sufijo_y_el_nombre_sin_sufijo_es_primario() {
+        let entries = vec![
+            entry("piso_basecolor.png", false),
+            entry("piso_roughness.png", false),
+            entry("piso_normal.png", false),
+        ];
+        let groups = compute_groups(&entries, &defaults());
+        assert_eq!(groups.len(), 1);
+        // Ninguno de los tres se llama "piso.png" a secas — sin ese
+        // "bare" de referencia, compute_groups cae al primero que
+        // encuentre como primario (no hay un criterio más específico).
+        assert_eq!(groups[0].secondary.len(), 2);
+    }
+
+    #[test]
+    fn archivo_sin_ninguna_regla_matcheable_queda_solo() {
+        let entries = vec![entry("informe.docx", false)];
+        let groups = compute_groups(&entries, &defaults());
+        assert_eq!(groups.len(), 1);
+        assert!(groups[0].secondary.is_empty());
+        assert!(groups[0].rule_id.is_none());
+    }
+
+    #[test]
+    fn las_carpetas_nunca_se_agrupan_ni_se_usan_como_secundarias() {
+        let entries = vec![entry("Proyectos", true), entry("escena.blend", false), entry("escena.blend1", false)];
+        let groups = compute_groups(&entries, &defaults());
+        let dir_group = groups.iter().find(|g| g.primary.name == "Proyectos").expect("la carpeta debería seguir en la lista");
+        assert!(dir_group.secondary.is_empty());
+    }
+
+    #[test]
+    fn regla_deshabilitada_no_agrupa_nada() {
+        let mut rules = defaults();
+        for r in rules.iter_mut() {
+            r.enabled = false;
+        }
+        let entries = vec![entry("escena.blend", false), entry("escena.blend1", false)];
+        let groups = compute_groups(&entries, &rules);
+        assert_eq!(groups.len(), 2);
+        assert!(groups.iter().all(|g| g.secondary.is_empty()));
+    }
+}
 

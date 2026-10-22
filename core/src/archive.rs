@@ -19,10 +19,24 @@ fn archive_base_name(path: &Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or(name)
 }
 
+/// Base de todos los Command de 7z — con `LC_ALL=C`: los nombres de campo
+/// del listado `-slt` (Path/Folder/Size/...) que se parsean literalmente
+/// acá no están garantizados bajo otro locale, y así los mensajes de error
+/// también salen estables. Los comandos que reciben NOMBRES de entradas
+/// además llevan `-spd` (disable pattern matching): 7z interpreta `*` y
+/// `?` como comodines por defecto — borrar/extraer la entrada "100*.txt"
+/// se llevaba TODAS las que matchearan el patrón, no solo esa.
+fn seven_zip() -> std::process::Command {
+    let mut cmd = std::process::Command::new("7z");
+    cmd.env("LC_ALL", "C");
+    cmd
+}
+
 fn run_7z_extract(archive_path: &str, dest_dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dest_dir).map_err(|e| format!("No se pudo crear la carpeta de destino: {e}"))?;
-    let output = std::process::Command::new("7z")
+    let output = seven_zip()
         .arg("x")
+        .arg("-spd")
         .arg(archive_path)
         .arg(format!("-o{}", dest_dir.to_string_lossy()))
         .arg("-y")
@@ -33,6 +47,27 @@ fn run_7z_extract(archive_path: &str, dest_dir: &Path) -> Result<(), String> {
         return Err(format!("7z no pudo extraer el archivo: {}", stderr.trim()));
     }
     Ok(())
+}
+
+/// Limpieza de carpetas temporales viejas de esta app en /tmp (preview de
+/// comprimidos, staging de escritura, movimientos entre comprimidos) —
+/// extract_single_to_temp nunca limpiaba las suyas y /tmp crecía sin límite
+/// a lo largo de las sesiones. Se llama una vez al arrancar; sobrevivientes
+/// de más de 24 horas (de sesiones anteriores, no la de ahora) se borran.
+pub fn cleanup_stale_temp() {
+    let base = std::env::temp_dir();
+    for dir in ["explorador-archive-preview", "explorador-archive-write", "explorador-archive-move"] {
+        let dir = base.join(dir);
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let cutoff = std::time::SystemTime::now().checked_sub(std::time::Duration::from_secs(24 * 3600));
+        let Some(cutoff) = cutoff else { continue };
+        for entry in entries.flatten() {
+            let stale = entry.metadata().and_then(|m| m.modified()).map(|m| m < cutoff).unwrap_or(false);
+            if stale {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
+    }
 }
 
 /// Extrae en una carpeta nueva AL LADO del archivador, con su mismo
@@ -53,10 +88,607 @@ pub fn extract_archive_here(archive_path: String) -> Result<String, String> {
     Ok(dest.to_string_lossy().to_string())
 }
 
-/// "Extraer en…" — el usuario ya eligió la carpeta destino (diálogo del
-/// lado del frontend), acá solo se extrae ahí directo (sin subcarpeta
-/// extra — el destino YA es una carpeta que el usuario eligió a propósito
-/// para esto).
-pub fn extract_archive_to(archive_path: String, dest_dir: String) -> Result<(), String> {
-    run_7z_extract(&archive_path, Path::new(&dest_dir))
+/// "Comprimir" — pedido real: "aprovecha el espacio extra [del menú de
+/// clic derecho en vacío] para funciones como... comprimir". Arma un
+/// archivo .zip nuevo (formato más compatible/universal, se abre en
+/// cualquier lado incluso fuera de Linux) al lado de `dest_archive`, con
+/// TODO lo que haya en `source_dir` adentro — usado desde el menú de
+/// fondo para comprimir la carpeta ACTUAL entera. `dest_archive` ya viene
+/// con nombre único resuelto del lado del llamador (mismo criterio que
+/// unique_create_name en fs_ops). "7z a" agrega cada entrada de
+/// source_dir por separado (no el directorio en sí) para que el .zip
+/// resultante tenga los archivos/carpetas SUELTOS adentro, no un único
+/// nivel extra con el nombre de la carpeta original envolviendo todo.
+pub fn compress_dir_contents(source_dir: &str, dest_archive: &str) -> Result<(), String> {
+    let dir = Path::new(source_dir);
+    let entries: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
+        .map_err(|e| format!("No se pudo leer la carpeta a comprimir: {e}"))?
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    if entries.is_empty() {
+        return Err("La carpeta está vacía, no hay nada que comprimir".to_string());
+    }
+    compress_entries(&entries, dest_archive)
+}
+
+/// "Comprimir" sobre una SELECCIÓN puntual de archivos/carpetas — pedido
+/// real (revisión de comodidad): "no se puede comprimir una selección,
+/// solo la carpeta entera desde el menú de fondo". Mismo "7z a" de
+/// compress_dir_contents, generalizado para recibir rutas sueltas en vez
+/// de leer un directorio completo.
+pub fn compress_paths(paths: &[String], dest_archive: &str) -> Result<(), String> {
+    if paths.is_empty() {
+        return Err("No hay nada seleccionado para comprimir".to_string());
+    }
+    let entries: Vec<std::path::PathBuf> = paths.iter().map(std::path::PathBuf::from).collect();
+    compress_entries(&entries, dest_archive)
+}
+
+fn compress_entries(entries: &[std::path::PathBuf], dest_archive: &str) -> Result<(), String> {
+    // BUG REAL que reemplaza esto: pasando rutas ABSOLUTAS ("7z a dest.zip
+    // /home/usuario/...") 7z solo les pela la barra inicial y el .zip salía con
+    // TODA la jerarquía anidada adentro (home/usuario/...) en vez de los
+    // archivos/carpetas SUELTOS que promete el contrato de
+    // compress_dir_contents. Se corre 7z con current_dir = la carpeta de cada
+    // entrada y se le pasa solo el file_name — misma técnica que ya usa
+    // add_entries para lo mismo. Si las entradas vienen de carpetas
+    // distintas, una llamada por carpeta (el caso común es una sola).
+    let mut by_parent: std::collections::HashMap<&Path, Vec<&std::ffi::OsStr>> = std::collections::HashMap::new();
+    for entry in entries {
+        let Some(parent) = entry.parent() else { continue };
+        let Some(name) = entry.file_name() else { continue };
+        by_parent.entry(parent).or_default().push(name);
+    }
+    if by_parent.is_empty() {
+        return Err("No hay nada seleccionado para comprimir".to_string());
+    }
+    for (parent, names) in by_parent {
+        let mut cmd = seven_zip();
+        cmd.arg("a").arg("-tzip").arg(dest_archive);
+        for name in names {
+            cmd.arg(name);
+        }
+        cmd.current_dir(parent);
+        let output = cmd.output().map_err(|e| format!("No se pudo ejecutar 7z (¿está instalado 'p7zip'?): {e}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("7z no pudo comprimir: {}", stderr.trim()));
+        }
+    }
+    Ok(())
+}
+
+// ---------- navegar ADENTRO de un comprimido, como si fuera una carpeta
+// más — pedido real: "poder acceder a ellos como carpetas... sin estar
+// abriendo ventanas extras de otras apps". Primera vuelta: solo lectura
+// (navegar + copiar HACIA AFUERA). Escribir DENTRO (cortar/pegar/eliminar/
+// renombrar hacia adentro) se sumó en una vuelta aparte — ver
+// WRITABLE_EXTENSIONS/add_entries/delete_entries/rename_entry más abajo.
+//
+// Una "ruta virtual" es un String con la forma
+// "/ruta/real/archivo.zip!/carpeta/adentro" — el separador "!/" (mismo
+// criterio que las URLs jar: de Java) no aparece nunca en una ruta real
+// de Linux, así que sirve para reconocer de un vistazo si una ruta común
+// (String, la única "moneda" que usa el resto de la app para current_path)
+// es en realidad "adentro" de un comprimido, sin tener que sumar un tipo
+// nuevo por todos lados. La RAÍZ del comprimido es "archivo.zip!/" (parte
+// interna vacía).
+pub const VIRTUAL_SEP: &str = "!/";
+
+/// Extensiones que 7z sabe abrir Y que tiene sentido "entrar" — no
+/// cualquier cosa que 7z entienda cuenta: un .exe también lo puede listar
+/// (es un ejecutable con recursos empaquetados), pero entrar ahí como si
+/// fuera una carpeta no es lo que nadie espera al hacerle doble clic.
+const ENTERABLE_EXTENSIONS: &[&str] = &["zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst", "lz", "lzma", "cab", "iso"];
+
+pub fn is_archive_extension(path: &str) -> bool {
+    let lower = path.to_lowercase();
+    ENTERABLE_EXTENSIONS.iter().any(|ext| lower.ends_with(&format!(".{ext}")))
+}
+
+/// Ruta virtual de la RAÍZ de un comprimido — lo que se navega al "entrar"
+/// haciéndole doble clic.
+pub fn make_virtual_root(archive_path: &str) -> String {
+    format!("{archive_path}{VIRTUAL_SEP}")
+}
+
+/// Si `path` es una ruta virtual, separa el archivo comprimido real de la
+/// ruta interna (vacía = raíz del comprimido). None si es una ruta común
+/// y corriente — el "!/" tiene que estar presente Y el archivo de antes
+/// tiene que existir de verdad y ser un comprimido reconocido, así una
+/// ruta real que por alguna casualidad tenga "!/" en el nombre (rarísimo,
+/// pero mejor no confiar solo en el separador) no se confunde con esto.
+pub fn parse_virtual_path(path: &str) -> Option<(String, String)> {
+    let (archive, internal) = path.split_once(VIRTUAL_SEP)?;
+    if !is_archive_extension(archive) || !Path::new(archive).is_file() {
+        return None;
+    }
+    Some((archive.to_string(), internal.to_string()))
+}
+
+/// Una entrada cruda del listado de 7z — antes de decidir cuáles son
+/// "hijos directos" de qué nivel (eso lo hace list_archive_dir).
+struct RawEntry {
+    path: String, // relativa ADENTRO del comprimido, con '/' siempre (7z normaliza así)
+    is_dir: bool,
+    size: u64,
+    modified_ms: i64,
+}
+
+/// Corre `7z l -slt` (listado "técnico", una línea por campo — mucho más
+/// fácil de parsear bien que la tabla con columnas alineadas a ojo del
+/// listado normal) y devuelve TODAS las entradas del comprimido, sin
+/// filtrar por nivel todavía. Formato real confirmado contra un .zip de
+/// verdad: bloques separados por línea en blanco, cada uno con líneas
+/// "Clave = Valor" (Path/Folder/Size/Modified/Attributes entre otras) —
+/// el primer bloque (antes de la línea "----------") describe el
+/// comprimido en sí, no una entrada, se descarta.
+fn list_raw_entries(archive_path: &str) -> Result<Vec<RawEntry>, String> {
+    let output = seven_zip()
+        .args(["l", "-slt", archive_path])
+        .output()
+        .map_err(|e| format!("No se pudo ejecutar 7z (¿está instalado 'p7zip'?): {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("7z no pudo listar el archivo: {}", stderr.trim()));
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let Some((_, after_marker)) = stdout.split_once("----------\n") else {
+        return Ok(Vec::new()); // comprimido vacío — no hay entradas de verdad
+    };
+
+    let mut out = Vec::new();
+    for block in after_marker.split("\n\n") {
+        let mut path = None;
+        let mut is_dir = false;
+        let mut size = 0u64;
+        let mut modified_ms = 0i64;
+        for line in block.lines() {
+            let Some((key, value)) = line.split_once(" = ") else { continue };
+            match key {
+                "Path" => path = Some(value.replace('\\', "/")), // por si algún comprimido viene con separador de Windows
+                "Folder" => is_dir = value == "+",
+                "Size" => size = value.parse().unwrap_or(0),
+                "Modified" => {
+                    // "2026-09-03 13:02:19.4990103" — se descarta la parte
+                    // fraccionaria de segundo, no hace falta esa
+                    // precisión para mostrar/ordenar por fecha. 7z reporta
+                    // en hora LOCAL, no UTC — se toma tal cual como si
+                    // fuera UTC (un desfasaje fijo de unas horas, no
+                    // afecta el ORDEN entre archivos, que es lo que
+                    // realmente importa acá) en vez de sumar el peso de
+                    // resolver la zona horaria del sistema para esto.
+                    if let Some(whole) = value.split('.').next() {
+                        if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(whole, "%Y-%m-%d %H:%M:%S") {
+                            modified_ms = dt.and_utc().timestamp_millis();
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(path) = path {
+            if !path.is_empty() {
+                out.push(RawEntry { path, is_dir, size, modified_ms });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Lista los hijos DIRECTOS de `internal_path` adentro de `archive_path`
+/// — mismo contrato que fs_ops::list_dir (una tanda completa, no
+/// progresiva: un comprimido no suele tener tantas entradas como para
+/// necesitar eso, y 7z ya entrega todo junto de una). `internal_path`
+/// vacío = raíz del comprimido.
+///
+/// Reconstruye carpetas que 7z no haya listado como entrada propia —
+/// pasa con comprimidos armados por otras herramientas que solo guardan
+/// rutas de archivo completas ("a/b/c.txt") sin una entrada aparte para
+/// "a" ni "a/b" — inferidas mirando qué archivos tienen MÁS segmentos de
+/// ruta que el nivel actual.
+pub fn list_archive_dir(archive_path: &str, internal_path: &str) -> Result<Vec<crate::fs_ops::EntryMeta>, String> {
+    let raw = list_raw_entries(archive_path)?;
+    let prefix = if internal_path.is_empty() { String::new() } else { format!("{}/", internal_path.trim_end_matches('/')) };
+
+    // nombre-del-hijo-directo -> (es carpeta, tamaño, modificado) — un
+    // solo paso por todas las entradas, quedándose con la mejor
+    // información vista para cada nombre (una entrada explícita de
+    // carpeta le gana a una inferida por profundidad).
+    let mut children: std::collections::HashMap<String, (bool, u64, i64)> = std::collections::HashMap::new();
+    for entry in &raw {
+        let Some(rest) = entry.path.strip_prefix(&prefix) else { continue };
+        if rest.is_empty() {
+            continue; // es el propio internal_path listado como entrada, no un hijo
+        }
+        match rest.split_once('/') {
+            None => {
+                // hijo directo, sin nada más profundo en su ruta
+                let slot = children.entry(rest.to_string()).or_insert((false, 0, 0));
+                *slot = (entry.is_dir, entry.size, entry.modified_ms);
+            }
+            Some((child_name, _deeper)) => {
+                // hay algo MÁS ADENTRO de child_name — child_name es una
+                // carpeta aunque 7z nunca la haya listado como entrada
+                // propia. No pisa una entrada explícita ya vista (esa
+                // trae tamaño/fecha reales, esto es solo inferencia).
+                children.entry(child_name.to_string()).or_insert((true, 0, 0));
+            }
+        }
+    }
+
+    let mut out: Vec<crate::fs_ops::EntryMeta> = children
+        .into_iter()
+        .map(|(name, (is_dir, size, modified_ms))| {
+            let internal_full = format!("{prefix}{name}");
+            let virtual_path = format!("{archive_path}{VIRTUAL_SEP}{internal_full}");
+            let extension = if is_dir { None } else { Path::new(&name).extension().map(|e| e.to_string_lossy().to_lowercase()) };
+            let mime = if is_dir { None } else { Some(mime_guess::from_path(&name).first_or_octet_stream().to_string()) };
+            let icon_path = if is_dir {
+                crate::icon_resolve::resolve("folder", 128)
+            } else {
+                let icon_name = crate::icon_resolve::icon_name_for_mime(mime.as_deref().unwrap_or(""));
+                crate::icon_resolve::resolve(&icon_name, 128)
+            };
+            crate::fs_ops::EntryMeta {
+                name: name.clone(),
+                path: virtual_path,
+                is_dir,
+                is_symlink: false,
+                symlink_target: None,
+                size,
+                modified: modified_ms,
+                extension,
+                mime,
+                dotfile_hidden: name.starts_with('.'),
+                app_hidden: false,
+                note: None,
+                custom_icon: None,
+                icon_path,
+                inner_icon_path: None,
+                accessible: true,
+                executable: false,
+            }
+        })
+        .collect();
+    out.sort_by_key(|e| e.name.to_lowercase());
+    Ok(out)
+}
+
+/// Tamaño real de TODO lo que hay bajo `internal_path` (subcarpetas
+/// incluidas) — mismo criterio que fs_ops::dir_size_recursive, para la
+/// barra de estado. Prácticamente gratis acá (a diferencia de recorrer
+/// un filesystem real): `7z l` ya trae TODAS las entradas de una, esto
+/// solo sub-suma las que caen bajo el prefijo actual.
+pub fn recursive_size(archive_path: &str, internal_path: &str) -> u64 {
+    let Ok(raw) = list_raw_entries(archive_path) else { return 0 };
+    let prefix = if internal_path.is_empty() { String::new() } else { format!("{}/", internal_path.trim_end_matches('/')) };
+    raw.iter().filter(|e| !e.is_dir && e.path.starts_with(&prefix)).map(|e| e.size).sum()
+}
+
+/// Extrae entradas puntuales (archivos O carpetas enteras) de un
+/// comprimido hacia una carpeta REAL — pedido real: "poder copiar/
+/// pegar... directamente". `internal_paths` son rutas relativas ADENTRO
+/// del comprimido (sin el prefijo "archivo.zip!/", eso ya se separó
+/// antes de llamar acá). `7z x` con una lista de rutas de destino
+/// puntuales extrae SOLO esas, preservando su estructura de carpetas
+/// relativa — no hace falta extraer el comprimido entero para copiar
+/// dos archivos de adentro.
+pub fn extract_entries(archive_path: &str, internal_paths: &[String], dest_dir: &str) -> Result<(), String> {
+    if internal_paths.is_empty() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dest_dir).map_err(|e| format!("No se pudo crear la carpeta de destino: {e}"))?;
+    let output = seven_zip()
+        .arg("x")
+        .arg("-spd")
+        .arg(archive_path)
+        .arg(format!("-o{dest_dir}"))
+        .arg("-y")
+        .args(internal_paths)
+        .output()
+        .map_err(|e| format!("No se pudo ejecutar 7z (¿está instalado 'p7zip'?): {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("7z no pudo extraer: {}", stderr.trim()));
+    }
+    Ok(())
+}
+
+/// Extrae UN solo archivo (nunca una carpeta) a una carpeta temporal
+/// propia, para "Abrir" algo que está adentro de un comprimido sin tener
+/// que extraer todo — pedido real, mismo espíritu que "sin estar abriendo
+/// ventanas extras de otras apps": doble clic en un archivo de adentro de
+/// un .zip tiene que poder abrirlo con su app de siempre, como si fuera
+/// un archivo común. La carpeta temporal es única por comprimido (mismo
+/// hash MD5 de siempre) para no ir dejando basura sin límite en /tmp con
+/// cada clic.
+pub fn extract_single_to_temp(archive_path: &str, internal_path: &str) -> Result<String, String> {
+    let hash = format!("{:x}", md5::compute(archive_path.as_bytes()));
+    let dest_dir = std::env::temp_dir().join("explorador-archive-preview").join(hash);
+    extract_entries(archive_path, &[internal_path.to_string()], &dest_dir.to_string_lossy())?;
+    let extracted = dest_dir.join(internal_path);
+    if extracted.is_file() {
+        Ok(extracted.to_string_lossy().to_string())
+    } else {
+        Err("7z no dejó el archivo esperado en el destino".to_string())
+    }
+}
+
+// ---------- escribir ADENTRO de un comprimido — pedido real: "poder
+// cortar/pegar directamente, sin estar abriendo ventanas extras de otras
+// apps". A diferencia de leer (extraer/listar, que nunca toca el archivo
+// original), esto reescribe el .zip/.7z de verdad — por eso se restringe
+// a formatos donde `7z` sabe agregar/borrar/renombrar entradas de forma
+// confiable (zip/7z/tar), no a CUALQUIER cosa que 7z sepa LISTAR (rar es
+// de solo lectura para 7z — el formato es propietario y ni siquiera la
+// herramienta oficial "rar" lo reescribe sin licencia; iso/cab son
+// imágenes de disco, no pensadas para reescritura incremental).
+
+const WRITABLE_EXTENSIONS: &[&str] = &["zip", "7z", "tar"];
+
+/// Si el comprimido en `archive_path` soporta agregar/borrar/renombrar
+/// entradas de forma confiable — ver WRITABLE_EXTENSIONS. Los llamadores
+/// (Pegar/Eliminar/Renombrar hacia ADENTRO de un comprimido) tienen que
+/// chequear esto ANTES de intentar la operación, para poder avisar con un
+/// mensaje claro en vez de que falle a mitad de camino con un error de 7z
+/// que no dice nada útil.
+pub fn supports_write(archive_path: &str) -> bool {
+    let lower = archive_path.to_lowercase();
+    WRITABLE_EXTENSIONS.iter().any(|ext| lower.ends_with(&format!(".{ext}")))
+}
+
+/// Agrega archivos/carpetas REALES (del filesystem de verdad) adentro de
+/// un comprimido, en la ruta interna `internal_dest_dir` (vacía = raíz).
+/// `sources` son rutas ABSOLUTAS reales — nunca rutas virtuales (mover
+/// algo de un comprimido a otro es un caso aparte, no soportado por
+/// ahora).
+///
+/// `7z a` guarda cada entrada con la ruta RELATIVA al directorio desde
+/// donde se lo corre — no hay una bandera directa para decir "esto va en
+/// tal carpeta interna". El truco: armar una carpeta temporal que
+/// REPLIQUE la estructura interna deseada (symlinks a los archivos reales,
+/// no copias — mismo contenido, sin duplicar espacio en disco ni esperar
+/// a que se copien archivos grandes) y correr 7z con el CWD puesto ahí, así
+/// las rutas relativas que ve 7z YA son las que hacen falta adentro del
+/// comprimido.
+pub fn add_entries(archive_path: &str, sources: &[String], internal_dest_dir: &str) -> Result<(), String> {
+    if sources.is_empty() {
+        return Ok(());
+    }
+    if !supports_write(archive_path) {
+        return Err("Este tipo de comprimido no soporta agregar archivos (solo .zip/.7z/.tar), probá extraer, editar afuera y volver a comprimir.".to_string());
+    }
+    let staging = std::env::temp_dir().join("explorador-archive-write").join(format!("{:x}", md5::compute(format!("{archive_path}{internal_dest_dir}{}", std::process::id()))));
+    let dest_dir = if internal_dest_dir.is_empty() { staging.clone() } else { staging.join(internal_dest_dir) };
+    std::fs::create_dir_all(&dest_dir).map_err(|e| format!("No se pudo armar la carpeta temporal: {e}"))?;
+
+    let mut rel_paths = Vec::new();
+    for src in sources {
+        let src_path = Path::new(src);
+        let Some(name) = src_path.file_name() else { continue };
+        // BUG REAL: dos orígenes con el MISMO file_name (pegar una selección
+        // que venía de carpetas distintas) chocaban en el symlink con EEXIST
+        // y abortaban TODO el pegado. El segundo (y siguientes) se agregan
+        // con nombre único, mismo criterio "1, 2, 3..." que unique_dest.
+        let mut final_name = name.to_string_lossy().to_string();
+        let mut link = dest_dir.join(&final_name);
+        if link.symlink_metadata().is_ok() {
+            let stem = Path::new(name).file_stem().unwrap_or_default().to_string_lossy().to_string();
+            let ext = Path::new(name).extension().map(|e| e.to_string_lossy().to_string());
+            let mut i = 1;
+            loop {
+                i += 1;
+                final_name = match &ext {
+                    Some(e) => format!("{stem} {i}.{e}"),
+                    None => format!("{stem} {i}"),
+                };
+                link = dest_dir.join(&final_name);
+                if link.symlink_metadata().is_err() {
+                    break;
+                }
+            }
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(src_path, &link).map_err(|e| format!("No se pudo preparar '{}': {e}", src_path.display()))?;
+        let rel = if internal_dest_dir.is_empty() {
+            final_name
+        } else {
+            format!("{}/{}", internal_dest_dir.trim_end_matches('/'), final_name)
+        };
+        rel_paths.push(rel);
+    }
+
+    // Ruta ABSOLUTA del comprimido — el CWD para correr 7z va a ser
+    // `staging`, así que la ruta al .zip/.7z tiene que seguir siendo
+    // válida desde ahí (una relativa se rompería).
+    let abs_archive = std::fs::canonicalize(archive_path).map_err(|e| format!("No se pudo resolver la ruta del comprimido: {e}"))?;
+
+    let output = seven_zip()
+        .arg("a")
+        .arg("-spd")
+        // Sin -l (esa versión de 7z ni la reconoce — "Unknown switch",
+        // confirmado a mano) — sigue los symlinks de `staging` por su
+        // cuenta y guarda el contenido REAL adentro del comprimido, no un
+        // puntero roto. Confirmado contra un .zip real del usuario, con
+        // un archivo suelto Y una carpeta entera con subcarpetas.
+        .arg(&abs_archive)
+        .args(&rel_paths)
+        .current_dir(&staging)
+        .output()
+        .map_err(|e| format!("No se pudo ejecutar 7z (¿está instalado 'p7zip'?): {e}"))?;
+
+    let _ = std::fs::remove_dir_all(&staging);
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("7z no pudo agregar al comprimido: {}", stderr.trim()));
+    }
+    Ok(())
+}
+
+/// Borra entradas (archivos o carpetas enteras) de ADENTRO de un
+/// comprimido — `internal_paths` son rutas relativas adentro (sin el
+/// prefijo "archivo.zip!/").
+pub fn delete_entries(archive_path: &str, internal_paths: &[String]) -> Result<(), String> {
+    if internal_paths.is_empty() {
+        return Ok(());
+    }
+    if !supports_write(archive_path) {
+        return Err("Este tipo de comprimido no soporta borrar archivos de adentro (solo .zip/.7z/.tar).".to_string());
+    }
+    let output = seven_zip()
+        .arg("d")
+        .arg("-spd")
+        .arg(archive_path)
+        .args(internal_paths)
+        // -r: recursivo — SIN esto, borrar la ENTRADA de una carpeta no
+        // se lleva a sus hijos con ella (confirmado a mano contra un .zip
+        // real: sin -r el resto queda huérfano adentro). Con -r, borrar
+        // "Carlos Duty/audios" se lleva la carpeta Y todo lo de adentro,
+        // igual que "Eliminar" en cualquier explorador de archivos común.
+        .arg("-r")
+        .output()
+        .map_err(|e| format!("No se pudo ejecutar 7z (¿está instalado 'p7zip'?): {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("7z no pudo borrar del comprimido: {}", stderr.trim()));
+    }
+    Ok(())
+}
+
+/// Renombra (o mueve, es la misma operación) una entrada adentro de un
+/// comprimido — `7z rn archivo vieja nueva`, un solo par de rutas
+/// relativas adentro del comprimido.
+pub fn rename_entry(archive_path: &str, old_internal: &str, new_internal: &str) -> Result<(), String> {
+    if !supports_write(archive_path) {
+        return Err("Este tipo de comprimido no soporta renombrar adentro (solo .zip/.7z/.tar).".to_string());
+    }
+    let output = seven_zip()
+        .arg("rn")
+        .arg("-spd")
+        .arg(archive_path)
+        .arg(old_internal)
+        .arg(new_internal)
+        .output()
+        .map_err(|e| format!("No se pudo ejecutar 7z (¿está instalado 'p7zip'?): {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("7z no pudo renombrar adentro del comprimido: {}", stderr.trim()));
+    }
+    Ok(())
+}
+
+/// "Mover" de verdad — cubre las CUATRO combinaciones real/virtual entre
+/// origen y destino, para que cortar/pegar (menú Y arrastrar-soltar) se
+/// comporte igual sea cual sea el lado que esté adentro de un comprimido:
+/// - real → real: `fs_ops::move_paths` de siempre.
+/// - real → adentro de un comprimido: `add_entries` y, si sale bien, el
+///   original real se borra (a la papelera — mismo criterio "red de
+///   seguridad" que Eliminar, ver `fs_ops::delete_to_trash`).
+/// - adentro de un comprimido → real: `extract_entries` (copiar hacia
+///   afuera) y, si el comprimido de origen soporta escritura, borra las
+///   entradas de ahí para que sea un MOVER de verdad y no una copia
+///   disfrazada.
+/// - adentro de un comprimido → adentro de OTRO (o el mismo) comprimido:
+///   extrae a una carpeta temporal, agrega al destino, y recién si eso
+///   salió bien borra del origen — nunca antes, así una falla a mitad de
+///   camino no pierde nada.
+pub fn move_paths_smart(paths: Vec<String>, dest: String) -> Result<(), String> {
+    let dest_virtual = parse_virtual_path(&dest);
+    // BUG REAL que reemplaza esto: el tipo de TODA la selección se decidía
+    // con paths.first() — una selección MIXTA (archivos reales + entradas de
+    // adentro de un comprimido, por ejemplo pegar sobre un comprimido con una
+    // selección que arrastraba ambas cosas) tomaba la rama según el PRIMERO y
+    // los del otro tipo se CAÍAN en silencio (filter_map los descartaba sin
+    // error). Se particiona y se procesan ambos grupos.
+    let mut virtuals: Vec<String> = Vec::new();
+    let mut reals: Vec<String> = Vec::new();
+    for p in &paths {
+        if parse_virtual_path(p).is_some() {
+            virtuals.push(p.clone());
+        } else {
+            reals.push(p.clone());
+        }
+    }
+    let mut result = Ok(());
+    if !virtuals.is_empty() {
+        result = move_virtuals(virtuals, dest.clone(), dest_virtual.as_ref().map(|(a, i)| (a.clone(), i.clone())));
+    }
+    if result.is_ok() && !reals.is_empty() {
+        match &dest_virtual {
+            // Reales → adentro de un comprimido: agregar y borrar el original
+            // a la papelera (mismo criterio "red de seguridad" que Eliminar).
+            Some((dest_archive, dest_internal)) => {
+                result = add_entries(dest_archive, &reals, dest_internal)
+                    .and_then(|()| crate::fs_ops::delete_to_trash(reals));
+            }
+            None => {
+                result = crate::fs_ops::move_paths(reals, dest, crate::fs_ops::ConflictMode::AutoRename).map(|_pairs| ());
+            }
+        }
+    }
+    result
+}
+
+/// La mitad "adentro de un comprimido" de move_paths_smart — ver el
+/// comentario grande ahí.
+fn move_virtuals(paths: Vec<String>, dest: String, dest_virtual: Option<(String, String)>) -> Result<(), String> {
+    let src_virtual = paths.first().and_then(|p| parse_virtual_path(p));
+    match (src_virtual, dest_virtual) {
+        (Some((src_archive, _)), Some((dest_archive, dest_internal))) => {
+            let internals: Vec<String> = paths.iter().filter_map(|p| parse_virtual_path(p)).map(|(_, i)| i).collect();
+            let tmp = std::env::temp_dir().join("explorador-archive-move").join(format!("{:x}", md5::compute(format!("{src_archive}{dest_archive}{:?}{}", std::time::SystemTime::now(), std::process::id()))));
+            let result = extract_entries(&src_archive, &internals, &tmp.to_string_lossy()).and_then(|_| {
+                let sources: Vec<String> = internals.iter().map(|i| tmp.join(i).to_string_lossy().to_string()).collect();
+                add_entries(&dest_archive, &sources, &dest_internal)
+            });
+            let _ = std::fs::remove_dir_all(&tmp);
+            result?;
+            delete_entries(&src_archive, &internals)
+        }
+        (Some((archive_path, _)), None) => {
+            let internals: Vec<String> = paths.iter().filter_map(|p| parse_virtual_path(p)).map(|(_, internal)| internal).collect();
+            extract_entries(&archive_path, &internals, &dest)?;
+            if supports_write(&archive_path) {
+                delete_entries(&archive_path, &internals)?;
+            }
+            Ok(())
+        }
+        // Selección de adentro de un comprimido con destino real/partición
+        // desconocida: no hay nada que hacer acá (no debería pasar — la
+        // carpeta actual es una sola a la vez).
+        (None, _) => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_double_extension() {
+        assert_eq!(archive_base_name(Path::new("proyecto.tar.gz")), "proyecto");
+        assert_eq!(archive_base_name(Path::new("proyecto.tar.bz2")), "proyecto");
+        assert_eq!(archive_base_name(Path::new("proyecto.tar.xz")), "proyecto");
+    }
+
+    #[test]
+    fn strips_single_extension() {
+        assert_eq!(archive_base_name(Path::new("proyecto.zip")), "proyecto");
+        assert_eq!(archive_base_name(Path::new("proyecto.7z")), "proyecto");
+    }
+
+    #[test]
+    fn keeps_name_without_extension() {
+        assert_eq!(archive_base_name(Path::new("proyecto")), "proyecto");
+    }
+
+    #[test]
+    fn does_not_confuse_name_containing_tar_with_double_extension() {
+        // "notar.gz" no termina en ".tar.gz" — no debería pelarle el ".gz"
+        // como si fuera la extensión doble.
+        assert_eq!(archive_base_name(Path::new("notar.gz")), "notar");
+    }
 }

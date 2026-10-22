@@ -41,6 +41,9 @@ fn is_hidden(entry: &walkdir::DirEntry) -> bool {
 
 pub fn find_duplicates(root: String, include_hidden: bool) -> Result<Vec<DuplicateGroup>, String> {
     let mut by_size: HashMap<u64, Vec<PathBuf>> = HashMap::new();
+    // Dev+ino ya vistos (hardlinks) — ver el comentario en el loop.
+    #[cfg(unix)]
+    let mut same_inode: HashMap<(u64, u64), PathBuf> = HashMap::new();
     let mut scanned = 0usize;
     // Bug real reportado: buscar duplicados tiraba miles de "grupos" que
     // en realidad eran cachés/perfiles de apps (Mozilla, Brave, Heroic...)
@@ -60,6 +63,21 @@ pub fn find_duplicates(root: String, include_hidden: bool) -> Result<Vec<Duplica
         let size = meta.len();
         if size == 0 || size > MAX_FILE_SIZE_TO_HASH {
             continue;
+        }
+        // Hardlinks (mismo dev+ino): NO son duplicados de verdad — dos
+        // nombres para los MISMOS datos, ocupan una sola vez el disco. Sin
+        // este filtro se reportaban como "duplicados de 4 GB" que no
+        // liberaban nada al borrar.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            same_inode
+                .entry((meta.dev(), meta.ino()))
+                .or_insert_with(|| entry.path().to_path_buf());
+            let first = same_inode.get(&(meta.dev(), meta.ino())).unwrap();
+            if first != &entry.path().to_path_buf() {
+                continue; // ya vimos este inode — otro nombre para los mismos datos
+            }
         }
         by_size.entry(size).or_default().push(entry.path().to_path_buf());
         scanned += 1;

@@ -8,10 +8,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn system_app_dirs() -> Vec<PathBuf> {
+    let home = std::env::var("HOME").unwrap_or_default();
     vec![
         PathBuf::from("/usr/share/applications"),
         PathBuf::from("/usr/local/share/applications"),
         PathBuf::from("/var/lib/flatpak/exports/share/applications"),
+        // Flatpak instalado con --user (no todo el mundo, ver
+        // downloads_view::flatpak_desktop_path, que ya mira las dos
+        // rutas) — faltaba acá, así que renombrar un Flatpak de usuario
+        // fallaba en silencio ("No se encontró la app", nunca mostrado:
+        // ver installed_apps.rs, el Result se descarta).
+        PathBuf::from(home).join(".local/share/flatpak/exports/share/applications"),
     ]
 }
 
@@ -89,7 +96,13 @@ fn parse_desktop_file(path: &Path) -> Option<AppEntry> {
     })
 }
 
-pub fn list_apps() -> Vec<AppEntry> {
+/// Escaneo real de TODOS los .desktop instalados (sistema + override local
+/// del usuario) — compartido por list_apps() y list_apps_including_hidden(),
+/// que antes eran dos copias casi idénticas de esta misma lógica (una sin
+/// el filtro de NoDisplay). Sigue siendo un escaneo completo del disco
+/// cada vez que se llama — quien necesite UNA sola app por id ya conocido
+/// tiene que usar get_app_by_id en vez de esto (ver ahí el motivo).
+fn scan_apps() -> HashMap<String, AppEntry> {
     let mut by_id: HashMap<String, AppEntry> = HashMap::new();
     for dir in system_app_dirs() {
         if let Ok(read) = fs::read_dir(&dir) {
@@ -119,43 +132,38 @@ pub fn list_apps() -> Vec<AppEntry> {
             }
         }
     }
-    let mut list: Vec<AppEntry> = by_id
-        .into_values()
-        .filter(|a| !a.no_display)
-        .collect();
+    by_id
+}
+
+pub fn list_apps() -> Vec<AppEntry> {
+    let mut list: Vec<AppEntry> = scan_apps().into_values().filter(|a| !a.no_display).collect();
     list.sort_by_key(|a| a.name.to_lowercase());
     list
 }
 
-/// Reescribe el .desktop completo cambiando UNA clave (Name= o Icon=),
+/// Una sola app por id ya conocido — O(1) contra el disco (un solo
+/// .desktop leído) en vez del escaneo completo de TODAS las apps
+/// instaladas que hacía falta antes solo para encontrar una que ya se
+/// sabía cuál era (bug real de rendimiento: lanzar una app desde "vista
+/// simple" volvía a parsear cada .desktop del sistema entero).
+pub fn get_app_by_id(id: &str) -> Option<AppEntry> {
+    find_source_desktop(id).and_then(|p| parse_desktop_file(&p))
+}
+
+/// Reescribe el .desktop cambiando UNA clave (Name= o Icon=),
 /// guardado como override local (spec XDG: un archivo con el mismo nombre
 /// en ~/.local/share/applications tapa al del sistema sin tocar el
 /// original). Compartido por rename_app y set_app_icon.
+///
+/// La edición la hace replace_desktop_key (más abajo, el mismo que usa el
+/// .directory de carpetas): si la clave no existe, se agrega al FINAL de la
+/// sección [Desktop Entry] — antes se appendeaba al EOF del archivo, y con
+/// un .desktop que traiga secciones [Desktop Action] al final (los menús
+/// "abrir con" de muchas apps) la clave caía en la sección equivocada.
 fn write_desktop_override(id: &str, key: &str, value: &str) -> Result<(), String> {
     let source = find_source_desktop(id).ok_or("No se encontró la app")?;
     let content = fs::read_to_string(&source).map_err(|e| e.to_string())?;
-    let prefix = format!("{key}=");
-    let mut out = String::new();
-    let mut replaced = false;
-    let mut in_entry = false;
-    for line in content.lines() {
-        if line.starts_with('[') {
-            in_entry = line.trim() == "[Desktop Entry]";
-            out.push_str(line);
-            out.push('\n');
-            continue;
-        }
-        if in_entry && line.starts_with(&prefix) {
-            out.push_str(&format!("{prefix}{value}\n"));
-            replaced = true;
-            continue;
-        }
-        out.push_str(line);
-        out.push('\n');
-    }
-    if !replaced {
-        out.push_str(&format!("{prefix}{value}\n"));
-    }
+    let out = replace_desktop_key(&content, key, value);
     let dest = user_app_dir().join(id);
     fs::write(&dest, out).map_err(|e| e.to_string())?;
     refresh_desktop_database();
@@ -183,6 +191,23 @@ pub fn reset_app_name(id: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Solo mira los directorios del SISTEMA (nunca el override local de
+/// rename_app/set_app_icon) — hace falta aparte de find_source_desktop
+/// porque un override local (renombrar/cambiar ícono de una app) tapa al
+/// .desktop real con uno en ~/.local/share/applications que pacman NUNCA
+/// es dueño de él; usar find_source_desktop acá rompía "Desinstalar" en
+/// cualquier app que el usuario hubiera renombrado antes (bug real:
+/// zapzap renombrada → "No encontré qué paquete pacman la instaló").
+fn find_system_desktop(id: &str) -> Option<PathBuf> {
+    for dir in system_app_dirs() {
+        let candidate = dir.join(id);
+        if candidate.exists() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 fn find_source_desktop(id: &str) -> Option<PathBuf> {
     let user = user_app_dir().join(id);
     if user.exists() {
@@ -203,23 +228,54 @@ fn refresh_desktop_database() {
     // usuario simplemente no está instalado y falla en silencio. El
     // override igual queda escrito en disco y la mayoría de los launchers
     // lo recogen solos en el próximo refresh de todos modos.
-    let _ = std::process::Command::new("update-desktop-database")
-        .arg(user_app_dir())
-        .output();
-    let _ = std::process::Command::new("kbuildsycoca6").output();
-    let _ = std::process::Command::new("kbuildsycoca5").output();
+    //
+    // SPAWN sin esperar (no .output()): esto corre en el handler del
+    // renombrado de una app — update-desktop-database + kbuildsycoca6/5 son
+    // 3 procesos de ~0.5-2 s en total y esperaban con la ventana congelada
+    // (bug real de rendimiento). Nadie consume su resultado. (El reaping de
+    // los zombies que dejan lo resuelve el SIGCHLD/SIG_IGN global, ver
+    // main().)
+    let _ = crate::fs_ops::spawn_detached({
+        let mut c = std::process::Command::new("update-desktop-database");
+        c.arg(user_app_dir());
+        c
+    });
+    let _ = crate::fs_ops::spawn_detached(std::process::Command::new("kbuildsycoca6"));
+    let _ = crate::fs_ops::spawn_detached(std::process::Command::new("kbuildsycoca5"));
+}
+
+/// Escapa un valor para meterlo en el Exec= de un .desktop entre comillas
+/// dobles (spec Desktop Entry: adentro de esas comillas hay que escapar
+/// barra invertida y comilla doble) — sin esto, una carpeta/archivo con
+/// una " literal en el nombre (válido en Linux) rompía el Exec= a la
+/// mitad y dejaba un acceso directo corrupto.
+fn escape_desktop_quoted(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 /// Crea un acceso directo .desktop apuntando a un archivo o carpeta.
 pub fn create_shortcut(target_path: String, name: String, save_dir: String) -> Result<String, String> {
     let is_dir = Path::new(&target_path).is_dir();
     let icon = if is_dir { "folder" } else { "text-x-generic" };
+    // Un .desktop es formato INI de una línea por clave — un salto de
+    // línea colado en el nombre (target_path SÍ puede tenerlo, es una
+    // ruta de archivo real) inyectaría claves nuevas sin querer.
+    let safe_name = name.replace(['\n', '\r'], " ");
+    let safe_target = target_path.replace(['\n', '\r'], "");
     let content = format!(
-        "[Desktop Entry]\nType=Application\nName={name}\nExec=xdg-open \"{target_path}\"\nIcon={icon}\nTerminal=false\nX-Explorador-Shortcut=true\n"
+        "[Desktop Entry]\nType=Application\nName={safe_name}\nExec=xdg-open \"{}\"\nIcon={icon}\nTerminal=false\nX-Explorador-Shortcut=true\n",
+        escape_desktop_quoted(&safe_target)
     );
     let dest_dir = PathBuf::from(&save_dir);
     fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
-    let dest = dest_dir.join(format!("{name}.desktop"));
+    // El nombre del ARCHIVO .desktop es distinto del Name= de adentro —
+    // un "/" en el nombre elegido cambiaría de carpeta destino (o
+    // directamente fallaría) en vez de dar un error claro, así que se
+    // reemplaza por "-" antes de armar la ruta (bug real: sin esto,
+    // "Cliente/Servidor" como nombre de acceso directo intentaba crear
+    // una subcarpeta "Cliente" en vez de fallar con un mensaje).
+    let safe_filename = safe_name.replace('/', "-");
+    let dest = dest_dir.join(format!("{safe_filename}.desktop"));
     fs::write(&dest, content).map_err(|e| e.to_string())?;
     let mut perms = fs::metadata(&dest).map_err(|e| e.to_string())?.permissions();
     use std::os::unix::fs::PermissionsExt;
@@ -239,9 +295,15 @@ pub fn create_shortcut(target_path: String, name: String, save_dir: String) -> R
 /// es KDE Plasma, no GNOME) y ADEMÁS intenta `gio set metadata::custom-icon`
 /// por si el usuario también abre la carpeta con Nautilus en otra máquina.
 /// Ninguno de los dos falla si el otro mecanismo no aplica.
+///
+/// Cambiar la clave Icon= PRESERVANDO el resto del archivo: un `.directory`
+/// puede traer más claves (Name= localizados, configuración de vista de
+/// KDE...) — reescribirlo desde cero (o borrarlo entero, como hacía
+/// clear_folder_icon) destruye todo eso. Solo se toca la línea Icon=.
 pub fn set_folder_icon(path: String, icon_path: String) -> Result<(), String> {
     let dotdir = Path::new(&path).join(".directory");
-    let content = format!("[Desktop Entry]\nIcon={icon_path}\n");
+    let existing = fs::read_to_string(&dotdir).unwrap_or_default();
+    let content = replace_desktop_key(&existing, "Icon", &icon_path);
     fs::write(&dotdir, content).map_err(|e| format!("No se pudo escribir .directory: {e}"))?;
 
     let uri = format!("file://{icon_path}");
@@ -253,13 +315,87 @@ pub fn set_folder_icon(path: String, icon_path: String) -> Result<(), String> {
 
 pub fn clear_folder_icon(path: String) -> Result<(), String> {
     let dotdir = Path::new(&path).join(".directory");
+    // Solo borrar la clave Icon= del .directory (si el archivo queda sin
+    // claves propias, ahí sí se elimina) — borrar el archivo ENTERO
+    // destruía Name= localizados y configuración de vista que pudiera
+    // traer.
     if dotdir.exists() {
-        let _ = fs::remove_file(&dotdir);
+        if let Ok(existing) = fs::read_to_string(&dotdir) {
+            let cleaned = remove_desktop_key(&existing, "Icon");
+            if cleaned.trim().is_empty() {
+                let _ = fs::remove_file(&dotdir);
+            } else {
+                let _ = fs::write(&dotdir, cleaned);
+            }
+        }
     }
     let _ = std::process::Command::new("gio")
         .args(["set", "-t", "unset", &path, "metadata::custom-icon"])
         .output();
     Ok(())
+}
+
+/// INI mínimo: reemplaza (o agrega dentro de la primera sección) la clave
+/// `key=value` — mismo criterio de recorrer sección por sección que
+/// write_desktop_override, para no meter la clave en una sección equivocada.
+fn replace_desktop_key(content: &str, key: &str, value: &str) -> String {
+    let prefix = format!("{key}=");
+    let mut out = String::new();
+    let mut replaced = false;
+    let mut in_first_section = false;
+    let mut saw_any_section = false;
+    for line in content.lines() {
+        if line.starts_with('[') {
+            if in_first_section && !replaced {
+                // Salir de la primera sección sin haber reemplazado — la
+                // clave no existía: agregarla al final de ESA sección.
+                out.push_str(&format!("{prefix}{value}\n"));
+                replaced = true;
+            }
+            saw_any_section = true;
+            in_first_section = line.trim() == "[Desktop Entry]";
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        // Variantes traducidas (Name[es]=...): KDE muestra la del idioma del
+        // sistema ANTES que Name=, así que si no se descartan, renombrar una
+        // app de sistema no cambia nada en el buscador (bug real:
+        // "Preferencias del sistema" seguía igual).
+        if in_first_section && line.starts_with(&format!("{key}[")) {
+            continue;
+        }
+        if in_first_section && line.starts_with(key) && line[key.len()..].starts_with('=') {
+            if !replaced {
+                out.push_str(&format!("{prefix}{value}\n"));
+                replaced = true;
+            }
+            // Cualquier otra aparición de la clave en la sección se descarta.
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if !replaced {
+        if !saw_any_section {
+            out.insert_str(0, "[Desktop Entry]\n");
+        }
+        out.push_str(&format!("{prefix}{value}\n"));
+    }
+    out
+}
+
+/// INI mínimo: elimina TODAS las líneas `key=` de la primera sección.
+fn remove_desktop_key(content: &str, key: &str) -> String {
+    let prefix = format!("{key}=");
+    let mut out = String::new();
+    for line in content.lines() {
+        if line.starts_with('[') || !line.starts_with(&prefix) {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
 }
 
 /// Lanza una app instalada a partir de su línea Exec= (tal cual la trae
@@ -278,11 +414,12 @@ pub fn launch_app(exec: String) -> Result<(), String> {
     if cleaned.trim().is_empty() {
         return Err("La app no tiene un comando Exec= válido".into());
     }
-    std::process::Command::new("sh")
-        .arg("-c")
-        .arg(&cleaned)
-        .spawn()
-        .map_err(|e| format!("No se pudo lanzar: {e}"))?;
+    crate::fs_ops::spawn_detached({
+        let mut c = std::process::Command::new("sh");
+        c.arg("-c").arg(&cleaned);
+        c
+    })
+    .map_err(|e| format!("No se pudo lanzar: {e}"))?;
     Ok(())
 }
 
@@ -324,30 +461,7 @@ pub fn set_default_app_for_mime(mime: String, desktop_id: String) -> Result<(), 
 }
 
 fn list_apps_including_hidden() -> Vec<AppEntry> {
-    let mut by_id: HashMap<String, AppEntry> = HashMap::new();
-    for dir in system_app_dirs() {
-        if let Ok(read) = fs::read_dir(&dir) {
-            for entry in read.flatten() {
-                if entry.path().extension().and_then(|e| e.to_str()) != Some("desktop") {
-                    continue;
-                }
-                if let Some(app) = parse_desktop_file(&entry.path()) {
-                    by_id.insert(app.id.clone(), app);
-                }
-            }
-        }
-    }
-    if let Ok(read) = fs::read_dir(user_app_dir()) {
-        for entry in read.flatten() {
-            if entry.path().extension().and_then(|e| e.to_str()) != Some("desktop") {
-                continue;
-            }
-            if let Some(app) = parse_desktop_file(&entry.path()) {
-                by_id.insert(app.id.clone(), app);
-            }
-        }
-    }
-    by_id.into_values().collect()
+    scan_apps().into_values().collect()
 }
 
 /// Igual que launch_app pero sustituyendo el/los código(s) de campo por la
@@ -382,14 +496,6 @@ pub fn open_with(exec: String, file_path: String) -> Result<(), String> {
 
 /// "Buscar otra aplicación..." — el usuario elige un ejecutable a mano
 /// (no listado como app instalada) y se lo pasa el archivo como argumento.
-pub fn open_with_custom_binary(binary_path: String, file_path: String) -> Result<(), String> {
-    std::process::Command::new(&binary_path)
-        .arg(&file_path)
-        .spawn()
-        .map_err(|e| format!("No se pudo abrir: {e}"))?;
-    Ok(())
-}
-
 /// Paquete pacman dueño de un .desktop, si lo hay — usado para armar el
 /// comando de desinstalación real en vez de adivinar.
 pub fn get_owning_package(desktop_path: String) -> Option<String> {
@@ -428,9 +534,29 @@ pub fn uninstall_app(id: String, is_flatpak: bool) -> Result<String, String> {
             Err("flatpak uninstall terminó con error".into())
         };
     }
-    let desktop_path = find_source_desktop(&id).ok_or("No se encontró la app")?;
+    // Ojo: find_system_desktop, NO find_source_desktop — si la app tiene
+    // un override local (renombrada/ícono cambiado), ese .desktop vive en
+    // ~/.local/share/applications y pacman jamás es "dueño" de él.
+    let desktop_path = find_system_desktop(&id).ok_or("No se encontró la app")?;
     let package = get_owning_package(desktop_path.to_string_lossy().to_string())
-        .ok_or("No encontré qué paquete pacman la instaló — desinstalala a mano.")?;
-    crate::terminal::open_terminal_with_command(&format!("sudo pacman -Rns {package}"))?;
-    Ok(format!("Abrí una terminal con 'sudo pacman -Rns {package}' — confirmá ahí con tu contraseña."))
+        .ok_or("No encontré qué paquete pacman la instaló, desinstalala a mano.")?;
+    // pacman -Rns solo borra el .desktop del paquete real — si la app tenía
+    // un override local (renombrada/ícono cambiado desde esta misma app),
+    // ese archivo en ~/.local/share/applications sobrevive y queda como una
+    // app "fantasma" tanto acá como en el buscador de KDE (bug real:
+    // zapzap seguía apareciendo después de desinstalarla). Se encadena su
+    // borrado con && DESPUÉS de que pacman confirme que sí sacó el
+    // paquete — no antes, la desinstalación real todavía no pasó cuando
+    // esta función vuelve (el usuario recién va a confirmar en la
+    // terminal que se abre).
+    let mut cmd = format!("sudo pacman -Rns {package}");
+    let override_path = user_app_dir().join(&id);
+    if override_path.exists() {
+        cmd.push_str(&format!(
+            " && rm -f {} && kbuildsycoca6",
+            crate::terminal::shell_quote(&override_path.to_string_lossy())
+        ));
+    }
+    crate::terminal::open_terminal_with_command(&cmd)?;
+    Ok(format!("Abrí una terminal con 'sudo pacman -Rns {package}', confirmá ahí con tu contraseña."))
 }
