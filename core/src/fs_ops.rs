@@ -1516,6 +1516,14 @@ fn parse_search_terms(query: &str) -> Vec<SearchTerm> {
         .collect()
 }
 
+/// ¿El nombre cumple el patrón? Mismas reglas que la búsqueda: sin mayúsculas
+/// ni acentos, varias palabras (todas), comodines `*` y `?`. Para "Seleccionar
+/// por patrón".
+pub fn matches_pattern(pattern: &str, name: &str) -> bool {
+    let terms = parse_search_terms(pattern);
+    !terms.is_empty() && name_matches(&terms, &fold_search(name), &mut None)
+}
+
 fn name_matches(terms: &[SearchTerm], folded_name: &str, name_chars: &mut Option<Vec<char>>) -> bool {
     terms.iter().all(|t| match t {
         SearchTerm::Substr(w) => folded_name.contains(w.as_str()),

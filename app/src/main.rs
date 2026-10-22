@@ -1805,6 +1805,9 @@ enum AppMsg {
     // archivos; no tenerlos es la clase de cosa que un usuario nota recién
     // cuando los prueba por costumbre y no pasa nada.
     SelectAll,
+    InvertSelection,
+    SelectByPatternPrompt,
+    PerformSelectByPattern(String),
     FocusSearch,
 }
 
@@ -2057,6 +2060,8 @@ impl SimpleComponent for AppModel {
                         (Key::h, true, false, false) => Some(AppMsg::ToggleHidden),
                         (Key::n, true, true, false) => Some(AppMsg::NewFolder),
                         (Key::a, true, false, false) => Some(AppMsg::SelectAll),
+                        (Key::a, true, true, false) => Some(AppMsg::InvertSelection),
+                        (Key::s, true, false, false) => Some(AppMsg::SelectByPatternPrompt),
                         (Key::f, true, false, false) => Some(AppMsg::FocusSearch),
                         (Key::l, true, false, false) => Some(AppMsg::EnterPathEditMode),
                         (Key::t, true, false, false) => Some(AppMsg::NewTab),
@@ -2490,6 +2495,17 @@ impl SimpleComponent for AppModel {
                                         #[block_signal(simple_check_handler)]
                                         set_active: model.simple_mode,
                                         connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleSimpleMode) @simple_check_handler,
+                                    },
+                                    gtk::Separator { set_orientation: gtk::Orientation::Horizontal },
+                                    gtk::Button {
+                                        set_label: "Seleccionar por patrón…  Ctrl+S",
+                                        add_css_class: "flat",
+                                        connect_clicked[sender] => move |_| sender.input(AppMsg::SelectByPatternPrompt),
+                                    },
+                                    gtk::Button {
+                                        set_label: "Invertir selección  Ctrl+Shift+A",
+                                        add_css_class: "flat",
+                                        connect_clicked[sender] => move |_| sender.input(AppMsg::InvertSelection),
                                     },
                                     gtk::Separator { set_orientation: gtk::Orientation::Horizontal },
                                     gtk::Label {
@@ -5740,6 +5756,48 @@ impl SimpleComponent for AppModel {
                     ViewMode::List => self.list_widget.select_all(),
                     ViewMode::Grid => self.grid_widget.select_all(),
                 }
+            }
+            AppMsg::InvertSelection => {
+                match self.view_mode {
+                    ViewMode::List => {
+                        let mut i = 0;
+                        while let Some(row) = self.list_widget.row_at_index(i) {
+                            if row.is_selected() { self.list_widget.unselect_row(&row) } else { self.list_widget.select_row(Some(&row)) }
+                            i += 1;
+                        }
+                    }
+                    ViewMode::Grid => {
+                        let mut i = 0;
+                        while let Some(child) = self.grid_widget.child_at_index(i) {
+                            if child.is_selected() { self.grid_widget.unselect_child(&child) } else { self.grid_widget.select_child(&child) }
+                            i += 1;
+                        }
+                    }
+                }
+            }
+            AppMsg::SelectByPatternPrompt => {
+                let s = sender.clone();
+                dialogs::prompt_text(&self.window, "Seleccionar por patrón", "Nombre o patrón (ej. *.png, foto?):", "", move |p| {
+                    s.input(AppMsg::PerformSelectByPattern(p));
+                });
+            }
+            AppMsg::PerformSelectByPattern(pattern) => {
+                let matching: Vec<i32> = self.groups.iter().enumerate().filter(|(_, g)| fs_ops::matches_pattern(&pattern, &g.primary.name)).map(|(i, _)| i as i32).collect();
+                match self.view_mode {
+                    ViewMode::List => {
+                        self.list_widget.unselect_all();
+                        for i in &matching {
+                            if let Some(row) = self.list_widget.row_at_index(*i) { self.list_widget.select_row(Some(&row)); }
+                        }
+                    }
+                    ViewMode::Grid => {
+                        self.grid_widget.unselect_all();
+                        for i in &matching {
+                            if let Some(child) = self.grid_widget.child_at_index(*i) { self.grid_widget.select_child(&child); }
+                        }
+                    }
+                }
+                sender.input(AppMsg::ShowNotice(format!("{} elemento(s) coinciden con \"{pattern}\"", matching.len())));
             }
             AppMsg::FocusSearch => {
                 let entry = self.search_entry_widget.clone();

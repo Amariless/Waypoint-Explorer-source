@@ -440,6 +440,8 @@ pub fn show_shortcuts(parent: &gtk::Window) {
             "Archivos",
             &[
                 ("Ctrl + A", "Seleccionar todo"),
+                ("Ctrl + Shift + A", "Invertir selección"),
+                ("Ctrl + S", "Seleccionar por patrón (*.png, foto?)"),
                 ("Ctrl + C  /  Ctrl + X  /  Ctrl + V", "Copiar / Cortar / Pegar"),
                 ("F2", "Renombrar"),
                 ("Supr", "Eliminar (a la papelera)"),
