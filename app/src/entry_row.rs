@@ -145,7 +145,7 @@ fn selected_paths_if_multi(row_box: &gtk::Widget) -> Option<String> {
     Some(paths.join("\n"))
 }
 
-fn fallback_icon_file(is_dir: bool) -> Option<String> {
+pub fn fallback_icon_file(is_dir: bool) -> Option<String> {
     let display = gtk::gdk::Display::default()?;
     let theme = gtk::IconTheme::for_display(&display);
     let name = if is_dir { "folder" } else { "text-x-generic" };
@@ -896,7 +896,7 @@ pub fn kind_label(entry: &EntryMeta) -> String {
 /// Fecha corta para la columna "Modificado" — vive en format.rs (compartido).
 pub use crate::format::format_modified;
 
-fn human_size(entry: &EntryMeta) -> String {
+pub fn human_size(entry: &EntryMeta) -> String {
     if entry.is_dir {
         return String::new();
     }

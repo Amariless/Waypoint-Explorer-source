@@ -1,0 +1,930 @@
+// Lista de archivos VIRTUALIZADA (GtkListView): solo existen widgets para
+// las filas que se ven en pantalla (más un par de filas de margen), el resto
+// de la carpeta vive como datos livianos en un gio::ListStore. Reemplaza a
+// la vieja GtkListBox + FactoryVecDeque del panel principal, que creaba un
+// widget completo por archivo (2,8 s y la ventana congelada con 20.000
+// archivos).
+//
+// Cosas que se dejaron de hacer a mano porque GtkListView ya las resuelve
+// bien (verificado contra gtklistfactorywidget.c / gtklistbase.c):
+//  - Ctrl+clic alterna Y Shift+clic selecciona el rango, ambos al SOLTAR el
+//    botón, y un clic plano sobre una fila de una multi-selección colapsa
+//    a esa fila también al soltar. Un arrastre (DragSource) cancela el clic,
+//    así que arrastrar varias filas seleccionadas ya no necesita la "foto"
+//    de la selección ni gestos en fase Capture.
+//  - Teclado: flechas, Inicio/Fin, Re Pág/Av Pág, Shift+flechas, Enter.
+//
+// Lo que SÍ sigue siendo propio: la goma elástica (la nativa de ListBase
+// arranca a los 8 px y le gana a un arrastre rápido desde una fila), el
+// menú contextual, soltar sobre carpetas y las columnas alineadas con la
+// cabecera.
+use crate::entry_row::{self, ColumnVisible, ColumnWidths};
+use explorador_core::fs_ops::EntryMeta;
+use gtk::glib;
+use gtk::prelude::*;
+use gtk::{gdk, gio};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+/// Todo lo que una fila necesita para dibujarse.
+#[derive(Clone)]
+pub struct RowData {
+    pub entry: EntryMeta,
+    pub secondary_count: usize,
+    pub cut: bool,
+}
+
+impl RowData {
+    /// Huella de lo que se ve en la fila: si no cambia, no hace falta tocar
+    /// nada. La parte antes del \u{1} es la ruta (identidad de la fila).
+    fn key(&self, icon_size: i32) -> String {
+        let e = &self.entry;
+        format!("{}\u{1}{}|{}|{}|{}|{}|{:?}|{:?}|{:?}", e.path, e.modified, e.size, self.secondary_count, self.cut, icon_size, e.icon_path, e.inner_icon_path, e.note)
+    }
+}
+
+fn path_of_key(k: &str) -> &str {
+    k.split('\u{1}').next().unwrap_or("")
+}
+
+mod imp {
+    use super::*;
+    use glib::subclass::prelude::*;
+
+    #[derive(Default)]
+    pub struct RowItem {
+        /// None = la fila "pie" (sección de apps instaladas).
+        pub data: RefCell<Option<Rc<RowData>>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for RowItem {
+        const NAME: &'static str = "ExploradorRowItem";
+        type Type = super::RowItem;
+    }
+
+    impl ObjectImpl for RowItem {}
+}
+
+glib::wrapper! {
+    pub struct RowItem(ObjectSubclass<imp::RowItem>);
+}
+
+impl RowItem {
+    fn new(data: RowData) -> Self {
+        let o: Self = glib::Object::new();
+        *glib::subclass::prelude::ObjectSubclassIsExt::imp(&o).data.borrow_mut() = Some(Rc::new(data));
+        o
+    }
+    fn footer() -> Self {
+        glib::Object::new()
+    }
+    fn data(&self) -> Option<Rc<RowData>> {
+        glib::subclass::prelude::ObjectSubclassIsExt::imp(self).data.borrow().clone()
+    }
+    fn set_data(&self, d: RowData) {
+        *glib::subclass::prelude::ObjectSubclassIsExt::imp(self).data.borrow_mut() = Some(Rc::new(d));
+    }
+}
+
+/// Lo que una fila le avisa al resto de la app (mismo contenido que
+/// EntryRowOutput de la lista vieja).
+pub enum RowOutput {
+    Refresh,
+    Error(String),
+}
+
+/// Dependencias que la lista toma de la ventana principal.
+pub struct ListContext {
+    pub column_widths: ColumnWidths,
+    pub column_visible: ColumnVisible,
+    pub date_group: gtk::SizeGroup,
+    pub kind_group: gtk::SizeGroup,
+    pub size_group: gtk::SizeGroup,
+    /// Clic derecho sobre una fila: (posición, x, y) con x,y en coordenadas
+    /// de la lista.
+    pub on_context: Rc<dyn Fn(u32, f64, f64)>,
+    pub on_output: Arc<dyn Fn(RowOutput) + Send + Sync>,
+}
+
+/// Widgets de UNA fila reciclable.
+struct RowState {
+    item: gtk::ListItem,
+    root: gtk::Box,
+    entry_row: gtk::Box,
+    footer_slot: gtk::Box,
+    chip: gtk::Box,
+    chip_class: Cell<&'static str>,
+    size_box: gtk::Box,
+    icon: gtk::Picture,
+    play_badge: gtk::Box,
+    play_icon: gtk::Image,
+    inner_icon: gtk::Picture,
+    count_badge: gtk::Label,
+    lock: gtk::Image,
+    name_label: gtk::Label,
+    cut_chip: gtk::Label,
+    date: gtk::Label,
+    kind: gtk::Label,
+    size: gtk::Label,
+    drop: gtk::DropTarget,
+    /// Si la fila contenedora ya tiene la clase de "pie" (ver set_footer_class).
+    footer_class: Cell<bool>,
+    /// Lo que la fila muestra ahora (None = pie o sin enlazar). Lo leen los
+    /// controladores (arrastrar, soltar).
+    current: Rc<RefCell<Option<Rc<RowData>>>>,
+}
+
+struct Inner {
+    view: gtk::ListView,
+    store: gio::ListStore,
+    selection: gtk::MultiSelection,
+    ctx: ListContext,
+    icon_size: Rc<Cell<i32>>,
+    keys: RefCell<Vec<String>>,
+    footer: RefCell<Option<gtk::Widget>>,
+    states: Rc<RefCell<HashMap<usize, Rc<RowState>>>>,
+}
+
+#[derive(Clone)]
+pub struct FileList(Rc<Inner>);
+
+thread_local! {
+    /// Texturas de íconos/miniaturas ya cargadas (ruta -> paintable): al
+    /// desplazarse, las filas se reciclan y vuelven a pedir los mismos
+    /// archivos una y otra vez.
+    static ICON_CACHE: RefCell<HashMap<String, gdk::Paintable>> = RefCell::new(HashMap::new());
+}
+
+fn set_picture_file(pic: &gtk::Picture, path: Option<&str>) {
+    let Some(path) = path else {
+        pic.set_paintable(None::<&gdk::Paintable>);
+        return;
+    };
+    let cached = ICON_CACHE.with(|c| c.borrow().get(path).cloned());
+    if let Some(p) = cached {
+        pic.set_paintable(Some(&p));
+        return;
+    }
+    pic.set_filename(Some(path));
+    if let Some(p) = pic.paintable() {
+        ICON_CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.len() > 1500 {
+                c.clear();
+            }
+            c.insert(path.to_string(), p);
+        });
+    }
+}
+
+fn lbl(css: &[&str]) -> gtk::Label {
+    let l = gtk::Label::new(None);
+    for c in css {
+        l.add_css_class(c);
+    }
+    l
+}
+
+fn spacer(w: i32) -> gtk::Box {
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    b.set_width_request(w);
+    b
+}
+
+/// Una fila reciclable nueva: toda la estructura (no depende del archivo,
+/// eso lo pone `apply`).
+fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<RowState> {
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let entry_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    entry_row.add_css_class("entry-row-cell");
+    root.append(&entry_row);
+    let footer_slot = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    footer_slot.set_visible(false);
+    root.append(&footer_slot);
+
+    // Ícono con su "chip" de color detrás (ver entry_row.rs: la clase va en
+    // un Box normal, GtkOverlay no pinta fondo CSS).
+    let chip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    chip.set_halign(gtk::Align::Center);
+    chip.set_valign(gtk::Align::Center);
+    let overlay = gtk::Overlay::new();
+    overlay.set_halign(gtk::Align::Fill);
+    overlay.set_valign(gtk::Align::Fill);
+    let size_box = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    overlay.set_child(Some(&size_box));
+    let icon = gtk::Picture::new();
+    icon.set_halign(gtk::Align::Fill);
+    icon.set_valign(gtk::Align::Fill);
+    icon.set_content_fit(gtk::ContentFit::Contain);
+    icon.set_can_shrink(true);
+    overlay.add_overlay(&icon);
+    let play_badge = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    play_badge.add_css_class("video-play-badge");
+    play_badge.set_halign(gtk::Align::Center);
+    play_badge.set_valign(gtk::Align::Center);
+    let play_icon = gtk::Image::from_icon_name("media-playback-start-symbolic");
+    play_badge.append(&play_icon);
+    overlay.add_overlay(&play_badge);
+    let inner_icon = gtk::Picture::new();
+    inner_icon.set_halign(gtk::Align::Center);
+    inner_icon.set_valign(gtk::Align::Center);
+    inner_icon.set_content_fit(gtk::ContentFit::Contain);
+    inner_icon.set_can_shrink(true);
+    overlay.add_overlay(&inner_icon);
+    let count_badge = lbl(&["relation-badge"]);
+    count_badge.set_halign(gtk::Align::End);
+    count_badge.set_valign(gtk::Align::End);
+    overlay.add_overlay(&count_badge);
+    let lock = gtk::Image::from_icon_name("emblem-locked");
+    lock.set_halign(gtk::Align::End);
+    lock.set_valign(gtk::Align::End);
+    overlay.add_overlay(&lock);
+    chip.append(&overlay);
+    entry_row.append(&chip);
+    entry_row.append(&spacer(10));
+
+    let name_label = lbl(&["row-name-label"]);
+    name_label.set_hexpand(true);
+    name_label.set_halign(gtk::Align::Start);
+    name_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    entry_row.append(&name_label);
+    let cut_chip = lbl(&["cut-chip"]);
+    cut_chip.set_label("cortado");
+    cut_chip.set_margin_start(4);
+    entry_row.append(&cut_chip);
+
+    let make_col = |css: &str, align: gtk::Align| {
+        let l = lbl(&["dim-label", "tabular-data", css]);
+        l.set_halign(align);
+        l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        l.set_max_width_chars(1);
+        l
+    };
+    let date = make_col("row-col-date", gtk::Align::Start);
+    let kind = make_col("row-col-kind", gtk::Align::Start);
+    let size = make_col("row-col-size", gtk::Align::End);
+    entry_row.append(&spacer(6));
+    entry_row.append(&date);
+    entry_row.append(&spacer(6));
+    entry_row.append(&kind);
+    entry_row.append(&spacer(6));
+    entry_row.append(&size);
+    // Alineadas con la cabecera (mismo SizeGroup que sus botones).
+    ctx.date_group.add_widget(&date);
+    ctx.kind_group.add_widget(&kind);
+    ctx.size_group.add_widget(&size);
+
+    let current: Rc<RefCell<Option<Rc<RowData>>>> = Rc::new(RefCell::new(None));
+
+    // --- Arrastrar (esta fila, o toda la selección si esta fila es parte de
+    // una multi-selección). GTK no toca la selección al apretar (recién al
+    // soltar), así que acá todavía está intacta.
+    let drag = gtk::DragSource::new();
+    drag.set_actions(gdk::DragAction::MOVE | gdk::DragAction::COPY);
+    {
+        let current = current.clone();
+        let item = item.clone();
+        let shared = shared.clone();
+        drag.connect_prepare(move |src, _, _| {
+            let cur = current.borrow().clone()?;
+            let paths = shared.paths_for_drag(item.position(), &cur.entry.path);
+            let payload = paths.join("\n");
+            let ctrl = src.current_event_state().contains(gdk::ModifierType::CONTROL_MASK);
+            let internal = gdk::ContentProvider::for_value(&crate::dnd::tag(payload, ctrl).to_value());
+            let files: Vec<gio::File> = paths.iter().map(gio::File::for_path).collect();
+            if files.is_empty() {
+                return Some(internal);
+            }
+            let file_list = gdk::FileList::from_array(&files);
+            let external = gdk::ContentProvider::for_value(&file_list.to_value());
+            Some(gdk::ContentProvider::new_union(&[internal, external]))
+        });
+    }
+    {
+        let current = current.clone();
+        let item = item.clone();
+        let shared = shared.clone();
+        let icon_size_ref = shared.icon_size.clone();
+        drag.connect_drag_begin(move |_, drag| {
+            let Some(cur) = current.borrow().clone() else { return };
+            let icon_size = icon_size_ref.get();
+            let mini = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            mini.set_margin_start(4);
+            mini.set_margin_end(4);
+            mini.set_margin_top(4);
+            mini.set_margin_bottom(4);
+            let img = gtk::Image::new();
+            match cur.entry.icon_path.clone().or_else(|| entry_row::fallback_icon_file(cur.entry.is_dir)) {
+                Some(f) => img.set_from_file(Some(&f)),
+                None => img.set_icon_name(Some("text-x-generic")),
+            }
+            img.set_pixel_size(icon_size);
+            mini.append(&img);
+            let l = gtk::Label::new(Some(&cur.entry.name));
+            l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            l.set_max_width_chars(20);
+            mini.append(&l);
+            let count = shared.paths_for_drag(item.position(), &cur.entry.path).len();
+            if count > 1 {
+                let badge = gtk::Label::new(Some(&format!("+{}", count - 1)));
+                badge.add_css_class("relation-badge");
+                mini.append(&badge);
+            }
+            let icon_widget = gtk::DragIcon::for_drag(drag);
+            icon_widget.set_child(Some(&mini));
+        });
+    }
+    root.add_controller(drag);
+
+    // --- Soltar un archivo arrastrado ENCIMA de una carpeta la mueve (o
+    // copia con Ctrl) adentro.
+    let drop = gtk::DropTarget::new(glib::Type::INVALID, gdk::DragAction::MOVE | gdk::DragAction::COPY);
+    drop.set_types(&[]);
+    drop.connect_enter(|target, _, _| {
+        if let Some(row) = target.widget().and_then(|w| w.parent()) {
+            row.add_css_class("drop-ok");
+        }
+        gdk::DragAction::MOVE
+    });
+    drop.connect_leave(|target| {
+        if let Some(row) = target.widget().and_then(|w| w.parent()) {
+            row.remove_css_class("drop-ok");
+        }
+    });
+    {
+        let current = current.clone();
+        let on_output = ctx.on_output.clone();
+        drop.connect_drop(move |target, value, _, _| {
+            if let Some(row) = target.widget().and_then(|w| w.parent()) {
+                row.remove_css_class("drop-ok");
+            }
+            let Some(cur) = current.borrow().clone() else { return false };
+            if !cur.entry.is_dir {
+                return false;
+            }
+            let Ok(dragged) = value.get::<String>() else { return false };
+            if crate::dnd::is_tab_payload(&dragged) {
+                return false;
+            }
+            let (paths, copy) = crate::dnd::parse(&dragged);
+            let dest = cur.entry.path.clone();
+            // No dejar que una carpeta se mueva adentro de sí misma.
+            if paths.iter().any(|p| p == &dest) {
+                return false;
+            }
+            // Acepta ya y mueve en un hilo aparte (connect_drop tiene que
+            // contestar al instante; una carpeta pesada trababa la ventana).
+            let out = on_output.clone();
+            std::thread::spawn(move || match crate::dnd::transfer(paths, dest, copy) {
+                Ok(()) => out(RowOutput::Refresh),
+                Err(e) => out(RowOutput::Error(e)),
+            });
+            true
+        });
+    }
+    root.add_controller(drop.clone());
+
+    // --- Clic derecho: menú contextual de esta fila.
+    {
+        let on_context = ctx.on_context.clone();
+        let item = item.clone();
+        let current_for_menu = current.clone();
+        let click = gtk::GestureClick::new();
+        click.set_button(3);
+        let view_weak = shared.view.clone();
+        click.connect_pressed(move |gesture, _, x, y| {
+            let pos = item.position();
+            // Sin archivo enlazado = fila del pie (apps instaladas): su contenido
+            // maneja sus propios clics.
+            if pos == gtk::INVALID_LIST_POSITION || current_for_menu.borrow().is_none() {
+                return;
+            }
+            // Reclamar: si no, el menú de fondo de la envoltura también se
+            // dispararía con este mismo clic.
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            let (lx, ly) = gesture
+                .widget()
+                .and_then(|w| w.translate_coordinates(&view_weak, x, y))
+                .unwrap_or((x, y));
+            on_context(pos, lx, ly);
+        });
+        root.add_controller(click);
+    }
+
+    item.set_child(Some(&root));
+    Rc::new(RowState {
+        item: item.clone(),
+        root,
+        entry_row,
+        footer_slot,
+        chip,
+        chip_class: Cell::new(""),
+        size_box,
+        icon,
+        play_badge,
+        play_icon,
+        inner_icon,
+        count_badge,
+        lock,
+        name_label,
+        cut_chip,
+        date,
+        kind,
+        size,
+        drop,
+        footer_class: Cell::new(false),
+        current,
+    })
+}
+
+/// Datos que los controladores de cada fila necesitan consultar en vivo.
+#[derive(Clone)]
+struct Shared {
+    view: gtk::ListView,
+    store: gio::ListStore,
+    selection: gtk::MultiSelection,
+    icon_size: Rc<Cell<i32>>,
+}
+
+impl Shared {
+    /// Las rutas que viajan al arrastrar la fila `pos`: todas las
+    /// seleccionadas si esta fila es una de ellas, si no solo la suya.
+    fn paths_for_drag(&self, pos: u32, own: &str) -> Vec<String> {
+        if pos != gtk::INVALID_LIST_POSITION && self.selection.is_selected(pos) {
+            let paths = selected_paths(&self.store, &self.selection);
+            if paths.len() > 1 {
+                return paths;
+            }
+        }
+        vec![own.to_string()]
+    }
+}
+
+fn bitset_positions(b: &gtk::Bitset) -> Vec<u32> {
+    (0..b.size()).map(|i| b.nth(i as u32)).collect()
+}
+
+fn selected_paths(store: &gio::ListStore, selection: &gtk::MultiSelection) -> Vec<String> {
+    let mut out = Vec::new();
+    for pos in bitset_positions(&selection.selection()) {
+        if let Some(item) = store.item(pos).and_then(|o| o.downcast::<RowItem>().ok()) {
+            if let Some(d) = item.data() {
+                out.push(d.entry.path.clone());
+            }
+        }
+    }
+    out
+}
+
+/// Marca (o desmarca) la fila contenedora como "pie" para el CSS. Se hace
+/// DESPUÉS del enlazado (idle): tocar clases CSS de la fila mientras GTK está
+/// actualizando el item hacía caer la app (SIGSEGV en gtk_widget_set_state_flags).
+fn set_footer_class(root: &gtk::Box, on: bool) {
+    let weak = root.downgrade();
+    glib::idle_add_local_once(move || {
+        let Some(root) = weak.upgrade() else { return };
+        let Some(row) = root.parent() else { return };
+        if on {
+            row.add_css_class("vlist-footer");
+        } else {
+            row.remove_css_class("vlist-footer");
+        }
+    });
+}
+
+/// Pinta `data` en la fila (o la prepara como pie si `data` es None y hay
+/// un widget de pie).
+fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
+    *state.current.borrow_mut() = data.cloned();
+    let Some(d) = data else {
+        // Fila del pie (apps instaladas).
+        if !state.footer_class.replace(true) {
+            set_footer_class(&state.root, true);
+        }
+        state.entry_row.set_visible(false);
+        state.footer_slot.set_visible(true);
+        state.item.set_selectable(false);
+        state.item.set_activatable(false);
+        state.root.set_tooltip_text(None);
+        state.drop.set_types(&[]);
+        if let Some(footer) = inner.footer.borrow().as_ref() {
+            if footer.parent().as_ref() != Some(state.footer_slot.upcast_ref::<gtk::Widget>()) {
+                footer.unparent();
+                state.footer_slot.append(footer);
+            }
+        }
+        return;
+    };
+    if state.footer_class.replace(false) {
+        set_footer_class(&state.root, false);
+    }
+    state.entry_row.set_visible(true);
+    state.footer_slot.set_visible(false);
+    state.item.set_selectable(true);
+    state.item.set_activatable(true);
+
+    let e = &d.entry;
+    let icon_size = inner.icon_size.get();
+    let (wd, wk, ws) = inner.ctx.column_widths.get();
+    let (vd, vk, vs) = inner.ctx.column_visible.get();
+
+    state.entry_row.set_opacity(if d.cut {
+        0.45
+    } else if e.dotfile_hidden || e.app_hidden {
+        0.55
+    } else {
+        1.0
+    });
+    state.root.set_tooltip_text(e.note.as_deref());
+    state.drop.set_types(if e.is_dir { &[glib::Type::STRING] } else { &[] });
+
+    // Chip de color + tamaños dependientes del zoom.
+    let class = entry_row::icon_chip_class(e);
+    if state.chip_class.get() != class {
+        if !state.chip_class.get().is_empty() {
+            state.chip.remove_css_class(state.chip_class.get());
+        }
+        state.chip.add_css_class(class);
+        state.chip_class.set(class);
+    }
+    state.chip.set_size_request(icon_size, icon_size);
+    state.size_box.set_size_request(icon_size, icon_size);
+    let pic = (icon_size - 10).max(12);
+    state.icon.set_size_request(pic, pic);
+    let icon_file = e.icon_path.clone().or_else(|| entry_row::fallback_icon_file(e.is_dir));
+    set_picture_file(&state.icon, icon_file.as_deref());
+
+    let is_video_thumb = e.mime.as_deref().is_some_and(|m| m.starts_with("video/")) && icon_file.as_deref().is_some_and(|p| p.contains("/thumbnails/"));
+    state.play_badge.set_visible(is_video_thumb);
+    state.play_icon.set_pixel_size((icon_size / 2).max(10));
+
+    let show_inner = e.is_dir && e.inner_icon_path.is_some();
+    state.inner_icon.set_visible(show_inner);
+    if show_inner {
+        let half = (icon_size / 2).max(10);
+        state.inner_icon.set_size_request(half, half);
+        set_picture_file(&state.inner_icon, e.inner_icon_path.as_deref());
+    }
+    state.count_badge.set_visible(d.secondary_count > 0);
+    if d.secondary_count > 0 {
+        state.count_badge.set_label(&d.secondary_count.to_string());
+        let b = (icon_size * 2 / 3).max(10);
+        state.count_badge.set_size_request(b, b);
+    }
+    let locked = e.is_dir && !e.accessible;
+    state.lock.set_visible(locked);
+    if locked {
+        state.lock.set_pixel_size((icon_size / 2).clamp(10, 32));
+    }
+
+    state.name_label.set_label(e.name.strip_suffix(".desktop").unwrap_or(&e.name));
+    state.name_label.set_tooltip_text(Some(&e.name));
+    if e.is_dir {
+        state.name_label.add_css_class("row-name-dir");
+    } else {
+        state.name_label.remove_css_class("row-name-dir");
+    }
+    state.cut_chip.set_visible(d.cut);
+
+    state.date.set_label(&entry_row::format_modified(e.modified));
+    state.kind.set_label(&entry_row::kind_label(e));
+    state.size.set_label(&entry_row::human_size(e));
+    state.date.set_width_request(wd);
+    state.kind.set_width_request(wk);
+    state.size.set_width_request(ws);
+    state.date.set_visible(vd);
+    state.kind.set_visible(vk);
+    state.size.set_visible(vs);
+}
+
+impl FileList {
+    pub fn new(ctx: ListContext, icon_size: i32) -> Self {
+        let store = gio::ListStore::new::<RowItem>();
+        let selection = gtk::MultiSelection::new(Some(store.clone()));
+        let factory = gtk::SignalListItemFactory::new();
+        let view = gtk::ListView::new(Some(selection.clone()), Some(factory.clone()));
+        view.set_single_click_activate(false);
+        // La goma nativa arranca a los 8 px y le gana a un arrastre rápido
+        // desde una fila; se usa la propia (en espacio vacío), ver main.rs.
+        view.set_enable_rubberband(false);
+        view.set_show_separators(false);
+
+        let icon_size_cell = Rc::new(Cell::new(icon_size));
+        let shared = Shared { view: view.clone(), store: store.clone(), selection: selection.clone(), icon_size: icon_size_cell.clone() };
+        let states: Rc<RefCell<HashMap<usize, Rc<RowState>>>> = Rc::new(RefCell::new(HashMap::new()));
+        let inner = Rc::new(Inner {
+            view: view.clone(),
+            store,
+            selection,
+            ctx,
+            icon_size: icon_size_cell,
+            keys: RefCell::new(Vec::new()),
+            footer: RefCell::new(None),
+            states: states.clone(),
+        });
+        let list = FileList(inner.clone());
+
+        {
+            let inner = inner.clone();
+            let shared = shared.clone();
+            let states = states.clone();
+            factory.connect_setup(move |_, obj| {
+                let Some(item) = obj.downcast_ref::<gtk::ListItem>() else { return };
+                let state = build_row(item, &inner.ctx, &shared);
+                states.borrow_mut().insert(item.as_ptr() as usize, state);
+            });
+        }
+        {
+            let inner = inner.clone();
+            let states = states.clone();
+            factory.connect_bind(move |_, obj| {
+                let Some(item) = obj.downcast_ref::<gtk::ListItem>() else { return };
+                let Some(state) = states.borrow().get(&(item.as_ptr() as usize)).cloned() else { return };
+                let data = item.item().and_downcast::<RowItem>().and_then(|r| r.data());
+                apply(&state, data.as_ref(), &inner);
+            });
+        }
+        {
+            let states = states.clone();
+            factory.connect_unbind(move |_, obj| {
+                let Some(item) = obj.downcast_ref::<gtk::ListItem>() else { return };
+                if let Some(state) = states.borrow().get(&(item.as_ptr() as usize)) {
+                    *state.current.borrow_mut() = None;
+                }
+            });
+        }
+        {
+            let states = states.clone();
+            factory.connect_teardown(move |_, obj| {
+                let Some(item) = obj.downcast_ref::<gtk::ListItem>() else { return };
+                states.borrow_mut().remove(&(item.as_ptr() as usize));
+            });
+        }
+        list
+    }
+
+    pub fn widget(&self) -> &gtk::ListView {
+        &self.0.view
+    }
+
+    /// Cantidad de archivos (sin contar el pie).
+    pub fn len(&self) -> u32 {
+        let n = self.0.store.n_items();
+        if self.0.footer.borrow().is_some() { n.saturating_sub(1) } else { n }
+    }
+
+    // ---------------------------------------------------------- selección
+
+    pub fn connect_selection_changed(&self, f: impl Fn() + 'static) {
+        self.0.selection.connect_selection_changed(move |_, _, _| f());
+    }
+
+    pub fn is_selected(&self, i: i32) -> bool {
+        i >= 0 && (i as u32) < self.len() && self.0.selection.is_selected(i as u32)
+    }
+
+    pub fn selected_indices(&self) -> Vec<usize> {
+        let n = self.len();
+        bitset_positions(&self.0.selection.selection()).into_iter().filter(|&p| p < n).map(|p| p as usize).collect()
+    }
+
+    pub fn unselect_all(&self) {
+        self.0.selection.unselect_all();
+    }
+
+    pub fn select_all(&self) {
+        let n = self.len();
+        if n > 0 {
+            self.0.selection.select_range(0, n, false);
+        }
+    }
+
+    /// Suma esta fila a la selección actual.
+    pub fn select_index(&self, i: i32) {
+        if i >= 0 && (i as u32) < self.len() {
+            self.0.selection.select_item(i as u32, false);
+        }
+    }
+
+    pub fn unselect_index(&self, i: i32) {
+        if i >= 0 && (i as u32) < self.len() {
+            self.0.selection.unselect_item(i as u32);
+        }
+    }
+
+    /// Deja seleccionadas SOLO estas filas.
+    pub fn select_only(&self, indices: &[i32]) {
+        self.0.selection.unselect_all();
+        for &i in indices {
+            self.select_index(i);
+        }
+    }
+
+    /// Deja seleccionado el rango lo..=hi (reemplaza la selección).
+    pub fn select_range(&self, lo: i32, hi: i32) {
+        let n = self.len() as i32;
+        if n == 0 {
+            return;
+        }
+        let lo = lo.clamp(0, n - 1);
+        let hi = hi.clamp(lo, n - 1);
+        self.0.selection.select_range(lo as u32, (hi - lo + 1) as u32, true);
+    }
+
+    pub fn invert_selection(&self) {
+        let n = self.len();
+        for i in 0..n {
+            if self.0.selection.is_selected(i) {
+                self.0.selection.unselect_item(i);
+            } else {
+                self.0.selection.select_item(i, false);
+            }
+        }
+    }
+
+    /// Trae la fila a la vista y le pasa el foco (reemplaza a
+    /// `row.grab_focus()` de la lista vieja, que hacía scroll como efecto).
+    pub fn focus_index(&self, i: i32) {
+        if i >= 0 && (i as u32) < self.len() {
+            self.0.view.scroll_to(i as u32, gtk::ListScrollFlags::FOCUS, None);
+        }
+    }
+
+    /// Solo trae la fila a la vista (sin tocar el foco).
+    pub fn scroll_to_index(&self, i: i32) {
+        if i >= 0 && (i as u32) < self.len() {
+            self.0.view.scroll_to(i as u32, gtk::ListScrollFlags::NONE, None);
+        }
+    }
+
+    // ------------------------------------------------------------ filas vivas
+
+    fn realized(&self) -> Vec<Rc<RowState>> {
+        self.0.states.borrow().values().cloned().collect()
+    }
+
+    /// Filas que se están MOSTRANDO ahora: (posición, estado). GtkListView deja
+    /// una reserva de filas recicladas que conservan su último archivo y su
+    /// última posición pero NO están mapeadas (no se dibujan): se descartan.
+    fn realized_positions(&self) -> Vec<(u32, Rc<RowState>)> {
+        self.realized()
+            .into_iter()
+            .filter(|s| s.item.position() != gtk::INVALID_LIST_POSITION && s.item.item().is_some() && s.root.parent().is_some_and(|p| p.is_mapped()))
+            .map(|s| (s.item.position(), s))
+            .collect()
+    }
+
+    /// Etiqueta del nombre de la fila `i`, si está armada ahora mismo.
+    pub fn name_label_at(&self, i: i32) -> Option<gtk::Widget> {
+        if i < 0 {
+            return None;
+        }
+        self.realized_positions().into_iter().find(|(p, _)| *p == i as u32).map(|(_, s)| s.name_label.clone().upcast())
+    }
+
+    /// Recorre las filas armadas con una columna de datos (0 = fecha,
+    /// 1 = tipo, 2 = tamaño) para ajustar su ancho/visibilidad en vivo.
+    pub fn for_each_column_label(&self, col: usize, mut f: impl FnMut(&gtk::Label)) {
+        for s in self.realized() {
+            f(match col {
+                0 => &s.date,
+                1 => &s.kind,
+                _ => &s.size,
+            });
+        }
+    }
+
+    /// Índice de la fila más cercana a una coordenada Y de la lista (sin
+    /// devolver None más allá de los bordes: se queda con la primera/última
+    /// fila armada, para la goma elástica).
+    pub fn index_near_y(&self, y: f64) -> Option<usize> {
+        let n = self.len();
+        let mut rows: Vec<(u32, f64, f64)> = Vec::new();
+        for (pos, s) in self.realized_positions() {
+            if pos >= n {
+                continue;
+            }
+            let Some(parent) = s.root.parent() else { continue };
+            // Las filas reciclables sin asignar (alto 0) no cuentan.
+            if parent.height() <= 0 {
+                continue;
+            }
+            if let Some((_, top)) = parent.translate_coordinates(&self.0.view, 0.0, 0.0) {
+                rows.push((pos, top, parent.height() as f64));
+            }
+        }
+        if rows.is_empty() {
+            return None;
+        }
+        rows.sort_by_key(|r| r.0);
+        for (pos, top, h) in &rows {
+            // 2 px de tolerancia: el margen CSS de 1 px entre filas.
+            if y >= top - 2.0 && y <= top + h + 2.0 {
+                return Some(*pos as usize);
+            }
+        }
+        if y < rows[0].1 { Some(rows[0].0 as usize) } else { Some(rows[rows.len() - 1].0 as usize) }
+    }
+
+    // --------------------------------------------------------------- datos
+
+    /// Cambia el tamaño de los íconos y repinta las filas armadas.
+    pub fn set_icon_size(&self, size: i32) {
+        self.0.icon_size.set(size);
+        self.rebind_visible();
+    }
+
+    /// Vuelve a pintar todas las filas armadas (sin tocar la selección ni el scroll).
+    pub fn rebind_visible(&self) {
+        for (_, s) in self.realized_positions() {
+            if let Some(item) = s.item.item().and_downcast::<RowItem>() {
+                apply(&s, item.data().as_ref(), &self.0);
+            }
+        }
+    }
+
+    fn rebind_positions(&self, positions: &[usize]) {
+        let set: std::collections::HashSet<u32> = positions.iter().map(|&p| p as u32).collect();
+        for (pos, s) in self.realized_positions() {
+            if set.contains(&pos) {
+                if let Some(item) = s.item.item().and_downcast::<RowItem>() {
+                    apply(&s, item.data().as_ref(), &self.0);
+                }
+            }
+        }
+    }
+
+    pub fn clear(&self) {
+        self.0.keys.borrow_mut().clear();
+        self.0.store.remove_all();
+        // remove_all también se llevó el pie.
+        if self.0.footer.borrow().is_some() {
+            self.0.store.append(&RowItem::footer());
+        }
+    }
+
+    /// Pone la lista al día con `rows` tocando lo mínimo: filas iguales no se
+    /// tocan (se conserva scroll y selección); si cambió el medio, se
+    /// reemplaza solo ese tramo; si cambiaron solo detalles de las mismas
+    /// rutas (llegó una miniatura, "cortar"...) se repintan en el lugar.
+    pub fn sync(&self, rows: Vec<RowData>, icon_size: i32) {
+        self.0.icon_size.set(icon_size);
+        let new_keys: Vec<String> = rows.iter().map(|r| r.key(icon_size)).collect();
+        let old_keys = self.0.keys.borrow().clone();
+
+        // Mismas rutas en el mismo orden: solo repintar lo que cambió.
+        if new_keys.len() == old_keys.len() && new_keys.iter().zip(&old_keys).all(|(a, b)| path_of_key(a) == path_of_key(b)) {
+            let mut changed = Vec::new();
+            for (i, row) in rows.into_iter().enumerate() {
+                if new_keys[i] != old_keys[i] {
+                    if let Some(item) = self.0.store.item(i as u32).and_downcast::<RowItem>() {
+                        item.set_data(row);
+                    }
+                    changed.push(i);
+                }
+            }
+            *self.0.keys.borrow_mut() = new_keys;
+            self.rebind_positions(&changed);
+            return;
+        }
+
+        // Prefijo y sufijo en común: solo se reemplaza el tramo del medio.
+        let max_common = old_keys.len().min(new_keys.len());
+        let mut prefix = 0;
+        while prefix < max_common && old_keys[prefix] == new_keys[prefix] {
+            prefix += 1;
+        }
+        let mut suffix = 0;
+        while suffix < max_common - prefix && old_keys[old_keys.len() - 1 - suffix] == new_keys[new_keys.len() - 1 - suffix] {
+            suffix += 1;
+        }
+        let removed = old_keys.len() - prefix - suffix;
+        let new_mid: Vec<RowItem> = rows.into_iter().skip(prefix).take(new_keys.len() - prefix - suffix).map(RowItem::new).collect();
+        self.0.store.splice(prefix as u32, removed as u32, &new_mid);
+        *self.0.keys.borrow_mut() = new_keys;
+    }
+
+    /// Pie de la lista (la sección de apps instaladas). None lo quita.
+    pub fn set_footer(&self, widget: Option<gtk::Widget>) {
+        let had = self.0.footer.borrow().is_some();
+        let has = widget.is_some();
+        *self.0.footer.borrow_mut() = widget;
+        match (had, has) {
+            (false, true) => self.0.store.append(&RowItem::footer()),
+            (true, false) => {
+                let n = self.0.store.n_items();
+                if n > 0 {
+                    self.0.store.remove(n - 1);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn has_footer(&self) -> bool {
+        self.0.footer.borrow().is_some()
+    }
+}
