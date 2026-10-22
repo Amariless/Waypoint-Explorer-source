@@ -307,7 +307,8 @@ const APP_CSS: &str = "
             seleccionarse con ese highlight azul como tienen los archivos'.
             Ahora es solo una línea abajo + negrita, se nota cuál es la
             pestaña activa sin parecerse a 'archivo seleccionado'. */
-            .tab-pill.active-tab { border-bottom-color: @explorador_accent; }
+            /* La línea de la pestaña activa la dibuja .tab-indicator (se desliza). */
+            .tab-indicator { background-color: @explorador_accent; border-radius: 2px 2px 0 0; }
             .tab-pill.active-tab label { font-weight: bold; }
             /* Rectángulo de selección 'por goma elástica' (arrastrar
             desde una zona vacía) — semitransparente, con el color de
@@ -1196,6 +1197,10 @@ struct AppModel {
     tabs: Vec<TabState>,
     active_tab: usize,
     tab_bar_host: gtk::Box,
+    tab_indicator: gtk::Box,
+    /// (x, ancho) actuales de la línea de pestaña activa; NAN = sin posicionar.
+    tab_ind_pos: Rc<Cell<(f64, f64)>>,
+    tab_ind_gen: Rc<Cell<u32>>,
     // Migas de pan clicables (ver rebuild_breadcrumb) — se ven por
     // default; path_entry (la barra de dirección de siempre, editable)
     // se esconde detrás y solo se muestra en modo edición.
@@ -1954,10 +1959,24 @@ impl SimpleComponent for AppModel {
                         set_propagate_natural_height: true,
                         set_max_content_width: 480,
 
-                        #[name(tab_bar_host)]
-                        gtk::Box {
-                            set_orientation: gtk::Orientation::Horizontal,
-                            set_spacing: 2,
+                        gtk::Overlay {
+                            #[wrap(Some)]
+                            #[name(tab_bar_host)]
+                            set_child = &gtk::Box {
+                                set_orientation: gtk::Orientation::Horizontal,
+                                set_spacing: 2,
+                            },
+                            // Línea de la pestaña activa: una sola barra que se desliza y
+                            // cambia de ancho hasta la pestaña nueva (ver update_tab_indicator).
+                            #[name(tab_indicator)]
+                            add_overlay = &gtk::Box {
+                                add_css_class: "tab-indicator",
+                                set_halign: gtk::Align::Start,
+                                set_valign: gtk::Align::End,
+                                set_height_request: 2,
+                                set_can_target: false,
+                                set_visible: false,
+                            },
                         },
                     },
 
@@ -4226,6 +4245,9 @@ impl SimpleComponent for AppModel {
             tabs: initial_tabs,
             active_tab: initial_active_tab,
             tab_bar_host: gtk::Box::new(gtk::Orientation::Horizontal, 2),
+            tab_indicator: gtk::Box::new(gtk::Orientation::Horizontal, 0), // placeholder, se reemplaza tras view_output!()
+            tab_ind_pos: Rc::new(Cell::new((f64::NAN, 0.0))),
+            tab_ind_gen: Rc::new(Cell::new(0)),
             breadcrumb_host: gtk::Box::new(gtk::Orientation::Horizontal, 2), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
             path_entry_widget: gtk::Entry::new(), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
             search_entry_widget: gtk::SearchEntry::new(), // ídem
@@ -4413,6 +4435,7 @@ impl SimpleComponent for AppModel {
         model.installed_apps_host = widgets.installed_apps_host.clone();
         model.installed_apps_host_grid = widgets.installed_apps_host_grid.clone();
         model.tab_bar_host = widgets.tab_bar_host.clone();
+        model.tab_indicator = widgets.tab_indicator.clone();
         model.grid_widget = grid_widget.clone();
         model.list_overlay = widgets.list_overlay.clone();
         model.grid_overlay = widgets.grid_overlay.clone();
@@ -8935,6 +8958,7 @@ impl AppModel {
                     pill.remove_css_class("active-tab");
                 }
             }
+            self.update_tab_indicator();
             return;
         }
         while let Some(c) = self.tab_bar_host.first_child() {
@@ -9249,6 +9273,86 @@ impl AppModel {
 
             self.tab_bar_host.append(&btn);
         }
+        self.update_tab_indicator();
+    }
+
+    /// Desliza (y ajusta el ancho de) la línea de la pestaña activa hasta su pastilla. Las
+    /// pastillas nuevas todavía no tienen tamaño: se reintenta y se vuelve a comprobar cuando
+    /// el layout ya se asentó (si coincide, no se mueve nada).
+    fn update_tab_indicator(&self) {
+        let pill = {
+            let mut child = self.tab_bar_host.first_child();
+            let mut found = None;
+            for i in 0..=self.active_tab {
+                let Some(c) = child else { break };
+                if i == self.active_tab {
+                    found = Some(c.clone());
+                }
+                child = c.next_sibling();
+            }
+            found
+        };
+        Self::move_tab_indicator(self.tab_indicator.clone(), self.tab_ind_pos.clone(), self.tab_ind_gen.clone(), pill.clone(), 0);
+        for delay in [150u64, 600] {
+            let (ind, pos, gen, pill) = (self.tab_indicator.clone(), self.tab_ind_pos.clone(), self.tab_ind_gen.clone(), pill.clone());
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(delay), move || {
+                Self::move_tab_indicator(ind, pos, gen, pill, 0);
+            });
+        }
+    }
+
+    fn move_tab_indicator(indicator: gtk::Box, pos: Rc<Cell<(f64, f64)>>, gen_cell: Rc<Cell<u32>>, pill: Option<gtk::Widget>, attempt: u32) {
+        let Some(pill) = pill else {
+            indicator.set_visible(false);
+            pos.set((f64::NAN, 0.0));
+            return;
+        };
+        let Some(overlay) = indicator.parent() else { return };
+        let bounds = pill.compute_bounds(&overlay).filter(|b| b.width() > 1.0);
+        let Some(b) = bounds else {
+            if attempt < 20 {
+                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(30), move || {
+                    Self::move_tab_indicator(indicator, pos, gen_cell, Some(pill), attempt + 1);
+                });
+            }
+            return;
+        };
+        let (tx, tw) = (b.x() as f64, b.width() as f64);
+        indicator.set_visible(true);
+        let (fx, fw) = pos.get();
+        if fx.is_nan() || ((fx - tx).abs() < 0.5 && (fw - tw).abs() < 0.5) {
+            indicator.set_margin_start(tx.round() as i32);
+            indicator.set_width_request(tw.round() as i32);
+            pos.set((tx, tw));
+            return;
+        }
+        let gen = gen_cell.get().wrapping_add(1);
+        gen_cell.set(gen);
+        let start = std::cell::Cell::new(None::<i64>);
+        let gen_ref = gen_cell.clone();
+        indicator.add_tick_callback(move |w, clock| {
+            if gen_ref.get() != gen {
+                return gtk::glib::ControlFlow::Break;
+            }
+            let now = clock.frame_time();
+            let t0 = start.get().unwrap_or_else(|| {
+                start.set(Some(now));
+                now
+            });
+            let p = (((now - t0) as f64) / 220_000.0).clamp(0.0, 1.0);
+            let eased = 1.0 - (1.0 - p).powi(3);
+            let x = fx + (tx - fx) * eased;
+            let wd = fw + (tw - fw) * eased;
+            w.set_margin_start(x.round() as i32);
+            w.set_width_request(wd.round() as i32);
+            pos.set((x, wd));
+            if p >= 1.0 {
+                pos.set((tx, tw));
+                gtk::glib::ControlFlow::Break
+            } else {
+                gtk::glib::ControlFlow::Continue
+            }
+        });
     }
 
     // Migas de pan clicables (Inicio / Proyectos / Proyecto Nébula) en vez
