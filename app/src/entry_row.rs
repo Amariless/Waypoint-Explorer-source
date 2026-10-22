@@ -98,6 +98,9 @@ pub struct EntryRow {
     // vive el instante entre pressed y released, no hace falta que sea
     // compartido con nada más allá de esta fila.
     press_pos: Rc<Cell<Option<(f64, f64)>>>,
+    /// Press con Ctrl: el alternar de la selección se hace al SOLTAR (si no hubo arrastre),
+    /// para que Ctrl+arrastrar pueda copiar archivos.
+    ctrl_press: Rc<Cell<Option<(f64, f64)>>>,
     cut: bool,
     selection_anchor: Rc<Cell<Option<i32>>>,
     // Bug real reportado: "no puedo arrastrar múltiples archivos a la
@@ -425,7 +428,7 @@ impl FactoryComponent for EntryRow {
             add_controller = gtk::GestureClick {
                 set_button: 1,
                 set_propagation_phase: gtk::PropagationPhase::Capture,
-                connect_pressed[press_pos = self.press_pos.clone(), anchor = self.selection_anchor.clone(), press_selection = self.press_selection.clone()] => move |gesture, _, x, y| {
+                connect_pressed[press_pos = self.press_pos.clone(), ctrl_press = self.ctrl_press.clone(), anchor = self.selection_anchor.clone(), press_selection = self.press_selection.clone()] => move |gesture, _, x, y| {
                     let Some(widget) = gesture.widget() else { return };
                     // Ver el comentario grande en el campo press_selection
                     // — lo PRIMERO que corre acá, antes que nada más
@@ -450,29 +453,12 @@ impl FactoryComponent for EntryRow {
                     // — reclamando el evento evitamos que el manejo
                     // nativo se ejecute TAMBIÉN y pise esto.
                     if ctrl {
-                        gesture.set_state(gtk::EventSequenceState::Claimed);
-                        if row.is_selected() {
-                            list.unselect_row(&row);
-                        } else {
-                            list.select_row(Some(&row)); // acumula en modo Multiple, no reemplaza
-                        }
-                        // Pedido real: "lo de ctrl/shift funciona
-                        // extraño, puede funcionar solo 3 veces y luego
-                        // volver a empezar de 0, es como que pierde el
-                        // foco" — nunca movíamos el foco de TECLADO acá
-                        // (solo la SELECCIÓN, vía select_row/
-                        // unselect_row a mano) — a diferencia del clic
-                        // simple, que GTK enfoca solo por su cuenta.
-                        // Reclamar el gesto de puntero (arriba) no mueve
-                        // el foco de teclado — quedaba desincronizado del
-                        // foco real, que se sospecha es lo que terminaba
-                        // rompiendo algo del lado nativo de GTK después
-                        // de varios clics seguidos sin foco. grab_focus
-                        // acá mantiene los dos sincronizados en cada
-                        // clic, no solo al final de un arrastre.
-                        row.grab_focus();
-                        anchor.set(Some(idx));
+                        // El alternar de la selección se difiere al SOLTAR (ver connect_released):
+                        // así Ctrl+arrastrar puede empezar un arrastre (copiar) sin que esta
+                        // fila ya haya cambiado de estado ni se le niegue el gesto al DragSource.
+                        ctrl_press.set(Some((x, y)));
                         press_pos.set(None);
+                        anchor.set(Some(idx));
                         return;
                     }
                     if shift {
@@ -520,7 +506,24 @@ impl FactoryComponent for EntryRow {
                         anchor.set(Some(idx));
                     }
                 },
-                connect_released[press_pos = self.press_pos.clone(), anchor = self.selection_anchor.clone()] => move |gesture, _, x, y| {
+                connect_released[press_pos = self.press_pos.clone(), ctrl_press = self.ctrl_press.clone(), anchor = self.selection_anchor.clone()] => move |gesture, _, x, y| {
+                    if let Some((cx, cy)) = ctrl_press.take() {
+                        if ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() < 4.0 {
+                            let Some(widget) = gesture.widget() else { return };
+                            let Some(row) = widget.parent().and_then(|p| p.downcast::<gtk::ListBoxRow>().ok()) else { return };
+                            let Some(list) = row.parent().and_then(|p| p.downcast::<gtk::ListBox>().ok()) else { return };
+                            // Reclamar para que el alternar NATIVO de GtkListBox no lo deshaga.
+                            gesture.set_state(gtk::EventSequenceState::Claimed);
+                            if row.is_selected() {
+                                list.unselect_row(&row);
+                            } else {
+                                list.select_row(Some(&row)); // acumula en modo Multiple
+                            }
+                            row.grab_focus();
+                            anchor.set(Some(row.index()));
+                        }
+                        return;
+                    }
                     let Some((sx, sy)) = press_pos.get() else { return };
                     press_pos.set(None);
                     let moved = ((x - sx).powi(2) + (y - sy).powi(2)).sqrt();
@@ -850,7 +853,7 @@ impl FactoryComponent for EntryRow {
         let date_str = format_modified(entry.modified);
         let kind_str = kind_label(&entry);
         let icon_chip_class = icon_chip_class(&entry);
-        Self { entry, icon_file, secondary_count, icon_size, date_str, kind_str, icon_chip_class, column_widths, column_visible, press_pos: Rc::new(Cell::new(None)), cut, selection_anchor, press_selection: Rc::new(std::cell::RefCell::new(None)) }
+        Self { entry, icon_file, secondary_count, icon_size, date_str, kind_str, icon_chip_class, column_widths, column_visible, press_pos: Rc::new(Cell::new(None)), ctrl_press: Rc::new(Cell::new(None)), cut, selection_anchor, press_selection: Rc::new(std::cell::RefCell::new(None)) }
     }
 }
 

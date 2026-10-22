@@ -6668,7 +6668,12 @@ impl SimpleComponent for AppModel {
                 sender.input(AppMsg::SwitchTab(prev));
             }
             AppMsg::CloseActiveTab => {
-                sender.input(AppMsg::CloseTab(self.active_tab));
+                // Con una sola pestaña, Ctrl+W cierra la ventana (y la app si era la última).
+                if self.tabs.len() <= 1 {
+                    self.window.close();
+                } else {
+                    sender.input(AppMsg::CloseTab(self.active_tab));
+                }
             }
             AppMsg::CloseTab(idx) => {
                 if self.tabs.len() > 1 && idx < self.tabs.len() {

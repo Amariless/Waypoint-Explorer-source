@@ -26,6 +26,8 @@ pub struct GridEntryRow {
     // Ver el mismo campo/comentario en entry_row.rs ("clic vs arrastre
     // sobre una selección múltiple").
     press_pos: Rc<Cell<Option<(f64, f64)>>>,
+    /// Press con Ctrl: el alternar se hace al soltar (ver entry_row.rs).
+    ctrl_press: Rc<Cell<Option<(f64, f64)>>>,
     // Clic PLANO (sin modificadores) que puede seleccionar/deseleccionar al
     // soltar — el manejo nativo de clic del FlowBox está BLOQUEADO (ver el
     // EventControllerLegacy en main.rs), así que la selección del clic
@@ -295,7 +297,7 @@ impl FactoryComponent for GridEntryRow {
             add_controller = gtk::GestureClick {
                 set_button: 1,
                 set_propagation_phase: gtk::PropagationPhase::Capture,
-                connect_pressed[press_pos = self.press_pos.clone(), plain_press = self.plain_press.clone(), anchor = self.selection_anchor.clone(), press_selection = self.press_selection.clone(), grid_press_backup = self.grid_press_backup.clone(), sender, path = self.entry.path.clone()] => move |gesture, n_press, x, y| {
+                connect_pressed[press_pos = self.press_pos.clone(), ctrl_press = self.ctrl_press.clone(), plain_press = self.plain_press.clone(), anchor = self.selection_anchor.clone(), press_selection = self.press_selection.clone(), grid_press_backup = self.grid_press_backup.clone(), sender, path = self.entry.path.clone()] => move |gesture, n_press, x, y| {
                     let Some(widget) = gesture.widget() else { return };
                     let Some(child) = widget.parent().and_then(|p| p.downcast::<gtk::FlowBoxChild>().ok()) else { return };
                     let Some(flow) = child.parent().and_then(|p| p.downcast::<gtk::FlowBox>().ok()) else { return };
@@ -332,18 +334,11 @@ impl FactoryComponent for GridEntryRow {
                     // Ver el mismo comentario grande en entry_row.rs —
                     // mismo criterio, versión FlowBox/FlowBoxChild.
                     if ctrl {
-                        gesture.set_state(gtk::EventSequenceState::Claimed);
-                        if child.is_selected() {
-                            flow.unselect_child(&child);
-                        } else {
-                            flow.select_child(&child);
-                        }
-                        // Ver el comentario grande en entry_row.rs —
-                        // pedido real: "es como que pierde el foco".
-                        child.grab_focus();
-                        anchor.set(Some(idx));
+                        // Alternar al SOLTAR (ver entry_row.rs): así Ctrl+arrastrar puede copiar.
+                        ctrl_press.set(Some((x, y)));
                         press_pos.set(None);
                         plain_press.set(None);
+                        anchor.set(Some(idx));
                         return;
                     }
                     if shift {
@@ -381,10 +376,23 @@ impl FactoryComponent for GridEntryRow {
                         child.grab_focus();
                     }
                 },
-                connect_released[press_pos = self.press_pos.clone(), plain_press = self.plain_press.clone(), anchor = self.selection_anchor.clone()] => move |gesture, _, x, y| {
+                connect_released[press_pos = self.press_pos.clone(), ctrl_press = self.ctrl_press.clone(), plain_press = self.plain_press.clone(), anchor = self.selection_anchor.clone()] => move |gesture, _, x, y| {
                     let Some(widget) = gesture.widget() else { return };
                     let Some(child) = widget.parent().and_then(|p| p.downcast::<gtk::FlowBoxChild>().ok()) else { return };
                     let Some(flow) = child.parent().and_then(|p| p.downcast::<gtk::FlowBox>().ok()) else { return };
+                    if let Some((cx, cy)) = ctrl_press.take() {
+                        if ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() < 4.0 {
+                            gesture.set_state(gtk::EventSequenceState::Claimed);
+                            if child.is_selected() {
+                                flow.unselect_child(&child);
+                            } else {
+                                flow.select_child(&child);
+                            }
+                            child.grab_focus();
+                            anchor.set(Some(child.index()));
+                        }
+                        return;
+                    }
                     let moved_from = |(sx, sy): (f64, f64)| ((x - sx).powi(2) + (y - sy).powi(2)).sqrt();
                     // 1) Colapso de multi-selección: clic sin arrastre sobre
                     // una celda ya seleccionada dentro de una selección
@@ -623,7 +631,7 @@ impl FactoryComponent for GridEntryRow {
         let EntryInit { entry, secondary_count, icon_size, cut, selection_anchor, grid_press_backup, .. } = init;
         let icon_file = entry.icon_path.clone().or_else(|| fallback_icon_file(entry.is_dir));
         let icon_chip_class = crate::entry_row::icon_chip_class(&entry);
-        Self { entry, icon_file, secondary_count, icon_size, press_pos: Rc::new(Cell::new(None)), plain_press: Rc::new(Cell::new(None)), grid_press_backup, cut, icon_chip_class, selection_anchor, press_selection: Rc::new(std::cell::RefCell::new(None)) }
+        Self { entry, icon_file, secondary_count, icon_size, press_pos: Rc::new(Cell::new(None)), ctrl_press: Rc::new(Cell::new(None)), plain_press: Rc::new(Cell::new(None)), grid_press_backup, cut, icon_chip_class, selection_anchor, press_selection: Rc::new(std::cell::RefCell::new(None)) }
     }
 }
 
