@@ -3450,61 +3450,76 @@ impl SimpleComponent for AppModel {
                                 }
                             },
 
-                            gtk::ScrolledWindow {
-                                set_vexpand: true,
-                                set_hscrollbar_policy: gtk::PolicyType::Never,
-
-                                #[local_ref]
-                                grid_widget -> gtk::GridView {
-                                    set_margin_start: GRID_MARGIN_SIDES,
-                                    set_margin_end: GRID_MARGIN_SIDES,
-                                    set_margin_top: 12,
-                                    set_margin_bottom: 16,
-                                    // Doble clic o Enter abren.
-                                    set_single_click_activate: false,
-                                    connect_activate[sender] => move |_, pos| {
-                                        sender.input(AppMsg::EntryActivatedIndex(pos as i32));
-                                    },
-                                    // Indicador de panel activo (ver el de la lista).
-                                    add_controller = gtk::EventControllerFocus {
-                                        connect_enter => move |ctrl| {
-                                            if let Some(w) = ctrl.widget() { w.add_css_class("pane-active"); }
-                                        },
-                                        connect_leave => move |ctrl| {
-                                            if let Some(w) = ctrl.widget() { w.remove_css_class("pane-active"); }
-                                        },
-                                    },
-                                    // Autocompletado por letra (ver el de la lista).
-                                    add_controller = gtk::EventControllerKey {
-                                        connect_key_pressed[sender] => move |_, key, _, state| {
-                                            use gtk::gdk::ModifierType;
-                                            if state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK) {
-                                                return gtk::glib::Propagation::Proceed;
-                                            }
-                                            match key.to_unicode() {
-                                                Some(' ') => gtk::glib::Propagation::Proceed,
-                                                Some(ch) if !ch.is_control() => {
-                                                    sender.input(AppMsg::TypeAhead(ch));
-                                                    gtk::glib::Propagation::Stop
-                                                }
-                                                _ => gtk::glib::Propagation::Proceed,
-                                            }
-                                        }
-                                    },
-                                },
-                            },
-
                             // Apps y juegos instalados (vista simple en Descargas): panel
-                            // propio debajo de la grilla, con tope de alto.
-                            gtk::ScrolledWindow {
-                                set_hscrollbar_policy: gtk::PolicyType::Never,
-                                set_propagate_natural_height: true,
-                                set_max_content_height: 300,
+                            // propio debajo de la grilla, con divisor arrastrable (no cabe
+                            // como una celda más). Se oculta si no hay apps.
+                            gtk::Paned {
+                                set_orientation: gtk::Orientation::Vertical,
+                                set_wide_handle: true,
+                                set_vexpand: true,
+                                set_resize_start_child: true,
+                                set_shrink_start_child: false,
+                                set_resize_end_child: true,
+                                set_shrink_end_child: false,
 
-                                #[name(installed_apps_host_grid)]
-                                gtk::Box {
+                                #[wrap(Some)]
+                                set_start_child = &gtk::Box {
                                     set_orientation: gtk::Orientation::Vertical,
-                                }
+                                    gtk::ScrolledWindow {
+                                        set_vexpand: true,
+                                        set_hscrollbar_policy: gtk::PolicyType::Never,
+
+                                        #[local_ref]
+                                        grid_widget -> gtk::GridView {
+                                            set_margin_start: GRID_MARGIN_SIDES,
+                                            set_margin_end: GRID_MARGIN_SIDES,
+                                            set_margin_top: 12,
+                                            set_margin_bottom: 16,
+                                            // Doble clic o Enter abren.
+                                            set_single_click_activate: false,
+                                            connect_activate[sender] => move |_, pos| {
+                                                sender.input(AppMsg::EntryActivatedIndex(pos as i32));
+                                            },
+                                            // Indicador de panel activo (ver el de la lista).
+                                            add_controller = gtk::EventControllerFocus {
+                                                connect_enter => move |ctrl| {
+                                                    if let Some(w) = ctrl.widget() { w.add_css_class("pane-active"); }
+                                                },
+                                                connect_leave => move |ctrl| {
+                                                    if let Some(w) = ctrl.widget() { w.remove_css_class("pane-active"); }
+                                                },
+                                            },
+                                            // Autocompletado por letra (ver el de la lista).
+                                            add_controller = gtk::EventControllerKey {
+                                                connect_key_pressed[sender] => move |_, key, _, state| {
+                                                    use gtk::gdk::ModifierType;
+                                                    if state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK) {
+                                                        return gtk::glib::Propagation::Proceed;
+                                                    }
+                                                    match key.to_unicode() {
+                                                        Some(' ') => gtk::glib::Propagation::Proceed,
+                                                        Some(ch) if !ch.is_control() => {
+                                                            sender.input(AppMsg::TypeAhead(ch));
+                                                            gtk::glib::Propagation::Stop
+                                                        }
+                                                        _ => gtk::glib::Propagation::Proceed,
+                                                    }
+                                                }
+                                            },
+                                        },
+                                    },
+
+                                },
+                                #[wrap(Some)]
+                                set_end_child = &gtk::ScrolledWindow {
+                                    set_hscrollbar_policy: gtk::PolicyType::Never,
+                                    set_visible: false,
+
+                                    #[name(installed_apps_host_grid)]
+                                    gtk::Box {
+                                        set_orientation: gtk::Orientation::Vertical,
+                                    }
+                                },
                             },
                         },
                         #[name(rubber_band_grid)]
@@ -8869,6 +8884,7 @@ impl AppModel {
             }
         }
         self.list_widget.set_footer(None);
+        self.show_grid_apps_panel(false);
         self.installed_apps_gen += 1;
         let gen = self.installed_apps_gen;
         let is_downloads = self.downloads_dir.as_deref() == Some(self.current_path.as_str());
@@ -8933,6 +8949,48 @@ impl AppModel {
         }
         // La sección cuelga al final de la lista virtualizada como una fila más.
         self.list_widget.set_footer(Some(self.installed_apps_host.clone().upcast()));
+        self.show_grid_apps_panel(true);
+    }
+
+    /// Muestra u oculta el panel de apps instaladas de la vista de grilla (el
+    /// divisor arrastrable que está debajo de la grilla). Al mostrarlo por
+    /// primera vez le da ~45 % del alto, y el usuario lo mueve a gusto.
+    fn show_grid_apps_panel(&self, show: bool) {
+        let Some(scroller) = self.installed_apps_host_grid.ancestor(gtk::ScrolledWindow::static_type()) else { return };
+        if scroller.is_visible() == show {
+            return;
+        }
+        scroller.set_visible(show);
+        if !show {
+            return;
+        }
+        let Some(paned) = scroller.parent().and_then(|p| p.downcast::<gtk::Paned>().ok()) else { return };
+        let host = self.installed_apps_host_grid.clone();
+        // El divisor sigue al contenido del panel (plegado = poco alto, desplegado
+        // = hasta 60 % del alto) mientras el usuario no lo haya movido a mano.
+        let last_set = std::rc::Rc::new(Cell::new(-1));
+        let user_moved = std::rc::Rc::new(Cell::new(false));
+        paned.add_tick_callback(move |paned, _| {
+            if !scroller.is_visible() {
+                return gtk::glib::ControlFlow::Break;
+            }
+            let h = paned.height();
+            if h <= 0 || user_moved.get() {
+                return gtk::glib::ControlFlow::Continue;
+            }
+            if last_set.get() >= 0 && (paned.position() - last_set.get()).abs() > 2 {
+                user_moved.set(true);
+                return gtk::glib::ControlFlow::Continue;
+            }
+            let (_, natural, _, _) = host.measure(gtk::Orientation::Vertical, host.width().max(1));
+            let apps_h = (natural + 8).min(h * 60 / 100).max(40);
+            let pos = h - apps_h - paned.is_wide_handle().then_some(12).unwrap_or(0);
+            if pos != last_set.get() {
+                last_set.set(pos);
+                paned.set_position(pos);
+            }
+            gtk::glib::ControlFlow::Continue
+        });
     }
 
     fn reload_trash(&mut self) {
