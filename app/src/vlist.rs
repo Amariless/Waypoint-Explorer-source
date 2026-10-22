@@ -882,7 +882,27 @@ impl FileList {
     pub fn focus_index(&self, i: i32) {
         if i >= 0 && (i as u32) < self.len() {
             self.scroll(i as u32, gtk::ListScrollFlags::FOCUS);
+            // scroll_to deja la fila pegada al borde; se centra en el cuadro siguiente.
+            let list = self.clone();
+            glib::idle_add_local_once(move || list.center_on(i as u32));
         }
+    }
+
+    /// Centra verticalmente la fila `pos` si ya está armada (si no, no hace nada).
+    fn center_on(&self, pos: u32) {
+        let adj = if let Some(v) = self.0.view.downcast_ref::<gtk::ListView>() {
+            v.vadjustment()
+        } else {
+            self.0.view.downcast_ref::<gtk::GridView>().and_then(|v| v.vadjustment())
+        };
+        let Some(adj) = adj else { return };
+        let Some((_, s)) = self.realized_positions().into_iter().find(|(p, _)| *p == pos) else { return };
+        let Some(parent) = s.root.parent() else { return };
+        let Some((_, top)) = parent.translate_coordinates(&self.0.view, 0.0, 0.0) else { return };
+        let h = parent.height() as f64;
+        let target = (self.0.view.height() as f64 - h) / 2.0;
+        let max = (adj.upper() - adj.page_size()).max(0.0);
+        adj.set_value((adj.value() + top - target).clamp(0.0, max));
     }
 
     /// Solo trae la fila a la vista (sin tocar el foco).
