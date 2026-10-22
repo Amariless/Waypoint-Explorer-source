@@ -390,10 +390,12 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
             if is_dir {
                 return None;
             }
+            // Solo la caché: extraer la portada de cada canción lee sus tags y
+            // en una biblioteca grande frenaba todo el listado. Las que
+            // faltan las genera la app en segundo plano, de a poco (ver
+            // handle_dir_load_done en main.rs).
             match extension.as_deref() {
-                Some("mp3") | Some("flac") | Some("ogg") | Some("oga") | Some("opus") | Some("m4a") | Some("mp4") | Some("wav") | Some("aiff") | Some("wma") | Some("ape") => {
-                    crate::icon_resolve::generate_audio_cover_thumbnail(&path.to_string_lossy()).ok()
-                }
+                Some(e) if crate::icon_resolve::is_audio_cover_extension(e) => crate::icon_resolve::cached_audio_cover(&path.to_string_lossy()),
                 _ => None,
             }
         })

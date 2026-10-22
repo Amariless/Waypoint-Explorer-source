@@ -2906,7 +2906,7 @@ impl SimpleComponent for AppModel {
                                 // resuelve el ellipsize solo (la palabra
                                 // "NOMBRE" es corta, no hace falta
                                 // ponerle un piso más chico todavía).
-                                gtk::Label { set_label: "NOMBRE", set_halign: gtk::Align::Start, set_hexpand: true, set_ellipsize: gtk::pango::EllipsizeMode::End, add_css_class: "dim-label", add_css_class: "col-head-label" },
+                                gtk::Label { set_label: "NOMBRE", set_halign: gtk::Align::Fill, set_xalign: 0.0, set_hexpand: true, set_ellipsize: gtk::pango::EllipsizeMode::End, add_css_class: "dim-label", add_css_class: "col-head-label" },
                                 gtk::Image {
                                     #[watch]
                                     set_visible: model.sort_field == SortField::Name,
@@ -4141,6 +4141,7 @@ impl SimpleComponent for AppModel {
         // filtro de ruido que el principal (ver split_pane.rs).
         let split_pane_controller = SplitPaneModel::builder().launch(home.clone()).detach();
         split_pane_controller.emit(split_pane::SplitPaneMsg::SetSimpleMode(startup_prefs.simple_mode));
+        split_pane_controller.emit(split_pane::SplitPaneMsg::SetViewGrid(startup_prefs.view_mode == "grid"));
         // Puente del desarme de la goma nativa de la grilla (ver el
         // EventControllerLegacy `mode_defuser` más abajo): rutas
         // seleccionadas al momento del press, re-seleccionadas por la
@@ -4495,6 +4496,15 @@ impl SimpleComponent for AppModel {
                     flow.set_max_children_per_line(cols);
                 }
                 gtk::glib::ControlFlow::Continue
+            });
+        }
+
+        // Solo para capturas de prueba: EXPLORADOR_DEBUG_SPLIT=1 abre la pantalla
+        // dividida al segundo de arrancar (no hay otra forma de armarla sin clics).
+        if std::env::var("EXPLORADOR_DEBUG_SPLIT").is_ok() {
+            let s = sender.clone();
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(1000), move || {
+                s.input(AppMsg::ToggleSplitView);
             });
         }
 
@@ -5983,6 +5993,7 @@ impl SimpleComponent for AppModel {
             },
             AppMsg::SetViewMode(mode) => {
                 self.view_mode = mode;
+                self.split_pane.emit(split_pane::SplitPaneMsg::SetViewGrid(mode == ViewMode::Grid));
                 // Tamaño de ícono a un valor prolijo de cada modo —
                 // sin esto, cambiar acá después de haber hecho zoom con
                 // Ctrl+rueda (ver AppMsg::ZoomStep) dejaba un tamaño raro
@@ -6055,6 +6066,7 @@ impl SimpleComponent for AppModel {
                 if new_size != self.icon_size {
                     self.icon_size = new_size;
                     self.view_mode = if self.icon_size <= THRESHOLD { ViewMode::List } else { ViewMode::Grid };
+                    self.split_pane.emit(split_pane::SplitPaneMsg::SetViewGrid(self.view_mode == ViewMode::Grid));
                     // Bug real reportado: "hacer zoom in/out con ctrl +
                     // Scroll lagea bastante" — reconstruir TODA la
                     // factory (populate_active_factory) en CADA muesca de
@@ -7956,6 +7968,41 @@ impl AppModel {
                     });
                 }
 
+                // Portadas embebidas de canciones que todavía no están en la
+                // caché: se extraen en segundo plano, de a poco (4 hilos), en el
+                // orden de la lista, así lo que se ve primero aparece primero.
+                // Las que no traen portada quedan marcadas y no se releen.
+                let pending_covers: Vec<String> = self
+                    .groups
+                    .iter()
+                    .flat_map(|g| std::iter::once(&g.primary).chain(g.secondary.iter()))
+                    .filter(|e| !e.is_dir && e.extension.as_deref().is_some_and(explorador_core::icon_resolve::is_audio_cover_extension))
+                    .filter(|e| explorador_core::icon_resolve::audio_cover_needs_generation(&e.path))
+                    .map(|e| e.path.clone())
+                    .collect();
+                if !pending_covers.is_empty() {
+                    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 4);
+                    // Cola en orden (se saca del frente), cancelable: si se navega a
+                    // otra carpeta (gen distinto) los hilos paran solos.
+                    let queue = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(pending_covers)));
+                    let cancel = self.search_cancel_gen.clone();
+                    for _ in 0..workers {
+                        let queue = queue.clone();
+                        let cancel = cancel.clone();
+                        let s = sender.clone();
+                        std::thread::spawn(move || loop {
+                            if cancel.load(std::sync::atomic::Ordering::Relaxed) != gen {
+                                break;
+                            }
+                            let next = queue.lock().ok().and_then(|mut q| q.pop_front());
+                            let Some(song) = next else { break };
+                            if let Ok(thumb) = explorador_core::icon_resolve::generate_audio_cover_thumbnail(&song) {
+                                s.input(AppMsg::ThumbnailReady(gen, song, thumb));
+                            }
+                        });
+                    }
+                }
+
                 // Imágenes en formatos que GTK no decodifica (AVIF, WebP, HEIC,
                 // SVG, RAW...): se convierten a PNG chico con las herramientas
                 // del sistema, varias en paralelo, sin frenar el listado.
@@ -8205,7 +8252,7 @@ impl AppModel {
             let same_paths = new_keys.iter().zip(self.rendered_keys.iter()).all(|(a, b)| path_of(a) == path_of(b));
             if same_paths {
                 let changed: Vec<usize> = (0..new_keys.len()).filter(|&i| new_keys[i] != self.rendered_keys[i]).collect();
-                if changed.len() <= 200 {
+                if changed.len() <= 400 {
                     let mk = |i: usize, backup: std::rc::Rc<std::cell::RefCell<Vec<String>>>| entry_row::EntryInit {
                         cut: cuts[i],
                         entry: self.groups[i].primary.clone(),
@@ -9153,6 +9200,8 @@ fn main() {
     // comprimidos, staging de escritura...) — antes /tmp crecía sin límite
     // a lo largo de las sesiones.
     explorador_core::archive::cleanup_stale_temp();
+    // Renombrados viejos de apps que quedaron con traducciones (Name[es]) tapando el nombre nuevo.
+    std::thread::spawn(explorador_core::apps::migrate_localized_name_overrides);
     // TEMPORAL (diagnóstico): el warning "Tried to remove non-child" apareció
     // en bucle infinito una vez (llenó 32 GB de /tmp) y no se pudo reproducir
     // sin interacción. Este handler captura los primeros 5 backtraces de ese

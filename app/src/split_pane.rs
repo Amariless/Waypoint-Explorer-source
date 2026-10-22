@@ -11,6 +11,7 @@
 // panel principal — copiar acá y pegar en el otro panel sigue siendo
 // cosa de arrastrar y soltar, que ya funciona bien para eso).
 use entry_row::EntryRow;
+use grid_entry_row::GridEntryRow;
 use explorador_core::fs_ops;
 use gtk::prelude::*;
 use relm4::factory::FactoryVecDeque;
@@ -18,6 +19,7 @@ use relm4::prelude::*;
 
 use crate::dialogs;
 use crate::entry_row;
+use crate::grid_entry_row;
 
 #[derive(Clone, Copy, Debug)]
 pub enum ClipMode {
@@ -30,6 +32,10 @@ pub struct SplitPaneModel {
     back: Vec<String>,
     error: Option<String>,
     entries: FactoryVecDeque<EntryRow>,
+    /// Vista de grilla (espejo de la del panel principal) y su factory.
+    grid: bool,
+    grid_entries: FactoryVecDeque<GridEntryRow>,
+    grid_press_backup: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
     // Fijo, sin cabecera/resize propios acá (este panel es chico y no
     // tiene la fila de columnas del principal) — solo hace falta para
     // que EntryRow tenga algo que leer al construirse.
@@ -120,6 +126,10 @@ pub enum SplitPaneMsg {
     // Espejo de la vista simple del panel principal (ver el campo) —
     // main.rs lo manda al inicializar y en cada ToggleSimpleMode.
     SetSimpleMode(bool),
+    /// Espejo de la vista (lista/grilla) del panel principal.
+    SetViewGrid(bool),
+    /// Doble clic en una celda de la grilla (llega la ruta, no el índice).
+    EntryActivatedPath(String),
 }
 
 #[relm4::component(pub)]
@@ -199,7 +209,13 @@ impl SimpleComponent for SplitPaneModel {
                 },
             },
 
-            gtk::ScrolledWindow {
+            #[name(view_stack)]
+            gtk::Stack {
+                set_vexpand: true,
+                #[watch]
+                set_visible_child_name: if model.grid { "grid" } else { "list" },
+
+                add_named[Some("list")] = &gtk::ScrolledWindow {
                 set_vexpand: true,
 
                 #[local_ref]
@@ -288,6 +304,60 @@ impl SimpleComponent for SplitPaneModel {
                         },
                     },
                 }
+                },
+
+                add_named[Some("grid")] = &gtk::ScrolledWindow {
+                    set_vexpand: true,
+
+                    #[local_ref]
+                    grid_list -> gtk::FlowBox {
+                        connect_child_activated[sender] => move |_, child| {
+                            sender.input(SplitPaneMsg::EntryActivated(child.index()));
+                        },
+                        add_controller = gtk::GestureClick {
+                            set_button: 3,
+                            connect_pressed[sender] => move |gesture, _, x, y| {
+                                let Some(flow) = gesture.widget().and_then(|w| w.downcast::<gtk::FlowBox>().ok()) else { return };
+                                gesture.set_state(gtk::EventSequenceState::Claimed);
+                                match flow.child_at_pos(x as i32, y as i32) {
+                                    Some(child) => sender.input(SplitPaneMsg::ContextMenuAt(child.index(), x, y)),
+                                    None => sender.input(SplitPaneMsg::ContextMenuAtBackground(x, y)),
+                                }
+                            }
+                        },
+                        add_controller = gtk::DropTarget {
+                            set_actions: gtk::gdk::DragAction::MOVE,
+                            set_types: &[gtk::glib::types::Type::STRING],
+                            connect_enter => move |target, _, _| {
+                                if let Some(w) = target.widget() {
+                                    w.add_css_class("drop-ok");
+                                }
+                                gtk::gdk::DragAction::MOVE
+                            },
+                            connect_leave => move |target| {
+                                if let Some(w) = target.widget() {
+                                    w.remove_css_class("drop-ok");
+                                }
+                            },
+                            connect_drop[sender] => move |target, value, _, _| {
+                                if let Some(w) = target.widget() {
+                                    w.remove_css_class("drop-ok");
+                                }
+                                let Ok(path) = value.get::<String>() else { return false };
+                                sender.input(SplitPaneMsg::Dropped(path));
+                                true
+                            }
+                        },
+                        add_controller = gtk::EventControllerFocus {
+                            connect_enter => move |ctrl| {
+                                if let Some(w) = ctrl.widget() { w.add_css_class("pane-active"); }
+                            },
+                            connect_leave => move |ctrl| {
+                                if let Some(w) = ctrl.widget() { w.remove_css_class("pane-active"); }
+                            },
+                        },
+                    }
+                }
             }
         }
     }
@@ -300,6 +370,13 @@ impl SimpleComponent for SplitPaneModel {
             entry_row::EntryRowOutput::Refresh => SplitPaneMsg::Refresh,
             entry_row::EntryRowOutput::Error(e) => SplitPaneMsg::DropFailed(e),
         });
+        let grid_entries: FactoryVecDeque<GridEntryRow> = FactoryVecDeque::builder().launch(gtk::FlowBox::new()).forward(sender.input_sender(), |out| match out {
+            grid_entry_row::GridEntryRowOutput::Refresh => SplitPaneMsg::Refresh,
+            grid_entry_row::GridEntryRowOutput::Error(e) => SplitPaneMsg::DropFailed(e),
+            grid_entry_row::GridEntryRowOutput::Activated(path) => SplitPaneMsg::EntryActivatedPath(path),
+        });
+        let grid_press_backup: std::rc::Rc<std::cell::RefCell<Vec<String>>> = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        grid_entry_row::setup_grid_flowbox(grid_entries.widget(), grid_press_backup.clone(), 6, 8);
         let column_widths: entry_row::ColumnWidths = std::rc::Rc::new(std::cell::Cell::new((140, 110, 80)));
         // Panel angosto: solo el nombre (las columnas Modificado/Tipo/Tamaño le
         // comían el ancho y dejaban los nombres como "...").
@@ -309,6 +386,9 @@ impl SimpleComponent for SplitPaneModel {
             back: Vec::new(),
             error: None,
             entries,
+            grid: crate::preferences::load().view_mode == "grid",
+            grid_entries,
+            grid_press_backup,
             column_widths,
             column_visible,
             selection_anchor: std::rc::Rc::new(std::cell::Cell::new(None)),
@@ -326,6 +406,7 @@ impl SimpleComponent for SplitPaneModel {
         model.load(&home, &sender);
 
         let entry_list = model.entries.widget();
+        let grid_list = model.grid_entries.widget();
 
         // Menú contextual — alcance más chico que el del panel principal
         // a propósito (ver el comentario grande al inicio del archivo):
@@ -452,11 +533,13 @@ impl SimpleComponent for SplitPaneModel {
                 if gen != self.load_gen {
                     return; // tanda vieja
                 }
-                let mut guard = self.entries.guard();
-                if self.load_gen_cleared != gen {
-                    guard.clear();
+                let first_batch = self.load_gen_cleared != gen;
+                if first_batch {
+                    self.entries.guard().clear();
+                    self.grid_entries.guard().clear();
                     self.load_gen_cleared = gen;
                 }
+                let mut inits: Vec<entry_row::EntryInit> = Vec::new();
                 for entry in batch {
                     if !entry.dotfile_hidden && !entry.app_hidden {
                         // Mismo filtro de "ruido" que filter_entries en
@@ -469,8 +552,49 @@ impl SimpleComponent for SplitPaneModel {
                                 }
                             }
                         }
-                        guard.push_back(entry_row::EntryInit { entry, secondary_count: 0, column_widths: self.column_widths.clone(), column_visible: self.column_visible.clone(), icon_size: 20, cut: false, selection_anchor: self.selection_anchor.clone(), grid_press_backup: std::rc::Rc::new(std::cell::RefCell::new(Vec::new())) });
+                        inits.push(entry_row::EntryInit {
+                            entry,
+                            secondary_count: 0,
+                            column_widths: self.column_widths.clone(),
+                            column_visible: self.column_visible.clone(),
+                            icon_size: if self.grid { 48 } else { 20 },
+                            cut: false,
+                            selection_anchor: self.selection_anchor.clone(),
+                            grid_press_backup: if self.grid { self.grid_press_backup.clone() } else { std::rc::Rc::new(std::cell::RefCell::new(Vec::new())) },
+                        });
                     }
+                }
+                if self.grid {
+                    let mut guard = self.grid_entries.guard();
+                    for init in inits {
+                        guard.push_back(init);
+                    }
+                } else {
+                    let mut guard = self.entries.guard();
+                    for init in inits {
+                        guard.push_back(init);
+                    }
+                }
+            }
+            SplitPaneMsg::SetViewGrid(grid) => {
+                if self.grid != grid {
+                    self.grid = grid;
+                    // Cada vista tiene su propia factory: se vacían las dos y
+                    // se relee la carpeta para llenar la que corresponde.
+                    self.entries.guard().clear();
+                    self.grid_entries.guard().clear();
+                    let cur = self.current_path.clone();
+                    self.load(&cur, &sender);
+                }
+            }
+            SplitPaneMsg::EntryActivatedPath(path) => {
+                let idx = if self.grid {
+                    (0..self.grid_entries.len()).find(|&i| self.grid_entries.get(i).is_some_and(|r| r.entry.path == path))
+                } else {
+                    (0..self.entries.len()).find(|&i| self.entries.get(i).is_some_and(|r| r.entry.path == path))
+                };
+                if let Some(i) = idx {
+                    self.activate_entry(i as i32, &sender);
                 }
             }
             SplitPaneMsg::DropFailed(e) => {
@@ -490,17 +614,26 @@ impl SimpleComponent for SplitPaneModel {
                 for btn in self.context_item_only_btns.iter() {
                     btn.set_sensitive(true);
                 }
-                let list = self.entries.widget();
-                let already = list.row_at_index(idx).map(|r| r.is_selected()).unwrap_or(false);
-                if !already {
-                    list.unselect_all();
-                    if let Some(row) = list.row_at_index(idx) {
-                        list.select_row(Some(&row));
+                if self.grid {
+                    let flow = self.grid_entries.widget();
+                    let already = flow.child_at_index(idx).map(|c| c.is_selected()).unwrap_or(false);
+                    if !already {
+                        flow.unselect_all();
+                        if let Some(child) = flow.child_at_index(idx) {
+                            flow.select_child(&child);
+                        }
+                    }
+                } else {
+                    let list = self.entries.widget();
+                    let already = list.row_at_index(idx).map(|r| r.is_selected()).unwrap_or(false);
+                    if !already {
+                        list.unselect_all();
+                        if let Some(row) = list.row_at_index(idx) {
+                            list.select_row(Some(&row));
+                        }
                     }
                 }
-                let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
-                self.context_popover.set_pointing_to(Some(&rect));
-                self.context_popover.popup();
+                self.popup_context_menu(x, y);
             }
             SplitPaneMsg::ContextMenuAtBackground(x, y) => {
                 self.context_idx = None;
@@ -508,9 +641,8 @@ impl SimpleComponent for SplitPaneModel {
                     btn.set_sensitive(false);
                 }
                 self.entries.widget().unselect_all();
-                let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
-                self.context_popover.set_pointing_to(Some(&rect));
-                self.context_popover.popup();
+                self.grid_entries.widget().unselect_all();
+                self.popup_context_menu(x, y);
             }
             SplitPaneMsg::ContextOpen => {
                 if let Some(idx) = self.context_idx {
@@ -518,15 +650,19 @@ impl SimpleComponent for SplitPaneModel {
                 }
             }
             SplitPaneMsg::SelectAll => {
-                self.entries.widget().select_all();
+                if self.grid {
+                    self.grid_entries.widget().select_all();
+                } else {
+                    self.entries.widget().select_all();
+                }
             }
             SplitPaneMsg::ContextRename => {
                 if let Some(idx) = self.context_idx {
-                    if let Some(row) = self.entries.get(idx as usize) {
+                    if let Some(entry) = self.entry_at(idx) {
                         if let Some(window) = self.window() {
-                            let old_path = row.entry.path.clone();
+                            let old_path = entry.path.clone();
                             let s = sender.clone();
-                            dialogs::prompt_text(&window, "Renombrar", "Nombre:", &row.entry.name, move |new_name| {
+                            dialogs::prompt_text(&window, "Renombrar", "Nombre:", &entry.name, move |new_name| {
                                 s.input(SplitPaneMsg::PerformRename(old_path.clone(), new_name));
                             });
                         }
@@ -620,9 +756,9 @@ impl SimpleComponent for SplitPaneModel {
             }
             SplitPaneMsg::ContextProperties => {
                 if let Some(idx) = self.context_idx {
-                    if let Some(row) = self.entries.get(idx as usize) {
+                    if let Some(entry) = self.entry_at(idx) {
                         if let Some(window) = self.window() {
-                            match fs_ops::get_properties(row.entry.path.clone()) {
+                            match fs_ops::get_properties(entry.path.clone()) {
                                 Ok(props) => {
                                     let s = sender.clone();
                                     dialogs::show_properties(&window, props, move || s.input(SplitPaneMsg::Refresh));
@@ -672,7 +808,34 @@ impl SplitPaneModel {
     /// Cortar/Eliminar (mismo criterio que selected_entries() en
     /// main.rs, ahora que este panel tiene selección múltiple de verdad).
     fn selected_paths(&self) -> Vec<String> {
-        self.entries.widget().selected_rows().into_iter().filter_map(|row| self.entries.get(row.index() as usize).map(|e| e.entry.path.clone())).collect()
+        if self.grid {
+            self.grid_entries.widget().selected_children().into_iter().filter_map(|c| self.grid_entries.get(c.index() as usize).map(|e| e.entry.path.clone())).collect()
+        } else {
+            self.entries.widget().selected_rows().into_iter().filter_map(|row| self.entries.get(row.index() as usize).map(|e| e.entry.path.clone())).collect()
+        }
+    }
+
+    /// La entrada en la posición `idx` de la vista activa.
+    fn entry_at(&self, idx: i32) -> Option<fs_ops::EntryMeta> {
+        if self.grid {
+            self.grid_entries.get(idx as usize).map(|r| r.entry.clone())
+        } else {
+            self.entries.get(idx as usize).map(|r| r.entry.clone())
+        }
+    }
+
+    /// Abre el menú contextual en (x, y), coordenadas de la vista activa. El
+    /// popover se cuelga del Stack que contiene las dos vistas (nunca de la
+    /// lista/grilla: ver el gotcha de popovers en CLAUDE.md).
+    fn popup_context_menu(&self, x: f64, y: f64) {
+        let active: gtk::Widget = if self.grid { self.grid_entries.widget().clone().upcast() } else { self.entries.widget().clone().upcast() };
+        let Some(stack) = active.ancestor(gtk::Stack::static_type()) else { return };
+        let (tx, ty) = active.translate_coordinates(&stack, x, y).unwrap_or((x, y));
+        self.context_popover.unparent();
+        self.context_popover.set_parent(&stack);
+        let rect = gtk::gdk::Rectangle::new(tx as i32, ty as i32, 1, 1);
+        self.context_popover.set_pointing_to(Some(&rect));
+        self.context_popover.popup();
     }
 
     /// La ventana real de verdad — este panel no la recibe en Init (solo
@@ -685,13 +848,12 @@ impl SplitPaneModel {
     }
 
     fn activate_entry(&mut self, idx: i32, sender: &ComponentSender<Self>) {
-        if let Some(row) = self.entries.get(idx as usize) {
-            if row.entry.is_dir {
-                let path = row.entry.path.clone();
+        if let Some(entry) = self.entry_at(idx) {
+            if entry.is_dir {
                 self.pending_history_push = Some(self.current_path.clone());
-                self.load(&path, sender);
+                self.load(&entry.path, sender);
             } else {
-                let _ = fs_ops::open_path(row.entry.path.clone());
+                let _ = fs_ops::open_path(entry.path);
             }
         }
     }

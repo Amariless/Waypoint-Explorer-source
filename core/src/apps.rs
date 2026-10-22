@@ -222,6 +222,56 @@ fn find_source_desktop(id: &str) -> Option<PathBuf> {
     None
 }
 
+/// Valor de `Name=` (sin traducir) de la sección [Desktop Entry].
+fn desktop_base_name(content: &str) -> Option<String> {
+    let mut in_entry = false;
+    for line in content.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_entry = line == "[Desktop Entry]";
+        } else if in_entry {
+            if let Some(v) = line.strip_prefix("Name=") {
+                return Some(v.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Arregla renombrados hechos ANTES de que rename_app descartara las
+/// variantes traducidas (`Name[es]=`): KDE muestra la traducción antes que
+/// `Name=`, así que esas apps seguían apareciendo con el nombre viejo en el
+/// buscador. Solo toca overrides del usuario cuyo nombre base YA difiere del
+/// original del sistema (o sea, que el usuario renombró) y que todavía
+/// arrastran traducciones. Idempotente: corre barato en cada arranque.
+pub fn migrate_localized_name_overrides() {
+    let Ok(read) = fs::read_dir(user_app_dir()) else { return };
+    let mut changed = false;
+    for entry in read.flatten() {
+        let path = entry.path();
+        let Some(id) = path.file_name().map(|n| n.to_string_lossy().to_string()) else { continue };
+        if !id.ends_with(".desktop") {
+            continue;
+        }
+        let Some(system) = system_app_dirs().into_iter().map(|d| d.join(&id)).find(|p| p.exists()) else { continue };
+        let (Ok(user_content), Ok(system_content)) = (fs::read_to_string(&path), fs::read_to_string(&system)) else { continue };
+        if !user_content.lines().any(|l| l.starts_with("Name[")) {
+            continue;
+        }
+        let (Some(user_name), Some(system_name)) = (desktop_base_name(&user_content), desktop_base_name(&system_content)) else { continue };
+        if user_name == system_name {
+            continue; // nunca fue renombrada
+        }
+        let fixed = replace_desktop_key(&user_content, "Name", &user_name);
+        if fs::write(&path, fixed).is_ok() {
+            changed = true;
+        }
+    }
+    if changed {
+        refresh_desktop_database();
+    }
+}
+
 fn refresh_desktop_database() {
     // Best-effort en los dos mecanismos de refresco que existen (GNOME/
     // freedesktop genérico vs. KDE) — el que no aplique al entorno del

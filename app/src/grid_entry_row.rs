@@ -621,3 +621,89 @@ impl FactoryComponent for GridEntryRow {
         Self { entry, icon_file, secondary_count, icon_size, press_pos: Rc::new(Cell::new(None)), plain_press: Rc::new(Cell::new(None)), grid_press_backup, cut, icon_chip_class, selection_anchor, press_selection: Rc::new(std::cell::RefCell::new(None)) }
     }
 }
+
+/// Configura un FlowBox de grilla para que se comporte como el del panel
+/// principal (ver main.rs: bloqueo del clic nativo, desarme de la goma
+/// elástica nativa y cálculo manual de columnas). Lo usa el panel dividido.
+/// Las razones de cada pieza están explicadas en main.rs, en
+/// `block_native_button1` y `mode_defuser`; acá se repiten tal cual, sin la
+/// goma elástica propia (el panel dividido no la tiene: se selecciona con
+/// clic, Ctrl y Shift).
+pub fn setup_grid_flowbox(flow: &gtk::FlowBox, backup: Rc<std::cell::RefCell<Vec<String>>>, spacing: i32, margin_sides: i32) {
+    flow.set_valign(gtk::Align::Start);
+    flow.set_halign(gtk::Align::Fill);
+    flow.set_selection_mode(gtk::SelectionMode::Multiple);
+    flow.set_activate_on_single_click(false);
+    flow.set_homogeneous(false);
+    flow.set_min_children_per_line(1);
+    flow.set_max_children_per_line(64);
+    flow.set_row_spacing(spacing as u32);
+    flow.set_column_spacing(spacing as u32);
+    flow.set_margin_start(margin_sides);
+    flow.set_margin_end(margin_sides);
+    flow.set_margin_top(8);
+    flow.set_margin_bottom(12);
+
+    // Que los gestos nativos nunca vean un press de botón 1.
+    let block = gtk::EventControllerLegacy::new();
+    block.connect_event(move |_, event| {
+        if let Some(btn) = event.downcast_ref::<gtk::gdk::ButtonEvent>() {
+            if btn.button() == 1 {
+                return gtk::glib::Propagation::Stop;
+            }
+        }
+        gtk::glib::Propagation::Proceed
+    });
+    flow.add_controller(block);
+
+    // Desarma la goma elástica nativa (pasa a SINGLE al presionar; la celda
+    // restaura el modo y la selección con restore_grid_selection).
+    let defuser = gtk::EventControllerLegacy::new();
+    defuser.set_propagation_phase(gtk::PropagationPhase::Capture);
+    {
+        let grid = flow.clone();
+        defuser.connect_event(move |_, event| {
+            if let Some(btn) = event.downcast_ref::<gtk::gdk::ButtonEvent>() {
+                if btn.button() == 1 && event.event_type() == gtk::gdk::EventType::ButtonPress {
+                    let mut saved = Vec::new();
+                    let mut next = grid.first_child();
+                    while let Some(c) = next {
+                        next = c.next_sibling();
+                        if let Some(child) = c.downcast_ref::<gtk::FlowBoxChild>() {
+                            if child.is_selected() {
+                                if let Some(inner) = child.child() {
+                                    saved.push(inner.widget_name().to_string());
+                                }
+                            }
+                        }
+                    }
+                    *backup.borrow_mut() = saved;
+                    grid.set_selection_mode(gtk::SelectionMode::Single);
+                }
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
+    flow.add_controller(defuser);
+
+    // Columnas: cuántas celdas entran en el ancho disponible.
+    let last_cols = Rc::new(Cell::new(0u32));
+    flow.add_tick_callback(move |flow, _| {
+        let avail = flow.width();
+        if avail <= 0 {
+            return gtk::glib::ControlFlow::Continue;
+        }
+        let Some(first) = flow.first_child() else { return gtk::glib::ControlFlow::Continue };
+        let (_, nat, _, _) = first.measure(gtk::Orientation::Horizontal, -1);
+        if nat <= 0 {
+            return gtk::glib::ControlFlow::Continue;
+        }
+        let avail_inner = (avail - 2 * margin_sides).max(0);
+        let cols = ((avail_inner + spacing) / (nat + spacing)).max(1) as u32;
+        if cols != last_cols.get() {
+            last_cols.set(cols);
+            flow.set_max_children_per_line(cols);
+        }
+        gtk::glib::ControlFlow::Continue
+    });
+}

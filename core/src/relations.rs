@@ -96,7 +96,14 @@ fn store() -> &'static Mutex<Vec<RelationRule>> {
                 .map(|s| s.rules)
                 .unwrap_or_else(|_| {
                     eprintln!("explorador: {FILE} en formato viejo o corrupto, se intenta migrar");
-                    serde_json::from_str::<Vec<RelationRule>>(&text).unwrap_or_default()
+                    match serde_json::from_str::<Vec<RelationRule>>(&text) {
+                        Ok(list) => {
+                            // Se reescribe ya en el formato nuevo: el aviso salía en cada arranque.
+                            persist(&list);
+                            list
+                        }
+                        Err(_) => Vec::new(),
+                    }
                 })
         } else {
             // Aún no se tocó nada — defaults.

@@ -305,6 +305,49 @@ pub fn generate_video_thumbnail(path: &str) -> Result<String, String> {
     Ok(final_path)
 }
 
+/// Extensiones de audio de las que se intenta sacar la portada embebida.
+pub fn is_audio_cover_extension(ext: &str) -> bool {
+    matches!(ext, "mp3" | "flac" | "ogg" | "oga" | "opus" | "m4a" | "mp4" | "wav" | "aiff" | "wma" | "ape")
+}
+
+fn audio_cover_paths(path: &str) -> Option<(String, String, String, String)> {
+    let home = std::env::var("HOME").ok()?;
+    let dir = format!("{home}/.cache/thumbnails/explorador-cover");
+    let uri = format!("file://{}", percent_encode_path(path));
+    let hash = format!("{:x}", md5::compute(uri.as_bytes()));
+    let mtime = std::fs::metadata(path).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs().to_string()).unwrap_or_default();
+    Some((dir.clone(), format!("{dir}/{hash}.png"), format!("{dir}/{hash}.none"), mtime))
+}
+
+/// Solo mira la caché (barato): la portada ya extraída, si existe y sigue
+/// vigente. Se llama por cada canción al listar.
+pub fn cached_audio_cover(path: &str) -> Option<String> {
+    let (_, png_path, _, mtime) = audio_cover_paths(path)?;
+    if !std::path::Path::new(&png_path).is_file() {
+        return None;
+    }
+    match png_text_chunk(&png_path, "Thumb::MTime") {
+        None => Some(png_path),
+        Some(t) if t == mtime => Some(png_path),
+        _ => None,
+    }
+}
+
+/// ¿Falta intentar sacar la portada de esta canción? false si ya hay una
+/// cacheada o si ya se comprobó (y sigue valiendo) que no trae ninguna: así
+/// las canciones sin portada no se vuelven a leer en cada listado.
+pub fn audio_cover_needs_generation(path: &str) -> bool {
+    let Some((_, png_path, none_path, mtime)) = audio_cover_paths(path) else { return false };
+    if cached_audio_cover(path).is_some() {
+        return false;
+    }
+    let _ = png_path;
+    match std::fs::read_to_string(&none_path) {
+        Ok(t) => t.trim() != mtime,
+        Err(_) => true,
+    }
+}
+
 /// Portada EMBEBIDA de un archivo de AUDIO (mp3/flac/ogg/m4a/opus...) —
 /// pedido real: "en mi carpeta de música solo carga alrededor de 1/4 de
 /// todas las portadas de las canciones". Las que se veían venían de la
@@ -344,10 +387,15 @@ pub fn generate_audio_cover_thumbnail(path: &str) -> Result<String, String> {
 
     // La imagen embebida puede ser JPEG o PNG (lofty la da cruda, sin
     // decodificar) — sniffeo por magic bytes, igual que cualquier decoder.
+    let none_path = format!("{thumb_dir}/{hash}.none");
+    let mark_none = |why: &str| -> String {
+        let _ = std::fs::write(&none_path, &mtime);
+        why.to_string()
+    };
     let tagged = lofty::probe::Probe::open(path).map_err(|e| format!("tags: {e}"))?.read().map_err(|e| format!("tags: {e}"))?;
     use lofty::file::TaggedFileExt;
-    let tag = tagged.primary_tag().or_else(|| tagged.first_tag()).ok_or("sin tags")?;
-    let pic = tag.pictures().first().ok_or("sin portada embebida")?;
+    let tag = tagged.primary_tag().or_else(|| tagged.first_tag()).ok_or_else(|| mark_none("sin tags"))?;
+    let pic = tag.pictures().first().ok_or_else(|| mark_none("sin portada embebida"))?;
     let data = pic.data();
     let (sw, sh, rgba) = if data.starts_with(&[0x89, b'P', b'N', b'G']) {
         decode_png_rgba_bytes(data)?
