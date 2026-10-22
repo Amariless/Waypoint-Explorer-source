@@ -438,6 +438,9 @@ const APP_CSS: &str = "
             .entry-row-cell { padding: 4px 8px; }
             .grid-entry-cell { padding: 8px; }
             gridview > child { margin: 3px; }
+            /* Las listas virtualizadas traen fondo propio (color 'view' del tema): se saca, el fondo es el de la ventana. */
+            listview, gridview, listview > row, gridview > child { background-color: transparent; background-image: none; }
+            listview, gridview { background: none; }
             /* Pedido real, con captura: 'al seleccionar un archivo... por
             un segundo se ve un delineado blanco'. Es el anillo de foco
             nativo de Breeze (una fila ListBox/FlowBox agarra el foco de
