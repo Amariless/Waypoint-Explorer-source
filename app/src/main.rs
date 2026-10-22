@@ -6338,7 +6338,7 @@ impl SimpleComponent for AppModel {
                 // se movió algo. Si TODOS los archivos soltados ya
                 // estaban en esta carpeta, ni vale la pena tirar el
                 // hilo — nada va a cambiar.
-                if !copy && paths.iter().all(|p| std::path::Path::new(p).parent() == Some(std::path::Path::new(&dest))) {
+                if paths.iter().all(|p| std::path::Path::new(p).parent() == Some(std::path::Path::new(&dest))) {
                     return;
                 }
                 // Corre en un hilo aparte (revisión a fondo) — antes esto
@@ -6360,13 +6360,13 @@ impl SimpleComponent for AppModel {
                     return;
                 }
                 let (paths, copy) = dnd::parse(&dragged);
-                if !copy && paths.iter().any(|p| p == &dest) {
+                if paths.iter().any(|p| p == &dest) {
                     return; // soltar en la pestaña que ya tiene ESTA carpeta — no-op
                 }
                 // Mismo motivo que DroppedFromSplit — soltar sobre la
                 // pestaña de la carpeta donde YA está el archivo no
                 // debería recargar nada.
-                if !copy && paths.iter().all(|p| std::path::Path::new(p).parent() == Some(std::path::Path::new(&dest))) {
+                if paths.iter().all(|p| std::path::Path::new(p).parent() == Some(std::path::Path::new(&dest))) {
                     return;
                 }
                 let s = sender.clone();

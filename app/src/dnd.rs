@@ -75,6 +75,11 @@ pub fn parse(raw: &str) -> (Vec<String>, bool) {
 /// (adentro de comprimidos se sigue usando la lógica de move_paths_smart, que
 /// extrae/agrega según el caso).
 pub fn transfer(paths: Vec<String>, dest: String, copy: bool) -> Result<(), String> {
+    // Soltar en la misma carpeta donde ya están no hace nada (ni mover ni copiar).
+    let paths: Vec<String> = paths.into_iter().filter(|p| std::path::Path::new(p).parent() != Some(std::path::Path::new(&dest))).collect();
+    if paths.is_empty() {
+        return Ok(());
+    }
     let all_real = archive::parse_virtual_path(&dest).is_none() && paths.iter().all(|p| archive::parse_virtual_path(p).is_none());
     if copy && all_real {
         fs_ops::copy_paths(paths, dest, fs_ops::ConflictMode::AutoRename)
