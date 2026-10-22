@@ -90,6 +90,27 @@ pub fn is_explorador_default() -> bool {
     get_default_file_manager().map(|d| d == DESKTOP_ID).unwrap_or(false)
 }
 
+/// Registra a Explorador para activarse por D-Bus cuando otra app pide
+/// `org.freedesktop.FileManager1` ("Mostrar en la carpeta"). El archivo de
+/// servicio del usuario tapa al del sistema (el de Dolphin) sin tocarlo.
+/// Si Explorador ya está abierto, esa instancia atiende el pedido sin lanzar nada.
+fn install_dbus_activation() -> Result<(), String> {
+    let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
+    let dir = std::path::PathBuf::from(&home).join(".local/share/dbus-1/services");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let content = format!("[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec={home}/.local/bin/explorador-gtk\n");
+    std::fs::write(dir.join("org.freedesktop.FileManager1.service"), content).map_err(|e| e.to_string())
+}
+
+/// Al arrancar: si Explorador ya es el predeterminado, deja registrada la
+/// activación D-Bus (para quien lo configuró antes de que existiera). No hace
+/// nada si no lo es.
+pub fn ensure_dbus_activation_if_default() {
+    if is_explorador_default() {
+        let _ = install_dbus_activation();
+    }
+}
+
 pub fn set_as_default_file_manager() -> Result<(), String> {
     let status = std::process::Command::new("xdg-mime")
         .args(["default", DESKTOP_ID, "inode/directory"])
@@ -102,6 +123,8 @@ pub fn set_as_default_file_manager() -> Result<(), String> {
     // además de leer mimeapps.list — refrescarla evita que haga falta
     // cerrar sesión para que Dolphin/Plasma vean el cambio de una.
     let _ = std::process::Command::new("kbuildsycoca6").output();
+    // "Mostrar en la carpeta" de otras apps (navegadores, Discord, Steam...).
+    let _ = install_dbus_activation();
     // El atajo Win+E es un botón APARTE (take_over_win_e_shortcut) — a
     // pedido: son dos decisiones distintas del usuario (qué abre "Abrir
     // con..."/otras apps vs. qué hace la tecla Win+E), no algo que este

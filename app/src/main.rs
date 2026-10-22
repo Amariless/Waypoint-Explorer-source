@@ -5,6 +5,7 @@
 // migración). Papelera todavía no tiene vista propia: por ahora muestra un
 // aviso en vez de inventar contenido.
 mod app_icon;
+mod dbus_filemanager;
 mod dialogs;
 mod entry_row;
 mod format;
@@ -1729,6 +1730,8 @@ enum AppMsg {
     /// "Abrir ubicación del archivo": pestaña nueva en la carpeta contenedora,
     /// con el archivo seleccionado.
     NavigateInNewTab(String),
+    /// Otra app pidió mostrar rutas (D-Bus FileManager1): pestaña nueva por cada una.
+    ExternalShow(Vec<String>, bool),
     SwitchTab(usize),
     NextTab,
     PrevTab,
@@ -4505,6 +4508,12 @@ impl SimpleComponent for AppModel {
             });
         }
 
+        // Servicio D-Bus FileManager1 ("Mostrar en la carpeta" de otras apps).
+        {
+            let s = sender.clone();
+            dbus_filemanager::start(move |paths, select| s.input(AppMsg::ExternalShow(paths, select)));
+        }
+
         // Solo para capturas de prueba: EXPLORADOR_DEBUG_SPLIT=1 abre la pantalla
         // dividida al segundo de arrancar (no hay otra forma de armarla sin clics).
         if std::env::var("EXPLORADOR_DEBUG_SPLIT").is_ok() {
@@ -6426,6 +6435,16 @@ impl SimpleComponent for AppModel {
                 // carpeta puntual — ahora el '+'/Ctrl+T genérico usa el
                 // mismo mecanismo con la carpeta donde ya se está parado.
                 sender.input(AppMsg::NewTabAt(self.current_path.clone()));
+            }
+            AppMsg::ExternalShow(paths, select) => {
+                self.window.present();
+                for p in paths {
+                    if select {
+                        sender.input(AppMsg::NavigateInNewTab(p));
+                    } else {
+                        sender.input(AppMsg::NewTabAt(p));
+                    }
+                }
             }
             AppMsg::NavigateInNewTab(path) => {
                 let p = std::path::Path::new(&path);
@@ -9208,6 +9227,7 @@ fn main() {
     explorador_core::archive::cleanup_stale_temp();
     // Renombrados viejos de apps que quedaron con traducciones (Name[es]) tapando el nombre nuevo.
     std::thread::spawn(explorador_core::apps::migrate_localized_name_overrides);
+    std::thread::spawn(explorador_core::default_app::ensure_dbus_activation_if_default);
     // TEMPORAL (diagnóstico): el warning "Tried to remove non-child" apareció
     // en bucle infinito una vez (llenó 32 GB de /tmp) y no se pudo reproducir
     // sin interacción. Este handler captura los primeros 5 backtraces de ese
