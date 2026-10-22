@@ -430,7 +430,8 @@ pub fn show_shortcuts(parent: &gtk::Window) {
         (
             "Pestañas",
             &[
-                ("Ctrl + T", "Nueva pestaña (carpeta actual)"),
+                ("Ctrl + T", "Nueva pestaña (carpeta de inicio)"),
+                ("Ctrl + D", "Duplicar la pestaña actual"),
                 ("Ctrl + W", "Cerrar pestaña"),
                 ("Ctrl + Tab  /  Ctrl + Shift + Tab", "Siguiente / anterior pestaña"),
                 ("Ctrl + 1 … Ctrl + 9", "Ir a la pestaña N"),

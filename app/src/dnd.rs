@@ -15,6 +15,8 @@ pub const COPY_PREFIX: &str = "explorador-copy:";
 
 /// Payload de arrastre de una PESTAÑA: `explorador-tab:<pid>:<índice>:<ruta>`.
 pub const TAB_PREFIX: &str = "explorador-tab:";
+/// Tipo de contenido propio de las pestañas arrastradas (no es texto: el escritorio no lo acepta).
+pub const TAB_MIME: &str = "application/x-explorador-tab";
 
 pub fn tab_payload(pid: u32, idx: usize, path: &str) -> String {
     format!("{TAB_PREFIX}{pid}:{idx}:{path}")

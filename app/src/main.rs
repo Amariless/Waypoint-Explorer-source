@@ -1730,6 +1730,8 @@ enum AppMsg {
     OpenRulesManager,
     OpenDevUpdater,
     NewTab,
+    /// Clona la pestaña `idx` (a su derecha) y se pasa a ella.
+    DuplicateTab(usize),
     NewTabAt(String),
     /// Repinta la barra de progreso mientras corre una copia/movida.
     ProgressTick,
@@ -2076,6 +2078,7 @@ impl SimpleComponent for AppModel {
                         (Key::f, true, false, false) => Some(AppMsg::FocusSearch),
                         (Key::l, true, false, false) => Some(AppMsg::EnterPathEditMode),
                         (Key::t, true, false, false) => Some(AppMsg::NewTab),
+                        (Key::d, true, false, false) => Some(AppMsg::DuplicateTab(usize::MAX)),
                         (Key::w, true, false, false) => Some(AppMsg::CloseActiveTab),
                         (Key::z, true, false, false) => Some(AppMsg::Undo),
                         (Key::space, false, false, false) => Some(AppMsg::TogglePreview),
@@ -6512,7 +6515,28 @@ impl SimpleComponent for AppModel {
                 // contextual (NewTabAt) ya hacía esto bien para una
                 // carpeta puntual — ahora el '+'/Ctrl+T genérico usa el
                 // mismo mecanismo con la carpeta donde ya se está parado.
-                sender.input(AppMsg::NewTabAt(self.current_path.clone()));
+                // Pedido real (nuevo): una pestaña nueva abre la carpeta predeterminada
+                // de inicio (Preferencias, General), no la carpeta donde se está parado.
+                // Para clonar la pestaña actual está "Duplicar pestaña" (Ctrl+D).
+                let prefs = preferences::load();
+                let start = if !prefs.startup_folder.is_empty() && std::path::Path::new(&prefs.startup_folder).is_dir() {
+                    prefs.startup_folder
+                } else {
+                    explorador_core::user_dirs::get_user_dirs().home
+                };
+                sender.input(AppMsg::NewTabAt(start));
+            }
+            AppMsg::DuplicateTab(idx) => {
+                let idx = if idx == usize::MAX { self.active_tab } else { idx };
+                let Some(path) = self.tab_paths.borrow().get(idx).cloned() else { return };
+                self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
+                let at = (idx + 1).min(self.tabs.len());
+                self.tabs.insert(at, TabState { path: path.clone(), back: Vec::new(), forward: Vec::new() });
+                self.active_tab = at;
+                self.back.clear();
+                self.forward.clear();
+                self.force_tab_rebuild.set(true);
+                self.load(&path, &sender);
             }
             AppMsg::ExternalShow(paths, select) => {
                 self.window.present();
@@ -8945,7 +8969,9 @@ impl AppModel {
                     let Some(device) = g.device() else { return };
                     let Some(surface) = btn_drag.native().and_then(|n| n.surface()) else { return };
                     let payload = dnd::tab_payload(std::process::id(), i, &path);
-                    let content = gtk::gdk::ContentProvider::for_value(&payload.to_value());
+                    // Tipo propio (no texto): así el escritorio u otras apps no lo aceptan
+                    // como una nota o un texto suelto.
+                    let content = gtk::gdk::ContentProvider::for_bytes(dnd::TAB_MIME, &gtk::glib::Bytes::from(payload.as_bytes()));
                     let Some(drag) = gtk::gdk::Drag::begin(&surface, &device, &content, gtk::gdk::DragAction::MOVE, 0.0, 0.0) else { return };
                     let paintable = gtk::WidgetPaintable::new(Some(&btn_drag));
                     gtk::DragIcon::set_from_paintable(&drag, &paintable, 0, 0);
@@ -8962,7 +8988,7 @@ impl AppModel {
                         let s = s.clone();
                         let btn_pos = btn_drag.clone();
                         drag.connect_cancel(move |d, reason| {
-                            if reason == gtk::gdk::DragCancelReason::NoTarget {
+                            if reason != gtk::gdk::DragCancelReason::UserCancelled {
                                 let outside = btn_pos
                                     .native()
                                     .and_then(|n| n.surface())
@@ -9053,6 +9079,45 @@ impl AppModel {
             }
             btn.add_controller(drop);
 
+            // Pestañas arrastradas (tipo propio, ver dnd::TAB_MIME): reordenar o traerla de otra ventana.
+            {
+                let async_drop = gtk::DropTargetAsync::new(Some(gtk::gdk::ContentFormats::new(&[dnd::TAB_MIME])), gtk::gdk::DragAction::MOVE);
+                async_drop.connect_accept(|_, _| true);
+                async_drop.connect_drag_enter(|_, _, _, _| gtk::gdk::DragAction::MOVE);
+                async_drop.connect_drag_motion(|_, _, _, _| gtk::gdk::DragAction::MOVE);
+                let s7 = sender.clone();
+                let own_pid = std::process::id();
+                async_drop.connect_drop(move |_, drop, _, _| {
+                    let drop = drop.clone();
+                    let s7 = s7.clone();
+                    gtk::glib::spawn_future_local(async move {
+                        let read = drop.read_future(&[dnd::TAB_MIME], gtk::glib::Priority::DEFAULT).await;
+                        let Ok((stream, _)) = read else {
+                            drop.finish(gtk::gdk::DragAction::empty());
+                            return;
+                        };
+                        let Ok(bytes) = stream.read_bytes_future(8192, gtk::glib::Priority::DEFAULT).await else {
+                            drop.finish(gtk::gdk::DragAction::empty());
+                            return;
+                        };
+                        let raw = String::from_utf8_lossy(&bytes).to_string();
+                        match dnd::parse_tab(&raw) {
+                            Some((pid, from, path)) => {
+                                if pid == own_pid {
+                                    s7.input(AppMsg::ReorderTab(from, i));
+                                } else {
+                                    s7.input(AppMsg::NewTabAt(path));
+                                }
+                                drop.finish(gtk::gdk::DragAction::MOVE);
+                            }
+                            None => drop.finish(gtk::gdk::DragAction::empty()),
+                        }
+                    });
+                    true
+                });
+                btn.add_controller(async_drop);
+            }
+
             // Clic derecho: "arrancar" esta pestaña como ventana nueva de
             // verdad (relanza el binario apuntando a esa carpeta) — no es
             // arrastre interactivo como en la versión web (eso necesitaba
@@ -9070,7 +9135,21 @@ impl AppModel {
             let tear_popover = gtk::Popover::new();
             tear_popover.set_parent(&btn);
             let tear_btn = gtk::Button::builder().label("Abrir en ventana nueva").css_classes(["flat"]).build();
-            tear_popover.set_child(Some(&tear_btn));
+            let dup_btn = gtk::Button::builder().label("Duplicar pestaña  Ctrl+D").css_classes(["flat"]).build();
+            let tear_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            tear_box.set_margin_all(4);
+            tear_box.append(&dup_btn);
+            tear_box.append(&tear_btn);
+            tear_popover.set_child(Some(&tear_box));
+            {
+                let s3 = sender.clone();
+                let popover_ref = tear_popover.clone();
+                let idx = i;
+                dup_btn.connect_clicked(move |_| {
+                    popover_ref.popdown();
+                    s3.input(AppMsg::DuplicateTab(idx));
+                });
+            }
             {
                 let s3 = sender.clone();
                 // SIN capturar la ruta acá: la pastilla (cuando la cantidad
