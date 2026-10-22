@@ -260,6 +260,9 @@ impl FactoryComponent for GridEntryRow {
                         return false;
                     }
                     let Ok(dragged) = value.get::<String>() else { return false };
+                    if crate::dnd::is_tab_payload(&dragged) {
+                        return false;
+                    }
                     let (paths, copy) = crate::dnd::parse(&dragged);
                     if paths.iter().any(|p| p == &dest) {
                         return false;

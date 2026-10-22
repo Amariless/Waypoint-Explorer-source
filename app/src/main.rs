@@ -1395,6 +1395,12 @@ struct AppModel {
     /// load() sobre la MISMA carpeta ya mostrada (borrar/pegar/F5): no se pinta ninguna tanda
     /// parcial, la lista visible se queda tal cual hasta tener el resultado completo.
     reloading_same_path: bool,
+    /// Rutas actuales de cada pestaña (las pastillas las leen al empezar a arrastrar).
+    tab_paths: Rc<RefCell<Vec<String>>>,
+    /// Hay que reconstruir las pastillas aunque la cantidad no cambie (después de reordenar).
+    force_tab_rebuild: Rc<Cell<bool>>,
+    /// Un arrastre de pestaña terminó reordenando acá mismo (no hay que cerrarla al soltar).
+    tab_reordered: bool,
     /// Solo para medir (EXPLORADOR_DEBUG_TIMING=1): cuándo arrancó la carga en curso.
     load_started: std::time::Instant,
     /// Archivos secundarios que el usuario puso temporalmente como principal de su grupo
@@ -1731,6 +1737,10 @@ enum AppMsg {
     /// "Abrir ubicación del archivo": pestaña nueva en la carpeta contenedora,
     /// con el archivo seleccionado.
     NavigateInNewTab(String),
+    /// Arrastre de pestañas: mover la pestaña `from` a la posición `to`.
+    ReorderTab(usize, usize),
+    /// Terminó un arrastre de la pestaña `idx`; `moved` = otro destino la aceptó (hay que cerrarla acá).
+    TabDragEnded(usize, bool),
     /// Otra app pidió mostrar rutas (D-Bus FileManager1): pestaña nueva por cada una.
     ExternalShow(Vec<String>, bool),
     SwitchTab(usize),
@@ -3273,6 +3283,9 @@ impl SimpleComponent for AppModel {
                                 set_types: &[gtk::glib::types::Type::STRING],
                                 connect_drop[sender] => move |_, value, _, _| {
                                     let Ok(path) = value.get::<String>() else { return false };
+                                    if dnd::is_tab_payload(&path) {
+                                        return false;
+                                    }
                                     sender.input(AppMsg::DroppedFromSplit(path));
                                     true
                                 }
@@ -3634,6 +3647,9 @@ impl SimpleComponent for AppModel {
                                 set_types: &[gtk::glib::types::Type::STRING],
                                 connect_drop[sender] => move |_, value, _, _| {
                                     let Ok(path) = value.get::<String>() else { return false };
+                                    if dnd::is_tab_payload(&path) {
+                                        return false;
+                                    }
                                     sender.input(AppMsg::DroppedFromSplit(path));
                                     true
                                 }
@@ -4255,6 +4271,9 @@ impl SimpleComponent for AppModel {
             rendered_keys: Vec::new(),
             rendered_view: None,
             reloading_same_path: false,
+            tab_paths: Rc::new(RefCell::new(Vec::new())),
+            force_tab_rebuild: Rc::new(Cell::new(false)),
+            tab_reordered: false,
             load_started: std::time::Instant::now(),
             swapped_primaries: std::collections::HashSet::new(),
             folders_first: startup_prefs.folders_first,
@@ -6502,6 +6521,42 @@ impl SimpleComponent for AppModel {
                         sender.input(AppMsg::NavigateInNewTab(p));
                     } else {
                         sender.input(AppMsg::NewTabAt(p));
+                    }
+                }
+            }
+            AppMsg::ReorderTab(from, to) => {
+                self.tab_reordered = true;
+                if from == to || from >= self.tabs.len() || to >= self.tabs.len() {
+                    return;
+                }
+                self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
+                let moved = self.tabs.remove(from);
+                self.tabs.insert(to, moved);
+                // La pestaña activa se queda siendo la misma, en su nueva posición.
+                self.active_tab = if self.active_tab == from {
+                    to
+                } else if from < self.active_tab && to >= self.active_tab {
+                    self.active_tab - 1
+                } else if from > self.active_tab && to <= self.active_tab {
+                    self.active_tab + 1
+                } else {
+                    self.active_tab
+                };
+                // Las pastillas guardan su índice: hay que recrearlas.
+                self.force_tab_rebuild.set(true);
+                self.rebuild_tab_bar(&sender);
+            }
+            AppMsg::TabDragEnded(idx, moved) => {
+                if self.tab_reordered {
+                    self.tab_reordered = false;
+                    return;
+                }
+                if moved {
+                    // Otra ventana aceptó la pestaña: acá se cierra (o la ventana entera si era la única).
+                    if self.tabs.len() > 1 {
+                        sender.input(AppMsg::CloseTab(idx));
+                    } else {
+                        self.window.close();
                     }
                 }
             }
@@ -8756,6 +8811,8 @@ impl AppModel {
     /// navegar) y al crear/cerrar/cambiar de pestaña.
     fn rebuild_tab_bar(&self, sender: &ComponentSender<Self>) {
         let home = explorador_core::user_dirs::get_user_dirs().home;
+        *self.tab_paths.borrow_mut() = (0..self.tabs.len()).map(|i| if i == self.active_tab { self.current_path.clone() } else { self.tabs[i].path.clone() }).collect();
+        let force_rebuild = self.force_tab_rebuild.replace(false);
         // Actualización en el lugar cuando la CANTIDAD de pestañas no
         // cambió (el caso de lejos más común: cada navegación normal
         // dispara esto para refrescar el nombre de la pestaña activa) —
@@ -8775,7 +8832,7 @@ impl AppModel {
             }
             v
         };
-        if existing.len() == self.tabs.len() {
+        if existing.len() == self.tabs.len() && !force_rebuild {
             for (i, pill) in existing.iter().enumerate() {
                 let path = if i == self.active_tab { &self.current_path } else { &self.tabs[i].path };
                 let label_text = if path == &home {
@@ -8844,31 +8901,86 @@ impl AppModel {
             select_lbl.set_margin_bottom(2);
             btn.append(&select_lbl);
 
-            let click = gtk::GestureClick::new();
-            click.set_button(1);
-            let s = sender.clone();
-            let btn_for_pick = btn.clone();
-            click.connect_pressed(move |g, _, x, y| {
-                // Bug real reportado: "no se pueden cerrar pestañas con
-                // la X de la pestaña". Este gesture vive en TODA la
-                // pastilla (btn) para que cambiar de pestaña funcione
-                // clickeando en cualquier lado del texto — pero reclamar
-                // la secuencia acá sin mirar DÓNDE cayó el clic también
-                // se quedaba con los clics que caían sobre el botón
-                // "Cerrar pestaña" (hijo de btn, agregado más abajo),
-                // dejando a ESE botón sin el release que necesita para
-                // disparar su propia señal "clicked". Si el punto cae
-                // sobre un gtk::Button (el único hijo interactivo de
-                // acá), se deja pasar sin reclamar nada.
-                if let Some(picked) = btn_for_pick.pick(x, y, gtk::PickFlags::DEFAULT) {
-                    if picked.ancestor(gtk::Button::static_type()).is_some() {
+            // Un solo gesto por pastilla para clic Y arrastre (button 1). Reclama la
+            // secuencia al PRESIONAR: así la barra de título (GtkWindowHandle, que está
+            // arriba en el árbol) no mueve la ventana ni maximiza con doble clic. Como
+            // reclamar le niega la secuencia a un DragSource hermano, el arrastre de
+            // pestaña se arranca a mano (gdk::Drag::begin) al pasar el umbral.
+            let tab_gesture = gtk::GestureDrag::new();
+            tab_gesture.set_button(1);
+            let ignore_press = Rc::new(Cell::new(false));
+            let drag_started = Rc::new(Cell::new(false));
+            {
+                let s = sender.clone();
+                let btn_for_pick = btn.clone();
+                let ignore_press = ignore_press.clone();
+                let drag_started = drag_started.clone();
+                tab_gesture.connect_drag_begin(move |g, x, y| {
+                    drag_started.set(false);
+                    // Clic sobre el botón 'Cerrar pestaña' (hijo de la pastilla): se deja
+                    // pasar sin reclamar para que ese botón reciba su propio clic.
+                    if let Some(picked) = btn_for_pick.pick(x, y, gtk::PickFlags::DEFAULT) {
+                        if picked.ancestor(gtk::Button::static_type()).is_some() {
+                            ignore_press.set(true);
+                            return;
+                        }
+                    }
+                    ignore_press.set(false);
+                    g.set_state(gtk::EventSequenceState::Claimed);
+                    s.input(AppMsg::SwitchTab(i));
+                });
+            }
+            {
+                let ignore_press = ignore_press.clone();
+                let drag_started = drag_started.clone();
+                let btn_drag = btn.clone();
+                let tab_paths = self.tab_paths.clone();
+                let s = sender.clone();
+                tab_gesture.connect_drag_update(move |g, dx, dy| {
+                    if ignore_press.get() || drag_started.get() || (dx * dx + dy * dy).sqrt() < 8.0 {
                         return;
                     }
-                }
-                g.set_state(gtk::EventSequenceState::Claimed);
-                s.input(AppMsg::SwitchTab(i));
-            });
-            btn.add_controller(click);
+                    drag_started.set(true);
+                    let Some(path) = tab_paths.borrow().get(i).cloned() else { return };
+                    let Some(device) = g.device() else { return };
+                    let Some(surface) = btn_drag.native().and_then(|n| n.surface()) else { return };
+                    let payload = dnd::tab_payload(std::process::id(), i, &path);
+                    let content = gtk::gdk::ContentProvider::for_value(&payload.to_value());
+                    let Some(drag) = gtk::gdk::Drag::begin(&surface, &device, &content, gtk::gdk::DragAction::MOVE, 0.0, 0.0) else { return };
+                    let paintable = gtk::WidgetPaintable::new(Some(&btn_drag));
+                    gtk::DragIcon::set_from_paintable(&drag, &paintable, 0, 0);
+                    // Fin del arrastre: si otro destino aceptó la pestaña (MOVE), se cierra acá.
+                    {
+                        let s = s.clone();
+                        drag.connect_dnd_finished(move |d| {
+                            s.input(AppMsg::TabDragEnded(i, d.selected_action().contains(gtk::gdk::DragAction::MOVE)));
+                        });
+                    }
+                    // Soltada sin destino: si el puntero quedó FUERA de la ventana, esa pestaña
+                    // se abre en una ventana nueva; si no se puede saber dónde quedó, no pasa nada.
+                    {
+                        let s = s.clone();
+                        let btn_pos = btn_drag.clone();
+                        drag.connect_cancel(move |d, reason| {
+                            if reason == gtk::gdk::DragCancelReason::NoTarget {
+                                let outside = btn_pos
+                                    .native()
+                                    .and_then(|n| n.surface())
+                                    .map(|surface| match surface.device_position(&d.device()) {
+                                        Some((x, y, _)) => x < 0.0 || y < 0.0 || x > surface.width() as f64 || y > surface.height() as f64,
+                                        None => true,
+                                    })
+                                    .unwrap_or(false);
+                                if outside {
+                                    s.input(AppMsg::TearOutTab(i));
+                                }
+                            }
+                            s.input(AppMsg::TabDragEnded(i, false));
+                        });
+                    }
+                });
+            }
+            btn.add_controller(tab_gesture);
 
             // Soltar un archivo arrastrado ENCIMA de una pestaña lo mueve
             // a la carpeta de ESA pestaña — pedido real: "sigo sin poder
@@ -8893,8 +9005,19 @@ impl AppModel {
             // modificador en vivo con un mecanismo aparte.
             let drop = gtk::DropTarget::new(gtk::glib::types::Type::STRING, gtk::gdk::DragAction::MOVE);
             let s2 = sender.clone();
+            let own_pid = std::process::id();
             drop.connect_drop(move |_, value, _, _| {
                 let Ok(dragged) = value.get::<String>() else { return false };
+                if let Some((pid, from, path)) = dnd::parse_tab(&dragged) {
+                    if pid == own_pid {
+                        s2.input(AppMsg::ReorderTab(from, i));
+                    } else {
+                        // Pestaña de OTRA ventana de Explorador: se abre acá y la ventana
+                        // de origen la cierra al ver que el destino la aceptó.
+                        s2.input(AppMsg::NewTabAt(path));
+                    }
+                    return true;
+                }
                 s2.input(AppMsg::DroppedOnTab(i, dragged));
                 true
             });
@@ -8984,6 +9107,7 @@ impl AppModel {
                 s4.input(AppMsg::CloseTab(i));
             });
             btn.add_controller(middle_gesture);
+
 
             if self.tabs.len() > 1 {
                 let close_btn = gtk::Button::from_icon_name("window-close-symbolic");

@@ -13,6 +13,27 @@ use explorador_core::{archive, fs_ops};
 
 pub const COPY_PREFIX: &str = "explorador-copy:";
 
+/// Payload de arrastre de una PESTAÑA: `explorador-tab:<pid>:<índice>:<ruta>`.
+pub const TAB_PREFIX: &str = "explorador-tab:";
+
+pub fn tab_payload(pid: u32, idx: usize, path: &str) -> String {
+    format!("{TAB_PREFIX}{pid}:{idx}:{path}")
+}
+
+pub fn is_tab_payload(raw: &str) -> bool {
+    raw.starts_with(TAB_PREFIX)
+}
+
+/// (pid de la ventana de origen, índice de la pestaña, ruta) de un payload de pestaña.
+pub fn parse_tab(raw: &str) -> Option<(u32, usize, String)> {
+    let rest = raw.strip_prefix(TAB_PREFIX)?;
+    let mut it = rest.splitn(3, ':');
+    let pid = it.next()?.parse().ok()?;
+    let idx = it.next()?.parse().ok()?;
+    let path = it.next()?.to_string();
+    Some((pid, idx, path))
+}
+
 pub fn tag(payload: String, copy: bool) -> String {
     if copy {
         format!("{COPY_PREFIX}{payload}")
@@ -23,6 +44,10 @@ pub fn tag(payload: String, copy: bool) -> String {
 
 /// (rutas, ¿copiar?) a partir del payload recibido en un soltar.
 pub fn parse(raw: &str) -> (Vec<String>, bool) {
+    // Una pestaña arrastrada no son archivos: ningún destino de archivos la usa.
+    if is_tab_payload(raw) {
+        return (Vec::new(), false);
+    }
     let (body, copy) = match raw.strip_prefix(COPY_PREFIX) {
         Some(rest) => (rest, true),
         None => (raw, false),
@@ -45,6 +70,14 @@ pub fn transfer(paths: Vec<String>, dest: String, copy: bool) -> Result<(), Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tab_payload_roundtrip_and_is_not_files() {
+        let raw = tab_payload(42, 3, "/home/a:b/c");
+        assert!(is_tab_payload(&raw));
+        assert_eq!(parse_tab(&raw), Some((42, 3, "/home/a:b/c".to_string())));
+        assert_eq!(parse(&raw), (Vec::new(), false));
+    }
 
     #[test]
     fn roundtrip_plain_and_copy() {

@@ -391,6 +391,9 @@ impl SidebarModel {
                 // Payload separado por saltos de línea si se arrastró una
                 // selección múltiple (ver selected_paths_if_multi en
                 // entry_row.rs) — una sola ruta si no.
+                if crate::dnd::is_tab_payload(&dragged) {
+                    return false;
+                }
                 let (paths, copy) = crate::dnd::parse(&dragged);
                 // Acepta YA (true) y mueve de verdad en un hilo aparte —
                 // revisión a fondo: esto corría sincrónico, trabando la
@@ -555,6 +558,9 @@ impl SidebarModel {
                     w.remove_css_class("drop-ok");
                 }
                 let Ok(dragged) = value.get::<String>() else { return false };
+                if crate::dnd::is_tab_payload(&dragged) {
+                    return false;
+                }
                 let (paths, _copy) = crate::dnd::parse(&dragged);
                 let s = s.clone();
                 std::thread::spawn(move || match explorador_core::fs_ops::delete_to_trash(paths) {

@@ -283,6 +283,9 @@ impl SimpleComponent for SplitPaneModel {
                                 w.remove_css_class("drop-ok");
                             }
                             let Ok(path) = value.get::<String>() else { return false };
+                            if crate::dnd::is_tab_payload(&path) {
+                                return false;
+                            }
                             sender.input(SplitPaneMsg::Dropped(path));
                             true
                         }
@@ -344,6 +347,9 @@ impl SimpleComponent for SplitPaneModel {
                                     w.remove_css_class("drop-ok");
                                 }
                                 let Ok(path) = value.get::<String>() else { return false };
+                                if crate::dnd::is_tab_payload(&path) {
+                                    return false;
+                                }
                                 sender.input(SplitPaneMsg::Dropped(path));
                                 true
                             }
