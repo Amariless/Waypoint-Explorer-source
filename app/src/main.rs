@@ -527,9 +527,19 @@ const APP_CSS: &str = "
             /* Barra de uso de cada unidad en la barra lateral (ver
             sidebar.rs) — GtkLevelBar sin esto queda bastante más alta de
             lo que hace falta para una fila chica de sidebar. */
-            .drive-usage-bar { min-height: 4px; margin-top: 2px; }
-            .drive-usage-bar block.filled { border-radius: 2px; }
-            .drive-usage-bar block.empty { border-radius: 2px; background-color: alpha(#888888, 0.25); }
+            /* Barrita de la carpeta activa en la barra lateral (se desliza, ver
+            sidebar.rs update_indicator): pegada al borde, esquinas redondeadas a la derecha. */
+            .sidebar-indicator {
+                background-color: @explorador_accent;
+                border-radius: 0 3px 3px 0;
+            }
+            .drive-usage-bar { min-height: 6px; margin-top: 4px; margin-bottom: 2px; }
+            .drive-usage-bar trough { min-height: 6px; border-radius: 3px; background-color: alpha(currentColor, 0.12); border: none; padding: 0; }
+            .drive-usage-bar block { min-height: 6px; border: none; }
+            .drive-usage-bar block.filled { border-radius: 3px; background-color: @explorador_accent; transition: background-color 200ms ease; }
+            .drive-usage-bar block.filled.drive-warn { background-color: #E8A23D; }
+            .drive-usage-bar block.filled.drive-full { background-color: #E5484D; }
+            .drive-usage-bar block.empty { background-color: transparent; }
             /* Botones de ventana 'Personalizado' — pedido real: que los
             botones de la barra de título se puedan sobreescribir en vez
             de seguir siempre el tema de ventana del sistema. Por default

@@ -85,6 +85,10 @@ pub struct SidebarModel {
     row_buttons: Vec<(String, gtk::Button)>,
     /// Carpetas que muestra hoy la sección Recientes (para repintar solo si cambian).
     shown_recents: Vec<String>,
+    indicator: gtk::Box,
+    /// Posición vertical actual de la barrita (NAN = todavía no se posicionó).
+    ind_top: std::rc::Rc<std::cell::Cell<f64>>,
+    ind_gen: std::rc::Rc<std::cell::Cell<u32>>,
 }
 
 #[derive(Debug)]
@@ -156,18 +160,33 @@ impl SimpleComponent for SidebarModel {
             // visual entre "acá vas a otro lado" y "esto es lo que hay".
             add_css_class: "sidebar-panel",
 
-            #[name(rows)]
-            gtk::Box {
-                set_orientation: gtk::Orientation::Vertical,
-                set_spacing: 2,
-                set_margin_all: 8,
+            gtk::Overlay {
+                #[wrap(Some)]
+                set_child = &gtk::Box {
+                    set_orientation: gtk::Orientation::Vertical,
+                    set_spacing: 2,
+                    set_margin_all: 8,
+                },
+                // Marca de la carpeta activa: una barrita pegada al borde izquierdo que
+                // se DESLIZA hasta la fila que corresponde (ver update_indicator).
+                #[name(indicator)]
+                add_overlay = &gtk::Box {
+                    add_css_class: "sidebar-indicator",
+                    set_halign: gtk::Align::Start,
+                    set_valign: gtk::Align::Start,
+                    set_width_request: 3,
+                    set_height_request: 20,
+                    set_can_target: false,
+                    set_visible: false,
+                },
             }
         }
     }
 
     fn init(dirs: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         let widgets = view_output!();
-        let mut model = SidebarModel { dirs, rows_box: widgets.rows.clone(), current_path: String::new(), trash_count: 0, drives: Vec::new(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new(), shown_recents: Vec::new() };
+        let rows_box = widgets.indicator.parent().and_then(|o| o.downcast::<gtk::Overlay>().ok()).and_then(|o| o.child()).and_then(|c| c.downcast::<gtk::Box>().ok()).expect("la caja de filas de la barra lateral");
+        let mut model = SidebarModel { dirs, rows_box, indicator: widgets.indicator.clone(), ind_top: std::rc::Rc::new(std::cell::Cell::new(f64::NAN)), ind_gen: std::rc::Rc::new(std::cell::Cell::new(0)), current_path: String::new(), trash_count: 0, drives: Vec::new(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new(), shown_recents: Vec::new() };
         model.refresh_data(&sender);
         model.rebuild(&sender);
         ComponentParts { model, widgets }
@@ -220,6 +239,8 @@ impl SimpleComponent for SidebarModel {
                     // Recientes cambió, se repinta (solo entonces).
                     if self.compute_recents() != self.shown_recents {
                         self.rebuild(&sender);
+                    } else {
+                        self.update_indicator();
                     }
                 }
             }
@@ -246,6 +267,75 @@ impl SidebarModel {
             let trash_count = explorador_core::fs_ops::list_trash().map(|v| v.len()).unwrap_or(0);
             let drives = explorador_core::fs_ops::list_drives().unwrap_or_default();
             s.input(SidebarMsg::DataReady(gen, trash_count, drives));
+        });
+    }
+
+    /// Desliza la barrita de "carpeta activa" hasta la fila actual. Las filas recién
+    /// creadas todavía no tienen tamaño asignado: si hace falta se reintenta unos cuadros.
+    fn update_indicator(&self) {
+        let button = self.row_buttons.iter().find(|(p, _)| *p == self.current_path).map(|(_, b)| b.clone());
+        Self::move_indicator(self.indicator.clone(), self.ind_top.clone(), self.ind_gen.clone(), button.clone(), 0);
+        // Al arrancar o tras reconstruir, el primer cálculo puede hacerse con un layout todavía
+        // provisional: se vuelve a comprobar cuando ya se asentó (si coincide, no se mueve nada).
+        for delay in [150u64, 600] {
+            let (ind, top, gen, btn) = (self.indicator.clone(), self.ind_top.clone(), self.ind_gen.clone(), button.clone());
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(delay), move || {
+                Self::move_indicator(ind, top, gen, btn, 0);
+            });
+        }
+    }
+
+    fn move_indicator(indicator: gtk::Box, ind_top: std::rc::Rc<std::cell::Cell<f64>>, ind_gen: std::rc::Rc<std::cell::Cell<u32>>, button: Option<gtk::Button>, attempt: u32) {
+        const BAR_H: f64 = 20.0;
+        let Some(button) = button else {
+            indicator.set_visible(false);
+            ind_top.set(f64::NAN);
+            return;
+        };
+        let Some(overlay) = indicator.parent() else { return };
+        let target = button.compute_bounds(&overlay).filter(|b| b.height() > 1.0).map(|b| (b.y() as f64 + (b.height() as f64 - BAR_H) / 2.0).round());
+        let Some(target) = target else {
+            // Sin tamaño todavía: reintentar en unos instantes.
+            if attempt < 20 {
+                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(30), move || {
+                    Self::move_indicator(indicator, ind_top, ind_gen, Some(button), attempt + 1);
+                });
+            }
+            return;
+        };
+        indicator.set_visible(true);
+        let from = ind_top.get();
+        if from.is_nan() || (from - target).abs() < 0.5 {
+            indicator.set_margin_top(target as i32);
+            ind_top.set(target);
+            return;
+        }
+        // Animación de ~220 ms con desaceleración (ease-out cúbico).
+        let gen = ind_gen.get().wrapping_add(1);
+        ind_gen.set(gen);
+        let start = std::cell::Cell::new(None::<i64>);
+        let (ind2, top2, gen2) = (indicator.clone(), ind_top.clone(), ind_gen.clone());
+        indicator.add_tick_callback(move |w, clock| {
+            if gen2.get() != gen {
+                return gtk::glib::ControlFlow::Break; // otra animación más nueva tomó el control
+            }
+            let now = clock.frame_time();
+            let t0 = start.get().unwrap_or_else(|| {
+                start.set(Some(now));
+                now
+            });
+            let p = (((now - t0) as f64) / 220_000.0).clamp(0.0, 1.0);
+            let eased = 1.0 - (1.0 - p).powi(3);
+            let y = from + (target - from) * eased;
+            w.set_margin_top(y.round() as i32);
+            top2.set(y);
+            if p >= 1.0 {
+                top2.set(target);
+                let _ = &ind2;
+                gtk::glib::ControlFlow::Break
+            } else {
+                gtk::glib::ControlFlow::Continue
+            }
         });
     }
 
@@ -318,6 +408,14 @@ impl SidebarModel {
                 let bar = gtk::LevelBar::new();
                 bar.set_min_value(0.0);
                 bar.set_max_value(1.0);
+                // Colores por ocupación: normal, casi lleno (naranja) y lleno (rojo).
+                bar.set_mode(gtk::LevelBarMode::Continuous);
+                for name in [gtk::LEVEL_BAR_OFFSET_LOW, gtk::LEVEL_BAR_OFFSET_HIGH, gtk::LEVEL_BAR_OFFSET_FULL] {
+                    bar.remove_offset_value(Some(name));
+                }
+                bar.add_offset_value("drive-ok", 0.85);
+                bar.add_offset_value("drive-warn", 0.95);
+                bar.add_offset_value("drive-full", 1.0);
                 bar.set_value(used_frac);
                 bar.add_css_class("drive-usage-bar");
                 outer.append(&bar);
@@ -609,5 +707,6 @@ impl SidebarModel {
         // SetCurrentPath (B2). El closure `add_row` ya terminó de usarse,
         // por eso el movimiento es válido acá al final.
         self.row_buttons = row_buttons.borrow().clone();
+        self.update_indicator();
     }
 }
