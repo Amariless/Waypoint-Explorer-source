@@ -15,6 +15,9 @@ edition = "2021"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 walkdir = "2"
+# Recorrido de carpetas en paralelo (el motor de ripgrep): tamaño de carpeta
+# y, más adelante, búsqueda. Se usa sin filtros de .gitignore.
+ignore = "0.4"
 trash = "5"
 mime_guess = "2"
 libc = "0.2"
@@ -28,6 +31,9 @@ notify = "6"
 md5 = "0.8.1"
 sha1 = "0.10.7"
 imagesize = "0.15.0"
+# Reducir portadas y miniaturas con filtro de calidad (SIMD) en vez de vecino
+# más cercano: bordes suaves, sin dientes de sierra.
+fast_image_resize = "6"
 # Escribe el PNG de las miniaturas .blend/.ico/.gif — y, desde
 # generate_cover_thumbnail, TAMBIÉN decodifica una portada de álbum
 # (folder.jpg/cover.png/etc.) para poder achicarla antes de guardarla:

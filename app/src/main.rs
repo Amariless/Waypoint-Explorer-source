@@ -3896,32 +3896,38 @@ impl SimpleComponent for AppModel {
                     // contra la maqueta (mw-statusbar: dos mitades,
                     // conteo general a la izquierda y selección actual a
                     // la derecha — esto último no existía antes acá).
-                    gtk::Box {
-                        set_orientation: gtk::Orientation::Horizontal,
-                        set_spacing: 10,
-                        add_css_class: "statusbar",
+                    // Entra/sale deslizándose, no de golpe.
+                    gtk::Revealer {
+                        set_transition_type: gtk::RevealerTransitionType::SlideUp,
+                        set_transition_duration: 180,
                         #[watch]
-                        set_visible: model.op_progress.is_some(),
+                        set_reveal_child: model.op_progress.is_some(),
+                        #[wrap(Some)]
+                        set_child = &gtk::Box {
+                            set_orientation: gtk::Orientation::Horizontal,
+                            set_spacing: 10,
+                            add_css_class: "statusbar",
 
-                        gtk::Label {
-                            #[watch]
-                            set_label: &model.progress_text(),
-                            add_css_class: "tabular-data",
-                            set_halign: gtk::Align::Start,
-                            set_ellipsize: gtk::pango::EllipsizeMode::Middle,
-                            set_width_chars: 28,
-                            set_max_width_chars: 40,
-                        },
-                        gtk::ProgressBar {
-                            set_hexpand: true,
-                            set_valign: gtk::Align::Center,
-                            #[watch]
-                            set_fraction: model.op_progress.as_ref().map(|p| p.fraction()).unwrap_or(0.0),
-                        },
-                        gtk::Button {
-                            set_label: "Cancelar",
-                            add_css_class: "flat",
-                            connect_clicked[sender] => move |_| sender.input(AppMsg::CancelOperation),
+                            gtk::Label {
+                                #[watch]
+                                set_label: &model.progress_text(),
+                                add_css_class: "tabular-data",
+                                set_halign: gtk::Align::Start,
+                                set_ellipsize: gtk::pango::EllipsizeMode::Middle,
+                                set_width_chars: 28,
+                                set_max_width_chars: 40,
+                            },
+                            gtk::ProgressBar {
+                                set_hexpand: true,
+                                set_valign: gtk::Align::Center,
+                                #[watch]
+                                set_fraction: model.op_progress.as_ref().map(|p| p.fraction()).unwrap_or(0.0),
+                            },
+                            gtk::Button {
+                                set_label: "Cancelar",
+                                add_css_class: "flat",
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::CancelOperation),
+                            },
                         },
                     },
                     gtk::Box {

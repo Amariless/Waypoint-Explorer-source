@@ -656,13 +656,32 @@ pub fn get_properties(path: String) -> Result<Properties, String> {
 /// Entradas que no se pueden leer (permisos, symlinks rotos) se
 /// ignoran en silencio en vez de cortar el cálculo entero.
 pub fn dir_size_recursive(path: &str) -> u64 {
-    walkdir::WalkDir::new(path)
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
-        .filter_map(|e| e.metadata().ok())
-        .map(|m| m.len())
-        .sum()
+    // Recorrido paralelo (crate `ignore`, sin filtros de .gitignore/ocultos):
+    // en carpetas grandes es varias veces más rápido que walkdir secuencial.
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let total = std::sync::Arc::new(AtomicU64::new(0));
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 8);
+    let walker = ignore::WalkBuilder::new(path).standard_filters(false).follow_links(false).threads(threads).build_parallel();
+    walker.run(|| {
+        let total = total.clone();
+        Box::new(move |entry| {
+            if let Ok(e) = entry {
+                if e.file_type().is_some_and(|t| t.is_file()) {
+                    if let Ok(m) = e.metadata() {
+                        total.fetch_add(m.len(), Ordering::Relaxed);
+                    }
+                }
+            }
+            ignore::WalkState::Continue
+        })
+    });
+    total.load(Ordering::Relaxed)
+}
+
+/// Versión secuencial de referencia (para comparar en pruebas).
+#[cfg(test)]
+fn dir_size_recursive_sequential(path: &str) -> u64 {
+    walkdir::WalkDir::new(path).into_iter().filter_map(|e| e.ok()).filter(|e| e.file_type().is_file()).filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum()
 }
 
 pub fn set_permissions(path: String, mode_octal: String) -> Result<(), String> {
@@ -1517,9 +1536,10 @@ pub fn search_dir_progressive(
     recursive: bool,
     search_content: bool,
     include_hidden: bool,
-    is_cancelled: impl Fn() -> bool,
+    is_cancelled: impl Fn() -> bool + Sync + Send,
     mut on_batch: impl FnMut(Vec<EntryMeta>),
 ) -> Result<bool, String> {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     if !Path::new(&root).is_dir() {
         return Err("esa carpeta no existe".to_string());
     }
@@ -1531,13 +1551,15 @@ pub fn search_dir_progressive(
     }
     // Para la búsqueda en contenido se usa la frase completa en minúscula.
     let content_needle = query.trim().to_lowercase();
-    let walker = if recursive {
-        walkdir::WalkDir::new(&root)
-    } else {
-        walkdir::WalkDir::new(&root).max_depth(1)
-    };
     let skip_pseudo = root == "/";
-    let iter = walker.into_iter().filter_entry(move |e| {
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 8);
+
+    let mut builder = ignore::WalkBuilder::new(&root);
+    builder.standard_filters(false).follow_links(false).threads(threads);
+    if !recursive {
+        builder.max_depth(Some(1));
+    }
+    builder.filter_entry(move |e| {
         if e.depth() == 0 {
             return true;
         }
@@ -1550,41 +1572,83 @@ pub fn search_dir_progressive(
         }
         true
     });
+
+    // Los hilos del recorrido buscan y arman cada EntryMeta; los resultados
+    // llegan por un canal y se entregan en tandas desde ESTE hilo (on_batch
+    // no es Send). Se corta al llegar al tope de resultados o al cancelar.
+    let (tx, rx) = std::sync::mpsc::channel::<EntryMeta>();
+    let found = AtomicUsize::new(0);
+    let truncated = AtomicBool::new(false);
+    let stop = AtomicBool::new(false);
+    let root_path = Path::new(&root).to_path_buf();
     const BATCH: usize = 40;
-    let mut batch: Vec<EntryMeta> = Vec::with_capacity(BATCH);
-    let mut total = 0usize;
-    let mut last_flush = std::time::Instant::now();
-    let mut truncated = false;
-    for entry in iter.filter_map(|e| e.ok()) {
-        if is_cancelled() {
-            return Ok(false);
-        }
-        if entry.depth() == 0 {
-            continue;
-        }
-        let folded = fold_search(&entry.file_name().to_string_lossy());
-        let mut chars = None;
-        let matched = name_matches(&terms, &folded, &mut chars)
-            || (search_content && entry.file_type().is_file() && file_contains_text(entry.path(), &content_needle));
-        if matched {
-            if let Some(m) = build_entry(entry.path(), &hidden_set, &dirs) {
-                batch.push(m);
-                total += 1;
+
+    let (terms_r, needle_r, hidden_r, dirs_r, found_r, trunc_r, stop_r, cancel_r, root_r) =
+        (&terms, &content_needle, &hidden_set, &dirs, &found, &truncated, &stop, &is_cancelled, &root_path);
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let walker = builder.build_parallel();
+            walker.run(|| {
+                let tx = tx.clone();
+                let (terms, content_needle, hidden_set, dirs, found, truncated, stop, is_cancelled, root_path) =
+                    (terms_r, needle_r, hidden_r, dirs_r, found_r, trunc_r, stop_r, cancel_r, root_r);
+                Box::new(move |entry| {
+                    if stop.load(Ordering::Relaxed) || is_cancelled() {
+                        stop.store(true, Ordering::Relaxed);
+                        return ignore::WalkState::Quit;
+                    }
+                    let Ok(e) = entry else { return ignore::WalkState::Continue };
+                    if e.depth() == 0 || e.path() == root_path.as_path() {
+                        return ignore::WalkState::Continue;
+                    }
+                    let folded = fold_search(&e.file_name().to_string_lossy());
+                    let mut chars = None;
+                    let is_file = e.file_type().is_some_and(|t| t.is_file());
+                    let matched = name_matches(terms, &folded, &mut chars) || (search_content && is_file && file_contains_text(e.path(), content_needle));
+                    if matched {
+                        if found.fetch_add(1, Ordering::Relaxed) >= SEARCH_RESULT_LIMIT {
+                            truncated.store(true, Ordering::Relaxed);
+                            stop.store(true, Ordering::Relaxed);
+                            return ignore::WalkState::Quit;
+                        }
+                        if let Some(m) = build_entry(e.path(), hidden_set, dirs) {
+                            let _ = tx.send(m);
+                        }
+                    }
+                    ignore::WalkState::Continue
+                })
+            });
+            // `tx` original se suelta al terminar este hilo: el receptor ve el cierre.
+        });
+
+        let mut batch: Vec<EntryMeta> = Vec::with_capacity(BATCH);
+        let mut last_flush = std::time::Instant::now();
+        loop {
+            match rx.recv_timeout(std::time::Duration::from_millis(100)) {
+                Ok(m) => {
+                    batch.push(m);
+                    if batch.len() >= BATCH || last_flush.elapsed() >= std::time::Duration::from_millis(250) {
+                        on_batch(std::mem::take(&mut batch));
+                        last_flush = std::time::Instant::now();
+                    }
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    if !batch.is_empty() && last_flush.elapsed() >= std::time::Duration::from_millis(250) {
+                        on_batch(std::mem::take(&mut batch));
+                        last_flush = std::time::Instant::now();
+                    }
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             }
-            if total >= SEARCH_RESULT_LIMIT {
-                truncated = true;
-                break;
-            }
         }
-        if !batch.is_empty() && (batch.len() >= BATCH || last_flush.elapsed() >= std::time::Duration::from_millis(250)) {
-            on_batch(std::mem::take(&mut batch));
-            last_flush = std::time::Instant::now();
+        if !batch.is_empty() {
+            on_batch(batch);
         }
+    });
+    if is_cancelled() {
+        return Ok(false);
     }
-    if !batch.is_empty() {
-        on_batch(batch);
-    }
-    Ok(truncated)
+    Ok(truncated.load(Ordering::Relaxed))
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -1906,6 +1970,43 @@ mod search_tests {
         assert!(m("*.png", "foto.png"));
         assert!(!m("*.png", "foto.jpg"));
         assert!(m("f?to", "foto.jpg"));
+    }
+
+    #[test]
+    fn parallel_dir_size_matches_sequential() {
+        let base = std::env::temp_dir().join(format!("explorador-size-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("a/b")).unwrap();
+        fs::write(base.join("x.bin"), vec![0u8; 1000]).unwrap();
+        fs::write(base.join("a/y.bin"), vec![0u8; 2500]).unwrap();
+        fs::write(base.join("a/b/z.bin"), vec![0u8; 40]).unwrap();
+        let p = base.to_str().unwrap();
+        assert_eq!(dir_size_recursive(p), 3540);
+        assert_eq!(dir_size_recursive(p), dir_size_recursive_sequential(p));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn progressive_search_finds_nested_matches_and_skips_hidden() {
+        let base = std::env::temp_dir().join(format!("explorador-search-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("a/b")).unwrap();
+        fs::create_dir_all(base.join(".oculta")).unwrap();
+        fs::write(base.join("Camión rojo.txt"), "x").unwrap();
+        fs::write(base.join("a/b/camion azul.txt"), "x").unwrap();
+        fs::write(base.join(".oculta/camion.txt"), "x").unwrap();
+        fs::write(base.join("a/otro.txt"), "x").unwrap();
+        let root = base.to_string_lossy().to_string();
+        let mut names = Vec::new();
+        let trunc = search_dir_progressive(root.clone(), "camion".into(), true, false, false, || false, |b| names.extend(b.into_iter().map(|e| e.name))).unwrap();
+        names.sort();
+        assert!(!trunc);
+        assert_eq!(names, vec!["Camión rojo.txt".to_string(), "camion azul.txt".to_string()]);
+        // No recursiva: solo el nivel superior.
+        let mut top = Vec::new();
+        search_dir_progressive(root, "camion".into(), false, false, false, || false, |b| top.extend(b.into_iter().map(|e| e.name))).unwrap();
+        assert_eq!(top, vec!["Camión rojo.txt".to_string()]);
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

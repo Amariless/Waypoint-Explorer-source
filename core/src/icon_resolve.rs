@@ -855,6 +855,15 @@ pub fn generate_gif_thumbnail(path: &str) -> Result<String, String> {
 /// verdad (esa ya existe aparte, ver preview_dialog.rs), así que no vale
 /// la pena la complejidad extra de un filtro de calidad para algo que se
 /// va a ver a 32-128px.
+fn resize_rgba_quality(src: &[u8], sw: u32, sh: u32, dw: u32, dh: u32) -> Option<Vec<u8>> {
+    use fast_image_resize as fr;
+    let src_img = fr::images::Image::from_vec_u8(sw, sh, src.to_vec(), fr::PixelType::U8x4).ok()?;
+    let mut dst_img = fr::images::Image::new(dw, dh, fr::PixelType::U8x4);
+    let opts = fr::ResizeOptions::new().resize_alg(fr::ResizeAlg::Convolution(fr::FilterType::CatmullRom));
+    fr::Resizer::new().resize(&src_img, &mut dst_img, &opts).ok()?;
+    Some(dst_img.into_vec())
+}
+
 fn downscale_rgba_nearest(src: &[u8], sw: u32, sh: u32, max_dim: u32) -> (u32, u32, Vec<u8>) {
     if sw <= max_dim && sh <= max_dim {
         return (sw, sh, src.to_vec());
@@ -862,6 +871,11 @@ fn downscale_rgba_nearest(src: &[u8], sw: u32, sh: u32, max_dim: u32) -> (u32, u
     let scale = max_dim as f64 / sw.max(sh) as f64;
     let dw = ((sw as f64 * scale).round() as u32).max(1);
     let dh = ((sh as f64 * scale).round() as u32).max(1);
+    // Reducción con filtro de calidad (fast_image_resize, SIMD); si algo
+    // falla se cae al vecino más cercano de más abajo.
+    if let Some(out) = resize_rgba_quality(src, sw, sh, dw, dh) {
+        return (dw, dh, out);
+    }
     let mut out = vec![0u8; dw as usize * dh as usize * 4];
     for y in 0..dh {
         let sy = ((y as f64 / dh as f64) * sh as f64) as u32;
@@ -1148,4 +1162,27 @@ fn shrink_png_file(path: &str, max_dim: u32) -> Option<Vec<u8>> {
         writer.write_image_data(&small).ok()?;
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod resize_tests {
+    use super::*;
+
+    #[test]
+    fn downscale_keeps_aspect_and_averages_colors() {
+        // 600x300 mitad rojo, mitad azul: al achicar a 256 de lado mayor.
+        let (w, h) = (600u32, 300u32);
+        let mut px = Vec::with_capacity((w * h * 4) as usize);
+        for _y in 0..h {
+            for x in 0..w {
+                if x < w / 2 { px.extend_from_slice(&[255, 0, 0, 255]) } else { px.extend_from_slice(&[0, 0, 255, 255]) }
+            }
+        }
+        let (dw, dh, out) = downscale_rgba_nearest(&px, w, h, 256);
+        assert_eq!((dw, dh), (256, 128));
+        assert_eq!(out.len(), (dw * dh * 4) as usize);
+        assert_eq!(&out[0..4], &[255, 0, 0, 255]);
+        let last = out.len() - 4;
+        assert_eq!(&out[last..], &[0, 0, 255, 255]);
+    }
 }

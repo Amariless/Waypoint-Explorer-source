@@ -34,6 +34,13 @@ Criterio: que no le quiten rendimiento y que funcionen con GTK4 + relm4 + Rust p
 - Motores web embebidos (WebKit) para la interfaz: ya se sacó a propósito.
 - Cambiar de toolkit (Slint, iced, egui): se pierde integración con el tema de KDE y la accesibilidad.
 
+### Ya adoptado (2026-10-22)
+
+- **`ignore`**: recorrido paralelo en el tamaño de carpetas (unas 5 veces más rápido en una medición con caché caliente: 0,4 s contra 2,1 s en `$HOME`) y en la búsqueda.
+- **`fast_image_resize`**: reducción de portadas y miniaturas con filtro CatmullRom en vez de vecino más cercano.
+- **Animación**: la franja de progreso de copias entra y sale con `GtkRevealer`.
+- Pendientes de esta lista: `GtkListView`/`GtkGridView`, `glycin`/`allmytoes`, `nucleo`, `zbus`, `blake3`.
+
 ## 2. Revisión realista de UI/UX
 
 ### Lo que está bien
