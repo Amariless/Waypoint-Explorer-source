@@ -153,6 +153,8 @@ struct Inner {
     icon_size: Rc<Cell<i32>>,
     keys: RefCell<Vec<String>>,
     footer: RefCell<Option<gtk::Widget>>,
+    /// Filas que esperan a que la vista tenga ancho (ver `sync`).
+    pending: RefCell<Option<(Vec<RowData>, i32)>>,
     states: Rc<RefCell<HashMap<usize, Rc<RowState>>>>,
 }
 
@@ -320,6 +322,22 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             date = None;
             kind = None;
             size = None;
+        }
+    }
+
+    // Tamaño de la celda ya al armarla (apply lo vuelve a poner al rellenar). Si
+    // nace diminuta, GTK cree que entran muchísimas en pantalla y arma las de
+    // casi todos los archivos de golpe (~1 s con ~1000 archivos) en vez de las
+    // visibles.
+    {
+        let icon_size = shared.icon_size.get();
+        chip.set_size_request(icon_size, icon_size);
+        size_box.set_size_request(icon_size, icon_size);
+        let pic = (icon_size - 10).max(12);
+        icon.set_size_request(pic, pic);
+        if shared.kind == Kind::Grid {
+            entry_row.set_width_request((icon_size + 64).max(112));
+            name_label.set_label(" ");
         }
     }
 
@@ -699,7 +717,9 @@ impl FileList {
                 v.set_single_click_activate(false);
                 v.set_enable_rubberband(false);
                 v.set_min_columns(1);
-                v.set_max_columns(64);
+                // El máximo de columnas se ajusta al ancho real (ver fit_columns): un
+                // máximo grande de entrada hace que GTK arme las celdas de casi todos
+                // los archivos de golpe al llenar la carpeta (~1 s con ~1000 archivos).
                 v.upcast()
             }
         };
@@ -716,9 +736,14 @@ impl FileList {
             icon_size: icon_size_cell,
             keys: RefCell::new(Vec::new()),
             footer: RefCell::new(None),
+            pending: RefCell::new(None),
             states: states.clone(),
         });
         let list = FileList(inner.clone());
+        if let Some(adj) = view.downcast_ref::<gtk::GridView>().and_then(|v| v.hadjustment()) {
+            let l = list.clone();
+            adj.connect_notify_local(Some("page-size"), move |_, _| l.fit_columns());
+        }
 
         {
             let inner = inner.clone();
@@ -987,8 +1012,24 @@ impl FileList {
     // --------------------------------------------------------------- datos
 
     /// Cambia el tamaño de los íconos y repinta las filas armadas.
+    /// Máximo de columnas de la grilla según el ancho actual: lo justo para que
+    /// quepan (más un par de sobra), nunca el tope de 64 fijo.
+    fn fit_columns(&self) {
+        let Some(v) = self.0.view.downcast_ref::<gtk::GridView>() else { return };
+        let w = v.width();
+        if w <= 0 {
+            return;
+        }
+        let cell = (self.0.icon_size.get() + 64).max(112);
+        let cols = ((w / cell) + 2).clamp(2, 64) as u32;
+        if v.max_columns() != cols {
+            v.set_max_columns(cols);
+        }
+    }
+
     pub fn set_icon_size(&self, size: i32) {
         self.0.icon_size.set(size);
+        self.fit_columns();
         self.rebind_visible();
     }
 
@@ -1013,6 +1054,7 @@ impl FileList {
     }
 
     pub fn clear(&self) {
+        self.0.pending.borrow_mut().take();
         self.0.keys.borrow_mut().clear();
         self.0.store.remove_all();
         // remove_all también se llevó el pie.
@@ -1026,7 +1068,37 @@ impl FileList {
     /// reemplaza solo ese tramo; si cambiaron solo detalles de las mismas
     /// rutas (llegó una miniatura, "cortar"...) se repintan en el lugar.
     pub fn sync(&self, rows: Vec<RowData>, icon_size: i32) {
+        // Una vista que todavía no tiene ancho (recién creada, ventana arrancando,
+        // vista que recién se muestra) arma las celdas de TODAS las filas en vez de
+        // las visibles: ~1 s de congelamiento con ~1000 archivos. Se espera al
+        // primer cuadro con tamaño real y se aplica entonces.
+        if self.0.view.width() == 0 {
+            let waiting = self.0.pending.borrow_mut().replace((rows, icon_size)).is_some();
+            if !waiting {
+                let list = self.clone();
+                self.0.view.add_tick_callback(move |w, _| {
+                    if list.0.pending.borrow().is_none() {
+                        return glib::ControlFlow::Break;
+                    }
+                    if w.width() == 0 {
+                        return glib::ControlFlow::Continue;
+                    }
+                    let pending = list.0.pending.borrow_mut().take();
+                    if let Some((rows, icon_size)) = pending {
+                        list.sync_now(rows, icon_size);
+                    }
+                    glib::ControlFlow::Break
+                });
+            }
+            return;
+        }
+        self.0.pending.borrow_mut().take();
+        self.sync_now(rows, icon_size);
+    }
+
+    fn sync_now(&self, rows: Vec<RowData>, icon_size: i32) {
         self.0.icon_size.set(icon_size);
+        self.fit_columns();
         let new_keys: Vec<String> = rows.iter().map(|r| r.key(icon_size)).collect();
         let old_keys = self.0.keys.borrow().clone();
 
@@ -1058,7 +1130,12 @@ impl FileList {
         }
         let removed = old_keys.len() - prefix - suffix;
         let new_mid: Vec<RowItem> = rows.into_iter().skip(prefix).take(new_keys.len() - prefix - suffix).map(RowItem::new).collect();
+        let t_sp = std::time::Instant::now();
         self.0.store.splice(prefix as u32, removed as u32, &new_mid);
+        if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+            let v = &self.0.view;
+            eprintln!("[timing] vlist.sync: splice de {} filas (quita {}) {:?}; vista {}x{} celdas armadas={}", new_mid.len(), removed, t_sp.elapsed(), v.width(), v.height(), self.0.states.borrow().len());
+        }
         *self.0.keys.borrow_mut() = new_keys;
     }
 

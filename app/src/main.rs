@@ -3733,7 +3733,9 @@ impl SimpleComponent for AppModel {
     }
 
     fn init(init_path: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
+        startup_mark("init: inicio");
         preferences::apply_theme(&preferences::load().theme);
+        startup_mark("init: tema aplicado");
         app_icon::install_taskbar_icon_best_effort();
         root.set_icon_name(Some("explorador-gtk"));
         // CSS propio — la medallita de "archivos agrupados" (ver
@@ -4121,7 +4123,9 @@ impl SimpleComponent for AppModel {
         // como referencia (entry_list/trash_list, usados más abajo hasta
         // el final de esta función) — load() necesita &mut model, no
         // puede correr después sin chocar con ese préstamo.
+        startup_mark("init: modelo armado");
         model.load(&start_path, &sender);
+        startup_mark("init: load() sincrono listo");
 
         let entry_list_widget = model.list_widget.list_view();
         let entry_list = &entry_list_widget;
@@ -4139,7 +4143,9 @@ impl SimpleComponent for AppModel {
         // press (bug real reportado: shift/ctrl+clic "no hacía nada").
         let list_press_on_entry: std::rc::Rc<std::cell::Cell<bool>> = std::rc::Rc::new(std::cell::Cell::new(false));
         let grid_press_on_entry: std::rc::Rc<std::cell::Cell<bool>> = std::rc::Rc::new(std::cell::Cell::new(false));
+        startup_mark("init: antes de view_output");
         let widgets = view_output!();
+        startup_mark("init: view_output listo");
         // Una pestaña soltada sobre cualquier parte de ESTA ventana que no sea una pastilla
         // no hace nada (y evita que se interprete como "soltada afuera").
         {
@@ -4950,6 +4956,20 @@ impl SimpleComponent for AppModel {
             root.maximize();
         }
 
+        startup_mark("init: fin");
+        // Solo para medir: EXPLORADOR_DEBUG_NAV="/ruta" navega ahí 2,5 s después de abrir.
+        if let Some(target) = std::env::var_os("EXPLORADOR_DEBUG_NAV") {
+            let s = sender.clone();
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(2500), move || {
+                s.input(AppMsg::Navigate(target.to_string_lossy().to_string()));
+            });
+        }
+        root.add_tick_callback({
+            move |_, _| {
+                startup_mark("primer cuadro dibujado");
+                gtk::glib::ControlFlow::Break
+            }
+        });
         ComponentParts { model, widgets }
     }
 
@@ -7440,6 +7460,11 @@ impl AppModel {
         self.loading = true;
         self.current_path = path.to_string();
         self.error = None;
+        // Al salir de Descargas la grilla tiene que volver YA a su scroller
+        // virtualizado (antes del listado nuevo, no después): metida en el panel
+        // de apps no virtualiza y una carpeta grande armaba todas sus celdas de
+        // golpe (el congelamiento de ~1 s al abrir carpetas grandes).
+        self.refresh_installed_apps(sender);
         // Pedido real (revisión de comodidad): "las pestañas abiertas no
         // se restauran entre sesiones" — mantiene al día el snapshot que
         // lee connect_close_request (armado en init(), sin acceso a
@@ -7537,12 +7562,16 @@ impl AppModel {
         self.search_cancel_gen.store(gen, std::sync::atomic::Ordering::Relaxed);
         let cancel_gen = self.search_cancel_gen.clone();
         let s = sender.clone();
+        let t_load = self.load_started;
         std::thread::spawn(move || {
             if search_query.trim().is_empty() {
                 let batch_sender = s.clone();
                 let result = fs_ops::list_dir_progressive(path_owned.clone(), |batch| {
                     batch_sender.input(AppMsg::DirLoadBatch(gen, batch));
                 });
+                if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+                    eprintln!("[timing] hilo de lectura termino a los {:?}", t_load.elapsed());
+                }
                 s.input(AppMsg::DirLoadDone(gen, path_owned, result.map(|()| None)));
             } else {
                 let cancel = cancel_gen.clone();
@@ -7666,11 +7695,19 @@ impl AppModel {
             // load_flat_entries) — así "1 canción + lyrics" entra
             // agrupado desde la primera tanda que trae a los dos, en vez
             // de mostrarse separado hasta que termine TODA la carga.
+            let t_b = std::time::Instant::now();
             let rules = explorador_core::relations::list_relation_rules();
             self.groups = explorador_core::relations::compute_groups(&self.load_flat_entries, &rules);
+            if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+                eprintln!("[timing] tanda: compute_groups({}) {:?}", self.load_flat_entries.len(), t_b.elapsed());
+            }
             self.apply_swapped_primaries();
             self.sort_groups();
+            let t_r = std::time::Instant::now();
             self.smooth_repopulate(false);
+            if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+                eprintln!("[timing] tanda: repoblado {:?} (a los {:?})", t_r.elapsed(), self.load_started.elapsed());
+            }
             self.last_batch_render = std::time::Instant::now();
         }
     }
@@ -7708,10 +7745,14 @@ impl AppModel {
                 // "fantasmas" que agrupe esto quedan colgados en
                 // self.groups (accesibles desde "Abrir también") en vez
                 // de ocupar su propia fila.
+                let t_f = std::time::Instant::now();
                 let rules = explorador_core::relations::list_relation_rules();
                 self.groups = explorador_core::relations::compute_groups(&self.load_flat_entries, &rules);
                 self.apply_swapped_primaries();
                 self.sort_groups();
+                if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+                    eprintln!("[timing] final: grupos+orden {:?} (a los {:?})", t_f.elapsed(), self.load_started.elapsed());
+                }
                 // Ver el comentario grande en smooth_repopulate — esta
                 // repoblación FINAL (siempre corre, con TODA la lista ya
                 // completa) es tan propensa al parpadeo de "..." como
@@ -8036,6 +8077,7 @@ impl AppModel {
     /// "cortar"...), así que se conserva el scroll y la selección de lo que no
     /// cambió. La vista que no se ve se vacía para no ocupar memoria.
     fn populate_active_factory(&mut self, _register_size_group: bool) {
+        let t_pop = std::time::Instant::now();
         let icon_size = self.icon_size;
         let is_cut = |path: &str| self.is_cut_path(path);
         let rows: Vec<vlist::RowData> = self
@@ -8058,6 +8100,9 @@ impl AppModel {
             }
         }
         self.rendered_view = Some(self.view_mode);
+        if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+            eprintln!("[timing] populate_active_factory total {:?}", t_pop.elapsed());
+        }
     }
 
     /// "Copiando… 1.2 GB de 4.0 GB · archivo.iso" para la barra de progreso.
@@ -9075,7 +9120,17 @@ fn rebuild_installed_section(host: &gtk::Box, window: &gtk::Window, on_navigate:
     host.append(&section);
 }
 
+/// Solo con EXPLORADOR_DEBUG_TIMING=1: milisegundos desde que arrancó el proceso.
+fn startup_mark(label: &str) {
+    static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let t0 = T0.get_or_init(std::time::Instant::now);
+    if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+        eprintln!("[arranque] {label}: {:?}", t0.elapsed());
+    }
+}
+
 fn main() {
+    startup_mark("main");
     // Usado por release.sh para etiquetar la release con el número de build real.
     if std::env::args().any(|a| a == "--build-number") {
         println!("{}", updater::current_build());
