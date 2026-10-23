@@ -736,7 +736,7 @@ impl SidebarModel {
         if !drives.is_empty() {
             if !add_section_title("Unidades") {
                 for d in &drives {
-                    add_row(&d.label, "drive-harddisk", d.mount_point.clone(), Some((d.free_bytes, d.total_bytes)), None);
+                    add_row(&d.label, "drive-harddisk", d.mount_point.clone(), (d.total_bytes > 0).then_some((d.free_bytes, d.total_bytes)), None);
                 }
             }
         }

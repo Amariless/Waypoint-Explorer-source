@@ -1799,6 +1799,20 @@ pub fn list_drives() -> Result<Vec<DriveInfo>, String> {
         if !seen_devices.insert(dedup_key) {
             continue;
         }
+        // /run/user/UID/gvfs es solo el CONTENEDOR de los dispositivos gvfs
+        // (teléfonos MTP, iPhone...): no es una unidad y statvfs ahí da 0 B
+        // (bug real: aparecía un "Dispositivo USB" de 0 B aunque no hubiera
+        // nada conectado). Cada carpeta de adentro SÍ es un dispositivo.
+        if fstype == "fuse.gvfsd-fuse" {
+            if let Ok(rd) = fs::read_dir(&mount_point) {
+                for e in rd.flatten() {
+                    let p = e.path().to_string_lossy().to_string();
+                    let (total, free) = disk_space(&p);
+                    out.push(DriveInfo { label: prettify_gvfs_mount(&p), mount_point: p, total_bytes: total, free_bytes: free });
+                }
+            }
+            continue;
+        }
         let (total, free) = disk_space(&mount_point);
         let label = if mount_point == "/" {
             "Sistema".to_string()
