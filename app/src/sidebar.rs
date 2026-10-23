@@ -85,6 +85,9 @@ pub struct SidebarModel {
     row_buttons: Vec<(String, gtk::Button)>,
     /// Carpetas que muestra hoy la sección Recientes (para repintar solo si cambian).
     shown_recents: Vec<String>,
+    /// Secciones plegadas por el usuario ("Marcadores", "Recientes", "Unidades");
+    /// se recuerda entre sesiones (preferences::AppPrefs::collapsed_sections).
+    collapsed: std::collections::HashSet<String>,
     indicator: gtk::Box,
     /// Posición vertical actual de la barrita (NAN = todavía no se posicionó).
     ind_top: std::rc::Rc<std::cell::Cell<f64>>,
@@ -122,6 +125,8 @@ pub enum SidebarMsg {
     /// unidades de disco; esto no necesita releer nada de eso, pero
     /// reconstruye igual porque el resaltado depende de cada fila).
     SetCurrentPath(String),
+    /// Plegar/desplegar una sección (clic en su título).
+    ToggleSection(String),
     /// Resultado del escaneo en fondo de papelera+unidades (ver
     /// refresh_data) — el u64 es la generación que lo pidió, para
     /// descartar respuestas viejas si entremedio se pidió otra.
@@ -186,7 +191,7 @@ impl SimpleComponent for SidebarModel {
     fn init(dirs: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         let widgets = view_output!();
         let rows_box = widgets.indicator.parent().and_then(|o| o.downcast::<gtk::Overlay>().ok()).and_then(|o| o.child()).and_then(|c| c.downcast::<gtk::Box>().ok()).expect("la caja de filas de la barra lateral");
-        let mut model = SidebarModel { dirs, rows_box, indicator: widgets.indicator.clone(), ind_top: std::rc::Rc::new(std::cell::Cell::new(f64::NAN)), ind_gen: std::rc::Rc::new(std::cell::Cell::new(0)), current_path: String::new(), trash_count: 0, drives: Vec::new(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new(), shown_recents: Vec::new() };
+        let mut model = SidebarModel { dirs, rows_box, indicator: widgets.indicator.clone(), ind_top: std::rc::Rc::new(std::cell::Cell::new(f64::NAN)), ind_gen: std::rc::Rc::new(std::cell::Cell::new(0)), current_path: String::new(), trash_count: 0, drives: Vec::new(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new(), shown_recents: Vec::new(), collapsed: crate::preferences::load().collapsed_sections.into_iter().collect() };
         model.refresh_data(&sender);
         model.rebuild(&sender);
         ComponentParts { model, widgets }
@@ -243,6 +248,17 @@ impl SimpleComponent for SidebarModel {
                         self.update_indicator();
                     }
                 }
+            }
+            SidebarMsg::ToggleSection(title) => {
+                if !self.collapsed.remove(&title) {
+                    self.collapsed.insert(title);
+                }
+                let mut p = crate::preferences::load();
+                p.collapsed_sections = self.collapsed.iter().cloned().collect();
+                crate::preferences::save(&p);
+                // Las filas de una sección plegada no existen: la barrita de
+                // carpeta activa se oculta sola si su fila quedó adentro.
+                self.rebuild(&sender);
             }
             SidebarMsg::DataReady(gen, trash_count, drives) => {
                 if gen == self.data_gen.get() && (trash_count != self.trash_count || drives != self.drives) {
@@ -557,19 +573,37 @@ impl SidebarModel {
             sep.set_margin_bottom(4);
             self.rows_box.append(&sep);
         };
-        let add_section_title = |label: &str| {
+        let collapsed_set = self.collapsed.clone();
+        // Devuelve si la sección está plegada (entonces no se agregan sus filas).
+        let add_section_title = |label: &str| -> bool {
+            let is_collapsed = collapsed_set.contains(label);
             // MAYÚSCULA acá mismo (no vía CSS text-transform — GTK CSS no
             // lo soporta) — pedido real, comparando la maqueta contra la
             // app: los títulos de sección de la maqueta van en versalita
             // ("MARCADORES", "UNIDADES"), no en minúscula normal.
             let lbl = gtk::Label::new(Some(&label.to_uppercase()));
             lbl.set_halign(gtk::Align::Start);
+            lbl.set_hexpand(true);
             lbl.add_css_class("dim-label");
             lbl.add_css_class("caption");
             lbl.add_css_class("sidebar-section-title");
-            lbl.set_margin_top(6);
-            lbl.set_margin_start(6);
-            self.rows_box.append(&lbl);
+            let arrow = gtk::Image::from_icon_name(if is_collapsed { "pan-end-symbolic" } else { "pan-down-symbolic" });
+            arrow.set_pixel_size(12);
+            arrow.add_css_class("dim-label");
+            let header = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+            header.set_margin_top(6);
+            header.set_margin_start(6);
+            header.set_margin_end(8);
+            header.append(&lbl);
+            header.append(&arrow);
+            header.set_cursor_from_name(Some("pointer"));
+            header.set_tooltip_text(Some(if is_collapsed { "Mostrar" } else { "Ocultar" }));
+            let click = gtk::GestureClick::new();
+            let (s, title) = (sender.clone(), label.to_string());
+            click.connect_released(move |_, _, _, _| s.input(SidebarMsg::ToggleSection(title.clone())));
+            header.add_controller(click);
+            self.rows_box.append(&header);
+            is_collapsed
         };
 
         add_row("Inicio", "user-home", self.dirs.home.clone(), None, None);
@@ -679,18 +713,20 @@ impl SidebarModel {
         // último de verdad sin arrastrar estado viejo.
         let bookmarks = explorador_core::bookmarks::list_bookmarks();
         if !bookmarks.is_empty() {
-            add_section_title("Marcadores");
-            for bm in &bookmarks {
-                add_removable_row(&bm.name, "folder", bm.path.clone(), bm.id.clone());
+            if !add_section_title("Marcadores") {
+                for bm in &bookmarks {
+                    add_removable_row(&bm.name, "folder", bm.path.clone(), bm.id.clone());
+                }
             }
         }
         // Carpetas visitadas hace poco que no tienen fila propia.
         let recents = self.compute_recents();
         if !recents.is_empty() {
-            add_section_title("Recientes");
-            for p in &recents {
-                let name = std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.clone());
-                add_row(&name, "folder", p.clone(), None, None);
+            if !add_section_title("Recientes") {
+                for p in &recents {
+                    let name = std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.clone());
+                    add_row(&name, "folder", p.clone(), None, None);
+                }
             }
         }
         self.shown_recents = recents;
@@ -698,9 +734,10 @@ impl SidebarModel {
         // comentario en SidebarModel.
         let drives = self.drives.clone();
         if !drives.is_empty() {
-            add_section_title("Unidades");
-            for d in &drives {
-                add_row(&d.label, "drive-harddisk", d.mount_point.clone(), Some((d.free_bytes, d.total_bytes)), None);
+            if !add_section_title("Unidades") {
+                for d in &drives {
+                    add_row(&d.label, "drive-harddisk", d.mount_point.clone(), Some((d.free_bytes, d.total_bytes)), None);
+                }
             }
         }
         // Guarda el mapa ruta→fila para el resaltado incremental de

@@ -31,6 +31,9 @@ pub struct AppPrefs {
     /// esté de predeterminado (configurable en configs)". ON por default.
     #[serde(default = "default_true")]
     pub show_installed_apps: bool,
+    /// Secciones plegadas de la barra lateral ("Marcadores", "Recientes", "Unidades").
+    #[serde(default)]
+    pub collapsed_sections: Vec<String>,
     /// "list" | "grid"
     #[serde(default)]
     pub view_mode: String,

@@ -20,6 +20,7 @@ mod preview_dialog;
 mod rules_dialog;
 mod sidebar;
 mod split_pane;
+mod sysclip;
 mod trash_row;
 mod updater;
 mod utility_dialogs;
@@ -1310,6 +1311,9 @@ struct AppModel {
     // navegó a otro lado (o dejó vista simple), para no mostrar apps de
     // la carpeta vieja.
     installed_apps_gen: u64,
+    /// Carpeta para la que la sección de apps está armada (o armándose); None = sin sección.
+    /// Si no cambia, recargar la carpeta (un archivo nuevo, el watcher) no toca la sección.
+    installed_apps_for: Option<String>,
     // Ver el comentario grande en smooth_repopulate — token compartido
     // para que un repoblado NUEVO (que oculta la lista de nuevo) no se
     // pise con la revelación programada de uno VIEJO que ya quedó
@@ -1705,6 +1709,12 @@ enum AppMsg {
     CopySelected,
     CutSelected,
     Paste,
+    /// Pega lo que haya en `self.clipboard` (ver AppMsg::Paste, que primero
+    /// revisa el portapapeles del sistema).
+    PasteInternal,
+    /// Archivos que vinieron del portapapeles del sistema (Escritorio,
+    /// Dolphin, otra ventana): (¿es Cortar?, rutas).
+    PasteFromSystem(bool, Vec<String>),
     SearchChanged(String),
     // Recién cuando el usuario deja de tipear (debounce de 300 ms, mismo
     // criterio "generación" que zoom_gen) se lanza la búsqueda de verdad —
@@ -4012,6 +4022,7 @@ impl SimpleComponent for AppModel {
             installed_apps_host: gtk::Box::new(gtk::Orientation::Vertical, 0),
             installed_apps_host_grid: gtk::Box::new(gtk::Orientation::Vertical, 0),
             installed_apps_gen: 0,
+            installed_apps_for: None,
             clipboard: None,
             last_undo: None,
             search_query: String::new(),
@@ -5997,12 +6008,14 @@ impl SimpleComponent for AppModel {
                 // mismo criterio de "no separar" que mover/cortar.
                 let paths = self.selected_paths_cascaded(|g| g.cascade_move);
                 if !paths.is_empty() {
+                    sysclip::publish(&paths, false);
                     self.clipboard = Some((ClipMode::Copy, paths));
                 }
             }
             AppMsg::CutSelected => {
                 let paths = self.selected_paths_cascaded(|g| g.cascade_move);
                 if !paths.is_empty() {
+                    sysclip::publish(&paths, true);
                     self.clipboard = Some((ClipMode::Cut, paths.clone()));
                     // Pedido real: "no está implementado lo de al darle
                     // cortar a un archivo, este se pone gris para
@@ -6016,12 +6029,14 @@ impl SimpleComponent for AppModel {
             AppMsg::ContextCopy => {
                 let paths = self.context_paths_cascaded(|g| g.cascade_move);
                 if !paths.is_empty() {
+                    sysclip::publish(&paths, false);
                     self.clipboard = Some((ClipMode::Copy, paths));
                 }
             }
             AppMsg::ContextCut => {
                 let paths = self.context_paths_cascaded(|g| g.cascade_move);
                 if !paths.is_empty() {
+                    sysclip::publish(&paths, true);
                     self.clipboard = Some((ClipMode::Cut, paths.clone()));
                     self.smooth_repopulate(true);
                     self.reselect_by_paths(&paths);
@@ -6415,6 +6430,25 @@ impl SimpleComponent for AppModel {
                 }
             }
             AppMsg::Paste => {
+                // El portapapeles del sistema manda (lo que se copió afuera
+                // o en otra ventana); si no hay archivos ahí, vale el interno
+                // (rutas dentro de comprimidos, que no son archivos reales).
+                let internal_virtual = self.clipboard.as_ref().is_some_and(|(_, ps)| ps.iter().any(|p| explorador_core::archive::parse_virtual_path(p).is_some()));
+                if internal_virtual {
+                    sender.input(AppMsg::PasteInternal);
+                } else {
+                    let s = sender.clone();
+                    sysclip::read(move |found| match found {
+                        Some((cut, paths)) => s.input(AppMsg::PasteFromSystem(cut, paths)),
+                        None => s.input(AppMsg::PasteInternal),
+                    });
+                }
+            }
+            AppMsg::PasteFromSystem(cut, paths) => {
+                self.clipboard = Some((if cut { ClipMode::Cut } else { ClipMode::Copy }, paths));
+                sender.input(AppMsg::PasteInternal);
+            }
+            AppMsg::PasteInternal => {
                 if let Some((mode, paths)) = self.clipboard.clone() {
                     let dest = self.current_path.clone();
                     let dest_virtual = explorador_core::archive::parse_virtual_path(&dest);
@@ -6642,6 +6676,7 @@ impl SimpleComponent for AppModel {
                     Ok(pairs) => {
                         if matches!(mode, ClipMode::Cut) {
                             self.clipboard = None;
+                            sysclip::clear();
                             // Sin grabar undo si hubo Overwrite de por medio
                             // — lo que se pisó ya se fue a la papelera, y
                             // este diseño de Ctrl+Z no sabe traerlo de
@@ -6665,6 +6700,7 @@ impl SimpleComponent for AppModel {
                 }
                 if clear_clipboard {
                     self.clipboard = None;
+                    sysclip::clear();
                 }
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
@@ -8877,6 +8913,15 @@ impl AppModel {
     }
 
     fn refresh_installed_apps(&mut self, sender: &ComponentSender<Self>) {
+        let is_downloads = self.downloads_dir.as_deref() == Some(self.current_path.as_str());
+        let wanted = (self.simple_mode || self.show_installed_apps) && is_downloads && self.mode == Mode::Folder;
+        // Recargar la misma carpeta (un archivo nuevo, el watcher...) no debe
+        // rearmar la sección de apps: parpadeaba entera por cualquier cambio.
+        let target = wanted.then(|| self.current_path.clone());
+        if self.installed_apps_for == target {
+            return;
+        }
+        self.installed_apps_for = target;
         for host in [&self.installed_apps_host, &self.installed_apps_host_grid] {
             while let Some(c) = host.first_child() {
                 host.remove(&c);
@@ -8886,14 +8931,13 @@ impl AppModel {
         self.show_grid_apps_panel(false);
         self.installed_apps_gen += 1;
         let gen = self.installed_apps_gen;
-        let is_downloads = self.downloads_dir.as_deref() == Some(self.current_path.as_str());
         // Pedido real: "haz que la lista de apps esté de predeterminado
         // (configurable en configs)" — la sección aparece si la vista
         // simple está prendida O si el nuevo interruptor de Preferencias
         // lo pide (show_installed_apps, ON por default). La vista simple
         // ADEMÁS filtra el ruido del listado — eso sigue atado a
         // simple_mode, no al interruptor.
-        if (self.simple_mode || self.show_installed_apps) && is_downloads && self.mode == Mode::Folder {
+        if wanted {
             // Pedido real: "se demora un momento al abrir la carpeta de
             // descargas con la vista simple activa, haz que también
             // carguen las cosas de manera progresiva para que sea más

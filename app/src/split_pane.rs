@@ -121,6 +121,8 @@ pub enum SplitPaneMsg {
     ContextCopy,
     ContextCut,
     ContextPaste,
+    PasteInternal,
+    PasteFromSystem(bool, Vec<String>),
     PasteDone(Result<(), String>, ClipMode),
     ContextProperties,
     // Espejo de la vista simple del panel principal (ver el campo) —
@@ -718,16 +720,31 @@ impl SimpleComponent for SplitPaneModel {
             SplitPaneMsg::ContextCopy => {
                 let paths = self.selected_paths();
                 if !paths.is_empty() {
+                    crate::sysclip::publish(&paths, false);
                     self.clipboard = Some((ClipMode::Copy, paths));
                 }
             }
             SplitPaneMsg::ContextCut => {
                 let paths = self.selected_paths();
                 if !paths.is_empty() {
+                    crate::sysclip::publish(&paths, true);
                     self.clipboard = Some((ClipMode::Cut, paths));
                 }
             }
             SplitPaneMsg::ContextPaste => {
+                // El portapapeles del sistema manda (Escritorio, Dolphin,
+                // el panel principal); si no hay archivos ahí, el interno.
+                let s = sender.clone();
+                crate::sysclip::read(move |found| match found {
+                    Some((cut, paths)) => s.input(SplitPaneMsg::PasteFromSystem(cut, paths)),
+                    None => s.input(SplitPaneMsg::PasteInternal),
+                });
+            }
+            SplitPaneMsg::PasteFromSystem(cut, paths) => {
+                self.clipboard = Some((if cut { ClipMode::Cut } else { ClipMode::Copy }, paths));
+                sender.input(SplitPaneMsg::PasteInternal);
+            }
+            SplitPaneMsg::PasteInternal => {
                 if let Some((mode, paths)) = self.clipboard.clone() {
                     let dest = self.current_path.clone();
                     let s = sender.clone();
@@ -755,6 +772,7 @@ impl SimpleComponent for SplitPaneModel {
                 } else {
                     if matches!(mode, ClipMode::Cut) {
                         self.clipboard = None;
+                        crate::sysclip::clear();
                     }
                     let cur = self.current_path.clone();
                     self.load(&cur, &sender);
