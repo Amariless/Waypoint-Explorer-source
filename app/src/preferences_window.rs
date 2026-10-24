@@ -305,6 +305,10 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             let on_set = cb.on_set_show_apps.clone();
             move |v| on_set(v)
         });
+        let recents_sw = switch_for(prefs.show_recents, {
+            let notify = notify.clone();
+            move |v| update_prefs(&notify, |p| p.show_recents = v)
+        });
         let folders_first_sw = switch_for(prefs.folders_first, {
             let notify = notify.clone();
             move |v| update_prefs(&notify, |p| p.folders_first = v)
@@ -324,6 +328,10 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 setting_row("Carpetas primero", "Mostrar las carpetas antes que los archivos al ordenar.", &folders_first_sw),
                 setting_row("Apps y juegos instalados", "Mostrar esa sección al entrar a Descargas sin necesitar la vista simple.", &apps_sw),
             ],
+        ));
+        page.append(&group(
+            "Panel lateral",
+            &[setting_row("Carpetas recientes", "Mostrar la sección Recientes con las últimas carpetas que visitaste.", &recents_sw)],
         ));
         stack.add_titled(&page_scroller(&page), Some("general"), "General");
     }

@@ -1510,6 +1510,10 @@ struct AppModel {
     /// nombre normal; si está en varias líneas, que así sea"): un Entry es
     /// siempre de una línea y la caja "saltaba" respecto del nombre.
     rename_entry: gtk::TextView,
+    /// Marco de tamaño EXACTO del editor (el overlay lo hospeda a él, no al TextView): el
+    /// alto natural del TextView quedaba pegado al del nombre anterior y la caja salía
+    /// demasiado alta (ver start_rename).
+    rename_scroller: gtk::ScrolledWindow,
     /// Rectángulo EXACTO donde debe ir el editor (calculado sobre el Label
     /// real en el tick de start_rename) — lo aplica el signal
     /// get-child-position de los overlays (única forma de forzarle a un
@@ -4105,6 +4109,7 @@ impl SimpleComponent for AppModel {
                 }
             },
             rename_entry: gtk::TextView::new(),
+            rename_scroller: gtk::ScrolledWindow::new(),
 
             rename_sel_state: rename_sel_state.clone(),
             rename_hidden_label: rename_hidden_label.clone(),
@@ -4308,10 +4313,18 @@ impl SimpleComponent for AppModel {
         // 7s termina el proceso.
         if std::env::var("EXPLORADOR_DEBUG_MENU").is_ok() {
             let s = sender.clone();
-            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(4000), move || {
-                s.input(AppMsg::DebugTriggerRename(80));
-            });
-            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(7000), move || {
+            // EXPLORADOR_DEBUG_RENAME_SEQ="3,7": renombra el índice 3, cancela, y luego el 7.
+            let seq: Vec<usize> = std::env::var("EXPLORADOR_DEBUG_RENAME_SEQ").ok().map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_else(|| vec![80]);
+            for (n, idx) in seq.into_iter().enumerate() {
+                let (s1, s2) = (s.clone(), s.clone());
+                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(3000 + 3000 * n as u64), move || {
+                    s1.input(AppMsg::DebugTriggerRename(idx));
+                });
+                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(5500 + 3000 * n as u64), move || {
+                    s2.input(AppMsg::CancelRename);
+                });
+            }
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(14000), move || {
                 std::process::exit(0);
             });
         }
@@ -4506,14 +4519,21 @@ impl SimpleComponent for AppModel {
         // texto, ni un píxel más abajo.
         model.rename_entry.add_css_class("rename-entry");
         model.rename_entry.set_visible(false);
-        model.rename_entry.set_halign(gtk::Align::Start);
-        model.rename_entry.set_valign(gtk::Align::Start);
+        model.rename_entry.set_halign(gtk::Align::Fill);
+        model.rename_entry.set_valign(gtk::Align::Fill);
+        model.rename_scroller.set_visible(false);
+        model.rename_scroller.set_halign(gtk::Align::Start);
+        model.rename_scroller.set_valign(gtk::Align::Start);
+        model.rename_scroller.set_has_frame(false);
+        model.rename_scroller.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
+        model.rename_scroller.set_propagate_natural_height(true);
+        model.rename_scroller.set_child(Some(&model.rename_entry));
         model.rename_entry.set_wrap_mode(gtk::WrapMode::WordChar);
         model.rename_entry.set_left_margin(2);
         model.rename_entry.set_right_margin(2);
         model.rename_entry.set_top_margin(0);
         model.rename_entry.set_bottom_margin(0);
-        model.list_overlay.add_overlay(&model.rename_entry);
+        model.list_overlay.add_overlay(&model.rename_scroller);
 
         // Confirmar con Enter (TextView no tiene "activate" como el Entry
         // viejo) — Enter confirmaba antes, sigue confirmando ahora.
@@ -5399,6 +5419,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::CancelRename => {
                 self.rename_entry.set_visible(false);
+                self.rename_scroller.set_visible(false);
                 if let Some(lbl) = self.rename_hidden_label.borrow_mut().take() {
                     lbl.set_visible(true);
                 }
@@ -5406,6 +5427,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::PerformRenamePopover(new_name) => {
                 self.rename_entry.set_visible(false);
+                self.rename_scroller.set_visible(false);
                 if let Some(lbl) = self.rename_hidden_label.borrow_mut().take() {
                     lbl.set_visible(true);
                 }
@@ -6650,6 +6672,8 @@ impl SimpleComponent for AppModel {
             AppMsg::ProgressTick => {}
             AppMsg::PrefsChanged => {
                 let p = preferences::load();
+                // Mostrar/ocultar Recientes en el panel lateral (rebuild solo si cambió).
+                self.sidebar.emit(sidebar::SidebarMsg::RecentsPrefChanged);
                 if self.folders_first != p.folders_first {
                     self.folders_first = p.folders_first;
                     self.sort_groups();
@@ -7156,9 +7180,10 @@ impl AppModel {
         let list_overlay = self.list_overlay.clone();
         let grid_overlay = self.grid_overlay.clone();
         let rename_entry = self.rename_entry.clone();
+        let rename_scroller = self.rename_scroller.clone();
         let sel_state = self.rename_sel_state.clone();
         let rename_hidden_label = self.rename_hidden_label.clone();
-        let entry_name = entry.name.clone();
+        let _entry_name = entry.name.clone();
         sel_state.set(0);
         // Bug real reportado: "al darle F2 o renombrar a un archivo que no
         // está al principio (por lo que se tuvo que hacer scroll para llegar
@@ -7239,17 +7264,70 @@ impl AppModel {
             // dibujar el TextView) y centrar LA CAJA sobre el bloque del
             // label: el texto editable queda exactamente donde estaba el
             // nombre, con 1, 2 o 3 renglones.
-            let ctx = rename_entry.pango_context();
-            let layout = gtk::pango::Layout::new(&ctx);
-            layout.set_width((label.width() - 2) * gtk::pango::SCALE);
-            layout.set_wrap(gtk::pango::WrapMode::WordChar);
-            layout.set_text(&entry_name);
-            let text_h = layout.pixel_size().1;
+            // Geometría EXACTA (el TextView solo no la respeta: su alto natural queda
+            // pegado al del nombre anterior y la caja salía de 2 renglones para un
+            // nombre de uno). El marco `rename_scroller` fija el tamaño; el texto se
+            // envuelve a un ancho un poco mayor que el del nombre (si no, un nombre
+            // que ocupa justo todo el ancho se partía en dos) y el alto sale de medir
+            // ese mismo texto con Pango. Cromo del editor (ver .rename-entry): borde
+            // 1 + relleno 4 + margen de texto 2 por lado, y borde 1 + relleno 1 arriba/abajo.
+            const CHROME_W: i32 = 14;
+            const CHROME_H: i32 = 4;
+            let wrap_w = label.width() + 4;
+            let fit_height = {
+                let rename_entry = rename_entry.clone();
+                let rename_scroller = rename_scroller.clone();
+                move || {
+                    let buf = rename_entry.buffer();
+                    let text = buf.text(&buf.start_iter(), &buf.end_iter(), false);
+                    let ctx = rename_entry.pango_context();
+                    let layout = gtk::pango::Layout::new(&ctx);
+                    layout.set_width(wrap_w * gtk::pango::SCALE);
+                    layout.set_wrap(gtk::pango::WrapMode::WordChar);
+                    layout.set_text(&text);
+                    let h = layout.pixel_size().1 + CHROME_H;
+                    // Orden: GTK rechaza un mínimo mayor que el máximo vigente.
+                    rename_scroller.set_max_content_height(-1);
+                    rename_scroller.set_min_content_height(h);
+                    rename_scroller.set_max_content_height(h);
+                    h
+                }
+            };
+            let box_h = fit_height();
+            let text_h = box_h - CHROME_H;
             let center_off = ((label.height() - text_h) / 2).max(0);
-            rename_entry.set_margin_start(x as i32 - 2);
-            rename_entry.set_margin_top((y as i32) - 2 + center_off);
-            rename_entry.set_size_request(label.width() + 6, text_h + 8);
+            let want_x = x as i32 - (CHROME_W / 2);
+            let want_y = y as i32 + center_off - CHROME_H / 2;
+            rename_scroller.set_size_request(wrap_w + CHROME_W, -1);
+            rename_scroller.set_margin_start(want_x);
+            rename_scroller.set_margin_top(want_y);
+            rename_entry.buffer().connect_changed({
+                let fit_height = fit_height.clone();
+                move |_| {
+                    fit_height();
+                }
+            });
+            rename_scroller.set_visible(true);
             rename_entry.set_visible(true);
+            // Si el cromo real difiere de lo calculado, se corrige en el cuadro siguiente
+            // (el margen no es siempre igual a donde cae el widget).
+            {
+                let (sc, ov) = (rename_scroller.clone(), overlay.clone());
+                let once = std::cell::Cell::new(false);
+                sc.add_tick_callback(move |w, _| {
+                    if once.replace(true) {
+                        if let Some((ax, ay)) = w.translate_coordinates(&ov, 0.0, 0.0) {
+                            let (dx, dy) = (want_x + 0 - ax as i32, want_y - ay as i32);
+                            if dx != 0 || dy != 0 {
+                                w.set_margin_start(w.margin_start() + dx);
+                                w.set_margin_top(w.margin_top() + dy);
+                            }
+                        }
+                        return gtk::glib::ControlFlow::Break;
+                    }
+                    gtk::glib::ControlFlow::Continue
+                });
+            }
             rename_entry.grab_focus();
             // Estado 0 del ciclo F2: solo el nombre (sin extensión) —
             // después de mostrar/enfocar (mismo orden que dialogs::prompt_
@@ -7270,7 +7348,10 @@ impl AppModel {
                     let ov = ov.clone();
                     gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(ms), move || {
                         let (ex, ey) = re.translate_coordinates(&ov, 0.0, 0.0).unwrap_or((-1.0, -1.0));
-                        eprintln!("[rename-debug] entry {tag}: (x={ex},y={ey}) w={} h={} visible={} mapped={} ptr={:p}", re.width(), re.height(), WidgetExt::is_visible(&re), re.is_mapped(), re.as_ptr());
+                        let buf = re.buffer();
+                        let loc = re.iter_location(&buf.start_iter());
+                        let (tx, ty) = re.buffer_to_window_coords(gtk::TextWindowType::Widget, loc.x(), loc.y());
+                        eprintln!("[rename-debug] entry {tag}: (x={ex},y={ey}) w={} h={} visible={} mapped={} texto_en=({},{}) ptr={:p}", re.width(), re.height(), WidgetExt::is_visible(&re), re.is_mapped(), ex as i32 + tx, ey as i32 + ty, re.as_ptr());
                     });
                 }
             }
@@ -8338,14 +8419,14 @@ impl AppModel {
     /// start_rename/init()). add_overlay/remove_overlay (no set_parent)
     /// es la API real de gtk::Overlay para sus hijos superpuestos.
     fn reparent_rename_entry_to_active_view(&self) {
-        if let Some(parent) = self.rename_entry.parent() {
+        if let Some(parent) = self.rename_scroller.parent() {
             if let Some(overlay) = parent.downcast_ref::<gtk::Overlay>() {
-                overlay.remove_overlay(&self.rename_entry);
+                overlay.remove_overlay(&self.rename_scroller);
             }
         }
         match self.view_mode {
-            ViewMode::List => self.list_overlay.add_overlay(&self.rename_entry),
-            ViewMode::Grid => self.grid_overlay.add_overlay(&self.rename_entry),
+            ViewMode::List => self.list_overlay.add_overlay(&self.rename_scroller),
+            ViewMode::Grid => self.grid_overlay.add_overlay(&self.rename_scroller),
         }
     }
 

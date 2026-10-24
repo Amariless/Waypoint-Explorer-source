@@ -31,6 +31,9 @@ pub struct AppPrefs {
     /// esté de predeterminado (configurable en configs)". ON por default.
     #[serde(default = "default_true")]
     pub show_installed_apps: bool,
+    /// Mostrar la sección "Recientes" en la barra lateral.
+    #[serde(default = "default_true")]
+    pub show_recents: bool,
     /// Secciones plegadas de la barra lateral ("Marcadores", "Recientes", "Unidades").
     #[serde(default)]
     pub collapsed_sections: Vec<String>,
@@ -149,6 +152,7 @@ pub fn load() -> AppPrefs {
         p.col_kind_visible = true;
         p.col_size_visible = true;
         p.show_installed_apps = true;
+        p.show_recents = true;
         p.confirm_delete_folders = true;
         p.confirm_delete_in_archives = true;
         p.restore_tabs = true;

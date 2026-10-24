@@ -125,6 +125,8 @@ pub enum SidebarMsg {
     /// unidades de disco; esto no necesita releer nada de eso, pero
     /// reconstruye igual porque el resaltado depende de cada fila).
     SetCurrentPath(String),
+    /// Cambió la preferencia de mostrar Recientes.
+    RecentsPrefChanged,
     /// Plegar/desplegar una sección (clic en su título).
     ToggleSection(String),
     /// Resultado del escaneo en fondo de papelera+unidades (ver
@@ -207,15 +209,15 @@ impl SimpleComponent for SidebarModel {
             }
             SidebarMsg::Refresh => {
                 self.refresh_data(&sender);
-                self.rebuild(&sender);
+                self.rebuild_in_place(&sender);
             }
             SidebarMsg::RemoveBookmark(id) => {
                 let _ = explorador_core::bookmarks::remove_bookmark(id);
-                self.rebuild(&sender);
+                self.rebuild_in_place(&sender);
             }
             SidebarMsg::ReorderBookmark(dragged_id, target_id) => {
                 let _ = explorador_core::bookmarks::reorder_bookmark_before(&dragged_id, &target_id);
-                self.rebuild(&sender);
+                self.rebuild_in_place(&sender);
             }
             SidebarMsg::FilesDropped => {
                 let _ = sender.output(SidebarOutput::FilesMoved);
@@ -249,6 +251,11 @@ impl SimpleComponent for SidebarModel {
                     }
                 }
             }
+            SidebarMsg::RecentsPrefChanged => {
+                if self.compute_recents() != self.shown_recents {
+                    self.rebuild_in_place(&sender);
+                }
+            }
             SidebarMsg::ToggleSection(title) => {
                 if !self.collapsed.remove(&title) {
                     self.collapsed.insert(title);
@@ -258,13 +265,13 @@ impl SimpleComponent for SidebarModel {
                 crate::preferences::save(&p);
                 // Las filas de una sección plegada no existen: la barrita de
                 // carpeta activa se oculta sola si su fila quedó adentro.
-                self.rebuild(&sender);
+                self.rebuild_in_place(&sender);
             }
             SidebarMsg::DataReady(gen, trash_count, drives) => {
                 if gen == self.data_gen.get() && (trash_count != self.trash_count || drives != self.drives) {
                     self.trash_count = trash_count;
                     self.drives = drives;
-                    self.rebuild(&sender);
+                    self.rebuild_in_place(&sender);
                 }
             }
         }
@@ -302,6 +309,13 @@ impl SidebarModel {
     }
 
     fn move_indicator(indicator: gtk::Box, ind_top: std::rc::Rc<std::cell::Cell<f64>>, ind_gen: std::rc::Rc<std::cell::Cell<u32>>, button: Option<gtk::Button>, attempt: u32) {
+        Self::move_indicator_from(indicator, ind_top, ind_gen, button, attempt, None);
+    }
+
+    /// `last`: la posición medida en el intento anterior. Después de reconstruir las filas, el
+    /// primer layout es provisional (la barra saltaba hasta ahí y volvía): solo se mueve cuando
+    /// dos mediciones seguidas coinciden.
+    fn move_indicator_from(indicator: gtk::Box, ind_top: std::rc::Rc<std::cell::Cell<f64>>, ind_gen: std::rc::Rc<std::cell::Cell<u32>>, button: Option<gtk::Button>, attempt: u32, last: Option<f64>) {
         const BAR_H: f64 = 20.0;
         let Some(button) = button else {
             indicator.set_visible(false);
@@ -313,12 +327,18 @@ impl SidebarModel {
         let Some(target) = target else {
             // Sin tamaño todavía: reintentar en unos instantes.
             if attempt < 20 {
-                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(30), move || {
-                    Self::move_indicator(indicator, ind_top, ind_gen, Some(button), attempt + 1);
+                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(16), move || {
+                    Self::move_indicator_from(indicator, ind_top, ind_gen, Some(button), attempt + 1, None);
                 });
             }
             return;
         };
+        if last != Some(target) && attempt < 20 {
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(16), move || {
+                Self::move_indicator_from(indicator, ind_top, ind_gen, Some(button), attempt + 1, Some(target));
+            });
+            return;
+        }
         indicator.set_visible(true);
         let from = ind_top.get();
         if from.is_nan() || (from - target).abs() < 0.5 {
@@ -358,6 +378,9 @@ impl SidebarModel {
     /// Hasta 5 carpetas recientes que no tienen ya fila propia (accesos
     /// fijos, marcadores, unidades).
     fn compute_recents(&self) -> Vec<String> {
+        if !crate::preferences::load().show_recents {
+            return Vec::new();
+        }
         let mut fixed: Vec<String> = vec![self.dirs.home.clone()];
         for p in [&self.dirs.desktop, &self.dirs.download, &self.dirs.documents, &self.dirs.pictures, &self.dirs.music, &self.dirs.videos].into_iter().flatten() {
             fixed.push(p.clone());
@@ -365,6 +388,13 @@ impl SidebarModel {
         fixed.extend(explorador_core::bookmarks::list_bookmarks().into_iter().map(|b| b.path));
         fixed.extend(self.drives.iter().map(|d| d.mount_point.clone()));
         explorador_core::recents::recent_folders(5, &fixed)
+    }
+
+    /// Reconstruye por un cambio que NO es navegar (plegar una sección, marcadores, unidades):
+    /// la barra no debe deslizarse desde la posición vieja, solo acomodarse donde cayó la fila.
+    fn rebuild_in_place(&mut self, sender: &ComponentSender<Self>) {
+        self.ind_top.set(f64::NAN);
+        self.rebuild(sender);
     }
 
     fn rebuild(&mut self, sender: &ComponentSender<Self>) {
