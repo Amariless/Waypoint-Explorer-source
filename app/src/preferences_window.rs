@@ -318,7 +318,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             "Al iniciar",
             &[
                 setting_row("Carpeta de inicio", "Qué se abre al lanzar Explorador sin una carpeta puntual (menú, Meta+E, buscador de KDE).", &folder_ctl),
-                setting_row("Restaurar pestañas", "Volver a abrir las pestañas que tenías al cerrar.", &restore_sw),
+                setting_row("Restaurar pestañas", "Al cerrar se recuerdan las pestañas abiertas y se vuelven a abrir. Apagado: siempre arranca con una sola.", &restore_sw),
                 setting_row("Vista predeterminada", "Lista o grilla en las carpetas nuevas.", &view_seg),
             ],
         ));

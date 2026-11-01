@@ -10,6 +10,8 @@
 // intención de copiar viaja con los datos. Limitación: el modificador se lee
 // al empezar el arrastre; apretar Ctrl a mitad de camino no cambia nada.
 use explorador_core::{archive, fs_ops};
+use gtk::prelude::*;
+use gtk::{gdk, glib};
 
 pub const COPY_PREFIX: &str = "explorador-copy:";
 
@@ -48,6 +50,58 @@ pub fn tab_accept_marker(nonce: &str) -> std::path::PathBuf {
 
 pub fn new_nonce() -> String {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_micros().to_string()).unwrap_or_else(|_| "0".to_string())
+}
+
+/// Payload propio de un arrastre de archivos de ESTA app. Es un tipo sin
+/// serializador a propósito: dentro de la app viaja tal cual, y las apps de
+/// afuera no ven ningún texto raro (solo la lista de archivos, text/uri-list).
+#[derive(Clone, Debug, gtk::glib::Boxed)]
+#[boxed_type(name = "ExploradorDragFiles")]
+pub struct DragFiles(pub String);
+
+/// Valor para el ContentProvider del arrastre (rutas por línea, con la
+/// intención de copiar si Ctrl estaba apretado al empezar).
+pub fn drag_value(payload: String, copy: bool) -> glib::Value {
+    DragFiles(tag(payload, copy)).to_value()
+}
+
+/// Tipos que aceptan los destinos de archivos: el payload propio y una lista
+/// de archivos de AFUERA (escritorio, otra app: text/uri-list).
+pub fn drop_types() -> &'static [glib::Type] {
+    static TYPES: std::sync::OnceLock<[glib::Type; 2]> = std::sync::OnceLock::new();
+    TYPES.get_or_init(|| [DragFiles::static_type(), gdk::FileList::static_type()])
+}
+
+/// Igual, más texto: la barra lateral también recibe marcadores arrastrados
+/// (un String con prefijo propio) para reordenarlos.
+pub fn drop_types_with_text() -> &'static [glib::Type] {
+    static TYPES: std::sync::OnceLock<[glib::Type; 3]> = std::sync::OnceLock::new();
+    TYPES.get_or_init(|| [DragFiles::static_type(), gdk::FileList::static_type(), glib::Type::STRING])
+}
+
+/// Payload (formato interno de este módulo) de lo que se soltó: el String
+/// propio tal cual, o una lista de archivos de afuera convertida. Una lista
+/// de afuera se MUEVE (como en Dolphin dentro del mismo disco) y se COPIA si hay
+/// Ctrl apretado al soltar. Rutas no locales (http, etc.) se ignoran.
+pub fn payload_from_value(value: &glib::Value) -> Option<String> {
+    if let Ok(d) = value.get::<DragFiles>() {
+        return Some(d.0);
+    }
+    if let Ok(s) = value.get::<String>() {
+        return Some(s);
+    }
+    let list = value.get::<gdk::FileList>().ok()?;
+    let paths: Vec<String> = list.files().iter().filter_map(|f| f.path()).map(|p| p.to_string_lossy().to_string()).collect();
+    if paths.is_empty() {
+        return None;
+    }
+    // No sirve mirar target.current_drop().actions(): GDK solo informa la acción ya
+    // negociada (COPY por defecto), no lo que el origen soporta de verdad.
+    let ctrl = gdk::Display::default()
+        .and_then(|d| d.default_seat())
+        .and_then(|s| s.keyboard())
+        .is_some_and(|k| k.modifier_state().contains(gdk::ModifierType::CONTROL_MASK));
+    Some(tag(paths.join("\n"), ctrl))
 }
 
 pub fn tag(payload: String, copy: bool) -> String {

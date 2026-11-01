@@ -102,8 +102,13 @@ impl FactoryComponent for TrashRow {
             add_controller = gtk::GestureClick {
                 set_button: 1,
                 set_propagation_phase: gtk::PropagationPhase::Capture,
-                connect_pressed[sender] => move |gesture, _, _, _| {
+                connect_pressed[sender] => move |gesture, _, x, y| {
                     let Some(widget) = gesture.widget() else { return };
+                    // Un clic sobre el botón Restaurar es del botón: reclamar la
+                    // secuencia acá (fase Capture, antes que él) lo dejaba sin clic.
+                    if widget.pick(x, y, gtk::PickFlags::DEFAULT).is_some_and(|w| w.ancestor(gtk::Button::static_type()).is_some() || w.is::<gtk::Button>()) {
+                        return;
+                    }
                     let modifiers = gesture.current_event_state();
                     let ctrl = modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK);
                     let shift = modifiers.contains(gtk::gdk::ModifierType::SHIFT_MASK);

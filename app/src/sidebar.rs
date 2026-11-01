@@ -491,6 +491,7 @@ impl SidebarModel {
             // copia, cuando debería mover") — revertido hasta rastrear el
             // modificador en vivo con un mecanismo aparte.
             let drop = gtk::DropTarget::new(gtk::glib::types::Type::STRING, gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY);
+            drop.set_types(crate::dnd::drop_types_with_text());
             // Pedido real (revisión de comodidad): "arrastrar hacia la
             // barra lateral no muestra ningún indicio visual de que ahí
             // se puede soltar" — el resaltado nativo de GTK quedó apagado
@@ -514,7 +515,7 @@ impl SidebarModel {
                 if let Some(w) = target.widget() {
                     w.remove_css_class("drop-ok");
                 }
-                let Ok(dragged) = value.get::<String>() else { return false };
+                let Some(dragged) = crate::dnd::payload_from_value(value) else { return false };
                 // Pedido real (revisión de comodidad): "los marcadores no
                 // se pueden reordenar" — un marcador arrastrado sobre
                 // otro lleva este prefijo propio (ver el DragSource en
@@ -703,6 +704,7 @@ impl SidebarModel {
             let s = sender.clone();
             btn.connect_clicked(move |_| s.input(SidebarMsg::ClickedTrash));
             let drop = gtk::DropTarget::new(gtk::glib::types::Type::STRING, gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY);
+            drop.set_types(crate::dnd::drop_types());
             drop.connect_enter(|target, _, _| {
                 if let Some(w) = target.widget() {
                     w.add_css_class("drop-ok");
@@ -719,7 +721,7 @@ impl SidebarModel {
                 if let Some(w) = target.widget() {
                     w.remove_css_class("drop-ok");
                 }
-                let Ok(dragged) = value.get::<String>() else { return false };
+                let Some(dragged) = crate::dnd::payload_from_value(value) else { return false };
                 if crate::dnd::is_tab_payload(&dragged) {
                     return false;
                 }

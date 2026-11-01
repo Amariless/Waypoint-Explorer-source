@@ -1638,6 +1638,9 @@ enum AppMsg {
     DeleteSelected,
     RestoreTrashItem(TrashEntry),
     PerformDelete(Vec<String>),
+    /// El lugar no tiene papelera: pide confirmar el borrado definitivo.
+    DeleteNoTrash(Vec<String>),
+    PerformDeletePermanent(Vec<String>),
     ContextRename,
     ContextCopy,
     ContextCut,
@@ -3282,9 +3285,9 @@ impl SimpleComponent for AppModel {
                             // carpeta actual (la envoltura cubre el espacio vacío de abajo).
                             add_controller = gtk::DropTarget {
                                 set_actions: gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY,
-                                set_types: &[gtk::glib::types::Type::STRING],
+                                set_types: crate::dnd::drop_types(),
                                 connect_drop[sender] => move |_, value, _, _| {
-                                    let Ok(path) = value.get::<String>() else { return false };
+                                    let Some(path) = crate::dnd::payload_from_value(value) else { return false };
                                     if dnd::is_tab_payload(&path) {
                                         return false;
                                     }
@@ -3453,9 +3456,9 @@ impl SimpleComponent for AppModel {
                             // carpeta actual.
                             add_controller = gtk::DropTarget {
                                 set_actions: gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY,
-                                set_types: &[gtk::glib::types::Type::STRING],
+                                set_types: crate::dnd::drop_types(),
                                 connect_drop[sender] => move |_, value, _, _| {
-                                    let Ok(path) = value.get::<String>() else { return false };
+                                    let Some(path) = crate::dnd::payload_from_value(value) else { return false };
                                     if dnd::is_tab_payload(&path) {
                                         return false;
                                     }
@@ -3808,13 +3811,13 @@ impl SimpleComponent for AppModel {
         // la lista vacía, cae al mismo fallback preferred_startup/Inicio
         // de siempre.
         let restored_tabs: Vec<String> = if init_path.is_none() && startup_prefs.restore_tabs {
-            startup_prefs.open_tabs.iter().filter(|p| std::path::Path::new(p).is_dir()).cloned().collect()
+            startup_prefs.open_tabs.iter().filter(|p| p.as_str() == "Papelera" || std::path::Path::new(p).is_dir()).cloned().collect()
         } else {
             Vec::new()
         };
         let initial_tabs: Vec<TabState> = if restored_tabs.is_empty() {
             let single = init_path
-                .filter(|p| std::path::Path::new(p).is_dir())
+                .filter(|p| p == "Papelera" || std::path::Path::new(p).is_dir())
                 .or(preferred_startup)
                 .unwrap_or_else(|| home.clone());
             vec![TabState { path: single, back: Vec::new(), forward: Vec::new() }]
@@ -5107,6 +5110,7 @@ impl SimpleComponent for AppModel {
                     Ok(()) => sender.input(AppMsg::ShowNotice("Papelera vaciada".to_string())),
                 }
                 self.reload_trash();
+                self.sidebar.emit(sidebar::SidebarMsg::Refresh);
             }
             AppMsg::RestoreSelectedTrash => {
                 let entries: Vec<TrashEntry> = self.trash_entries.widget().selected_rows().into_iter().filter_map(|r| self.trash_entries.get(r.index() as usize).map(|row| row.entry.clone())).collect();
@@ -5134,6 +5138,7 @@ impl SimpleComponent for AppModel {
                     sender.input(AppMsg::ShowNotice(format!("{n} elemento{} restaurado{}", if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" })));
                 }
                 self.reload_trash();
+                self.sidebar.emit(sidebar::SidebarMsg::Refresh);
             }
             AppMsg::ConfirmDeleteSelectedTrashForever => {
                 let pairs: Vec<(String, String)> = self.trash_entries.widget().selected_rows().into_iter().filter_map(|r| self.trash_entries.get(r.index() as usize).map(|row| (row.entry.name.clone(), row.entry.original_path.clone()))).collect();
@@ -5157,6 +5162,7 @@ impl SimpleComponent for AppModel {
                     Err(e) => self.error = Some(format!("No se pudo eliminar: {e}")),
                 }
                 self.reload_trash();
+                self.sidebar.emit(sidebar::SidebarMsg::Refresh);
             }
             AppMsg::EntryActivatedIndex(idx) => {
                 if let Some(entry) = self.groups.get(idx as usize).map(|g| g.primary.clone()) {
@@ -5361,6 +5367,22 @@ impl SimpleComponent for AppModel {
                 }
             }
             AppMsg::PerformDelete(paths) => self.delete_paths(paths, &sender),
+            AppMsg::DeleteNoTrash(paths) => {
+                let s = sender.clone();
+                let n = paths.len();
+                let msg = if n == 1 {
+                    "Este lugar no tiene papelera (carpeta de red, dispositivo o similar), así que no se puede mandar el archivo ahí.\n\n¿Eliminarlo para siempre? Esto NO se puede deshacer.".to_string()
+                } else {
+                    format!("Este lugar no tiene papelera (carpeta de red, dispositivo o similar).\n\n¿Eliminar {n} ítems para siempre? Esto NO se puede deshacer.")
+                };
+                dialogs::confirm(&self.window, "Eliminar para siempre", &msg, "Eliminar para siempre", true, move || {
+                    s.input(AppMsg::PerformDeletePermanent(paths.clone()));
+                });
+            }
+            AppMsg::PerformDeletePermanent(paths) => {
+                let s = sender.clone();
+                std::thread::spawn(move || s.input(AppMsg::DeleteDone(fs_ops::delete_permanently(paths), None, Vec::new())));
+            }
             AppMsg::DeleteDone(result, min_index, undo_items) => {
                 if let Err(e) = result {
                     self.error = Some(format!("No se pudo eliminar: {e}"));
@@ -5395,6 +5417,7 @@ impl SimpleComponent for AppModel {
                     Err(e) => self.error = Some(format!("No se pudo restaurar: {e}")),
                 }
                 self.reload_trash();
+                self.sidebar.emit(sidebar::SidebarMsg::Refresh);
             }
             AppMsg::ContextRename => self.start_rename_or_batch(&sender),
             AppMsg::RenameSelected => self.start_rename_or_batch(&sender),
@@ -5481,6 +5504,15 @@ impl SimpleComponent for AppModel {
                 });
             }
             AppMsg::ExitPathEditMode => {
+                // Si la barra de dirección sigue con el foco al esconderse, GTK se lo
+                // pasa al siguiente widget enfocable: el cuadro de búsqueda (en la
+                // papelera nada más lo reclama, y quedaba escribiendo ahí). Se suelta
+                // el foco ANTES; un clic sobre una fila lo vuelve a tomar después.
+                // (El foco real lo tiene el GtkText interno del Entry, no el Entry.)
+                let focused_in_path = gtk::prelude::GtkWindowExt::focus(&self.window).is_some_and(|w| w == *self.path_entry_widget.upcast_ref::<gtk::Widget>() || w.is_ancestor(&self.path_entry_widget));
+                if self.path_edit_mode && focused_in_path {
+                    gtk::prelude::GtkWindowExt::set_focus(&self.window, None::<&gtk::Widget>);
+                }
                 self.path_edit_mode = false;
             }
             AppMsg::DebugTriggerRename(i) => {
@@ -6807,7 +6839,7 @@ impl AppModel {
         // podemos chequear self.error acá para decidir si empujar al
         // historial. Se deja anotado qué empujar, y DirLoaded lo aplica
         // recién cuando (y si) la carga de VERDAD termina bien.
-        if path.trim_start_matches('/') == "Papelera" {
+        if path.trim_start_matches('/') == "Papelera" || fs_ops::is_trash_location(&path) {
             self.back.push(self.current_path.clone());
             self.forward.clear();
         } else {
@@ -6879,7 +6911,15 @@ impl AppModel {
                     let internals: Vec<String> = paths.iter().filter_map(|p| explorador_core::archive::parse_virtual_path(p)).map(|(_, i)| i).collect();
                     explorador_core::archive::delete_entries(&archive_path, &internals)
                 }
-                None => fs_ops::delete_to_trash(paths),
+                None => match fs_ops::delete_to_trash(paths.clone()) {
+                    // Lugar sin papelera (red, MTP, kio-fuse...): en vez de un
+                    // error críptico, se ofrece borrar para siempre (con aviso).
+                    Err(e) if fs_ops::trash_unsupported_error(&e) => {
+                        s.input(AppMsg::DeleteNoTrash(paths));
+                        return;
+                    }
+                    r => r,
+                },
             };
             s.input(AppMsg::DeleteDone(result, min_index, undo_items));
         });
@@ -7515,7 +7555,7 @@ impl AppModel {
         // y migas guardan ese literal, así que al volver a él (cambiar de
         // pestaña, atrás, restaurar sesión) hay que reabrir la papelera de
         // verdad en vez de intentar leerlo como carpeta.
-        if path.trim_start_matches('/') == "Papelera" {
+        if path.trim_start_matches('/') == "Papelera" || fs_ops::is_trash_location(path) {
             sender.input(AppMsg::OpenTrash);
             return;
         }
@@ -8631,9 +8671,10 @@ impl AppModel {
             // copia, cuando debería mover") — revertido hasta rastrear el
             // modificador en vivo con un mecanismo aparte.
             let drop = gtk::DropTarget::new(gtk::glib::types::Type::STRING, gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY);
+            drop.set_types(crate::dnd::drop_types());
             let s2 = sender.clone();
             drop.connect_drop(move |_, value, _, _| {
-                let Ok(dragged) = value.get::<String>() else { return false };
+                let Some(dragged) = crate::dnd::payload_from_value(value) else { return false };
                 if dnd::is_tab_payload(&dragged) {
                     return false; // las pestañas viajan con su tipo propio (ver DropTargetAsync)
                 }
@@ -9269,7 +9310,7 @@ fn main() {
     // (asociación de mimetype) como para "arrancar" una pestaña en una
     // ventana nueva de verdad (ver ContextTearOutTab, que relanza este
     // mismo binario con la ruta de esa pestaña).
-    let start_path = std::env::args().nth(1);
+    let start_path = std::env::args().nth(1).map(|a| fs_ops::normalize_location(&a));
     // `with_args(vec![])`: sin esto, GLib intenta interpretar nuestro
     // argumento de ruta como un archivo para "abrir" con su propio
     // mecanismo (GApplication no declara HANDLES_OPEN) y tira

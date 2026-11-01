@@ -1212,6 +1212,69 @@ pub fn delete_to_trash(paths: Vec<String>) -> Result<(), String> {
     trash::delete_all(&paths).map_err(|e| e.to_string())
 }
 
+/// true si el error de `delete_to_trash` significa "este lugar no tiene
+/// papelera" (carpetas de red, MTP, kio-fuse, algunos USB): ahí la crate
+/// `trash` busca un `.Trash-UID` en la raíz del montaje y falla con
+/// InvalidInput / permisos. No es un error del archivo: es del lugar.
+pub fn trash_unsupported_error(e: &str) -> bool {
+    e.contains("InvalidInput") || e.contains("FileSystem {") || e.contains("CouldNotAccess") || e.contains("Argumento inv")
+}
+
+/// Borrado DEFINITIVO (sin papelera). Solo se llama después de que el usuario
+/// confirmó explícitamente, cuando el lugar no admite papelera.
+pub fn delete_permanently(paths: Vec<String>) -> Result<(), String> {
+    for p in paths {
+        let path = std::path::Path::new(&p);
+        let meta = fs::symlink_metadata(path).map_err(|e| format!("{p}: {e}"))?;
+        let r = if meta.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
+        r.map_err(|e| format!("{p}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// "La papelera vista a través de KDE": el widget de papelera del escritorio
+/// abre `trash:/`, que KIO expone como una carpeta FUSE falsa
+/// (`/run/user/UID/kio-fuse-XXXX/trash`). Es la MISMA papelera real
+/// (`~/.local/share/Trash`), pero sin archivos de verdad: ahí no se puede borrar
+/// ni restaurar. Estas rutas (y las URL `trash:`) se redirigen a la vista Papelera.
+pub fn is_trash_location(p: &str) -> bool {
+    let p = p.trim();
+    if p.starts_with("trash:") {
+        return true;
+    }
+    let Some(rest) = p.strip_prefix("/run/user/") else { return false };
+    let mut parts = rest.split('/');
+    let (_uid, fuse, sub) = (parts.next(), parts.next(), parts.next());
+    fuse.is_some_and(|f| f.starts_with("kio-fuse-")) && sub == Some("trash")
+}
+
+/// Convierte lo que llega como argumento (ruta, `file:///...`, `trash:/`) en
+/// la ruta que entiende la app: "Papelera" para la papelera, ruta normal si no.
+pub fn normalize_location(arg: &str) -> String {
+    if is_trash_location(arg) {
+        return "Papelera".to_string();
+    }
+    if let Some(rest) = arg.strip_prefix("file://") {
+        let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+        let bytes = rest.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == b'%' && i + 2 < bytes.len() {
+                if let (Some(h), Some(l)) = ((bytes[i + 1] as char).to_digit(16), (bytes[i + 2] as char).to_digit(16)) {
+                    out.push((h * 16 + l) as u8);
+                    i += 3;
+                    continue;
+                }
+            }
+            out.push(bytes[i]);
+            i += 1;
+        }
+        return String::from_utf8_lossy(&out).to_string();
+    }
+    arg.to_string()
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct TrashEntry {
     pub id: String,
@@ -1857,6 +1920,19 @@ fn disk_space(path: &str) -> (u64, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ubicaciones_de_papelera_y_uris() {
+        assert!(is_trash_location("trash:/"));
+        assert!(is_trash_location("/run/user/1000/kio-fuse-aiWlWq/trash"));
+        assert!(is_trash_location("/run/user/1000/kio-fuse-aiWlWq/trash/0-foo"));
+        assert!(!is_trash_location("/run/user/1000/kio-fuse-aiWlWq/sftp"));
+        assert!(!is_trash_location("/home/x/trash"));
+        assert_eq!(normalize_location("trash:///"), "Papelera");
+        assert_eq!(normalize_location("file:///home/a%20b/%C3%B1"), "/home/a b/ñ");
+        assert_eq!(normalize_location("/home/x"), "/home/x");
+        assert_eq!(normalize_location("file:///100%"), "/100%");
+    }
 
     // Carpeta aparte por test (nombrada con el pid del proceso de test más
     // una etiqueta) para no chocar entre tests corriendo en paralelo ni

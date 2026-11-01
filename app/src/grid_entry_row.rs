@@ -204,14 +204,14 @@ impl FactoryComponent for GridEntryRow {
                         .unwrap_or_else(|| path.clone());
                     // Ctrl apretado al empezar el arrastre = copiar (ver dnd.rs).
                     let ctrl = src.current_event_state().contains(gtk::gdk::ModifierType::CONTROL_MASK);
-                    let internal = gtk::gdk::ContentProvider::for_value(&crate::dnd::tag(payload.clone(), ctrl).to_value());
+                    let internal = gtk::gdk::ContentProvider::for_value(&crate::dnd::drag_value(payload.clone(), ctrl));
                     let files: Vec<gtk::gio::File> = payload.lines().map(gtk::gio::File::for_path).collect();
                     if files.is_empty() {
                         return Some(internal);
                     }
                     let file_list = gtk::gdk::FileList::from_array(&files);
                     let external = gtk::gdk::ContentProvider::for_value(&file_list.to_value());
-                    Some(gtk::gdk::ContentProvider::new_union(&[internal, external]))
+                    Some(gtk::gdk::ContentProvider::new_union(&[external, internal]))
                 },
                 // Ícono de arrastre = una copia visual EXACTA de este
                 // mismo ítem tal cual se ve ahora (ícono real + texto, ya
@@ -239,7 +239,7 @@ impl FactoryComponent for GridEntryRow {
                 // Ver el comentario grande en entry_row.rs — sin tipos
                 // declarados, esta fila ni siquiera es candidata al
                 // resaltado nativo de GTK si no es carpeta.
-                set_types: if self.entry.is_dir { &[gtk::glib::types::Type::STRING] } else { &[] },
+                set_types: if self.entry.is_dir { crate::dnd::drop_types() } else { &[] },
                 // Ver el comentario grande en entry_row.rs — .drop-ok
                 // (blanco fijo) se prende en el padre (GtkFlowBoxChild,
                 // la "caja" entera), no en la Box de adentro.
@@ -261,7 +261,7 @@ impl FactoryComponent for GridEntryRow {
                     if !is_dir {
                         return false;
                     }
-                    let Ok(dragged) = value.get::<String>() else { return false };
+                    let Some(dragged) = crate::dnd::payload_from_value(value) else { return false };
                     if crate::dnd::is_tab_payload(&dragged) {
                         return false;
                     }

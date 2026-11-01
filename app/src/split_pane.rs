@@ -262,7 +262,7 @@ impl SimpleComponent for SplitPaneModel {
                         // rastrear el modificador en vivo con un
                         // mecanismo aparte.
                         set_actions: gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY,
-                        set_types: &[gtk::glib::types::Type::STRING],
+                        set_types: crate::dnd::drop_types(),
                         // Pedido real (revisión de comodidad): "arrastrar
                         // hacia el panel dividido no muestra ningún
                         // indicio visual" — mismo .drop-ok que ya usan las
@@ -284,7 +284,7 @@ impl SimpleComponent for SplitPaneModel {
                             if let Some(w) = target.widget() {
                                 w.remove_css_class("drop-ok");
                             }
-                            let Ok(path) = value.get::<String>() else { return false };
+                            let Some(path) = crate::dnd::payload_from_value(value) else { return false };
                             if crate::dnd::is_tab_payload(&path) {
                                 return false;
                             }
@@ -332,7 +332,7 @@ impl SimpleComponent for SplitPaneModel {
                         },
                         add_controller = gtk::DropTarget {
                             set_actions: gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY,
-                            set_types: &[gtk::glib::types::Type::STRING],
+                            set_types: crate::dnd::drop_types(),
                             connect_enter => move |target, _, _| {
                                 if let Some(w) = target.widget() {
                                     w.add_css_class("drop-ok");
@@ -348,7 +348,7 @@ impl SimpleComponent for SplitPaneModel {
                                 if let Some(w) = target.widget() {
                                     w.remove_css_class("drop-ok");
                                 }
-                                let Ok(path) = value.get::<String>() else { return false };
+                                let Some(path) = crate::dnd::payload_from_value(value) else { return false };
                                 if crate::dnd::is_tab_payload(&path) {
                                     return false;
                                 }

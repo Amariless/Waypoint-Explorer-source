@@ -357,14 +357,14 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             let paths = shared.paths_for_drag(item.position(), &cur.entry.path);
             let payload = paths.join("\n");
             let ctrl = src.current_event_state().contains(gdk::ModifierType::CONTROL_MASK);
-            let internal = gdk::ContentProvider::for_value(&crate::dnd::tag(payload, ctrl).to_value());
+            let internal = gdk::ContentProvider::for_value(&crate::dnd::drag_value(payload, ctrl));
             let files: Vec<gio::File> = paths.iter().map(gio::File::for_path).collect();
             if files.is_empty() {
                 return Some(internal);
             }
             let file_list = gdk::FileList::from_array(&files);
             let external = gdk::ContentProvider::for_value(&file_list.to_value());
-            Some(gdk::ContentProvider::new_union(&[internal, external]))
+            Some(gdk::ContentProvider::new_union(&[external, internal]))
         });
     }
     {
@@ -438,7 +438,7 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             if !cur.entry.is_dir {
                 return false;
             }
-            let Ok(dragged) = value.get::<String>() else { return false };
+            let Some(dragged) = crate::dnd::payload_from_value(value) else { return false };
             if crate::dnd::is_tab_payload(&dragged) {
                 return false;
             }
@@ -612,7 +612,7 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
         1.0
     });
     state.root.set_tooltip_text(e.note.as_deref());
-    state.drop.set_types(if e.is_dir { &[glib::Type::STRING] } else { &[] });
+    state.drop.set_types(if e.is_dir { crate::dnd::drop_types() } else { &[] });
 
     // Chip de color + tamaños dependientes del zoom.
     let class = entry_row::icon_chip_class(e);
