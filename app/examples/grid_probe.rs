@@ -2,14 +2,14 @@
 // (FlowBox homogéneo + Box celda + label con width_chars/max_width_chars/
 // wrap/lines) y mide los anchos ASIGNADOS de cada label en tres tamaños de
 // ventana, para diagnosticar "los nombres cambian renglones al redimensionar
-// (uno por fila)". Correr: cargo run -p explorador-gtk --example grid_probe
+// (uno por fila)". Correr: cargo run -p waypoint-explorer --example grid_probe
 use gtk::prelude::*;
 
 const GRID_SPACING: i32 = 6;
 const GRID_MARGIN: i32 = 24;
 
 fn main() {
-    let app = gtk::Application::builder().application_id("com.explorador.probe").build();
+    let app = gtk::Application::builder().application_id("com.waypoint.explorer.probe").build();
     app.connect_activate(build_ui);
     app.run();
 }

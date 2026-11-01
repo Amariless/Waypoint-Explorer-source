@@ -37,7 +37,7 @@ comentarios en el código. Resumen de lo APLICADO en esta pasada:
 - A8: márgenes de diálogos normalizados (dialogs.rs 16→12, prefs 20→16,
   utility inner 6→8).
 - A9: fuentes — Archivo e IBM Plex Mono NO estaban instaladas; install.sh
-  las descarga (no fatal) a ~/.local/share/fonts/explorador + fc-cache.
+  las descarga (no fatal) a ~/.local/share/fonts/waypoint-explorer + fc-cache.
 
 ## Tanda 3 — fluidez barata
 - B2: SetCurrentPath ya NO reconstruye el sidebar entero; intercambia la
@@ -54,5 +54,5 @@ comentarios en el código. Resumen de lo APLICADO en esta pasada:
   hover existente.
 
 Verificación: cargo check + build + 21 tests OK; instancia de prueba 15s sin
-warnings de GTK ni backtraces en /tmp/explorador-bt.log; build instalada con
+warnings de GTK ni backtraces en /tmp/waypoint-bt.log; build instalada con
 `./build.sh --install` (fuentes descargadas OK).

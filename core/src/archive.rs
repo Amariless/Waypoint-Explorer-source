@@ -56,7 +56,7 @@ fn run_7z_extract(archive_path: &str, dest_dir: &Path) -> Result<(), String> {
 /// de más de 24 horas (de sesiones anteriores, no la de ahora) se borran.
 pub fn cleanup_stale_temp() {
     let base = std::env::temp_dir();
-    for dir in ["explorador-archive-preview", "explorador-archive-write", "explorador-archive-move"] {
+    for dir in ["waypoint-archive-preview", "waypoint-archive-write", "waypoint-archive-move"] {
         let dir = base.join(dir);
         let Ok(entries) = std::fs::read_dir(&dir) else { continue };
         let cutoff = std::time::SystemTime::now().checked_sub(std::time::Duration::from_secs(24 * 3600));
@@ -406,7 +406,7 @@ pub fn extract_entries(archive_path: &str, internal_paths: &[String], dest_dir: 
 /// cada clic.
 pub fn extract_single_to_temp(archive_path: &str, internal_path: &str) -> Result<String, String> {
     let hash = format!("{:x}", md5::compute(archive_path.as_bytes()));
-    let dest_dir = std::env::temp_dir().join("explorador-archive-preview").join(hash);
+    let dest_dir = std::env::temp_dir().join("waypoint-archive-preview").join(hash);
     extract_entries(archive_path, &[internal_path.to_string()], &dest_dir.to_string_lossy())?;
     let extracted = dest_dir.join(internal_path);
     if extracted.is_file() {
@@ -460,7 +460,7 @@ pub fn add_entries(archive_path: &str, sources: &[String], internal_dest_dir: &s
     if !supports_write(archive_path) {
         return Err("Este tipo de comprimido no soporta agregar archivos (solo .zip/.7z/.tar), probá extraer, editar afuera y volver a comprimir.".to_string());
     }
-    let staging = std::env::temp_dir().join("explorador-archive-write").join(format!("{:x}", md5::compute(format!("{archive_path}{internal_dest_dir}{}", std::process::id()))));
+    let staging = std::env::temp_dir().join("waypoint-archive-write").join(format!("{:x}", md5::compute(format!("{archive_path}{internal_dest_dir}{}", std::process::id()))));
     let dest_dir = if internal_dest_dir.is_empty() { staging.clone() } else { staging.join(internal_dest_dir) };
     std::fs::create_dir_all(&dest_dir).map_err(|e| format!("No se pudo armar la carpeta temporal: {e}"))?;
 
@@ -639,7 +639,7 @@ fn move_virtuals(paths: Vec<String>, dest: String, dest_virtual: Option<(String,
     match (src_virtual, dest_virtual) {
         (Some((src_archive, _)), Some((dest_archive, dest_internal))) => {
             let internals: Vec<String> = paths.iter().filter_map(|p| parse_virtual_path(p)).map(|(_, i)| i).collect();
-            let tmp = std::env::temp_dir().join("explorador-archive-move").join(format!("{:x}", md5::compute(format!("{src_archive}{dest_archive}{:?}{}", std::time::SystemTime::now(), std::process::id()))));
+            let tmp = std::env::temp_dir().join("waypoint-archive-move").join(format!("{:x}", md5::compute(format!("{src_archive}{dest_archive}{:?}{}", std::time::SystemTime::now(), std::process::id()))));
             let result = extract_entries(&src_archive, &internals, &tmp.to_string_lossy()).and_then(|_| {
                 let sources: Vec<String> = internals.iter().map(|i| tmp.join(i).to_string_lossy().to_string()).collect();
                 add_entries(&dest_archive, &sources, &dest_internal)

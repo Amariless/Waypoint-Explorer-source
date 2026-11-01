@@ -1,5 +1,5 @@
 // Carpetas visitadas recientemente, para la sección "Recientes" de la barra
-// lateral. JSON en ~/.local/share/explorador/recents.json (mismo patrón que
+// lateral. JSON en ~/.local/share/waypoint-explorer/recents.json (mismo patrón que
 // bookmarks.rs). Se guarda poco: las últimas N carpetas distintas, con la
 // hora de la última visita.
 use crate::sidecar;

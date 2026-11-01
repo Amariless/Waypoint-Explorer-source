@@ -762,7 +762,7 @@ pub fn batch_rename(paths: Vec<String>, base_name: String) -> Result<(), String>
         }
     }
 
-    let tmp_suffix = format!(".explorador-batch-{}", std::process::id());
+    let tmp_suffix = format!(".waypoint-batch-{}", std::process::id());
     let mut tmp_paths = Vec::with_capacity(sources.len());
     for src in &sources {
         let name = src.file_name().ok_or("Nombre inválido")?.to_string_lossy().to_string();
@@ -776,7 +776,7 @@ pub fn batch_rename(paths: Vec<String>, base_name: String) -> Result<(), String>
         if let Err(e) = fs::rename(tmp, final_path) {
             // ROLLBACK — sin esto, un fallo a mitad de la fase 2 (permisos,
             // archivo bloqueado...) dejaba a los restantes con el sufijo
-            // temporal ".explorador-batch-PID" a la vista y sus notas/
+            // temporal ".waypoint-batch-PID" a la vista y sus notas/
             // ocultos huérfanos. Se intenta devolver TODO a su nombre
             // original; los que no se puedan revertir se listan en el
             // error para que el usuario sepa qué quedó mal.
@@ -1938,7 +1938,7 @@ mod tests {
     // una etiqueta) para no chocar entre tests corriendo en paralelo ni
     // con una corrida anterior que haya dejado algo.
     fn temp_subdir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("explorador_fsops_test_{tag}_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("waypoint_fsops_test_{tag}_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -2098,7 +2098,7 @@ mod search_tests {
 
     #[test]
     fn parallel_dir_size_matches_sequential() {
-        let base = std::env::temp_dir().join(format!("explorador-size-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("waypoint-size-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(base.join("a/b")).unwrap();
         fs::write(base.join("x.bin"), vec![0u8; 1000]).unwrap();
@@ -2112,7 +2112,7 @@ mod search_tests {
 
     #[test]
     fn progressive_search_finds_nested_matches_and_skips_hidden() {
-        let base = std::env::temp_dir().join(format!("explorador-search-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("waypoint-search-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(base.join("a/b")).unwrap();
         fs::create_dir_all(base.join(".oculta")).unwrap();
@@ -2135,7 +2135,7 @@ mod search_tests {
 
     #[test]
     fn dir_with_only_empty_dirs_has_no_files() {
-        let base = std::env::temp_dir().join(format!("explorador-test-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("waypoint-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(base.join("a/b")).unwrap();
         assert!(!dir_has_files(base.to_str().unwrap()));

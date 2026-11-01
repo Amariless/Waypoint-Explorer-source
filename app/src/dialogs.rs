@@ -2,8 +2,8 @@
 // se ve/actúa igual en cualquier versión de GTK, y queda consistente con
 // el resto de la app) — ventana modal transitoria a la principal, sin
 // decoración de sistema.
-use explorador_core::fs_ops::{self, Properties};
-use explorador_core::file_details;
+use waypoint_core::fs_ops::{self, Properties};
+use waypoint_core::file_details;
 use gtk::prelude::*;
 use relm4::RelmWidgetExt;
 
@@ -17,7 +17,7 @@ fn modal_window(parent: &gtk::Window, title: &str) -> gtk::Window {
         // extra... siguen teniendo el ícono arriba a la izquierda
         // predeterminado, no de la app". Mismo nombre que ya instala
         // app_icon::install_taskbar_icon_best_effort() al arrancar.
-        .icon_name("explorador-gtk")
+        .icon_name("waypoint-explorer")
         .title(title)
         .default_width(360)
         .resizable(false)
@@ -137,7 +137,7 @@ pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl F
     let win = gtk::Window::builder()
         .transient_for(parent)
         .modal(true)
-        .icon_name("explorador-gtk")
+        .icon_name("waypoint-explorer")
         .title("Renombrar en lote")
         .default_width(420)
         .default_height(420)
@@ -381,7 +381,7 @@ pub fn alert(parent: &gtk::Window, title: &str, message: &str) {
 /// agrupada por tema, mismo estilo visual (boxed-list) que el resto de
 /// diálogos de esta app.
 pub fn show_shortcuts(parent: &gtk::Window) {
-    let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("explorador-gtk").title("Atajos de teclado").default_width(420).default_height(520).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").title("Atajos de teclado").default_width(420).default_height(520).build();
     // Bug real reportado: "la ventana se puede aplastar mucho, haciendo
     // que desaparezca la columna que dice qué hace el atajo" — cada fila
     // es [combo de teclas | descripción hexpand], y sin un piso de
@@ -561,7 +561,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
                 let (tx, rx) = std::sync::mpsc::channel::<u64>();
                 let dir_path = props.path.clone();
                 std::thread::spawn(move || {
-                    let _ = tx.send(explorador_core::fs_ops::dir_size_recursive(&dir_path));
+                    let _ = tx.send(waypoint_core::fs_ops::dir_size_recursive(&dir_path));
                 });
                 gtk::glib::source::timeout_add_local(std::time::Duration::from_millis(150), move || match rx.try_recv() {
                     Ok(total) => {
@@ -586,7 +586,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
         body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
 
         // Nota: texto actual junto al botón (no empujado al borde derecho).
-        let current_note = explorador_core::notes::get_note(props.path.clone()).unwrap_or_default();
+        let current_note = waypoint_core::notes::get_note(props.path.clone()).unwrap_or_default();
         let note_value = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         let note_lbl = gtk::Label::new(Some(if current_note.is_empty() { "Sin nota" } else { &current_note }));
         note_lbl.set_xalign(0.0);
@@ -605,17 +605,17 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
             let on_changed = on_changed.clone();
             let note_lbl = note_lbl.clone();
             note_btn.connect_clicked(move |_| {
-                let current = explorador_core::notes::get_note(path.clone()).unwrap_or_default();
+                let current = waypoint_core::notes::get_note(path.clone()).unwrap_or_default();
                 let path2 = path.clone();
                 let on_changed = on_changed.clone();
                 let note_lbl = note_lbl.clone();
                 prompt_text(&win, "Nota", "Texto (vacío = borrar la nota):", &current, move |text| {
                     if text.trim().is_empty() {
-                        let _ = explorador_core::notes::delete_note(path2.clone());
+                        let _ = waypoint_core::notes::delete_note(path2.clone());
                         note_lbl.set_label("Sin nota");
                         note_lbl.add_css_class("dim-label");
                     } else {
-                        let _ = explorador_core::notes::set_note(path2.clone(), text.clone());
+                        let _ = waypoint_core::notes::set_note(path2.clone(), text.clone());
                         note_lbl.set_label(&text);
                         note_lbl.remove_css_class("dim-label");
                     }
@@ -647,10 +647,10 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
                 let on_changed = on_changed.clone();
                 crate::icon_theme_dialog::choose_icon_dialog(&win, None, move |chosen| {
                     let _ = match (is_dir, chosen) {
-                        (true, Some(p)) => explorador_core::apps::set_folder_icon(path.clone(), p),
-                        (true, None) => explorador_core::apps::clear_folder_icon(path.clone()),
-                        (false, Some(p)) => explorador_core::file_icons::set_file_icon(path.clone(), p),
-                        (false, None) => explorador_core::file_icons::clear_file_icon(path.clone()),
+                        (true, Some(p)) => waypoint_core::apps::set_folder_icon(path.clone(), p),
+                        (true, None) => waypoint_core::apps::clear_folder_icon(path.clone()),
+                        (false, Some(p)) => waypoint_core::file_icons::set_file_icon(path.clone(), p),
+                        (false, None) => waypoint_core::file_icons::clear_file_icon(path.clone()),
                     };
                     on_changed();
                 });
@@ -667,7 +667,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
                 let path = path.clone();
                 let on_changed = on_changed.clone();
                 prompt_text(&win, "Agregar como plantilla", "Nombre de la plantilla:", &default_name, move |name| {
-                    let _ = explorador_core::user_dirs::add_template(path.clone(), name);
+                    let _ = waypoint_core::user_dirs::add_template(path.clone(), name);
                     on_changed();
                 });
             });

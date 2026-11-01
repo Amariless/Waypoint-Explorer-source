@@ -28,7 +28,7 @@ mod vlist;
 
 use entry_row::ColumnWidths;
 use split_pane::SplitPaneModel;
-use explorador_core::fs_ops::{self, EntryMeta, TrashEntry};
+use waypoint_core::fs_ops::{self, EntryMeta, TrashEntry};
 use gtk::prelude::*;
 use relm4::factory::FactoryVecDeque;
 use relm4::prelude::*;
@@ -62,14 +62,14 @@ const PROGRESSIVE_RENDER_LIMIT: usize = 300;
 /// más abajo solo APILABA polish (esquinas redondeadas, chips de color por
 /// tipo de archivo, franja de pestaña activa…) arriba de los colores que
 /// ya traía el tema GTK/Breeze del sistema (@window_bg_color,
-/// @explorador_accent heredados tal cual) — lo cual, bajo un Breeze bastante
+/// @waypoint_accent heredados tal cual) — lo cual, bajo un Breeze bastante
 /// neutro, terminaba viéndose CASI IGUAL que antes (pedido real, después
 /// de varias vueltas: "sigue igual que antes del cambio"). Esto le da a la
 /// app su propia identidad de superficies, fija, independiente del tema
 /// de ventana activo: fondo frío recesado detrás del listado, "papel"
 /// claro/oscuro para la barra de título/herramientas/lateral (quedan como
 /// tarjetas elevadas, no todo un solo gris plano). El acento SÍ sigue
-/// viniendo del sistema (@explorador_accent) — eso sí queremos que respete
+/// viniendo del sistema (@waypoint_accent) — eso sí queremos que respete
 /// el color de acento que el usuario ya eligió en KDE, no una marca fija.
 fn theme_prefix(dark: bool) -> String {
     // Papel más separado del fondo en oscuro que en la primera pasada
@@ -83,7 +83,7 @@ fn theme_prefix(dark: bool) -> String {
     // surface2: tercer tono, para "fichas anidadas" dentro de la barra
     // de herramientas (grupo lista/grilla, grupo atrás/adelante/subir,
     // barra de búsqueda, migas de pan) — mismo --mw-surface-2 de la
-    // maqueta, un paso más chico que @explorador_paper (nunca tocado a
+    // maqueta, un paso más chico que @waypoint_paper (nunca tocado a
     // mano por el usuario todavía, así que sale directo de la maqueta en
     // los dos modos — en oscuro, escalado desde el mismo {paper} que el
     // usuario SÍ corrigió a mano, para no desentonar con esa corrección).
@@ -94,26 +94,26 @@ fn theme_prefix(dark: bool) -> String {
     };
     format!(
         "
-        @define-color explorador_bg {bg};
-        @define-color explorador_paper {paper};
-        @define-color explorador_hair {hair};
-        @define-color explorador_surface2 {surface2};
+        @define-color waypoint_bg {bg};
+        @define-color waypoint_paper {paper};
+        @define-color waypoint_hair {hair};
+        @define-color waypoint_surface2 {surface2};
         /* Acento FIJO de la propuesta (hsl(199,84%,54%) en la maqueta) —
-        antes esto usaba @explorador_accent del sistema para 'respetar' el
+        antes esto usaba @waypoint_accent del sistema para 'respetar' el
         acento que el usuario tenga elegido en KDE, pero eso significaba
         que el acento NUNCA se parecía al de la maqueta si el usuario no
         tenía elegido justo ese azul — pedido real, después de la
         captura: 'todos los colores son distintos'. Ahora es el mismo
         azul fijo en claro y en oscuro, como en la maqueta. */
-        @define-color explorador_accent #27AEEC;
-        @define-color explorador_accent_fg #FFFFFF;
+        @define-color waypoint_accent #27AEEC;
+        @define-color waypoint_accent_fg #FFFFFF;
 
         /* Fondo recesado detrás de TODO — se ve donde list/flowbox son
         transparentes (regla más abajo) y en cualquier margen alrededor de
         las tarjetas de abajo. Reemplaza el @window_bg_color del tema de
         turno, que es lo que hacía que 'aplicar el tema' no cambiara nada
         a simple vista. */
-        window, .background {{ background-color: @explorador_bg; }}
+        window, .background {{ background-color: @waypoint_bg; }}
         /* Tipografía de la propuesta ('Archivo' para el texto de la UI en
         general) — con degradación agraciada: si el usuario no tiene la
         fuente instalada (no viene con ningún Linux por default), esto cae
@@ -125,7 +125,7 @@ fn theme_prefix(dark: bool) -> String {
 }
 
 /// Resto del CSS de la app — estático, no depende de claro/oscuro (los
-/// tokens @explorador_* de arriba ya resuelven eso). Separado en su
+/// tokens @waypoint_* de arriba ya resuelven eso). Separado en su
 /// propia constante (en vez de vivir pegado al `load_from_data` de más
 /// abajo) para poder reconstruir el CSS completo — prefijo + esto — cada
 /// vez que cambia el modo claro/oscuro en caliente, sin duplicar este
@@ -134,12 +134,12 @@ const APP_CSS: &str = "
             /* Separadores (menús, barra lateral, ventanas de diálogo) —
             antes dependían del color que Breeze calculara solo para SU
             propio fondo de sistema; contra las superficies propias de
-            acá (@explorador_paper) ese cálculo quedaba casi invisible —
+            acá (@waypoint_paper) ese cálculo quedaba casi invisible —
             pedido real, con captura: 'los separadores no se ven'. Ahora
-            usan @explorador_hair — el mismo tono pensado para que se note
+            usan @waypoint_hair — el mismo tono pensado para que se note
             contra el papel propio, en claro Y en oscuro. */
             separator {
-                background-color: @explorador_hair;
+                background-color: @waypoint_hair;
                 min-height: 1px; min-width: 1px;
             }
             /* Pedido real: 'ese círculo es casi del mismo tamaño del
@@ -153,14 +153,14 @@ const APP_CSS: &str = "
             tamaño real de todos los días lo decide el width_request de
             cada fila/celda. */
             .relation-badge {
-                background: @explorador_accent; color: @explorador_accent_fg;
+                background: @waypoint_accent; color: @waypoint_accent_fg;
                 border-radius: 999px; min-width: 8px; min-height: 8px;
                 font-size: 9px; padding: 0 3px; margin: 2px;
             }
             /* Círculo de fondo del triangulito de 'play' sobre las
             miniaturas de video — pedido real: 'añade algo para poder
             diferenciar si es un video o una imagen'. Fondo oscuro fijo
-            (no @explorador_paper — tiene que leerse igual de bien
+            (no @waypoint_paper — tiene que leerse igual de bien
             encima de CUALQUIER foto/frame de video, no depende del tema
             claro/oscuro de la app) con el triángulo en blanco, mismo
             criterio que YouTube/cualquier galería. */
@@ -173,12 +173,12 @@ const APP_CSS: &str = "
             /* Pedido real, con captura y colores exactos: la barra de
             título se veía de un tono DISTINTO al resto del papel (sidebar/
             toolbar/statusbar), pese a que las cuatro superficies apuntan
-            al mismo @explorador_paper — el nodo 'headerbar' plano (sin la
+            al mismo @waypoint_paper — el nodo 'headerbar' plano (sin la
             clase) se agrega acá también por si acaso Breeze le está
             pintando el fondo a ESE nodo en vez de a donde cuelga la
             clase. background-image: none de más, por si el tema le puso
             un degradé encima del color sólido. */
-            headerbar, .explorador-headerbar {
+            headerbar, .waypoint-headerbar {
                 /* Pedido real: 'añade un poquito de espacio vacío arriba
                 de las pestañas, para poder arrastrar la ventana en caso
                 de tener muchas' — con muchas pestañas abiertas, la fila
@@ -194,9 +194,9 @@ const APP_CSS: &str = "
                 achicando la pestaña misma (ver select_lbl/close_btn más
                 abajo) para no engordar el headerbar entero. */
                 padding: 14px 8px 4px; box-shadow: none;
-                background-color: @explorador_paper;
+                background-color: @waypoint_paper;
                 background-image: none;
-                border-bottom: 1px solid @explorador_hair;
+                border-bottom: 1px solid @waypoint_hair;
             }
             /* Menús/popovers (clic derecho, botón '⋮', Abrir con...) — pedido
             real, con captura: 'los popups no son cajas perfectas, se ve
@@ -211,7 +211,7 @@ const APP_CSS: &str = "
             que no coincide con las esquinas redondeadas de 'contents',
             se ve exactamente este síntoma: una caja de color sólido más
             grande que el menú, asomando por los bordes. Mismo criterio
-            que .explorador-headerbar más arriba: nodo de afuera
+            que .waypoint-headerbar más arriba: nodo de afuera
             transparente del todo, todo el fondo/borde/sombra de verdad
             vive en 'contents'. */
             popover, popover.background {
@@ -221,8 +221,8 @@ const APP_CSS: &str = "
                 border: none;
             }
             popover > contents {
-                background-color: @explorador_paper;
-                border: 1px solid @explorador_hair;
+                background-color: @waypoint_paper;
+                border: 1px solid @waypoint_hair;
                 border-radius: 10px;
                 box-shadow: 0 2px 10px alpha(black, 0.35);
                 padding: 0;
@@ -236,8 +236,8 @@ const APP_CSS: &str = "
             flecha se vea como parte de la misma caja, sin sombra propia
             (la sombra de 'contents' ya se nota igual). */
             popover > arrow {
-                background-color: @explorador_paper;
-                border: 1px solid @explorador_hair;
+                background-color: @waypoint_paper;
+                border: 1px solid @waypoint_hair;
                 box-shadow: none;
             }
             /* Botón del ícono de la app — se probó con caja/borde SIEMPRE
@@ -272,7 +272,7 @@ const APP_CSS: &str = "
             descripción agrupadas, separadas por líneas finas. */
             .prefs-group {
                 background-color: alpha(currentColor, 0.045);
-                border: 1px solid @explorador_hair; border-radius: 10px;
+                border: 1px solid @waypoint_hair; border-radius: 10px;
             }
             .prefs-row { padding: 11px 14px; }
             .prefs-seg-label {
@@ -288,7 +288,7 @@ const APP_CSS: &str = "
                 padding: 5px 8px; border-radius: 6px; transition: background-color .15s;
             }
             .prefs-seg button:checked {
-                background-color: @explorador_paper;
+                background-color: @waypoint_paper;
                 box-shadow: 0 1px 2px alpha(#000000, 0.18);
             }
             /* Pestañas más redondeadas arriba (como una lengüeta de
@@ -310,15 +310,15 @@ const APP_CSS: &str = "
             pestaña activa sin parecerse a 'archivo seleccionado'. */
             /* La línea de la pestaña activa la dibuja .tab-indicator (se desliza). */
             .tab-scroll-btn { min-width: 20px; min-height: 20px; padding: 0 4px; border-radius: 6px; margin: 0 1px; }
-            .tab-hidden-count { font-size: 11px; font-weight: 700; color: @explorador_accent; }
-            .tab-indicator { background-color: @explorador_accent; border-radius: 2px 2px 0 0; }
+            .tab-hidden-count { font-size: 11px; font-weight: 700; color: @waypoint_accent; }
+            .tab-indicator { background-color: @waypoint_accent; border-radius: 2px 2px 0 0; }
             .tab-pill.active-tab label { font-weight: bold; }
             /* Rectángulo de selección 'por goma elástica' (arrastrar
             desde una zona vacía) — semitransparente, con el color de
             acento, para que se note pero sin tapar lo que hay debajo. */
             .rubber-band {
-                background-color: alpha(@explorador_accent, 0.25);
-                border: 1px solid @explorador_accent;
+                background-color: alpha(@waypoint_accent, 0.25);
+                border: 1px solid @waypoint_accent;
             }
             /* Banner de error (ver error_revealer en main.rs) — rojo fijo
             (no el color de acento, que puede ser CUALQUIER cosa según el
@@ -370,7 +370,7 @@ const APP_CSS: &str = "
             color fijo (a veces negro) en vez de heredar el fondo real de
             la ventana — forzarlo a transparente hace que se vea la MISMA
             superficie que el resto de la app detrás (el fondo recesado
-            propio del tema, ver .explorador_bg más arriba). */
+            propio del tema, ver .waypoint_bg más arriba). */
             list, flowbox { background-color: transparent; }
             /* Pedido real: 'que se muestre un mini fondo gris donde sería
             la caja del archivo al pasar el mouse por encima'. Se pone a
@@ -388,7 +388,7 @@ const APP_CSS: &str = "
                 background: none; border-color: transparent; padding: 0; margin: 0; box-shadow: none;
             }
             row:hover:not(:selected), flowboxchild:hover:not(:selected), gridview > child:hover:not(:selected) {
-                background-color: alpha(@explorador_accent, 0.14); border-radius: 8px;
+                background-color: alpha(@waypoint_accent, 0.14); border-radius: 8px;
                 transition: background-color 120ms ease;
             }
             /* Un poco más de aire vertical en cada fila — antes quedaba
@@ -470,7 +470,7 @@ const APP_CSS: &str = "
             debe tener el relleno, no el contorno' — el borde de acento
             que tenía se saca, solo queda el fondo. */
             row:selected, flowboxchild:selected, gridview > child:selected {
-                background-color: alpha(@explorador_accent, 0.28);
+                background-color: alpha(@waypoint_accent, 0.28);
                 background-image: none;
                 border: 1px solid transparent;
                 border-radius: 8px;
@@ -479,7 +479,7 @@ const APP_CSS: &str = "
                 transition: background-color 120ms ease;
             }
             row:selected:hover, flowboxchild:selected:hover, gridview > child:selected:hover {
-                background-color: alpha(@explorador_accent, 0.36);
+                background-color: alpha(@waypoint_accent, 0.36);
             }
             /* Pedido real: 'al arrastrar un archivo sobre otro al que no
             lo puedo meter, que no consiga una caja verde también'. La
@@ -512,7 +512,7 @@ const APP_CSS: &str = "
             marque la CAJA (no el texto) con el blanco de antes'. Con el
             nativo apagado del todo (arriba) no queda NINGÚN indicio de
             que una carpeta acepta el archivo — se prende esto a mano en
-            vez, en blanco fijo (no @explorador_accent — así no vuelve a
+            vez, en blanco fijo (no @waypoint_accent — así no vuelve a
             depender de qué color de acento tenga el tema de turno). Se
             aplica sobre el row/flowboxchild — el 'botón seleccionable'
             entero, la CAJA — no sobre el Label del nombre solo. Ver
@@ -535,20 +535,20 @@ const APP_CSS: &str = "
             borde no se prende nunca ahí, aunque .pane-active se
             prenda/apague igual (EventControllerFocus no sabe nada de
             split_view). */
-            .split-active .pane-active { border-left: 3px solid @explorador_accent; }
+            .split-active .pane-active { border-left: 3px solid @waypoint_accent; }
             /* Barra de uso de cada unidad en la barra lateral (ver
             sidebar.rs) — GtkLevelBar sin esto queda bastante más alta de
             lo que hace falta para una fila chica de sidebar. */
             /* Barrita de la carpeta activa en la barra lateral (se desliza, ver
             sidebar.rs update_indicator): pegada al borde, esquinas redondeadas a la derecha. */
             .sidebar-indicator {
-                background-color: @explorador_accent;
+                background-color: @waypoint_accent;
                 border-radius: 0 3px 3px 0;
             }
             .drive-usage-bar { min-height: 6px; margin-top: 4px; margin-bottom: 2px; }
             .drive-usage-bar trough { min-height: 6px; border-radius: 3px; background-color: alpha(currentColor, 0.12); border: none; padding: 0; }
             .drive-usage-bar block { min-height: 6px; border: none; }
-            .drive-usage-bar block.filled { border-radius: 3px; background-color: @explorador_accent; transition: background-color 200ms ease; }
+            .drive-usage-bar block.filled { border-radius: 3px; background-color: @waypoint_accent; transition: background-color 200ms ease; }
             .drive-usage-bar block.filled.drive-warn { background-color: #E8A23D; }
             .drive-usage-bar block.filled.drive-full { background-color: #E5484D; }
             .drive-usage-bar block.empty { background-color: transparent; }
@@ -569,17 +569,17 @@ const APP_CSS: &str = "
             en vez de un punto al redondearlo. min-width/min-height acá
             quedan como piso de más, por si el tamaño explícito de Rust
             no alcanzara a cargar todavía. */
-            .explorador-headerbar.custom-winbtns .winbtn-close,
-            .explorador-headerbar.custom-winbtns .winbtn-maximize,
-            .explorador-headerbar.custom-winbtns .winbtn-minimize {
+            .waypoint-headerbar.custom-winbtns .winbtn-close,
+            .waypoint-headerbar.custom-winbtns .winbtn-maximize,
+            .waypoint-headerbar.custom-winbtns .winbtn-minimize {
                 min-width: 13px; min-height: 13px; border-radius: 999px; padding: 0; margin: 0 3px;
             }
-            .explorador-headerbar.custom-winbtns .winbtn-close { background-color: #E5484D; }
-            .explorador-headerbar.custom-winbtns .winbtn-maximize { background-color: #3FAE5B; }
-            .explorador-headerbar.custom-winbtns .winbtn-minimize { background-color: #E8B23D; }
-            .explorador-headerbar.custom-winbtns .winbtn-close:hover,
-            .explorador-headerbar.custom-winbtns .winbtn-maximize:hover,
-            .explorador-headerbar.custom-winbtns .winbtn-minimize:hover { opacity: 0.85; }
+            .waypoint-headerbar.custom-winbtns .winbtn-close { background-color: #E5484D; }
+            .waypoint-headerbar.custom-winbtns .winbtn-maximize { background-color: #3FAE5B; }
+            .waypoint-headerbar.custom-winbtns .winbtn-minimize { background-color: #E8B23D; }
+            .waypoint-headerbar.custom-winbtns .winbtn-close:hover,
+            .waypoint-headerbar.custom-winbtns .winbtn-maximize:hover,
+            .waypoint-headerbar.custom-winbtns .winbtn-minimize:hover { opacity: 0.85; }
             /* Fila activa de la barra lateral — pedido real: que se note
             dónde estás parado, con una transición suave al cambiar de
             carpeta (no un salto seco). El transition va en la clase base
@@ -613,51 +613,51 @@ const APP_CSS: &str = "
                 salto de ancho de por medio. */
                 border-left: 3px solid transparent;
             }
-            .sidebar-row:hover:not(.sidebar-row-active) { background-color: alpha(@explorador_accent, 0.12); }
+            .sidebar-row:hover:not(.sidebar-row-active) { background-color: alpha(@waypoint_accent, 0.12); }
             /* 0.16 → 0.32 + borde propio: a 0.16 sobre el papel oscuro
-            nuevo (@explorador_paper) seguía sin notarse nada — confirmado
+            nuevo (@waypoint_paper) seguía sin notarse nada — confirmado
             por captura real, 'Inicio' solo se distinguía por la negrita,
             ni un resto de fondo visible. Con más alpha Y un borde del
             mismo acento (no solo el relleno) queda una píldora de verdad,
             no una sombra apenas perceptible. */
             .sidebar-row-active {
-                background-color: alpha(@explorador_accent, 0.32);
+                background-color: alpha(@waypoint_accent, 0.32);
                 /* Sin barrita propia en el borde: la marca de carpeta activa ahora es la
                 barrita animada de la barra lateral (.sidebar-indicator, ver sidebar.rs). */
                 font-weight: 700;
             }
-            .sidebar-row-active:hover { background-color: alpha(@explorador_accent, 0.4); }
+            .sidebar-row-active:hover { background-color: alpha(@waypoint_accent, 0.4); }
             /* Superficies propias para sidebar y barra de herramientas —
-            'papel' fijo (claro/oscuro según @explorador_paper, ver
+            'papel' fijo (claro/oscuro según @waypoint_paper, ver
             theme_prefix) en vez del mismo fondo plano que el panel de
             archivos — quedan como tarjetas elevadas encima del fondo
-            recesado (@explorador_bg), separadas por una línea fina
-            (@explorador_hair) en vez de un tinte de currentColor que
+            recesado (@waypoint_bg), separadas por una línea fina
+            (@waypoint_hair) en vez de un tinte de currentColor que
             dependía del tema/acento de turno y terminaba casi invisible
             contra Breeze (bug real: con alpha 0.025/0.035 no se notaba
             NADA contra Breeze oscuro). */
             .sidebar-panel {
-                background-color: @explorador_paper;
-                border-right: 1px solid @explorador_hair;
+                background-color: @waypoint_paper;
+                border-right: 1px solid @waypoint_hair;
             }
             /* Barra de punta a punta, como en la maqueta (mw-toolbar) —
             antes era una tarjeta redondeada con margen alrededor (más
             angosta que la ventana entera). Sin border-radius/margen acá,
             solo una línea divisoria abajo — mismo criterio que
-            .explorador-headerbar arriba. */
+            .waypoint-headerbar arriba. */
             .toolbar-bar {
-                background-color: @explorador_paper;
-                border-bottom: 1px solid @explorador_hair;
+                background-color: @waypoint_paper;
+                border-bottom: 1px solid @waypoint_hair;
                 padding: 7px 10px;
             }
-            /* Barra de estado — misma idea que .explorador-headerbar/
+            /* Barra de estado — misma idea que .waypoint-headerbar/
             .toolbar-bar: tarjeta de punta a punta, con su propia línea
             divisoria (arriba, en vez de abajo — está pegada al piso de
             la ventana). Antes esto era solo texto suelto sin ningún
             fondo/borde propio. */
             .statusbar {
-                background-color: @explorador_paper;
-                border-top: 1px solid @explorador_hair;
+                background-color: @waypoint_paper;
+                border-top: 1px solid @waypoint_hair;
                 padding: 6px 14px;
             }
             .statusbar label { font-size: 11.5px; }
@@ -697,7 +697,7 @@ const APP_CSS: &str = "
             criterio que la maqueta: dos tintes de superficie anidados,
             no uno solo), monoespaciada como el resto de los datos. */
             .crumb-bar {
-                background-color: @explorador_surface2;
+                background-color: @waypoint_surface2;
                 border-radius: 8px; padding: 3px 4px;
             }
             .crumb-btn {
@@ -732,13 +732,13 @@ const APP_CSS: &str = "
             (alpha), se alcanzaba a ver A TRAVÉS del Entry, dando ese
             efecto de 'doble texto' apenas dejaba de estar toda la
             selección cubriéndolo con su propio resaltado. Fondo
-            OPACO (@explorador_paper — el mismo papel de toda la app, no
+            OPACO (@waypoint_paper — el mismo papel de toda la app, no
             un color nuevo) tapa el Label de abajo del todo, sin
             excepción, quede lo que quede seleccionado. */
             .rename-entry {
-                background-color: @explorador_paper;
+                background-color: @waypoint_paper;
                 background-image: none;
-                border: 1px solid @explorador_accent;
+                border: 1px solid @waypoint_accent;
                 border-radius: 6px;
                 box-shadow: none;
                 padding: 1px 4px;
@@ -780,15 +780,15 @@ const APP_CSS: &str = "
             que haya una caja individual, lo que debería de haber
             individual es cuando se seleccionan'. El GRUPO entero
             (.view-seg/.nav-group, el Box que los envuelve) lleva
-            @explorador_surface2 de fondo — un tercer tono, más chico que
-            @explorador_paper, para la ficha anidada (mismo --mw-
+            @waypoint_surface2 de fondo — un tercer tono, más chico que
+            @waypoint_paper, para la ficha anidada (mismo --mw-
             surface-2 de la maqueta: barra de búsqueda, migas de pan,
             estos grupos). Los botones de ADENTRO siguen transparentes en
             reposo (ver .toolbar-bar button más arriba) — solo el que
             está ACTIVO (:checked, ej. la vista de lista/grilla actual)
-            se levanta con su propia caja @explorador_paper encima. */
+            se levanta con su propia caja @waypoint_paper encima. */
             .view-seg, .nav-group {
-                background-color: @explorador_surface2;
+                background-color: @waypoint_surface2;
                 border-radius: 8px;
                 padding: 2px;
             }
@@ -796,7 +796,7 @@ const APP_CSS: &str = "
                 border-radius: 6px; min-width: 24px; min-height: 24px;
             }
             .view-seg button:checked {
-                background-color: @explorador_paper;
+                background-color: @waypoint_paper;
                 box-shadow: none;
             }
             .nav-group button { min-width: 24px; min-height: 24px; }
@@ -805,12 +805,12 @@ const APP_CSS: &str = "
             UI'. gtk::SearchEntry comparte el mismo nodo CSS que
             cualquier Entry ('entry') pero con la clase '.search' propia
             del tema (Breeze la pinta bien distinta, blanca/con más
-            contraste que el resto). Mismo @explorador_surface2 que ya
+            contraste que el resto). Mismo @waypoint_surface2 que ya
             declara el comentario de acá arriba para 'barra de búsqueda,
             migas de pan, estos grupos' — antes solo se había aplicado a
             los otros dos. */
             entry.search {
-                background-color: @explorador_surface2;
+                background-color: @waypoint_surface2;
                 background-image: none;
                 border: none;
                 border-radius: 8px;
@@ -1005,14 +1005,14 @@ struct ColumnHandle {
 /// `new_name` es SOLO el nombre nuevo (sin ruta), igual que ya esperaba
 /// fs_ops::rename_path.
 fn rename_path_maybe_virtual(path: String, new_name: String) -> Result<String, String> {
-    match explorador_core::archive::parse_virtual_path(&path) {
+    match waypoint_core::archive::parse_virtual_path(&path) {
         Some((archive_path, internal)) => {
             let new_internal = match internal.rfind('/') {
                 Some(i) => format!("{}/{new_name}", &internal[..i]),
                 None => new_name,
             };
-            explorador_core::archive::rename_entry(&archive_path, &internal, &new_internal)?;
-            Ok(format!("{archive_path}{}{new_internal}", explorador_core::archive::VIRTUAL_SEP))
+            waypoint_core::archive::rename_entry(&archive_path, &internal, &new_internal)?;
+            Ok(format!("{archive_path}{}{new_internal}", waypoint_core::archive::VIRTUAL_SEP))
         }
         None => fs_ops::rename_path(path, new_name),
     }
@@ -1020,7 +1020,7 @@ fn rename_path_maybe_virtual(path: String, new_name: String) -> Result<String, S
 
 fn needs_delete_confirmation(paths: &[String]) -> bool {
     let prefs = preferences::load();
-    if paths.first().is_some_and(|p| explorador_core::archive::parse_virtual_path(p).is_some()) {
+    if paths.first().is_some_and(|p| waypoint_core::archive::parse_virtual_path(p).is_some()) {
         return prefs.confirm_delete_in_archives;
     }
     paths.iter().any(|p| {
@@ -1247,7 +1247,7 @@ struct AppModel {
     // `i` es `groups[i]` (mismo índice que ya usan EntryActivatedIndex/
     // ContextMenuAt). Filas SIN nada agrupado igual tienen su FileGroup
     // acá (con `secondary` vacío), no solo las agrupadas.
-    groups: Vec<explorador_core::relations::FileGroup>,
+    groups: Vec<waypoint_core::relations::FileGroup>,
     // Lista PLANA (sin agrupar) de todo lo que llegó de la carpeta actual
     // hasta ahora, durante la carga progresiva — pedido real: "que las
     // relaciones se apliquen antes de verlo en la interfaz, especialmente
@@ -1416,7 +1416,7 @@ struct AppModel {
     tab_reordered: bool,
     /// La pestaña arrastrada se soltó sobre esta misma ventana (sin reordenar).
     tab_dropped_here: bool,
-    /// Solo para medir (EXPLORADOR_DEBUG_TIMING=1): cuándo arrancó la carga en curso.
+    /// Solo para medir (WAYPOINT_DEBUG_TIMING=1): cuándo arrancó la carga en curso.
     load_started: std::time::Instant,
     /// Archivos secundarios que el usuario puso temporalmente como principal de su grupo
     /// (se olvida al cambiar de carpeta).
@@ -1728,7 +1728,7 @@ enum AppMsg {
     // antes CADA tecla lanzaba un search_dir recursivo completo (con "también
     // en el contenido" eso era una búsqueda de archivos entera por letra).
     SearchSettled,
-    /// TEMPORAL (EXPLORADOR_DEBUG_MENU): dispara el renombrado del índice
+    /// TEMPORAL (WAYPOINT_DEBUG_MENU): dispara el renombrado del índice
     /// dado programáticamente para medir el posicionamiento de la caja
     /// (un índice profundo fuerza el caso "archivo con scroll").
     DebugTriggerRename(usize),
@@ -1832,7 +1832,7 @@ enum AppMsg {
     ThumbnailReady(u64, String, String),
     // Resultado del escaneo en background de "apps y juegos instalados"
     // (vista simple) — ver refresh_installed_apps/installed_apps_gen.
-    InstalledAppsReady(u64, explorador_core::downloads_view::SimpleView),
+    InstalledAppsReady(u64, waypoint_core::downloads_view::SimpleView),
     PerformRenamePopover(String),
     // Escape o clic afuera mientras se edita el nombre in-line — antes
     // esto lo resolvía gratis el autohide del Popover.
@@ -1868,7 +1868,7 @@ impl SimpleComponent for AppModel {
 
     view! {
         gtk::Window {
-            set_title: Some("Explorador"),
+            set_title: Some("Waypoint Explorer"),
             set_default_width: 1000,
             set_default_height: 640,
 
@@ -1906,7 +1906,7 @@ impl SimpleComponent for AppModel {
                 #[name(headerbar)]
                 set_child = &gtk::HeaderBar {
                 set_show_title_buttons: false,
-                add_css_class: "explorador-headerbar",
+                add_css_class: "waypoint-headerbar",
 
                 // GtkHeaderBar arma solo, por defecto, una etiqueta
                 // centrada con el título de la ventana ("Explorador") si
@@ -3053,7 +3053,7 @@ impl SimpleComponent for AppModel {
                             add_css_class: "column-header-btn",
                             // Bug real reportado ("la info sigue demasiado
                             // a la derecha", confirmado con números reales
-                            // vía EXPLORADOR_DEBUG_COLUMNS): este botón
+                            // vía WAYPOINT_DEBUG_COLUMNS): este botón
                             // medía natural=140 (justo lo pedido) pero
                             // terminaba ASIGNADO a 200px. Causa real: el
                             // Label de adentro tiene hexpand:true (lo
@@ -3744,7 +3744,7 @@ impl SimpleComponent for AppModel {
         preferences::apply_theme(&preferences::load().theme);
         startup_mark("init: tema aplicado");
         app_icon::install_taskbar_icon_best_effort();
-        root.set_icon_name(Some("explorador-gtk"));
+        root.set_icon_name(Some("waypoint-explorer"));
         // CSS propio — la medallita de "archivos agrupados" (ver
         // entry_row.rs/grid_entry_row.rs) más un repaso de estilo real
         // (pedido: "se ve demasiado del sistema, estilizala"): la barra de
@@ -3753,7 +3753,7 @@ impl SimpleComponent for AppModel {
         // depender de .linked (que highlighteaba mal el borde izquierdo de
         // la primera pestaña — bug real reportado: "se corta la caja a la
         // izquierda"). Todo con colores con nombre que ya trae GTK4
-        // (@explorador_accent, etc) — se adapta solo a cualquier tema/paleta
+        // (@waypoint_accent, etc) — se adapta solo a cualquier tema/paleta
         // activa, no son colores fijos a mano.
         let css = gtk::CssProvider::new();
         let gtk_settings = gtk::Settings::default();
@@ -3762,7 +3762,7 @@ impl SimpleComponent for AppModel {
         if let Some(display) = gtk::gdk::Display::default() {
             gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         }
-        // Recargar la paleta propia (@explorador_bg/paper/hair, ver
+        // Recargar la paleta propia (@waypoint_bg/paper/hair, ver
         // theme_prefix) cada vez que cambia claro/oscuro EN VIVO — tanto
         // por el selector de Apariencia de la app (preferences::apply_theme
         // toca esta misma propiedad de GtkSettings) como por KDE cambiando
@@ -3778,7 +3778,7 @@ impl SimpleComponent for AppModel {
                 css_live.load_from_data(&full_css(s.is_gtk_application_prefer_dark_theme()));
             });
         }
-        let dirs = explorador_core::user_dirs::get_user_dirs();
+        let dirs = waypoint_core::user_dirs::get_user_dirs();
         let home = dirs.home.clone();
         let startup_prefs = preferences::load();
         // Pedido real (revisión de comodidad): "el tamaño de la ventana
@@ -4007,7 +4007,7 @@ impl SimpleComponent for AppModel {
             // entre sesiones — antes siempre arrancaba en los defaults
             // (ViewMode::List, false, false) sin importar qué había
             // dejado el usuario la vez anterior.
-            view_mode: if std::env::var("EXPLORADOR_DEBUG_GRID").is_ok() {
+            view_mode: if std::env::var("WAYPOINT_DEBUG_GRID").is_ok() {
                 ViewMode::Grid // debug: forzar grilla para medir columnas
             } else if startup_prefs.view_mode == "grid" { ViewMode::Grid } else { ViewMode::List },
             groups: Vec::new(),
@@ -4027,7 +4027,7 @@ impl SimpleComponent for AppModel {
             show_hidden: startup_prefs.show_hidden,
             simple_mode: startup_prefs.simple_mode,
             show_installed_apps: startup_prefs.show_installed_apps,
-            downloads_dir: explorador_core::user_dirs::get_user_dirs().download,
+            downloads_dir: waypoint_core::user_dirs::get_user_dirs().download,
             installed_apps_host: gtk::Box::new(gtk::Orientation::Vertical, 0),
             installed_apps_host_grid: gtk::Box::new(gtk::Orientation::Vertical, 0),
             installed_apps_gen: 0,
@@ -4100,7 +4100,7 @@ impl SimpleComponent for AppModel {
                 // hacia arriba el zoom libre; en LISTA el guardado se
                 // respeta tal cual (ahí el default es 20 y un valor chico
                 // es razonable).
-                let is_grid = std::env::var("EXPLORADOR_DEBUG_GRID").is_ok()
+                let is_grid = std::env::var("WAYPOINT_DEBUG_GRID").is_ok()
                     || startup_prefs.view_mode == "grid";
                 let saved = startup_prefs.icon_size;
                 if saved <= 0 {
@@ -4302,22 +4302,22 @@ impl SimpleComponent for AppModel {
             dbus_filemanager::start(move |paths, select| s.input(AppMsg::ExternalShow(paths, select)));
         }
 
-        // Solo para capturas de prueba: EXPLORADOR_DEBUG_SPLIT=1 abre la pantalla
+        // Solo para capturas de prueba: WAYPOINT_DEBUG_SPLIT=1 abre la pantalla
         // dividida al segundo de arrancar (no hay otra forma de armarla sin clics).
-        if std::env::var("EXPLORADOR_DEBUG_SPLIT").is_ok() {
+        if std::env::var("WAYPOINT_DEBUG_SPLIT").is_ok() {
             let s = sender.clone();
             gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(1000), move || {
                 s.input(AppMsg::ToggleSplitView);
             });
         }
 
-        // DIAGNÓSTICO renombrado (EXPLORADOR_DEBUG_MENU=1): a los 4s
+        // DIAGNÓSTICO renombrado (WAYPOINT_DEBUG_MENU=1): a los 4s
         // dispara el renombrado del índice 80 (fuera de pantalla) y a los
         // 7s termina el proceso.
-        if std::env::var("EXPLORADOR_DEBUG_MENU").is_ok() {
+        if std::env::var("WAYPOINT_DEBUG_MENU").is_ok() {
             let s = sender.clone();
-            // EXPLORADOR_DEBUG_RENAME_SEQ="3,7": renombra el índice 3, cancela, y luego el 7.
-            let seq: Vec<usize> = std::env::var("EXPLORADOR_DEBUG_RENAME_SEQ").ok().map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_else(|| vec![80]);
+            // WAYPOINT_DEBUG_RENAME_SEQ="3,7": renombra el índice 3, cancela, y luego el 7.
+            let seq: Vec<usize> = std::env::var("WAYPOINT_DEBUG_RENAME_SEQ").ok().map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_else(|| vec![80]);
             for (n, idx) in seq.into_iter().enumerate() {
                 let (s1, s2) = (s.clone(), s.clone());
                 gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(3000 + 3000 * n as u64), move || {
@@ -4721,7 +4721,7 @@ impl SimpleComponent for AppModel {
                     while let Some(c) = tmpl_box.first_child() {
                         tmpl_box.remove(&c);
                     }
-                    let dir = explorador_core::user_dirs::get_or_create_templates_dir();
+                    let dir = waypoint_core::user_dirs::get_or_create_templates_dir();
                     let items: Vec<_> = fs_ops::list_dir(dir).map(|v| v.into_iter().filter(|e| !e.is_dir).collect()).unwrap_or_default();
                     if items.is_empty() {
                         let lbl = gtk::Label::new(Some("Todavía no hay plantillas. Agregá una desde Propiedades de cualquier archivo."));
@@ -4980,8 +4980,8 @@ impl SimpleComponent for AppModel {
         }
 
         startup_mark("init: fin");
-        // Solo para medir: EXPLORADOR_DEBUG_NAV="/ruta" navega ahí 2,5 s después de abrir.
-        if let Some(target) = std::env::var_os("EXPLORADOR_DEBUG_NAV") {
+        // Solo para medir: WAYPOINT_DEBUG_NAV="/ruta" navega ahí 2,5 s después de abrir.
+        if let Some(target) = std::env::var_os("WAYPOINT_DEBUG_NAV") {
             let s = sender.clone();
             gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(2500), move || {
                 s.input(AppMsg::Navigate(target.to_string_lossy().to_string()));
@@ -5045,7 +5045,7 @@ impl SimpleComponent for AppModel {
                 // esto quedaba vivo observando la última carpeta visitada
                 // mientras se mira la papelera (inofensivo, pero es un
                 // inotify al viento).
-                explorador_core::watch::unwatch_dir();
+                waypoint_core::watch::unwatch_dir();
                 // Mismo motivo que navegar a una carpeta distinta (ver
                 // load()) — un filtro que quedó escrito en una carpeta
                 // no debería seguir aplicándose acá, ahora que la
@@ -5219,7 +5219,7 @@ impl SimpleComponent for AppModel {
                 // hija directa de a dónde vamos, así que esto va a
                 // encontrar algo para resaltar prácticamente siempre.
                 let leaving = self.current_path.clone();
-                if let Some((archive_path, internal)) = explorador_core::archive::parse_virtual_path(&self.current_path) {
+                if let Some((archive_path, internal)) = waypoint_core::archive::parse_virtual_path(&self.current_path) {
                     if internal.is_empty() {
                         // Ya en la raíz del comprimido — "subir" sale del
                         // todo, a la carpeta real que lo contiene.
@@ -5232,9 +5232,9 @@ impl SimpleComponent for AppModel {
                         let trimmed = internal.trim_end_matches('/');
                         let up_internal = trimmed.rsplit_once('/').map(|(head, _)| head).unwrap_or("");
                         let target = if up_internal.is_empty() {
-                            explorador_core::archive::make_virtual_root(&archive_path)
+                            waypoint_core::archive::make_virtual_root(&archive_path)
                         } else {
-                            format!("{archive_path}{}{up_internal}", explorador_core::archive::VIRTUAL_SEP)
+                            format!("{archive_path}{}{up_internal}", waypoint_core::archive::VIRTUAL_SEP)
                         };
                         self.pending_select_after_load = Some(leaving);
                         self.navigate(target, &sender);
@@ -5643,7 +5643,7 @@ impl SimpleComponent for AppModel {
                 self.show_open_with_for(path, "inode/directory".to_string(), &sender);
             }
             AppMsg::BackgroundOpenTerminal => {
-                if let Err(e) = explorador_core::terminal::open_terminal(self.current_path.clone()) {
+                if let Err(e) = waypoint_core::terminal::open_terminal(self.current_path.clone()) {
                     self.error = Some(format!("No se pudo abrir una terminal: {e}"));
                 }
             }
@@ -5671,7 +5671,7 @@ impl SimpleComponent for AppModel {
                 self.busy_label = Some("Comprimiendo…".to_string());
                 self.busy_flag.set(true);
                 std::thread::spawn(move || {
-                    let result = explorador_core::archive::compress_dir_contents(&source, &dest.to_string_lossy())
+                    let result = waypoint_core::archive::compress_dir_contents(&source, &dest.to_string_lossy())
                         .map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
                     s.input(AppMsg::CompressDone(result));
                 });
@@ -5701,7 +5701,7 @@ impl SimpleComponent for AppModel {
                 self.busy_label = Some("Comprimiendo…".to_string());
                 self.busy_flag.set(true);
                 std::thread::spawn(move || {
-                    let result = explorador_core::archive::compress_paths(&paths, &dest.to_string_lossy()).map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                    let result = waypoint_core::archive::compress_paths(&paths, &dest.to_string_lossy()).map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
                     s.input(AppMsg::CompressDone(result));
                 });
             }
@@ -5750,7 +5750,7 @@ impl SimpleComponent for AppModel {
                     let s = sender.clone();
                     let dest_dir = self.current_path.clone();
                     dialogs::prompt_text(&self.window, "Crear acceso directo", "Nombre:", &entry.name, move |name| {
-                        let _ = explorador_core::apps::create_shortcut(entry.path.clone(), name, dest_dir.clone());
+                        let _ = waypoint_core::apps::create_shortcut(entry.path.clone(), name, dest_dir.clone());
                         s.input(AppMsg::Refresh);
                     });
                 }
@@ -6123,13 +6123,13 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::OpenWithApp(exec, path) => {
                 self.open_with_popover.popdown();
-                if let Err(e) = explorador_core::apps::open_with(exec, path) {
+                if let Err(e) = waypoint_core::apps::open_with(exec, path) {
                     self.error = Some(format!("No se pudo abrir con esa app: {e}"));
                 }
             }
             AppMsg::SetDefaultAppForMime(mime, desktop_id) => {
                 self.open_with_popover.popdown();
-                match explorador_core::apps::set_default_app_for_mime(mime, desktop_id) {
+                match waypoint_core::apps::set_default_app_for_mime(mime, desktop_id) {
                     Ok(()) => sender.input(AppMsg::ShowNotice("App predeterminada actualizada".to_string())),
                     Err(e) => self.error = Some(format!("No se pudo cambiar la app predeterminada: {e}")),
                 }
@@ -6137,7 +6137,7 @@ impl SimpleComponent for AppModel {
             AppMsg::ContextAddBookmark => {
                 if let Some(entry) = self.context_entry() {
                     if entry.is_dir {
-                        let _ = explorador_core::bookmarks::add_bookmark(entry.name, entry.path);
+                        let _ = waypoint_core::bookmarks::add_bookmark(entry.name, entry.path);
                         self.sidebar.emit(sidebar::SidebarMsg::Refresh);
                     }
                 }
@@ -6155,20 +6155,20 @@ impl SimpleComponent for AppModel {
                     self.busy_label = Some("Extrayendo…".to_string());
                     self.busy_flag.set(true);
                     std::thread::spawn(move || {
-                        s.input(AppMsg::ExtractDone(explorador_core::archive::extract_archive_here(entry.path)));
+                        s.input(AppMsg::ExtractDone(waypoint_core::archive::extract_archive_here(entry.path)));
                     });
                 }
             }
             AppMsg::ContextShareEmail => {
                 if let Some(entry) = self.context_entry() {
-                    if let Err(e) = explorador_core::share::share_via_email(entry.path) {
+                    if let Err(e) = waypoint_core::share::share_via_email(entry.path) {
                         self.error = Some(format!("No se pudo compartir por correo: {e}"));
                     }
                 }
             }
             AppMsg::ContextShareBluetooth => {
                 if let Some(entry) = self.context_entry() {
-                    if let Err(e) = explorador_core::share::share_via_bluetooth(entry.path) {
+                    if let Err(e) = waypoint_core::share::share_via_bluetooth(entry.path) {
                         self.error = Some(format!("No se pudo compartir por Bluetooth: {e}"));
                     }
                 }
@@ -6247,7 +6247,7 @@ impl SimpleComponent for AppModel {
                 let start = if !prefs.startup_folder.is_empty() && std::path::Path::new(&prefs.startup_folder).is_dir() {
                     prefs.startup_folder
                 } else {
-                    explorador_core::user_dirs::get_user_dirs().home
+                    waypoint_core::user_dirs::get_user_dirs().home
                 };
                 sender.input(AppMsg::NewTabAt(start));
             }
@@ -6507,7 +6507,7 @@ impl SimpleComponent for AppModel {
                 // El portapapeles del sistema manda (lo que se copió afuera
                 // o en otra ventana); si no hay archivos ahí, vale el interno
                 // (rutas dentro de comprimidos, que no son archivos reales).
-                let internal_virtual = self.clipboard.as_ref().is_some_and(|(_, ps)| ps.iter().any(|p| explorador_core::archive::parse_virtual_path(p).is_some()));
+                let internal_virtual = self.clipboard.as_ref().is_some_and(|(_, ps)| ps.iter().any(|p| waypoint_core::archive::parse_virtual_path(p).is_some()));
                 if internal_virtual {
                     sender.input(AppMsg::PasteInternal);
                 } else {
@@ -6525,8 +6525,8 @@ impl SimpleComponent for AppModel {
             AppMsg::PasteInternal => {
                 if let Some((mode, paths)) = self.clipboard.clone() {
                     let dest = self.current_path.clone();
-                    let dest_virtual = explorador_core::archive::parse_virtual_path(&dest);
-                    let src_virtual = paths.first().and_then(|p| explorador_core::archive::parse_virtual_path(p));
+                    let dest_virtual = waypoint_core::archive::parse_virtual_path(&dest);
+                    let src_virtual = paths.first().and_then(|p| waypoint_core::archive::parse_virtual_path(p));
 
                     match (src_virtual, dest_virtual) {
                         // Origen y destino los DOS adentro de un
@@ -6542,13 +6542,13 @@ impl SimpleComponent for AppModel {
                             // esto podía trabar la ventana entera con
                             // comprimidos grandes) — PasteArchiveDone
                             // aplica el resultado ya en el hilo de GTK.
-                            let internals: Vec<String> = paths.iter().filter_map(|p| explorador_core::archive::parse_virtual_path(p)).map(|(_, i)| i).collect();
+                            let internals: Vec<String> = paths.iter().filter_map(|p| waypoint_core::archive::parse_virtual_path(p)).map(|(_, i)| i).collect();
                             self.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
                             self.busy_flag.set(true);
                             let s = sender.clone();
                             std::thread::spawn(move || {
-                                let tmp = std::env::temp_dir().join("explorador-archive-move").join(uuid::Uuid::new_v4().to_string());
-                                let result = explorador_core::archive::extract_entries(&src_archive, &internals, &tmp.to_string_lossy())
+                                let tmp = std::env::temp_dir().join("waypoint-archive-move").join(uuid::Uuid::new_v4().to_string());
+                                let result = waypoint_core::archive::extract_entries(&src_archive, &internals, &tmp.to_string_lossy())
                                     .and_then(|_| {
                                         // extract_entries preserva la ruta
                                         // COMPLETA de cada `i` adentro de
@@ -6561,7 +6561,7 @@ impl SimpleComponent for AppModel {
                                         // al agregarla, sin arrastrar a sus
                                         // carpetas ancestras.
                                         let sources: Vec<String> = internals.iter().map(|i| tmp.join(i).to_string_lossy().to_string()).collect();
-                                        explorador_core::archive::add_entries(&dest_archive, &sources, &dest_internal)
+                                        waypoint_core::archive::add_entries(&dest_archive, &sources, &dest_internal)
                                     });
                                 let _ = std::fs::remove_dir_all(&tmp);
                                 let mut clear_clipboard = false;
@@ -6570,7 +6570,7 @@ impl SimpleComponent for AppModel {
                                     Ok(()) => {
                                         if matches!(mode, ClipMode::Cut) {
                                             clear_clipboard = true;
-                                            match explorador_core::archive::delete_entries(&src_archive, &internals) {
+                                            match waypoint_core::archive::delete_entries(&src_archive, &internals) {
                                                 Err(e) => Err(format!("Se copió al destino, pero no se pudo borrar del comprimido de origen: {e}")),
                                                 Ok(()) => Ok(()),
                                             }
@@ -6598,7 +6598,7 @@ impl SimpleComponent for AppModel {
                             let s = sender.clone();
                             std::thread::spawn(move || {
                                 let mut clear_clipboard = false;
-                                let outcome: Result<(), String> = match explorador_core::archive::add_entries(&dest_archive, &paths, &dest_internal) {
+                                let outcome: Result<(), String> = match waypoint_core::archive::add_entries(&dest_archive, &paths, &dest_internal) {
                                     Err(e) => Err(format!("No se pudo agregar al comprimido: {e}")),
                                     Ok(()) => {
                                         if matches!(mode, ClipMode::Cut) {
@@ -6623,20 +6623,20 @@ impl SimpleComponent for AppModel {
                         // Cortar se comporta como cortar de verdad, no
                         // como una copia disfrazada.
                         (Some((archive_path, _)), None) => {
-                            let internals: Vec<String> = paths.iter().filter_map(|p| explorador_core::archive::parse_virtual_path(p)).map(|(_, internal)| internal).collect();
+                            let internals: Vec<String> = paths.iter().filter_map(|p| waypoint_core::archive::parse_virtual_path(p)).map(|(_, internal)| internal).collect();
                             self.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
                             self.busy_flag.set(true);
                             let s = sender.clone();
                             let dest = dest.clone();
                             std::thread::spawn(move || {
                                 let mut clear_clipboard = false;
-                                let outcome: Result<(), String> = match explorador_core::archive::extract_entries(&archive_path, &internals, &dest) {
+                                let outcome: Result<(), String> = match waypoint_core::archive::extract_entries(&archive_path, &internals, &dest) {
                                     Err(e) => Err(format!("No se pudo copiar desde el comprimido: {e}")),
                                     Ok(()) => {
                                         if matches!(mode, ClipMode::Cut) {
                                             clear_clipboard = true;
-                                            if explorador_core::archive::supports_write(&archive_path) {
-                                                match explorador_core::archive::delete_entries(&archive_path, &internals) {
+                                            if waypoint_core::archive::supports_write(&archive_path) {
+                                                match waypoint_core::archive::delete_entries(&archive_path, &internals) {
                                                     Err(e) => Err(format!("Se copió afuera, pero no se pudo borrar del comprimido: {e}")),
                                                     Ok(()) => Ok(()),
                                                 }
@@ -6802,25 +6802,25 @@ impl AppModel {
         self.last_activation = Some((std::time::Instant::now(), entry.path.clone()));
         if entry.is_dir {
             self.navigate(entry.path, sender);
-        } else if let Some((archive_path, internal)) = explorador_core::archive::parse_virtual_path(&entry.path) {
+        } else if let Some((archive_path, internal)) = waypoint_core::archive::parse_virtual_path(&entry.path) {
             // Archivo ADENTRO de un comprimido — pedido real:
             // "sin estar abriendo ventanas extras de otras
             // apps". Se extrae solo ESE archivo a un temp
             // propio y se abre igual que cualquier otro (el
             // "Abrir" real corre sobre la copia extraída, no
             // hay forma de editar directo adentro de un zip).
-            match explorador_core::archive::extract_single_to_temp(&archive_path, &internal) {
+            match waypoint_core::archive::extract_single_to_temp(&archive_path, &internal) {
                 Ok(real_path) => {
                     let _ = fs_ops::open_path(real_path);
                 }
                 Err(e) => self.error = Some(format!("No se pudo extraer para abrir: {e}")),
             }
-        } else if explorador_core::archive::is_archive_extension(&entry.path) {
+        } else if waypoint_core::archive::is_archive_extension(&entry.path) {
             // Pedido real: "poder acceder a ellos como
             // carpetas" — doble clic en un .zip/.7z/etc ya NO
             // abre una app externa (Ark/File Roller), entra
             // a navegarlo acá mismo, como una carpeta más.
-            self.navigate(explorador_core::archive::make_virtual_root(&entry.path), sender);
+            self.navigate(waypoint_core::archive::make_virtual_root(&entry.path), sender);
         } else {
             let _ = fs_ops::open_path(entry.path);
         }
@@ -6857,7 +6857,7 @@ impl AppModel {
         // viejo decía "va a la papelera" para TODO, lo cual es falso
         // acá y podría hacer que alguien borre algo pensando que puede
         // recuperarlo después).
-        let is_virtual = paths.first().is_some_and(|p| explorador_core::archive::parse_virtual_path(p).is_some());
+        let is_virtual = paths.first().is_some_and(|p| waypoint_core::archive::parse_virtual_path(p).is_some());
         let name = std::path::Path::new(&paths[0]).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let msg = match (is_virtual, n) {
             (true, 1) => format!("'{name}' se va a borrar del comprimido. Esto NO se puede deshacer. ¿Continuar?"),
@@ -6883,7 +6883,7 @@ impl AppModel {
         // cada ítem, para restore_trash_item. Solo tiene sentido para
         // archivos/carpetas REALES — adentro de un comprimido no hay
         // papelera de por medio.
-        let is_virtual = paths.first().is_some_and(|p| explorador_core::archive::parse_virtual_path(p).is_some());
+        let is_virtual = paths.first().is_some_and(|p| waypoint_core::archive::parse_virtual_path(p).is_some());
         let undo_items: Vec<(String, String)> = if is_virtual {
             Vec::new()
         } else {
@@ -6906,10 +6906,10 @@ impl AppModel {
             // comprimido — no se puede estar parado en dos carpetas
             // (reales o virtuales) a la vez, así que la selección entera
             // viene de la carpeta actual.
-            let result = match paths.first().and_then(|p| explorador_core::archive::parse_virtual_path(p)) {
+            let result = match paths.first().and_then(|p| waypoint_core::archive::parse_virtual_path(p)) {
                 Some((archive_path, _)) => {
-                    let internals: Vec<String> = paths.iter().filter_map(|p| explorador_core::archive::parse_virtual_path(p)).map(|(_, i)| i).collect();
-                    explorador_core::archive::delete_entries(&archive_path, &internals)
+                    let internals: Vec<String> = paths.iter().filter_map(|p| waypoint_core::archive::parse_virtual_path(p)).map(|(_, i)| i).collect();
+                    waypoint_core::archive::delete_entries(&archive_path, &internals)
                 }
                 None => match fs_ops::delete_to_trash(paths.clone()) {
                     // Lugar sin papelera (red, MTP, kio-fuse...): en vez de un
@@ -6983,7 +6983,7 @@ impl AppModel {
     /// contextual de UN archivo puntual (context_idx) — mismo bug real:
     /// "Cortar"/"Copiar" desde el clic derecho tampoco miraban cascade_*
     /// del grupo, solo mandaban el archivo clickeado.
-    fn context_paths_cascaded(&self, cascade: impl Fn(&explorador_core::relations::FileGroup) -> bool) -> Vec<String> {
+    fn context_paths_cascaded(&self, cascade: impl Fn(&waypoint_core::relations::FileGroup) -> bool) -> Vec<String> {
         let Some(idx) = self.context_idx else { return Vec::new() };
         let Some(g) = self.groups.get(idx as usize) else { return Vec::new() };
         let mut out = vec![g.primary.path.clone()];
@@ -7021,7 +7021,7 @@ impl AppModel {
     /// seleccionadas — hace falta para poder mirar secondary/cascade_*
     /// de cada uno, cosa que selected_entries() (de arriba) tira a la
     /// basura.
-    fn selected_groups(&self) -> Vec<&explorador_core::relations::FileGroup> {
+    fn selected_groups(&self) -> Vec<&waypoint_core::relations::FileGroup> {
         match self.view_mode {
             ViewMode::List => self.list_widget.selected_indices().into_iter().filter_map(|i| self.groups.get(i)).collect(),
             ViewMode::Grid => self.grid_list.selected_indices().into_iter().filter_map(|i| self.groups.get(i)).collect(),
@@ -7038,7 +7038,7 @@ impl AppModel {
     /// Eliminar y Cortar/Copiar solo operaban sobre el "principal" de
     /// cada fila seleccionada, dejando atrás cualquier fantasma
     /// (.blend1, texturas...) sin importar qué tuviera tildado la regla.
-    fn selected_paths_cascaded(&self, cascade: impl Fn(&explorador_core::relations::FileGroup) -> bool) -> Vec<String> {
+    fn selected_paths_cascaded(&self, cascade: impl Fn(&waypoint_core::relations::FileGroup) -> bool) -> Vec<String> {
         let mut out = Vec::new();
         for g in self.selected_groups() {
             out.push(g.primary.path.clone());
@@ -7110,7 +7110,7 @@ impl AppModel {
     /// resultado que antes en self.error si falla, solo que ahora
     /// también deja algo para deshacer si no.
     fn perform_rename_and_record_undo(&mut self, path: String, new_name: String) {
-        let is_virtual = explorador_core::archive::parse_virtual_path(&path).is_some();
+        let is_virtual = waypoint_core::archive::parse_virtual_path(&path).is_some();
         // Archivos relacionados (secundarios del grupo): se renombran junto
         // con el principal conservando lo que sigue al nombre base
         // ("modelo.blend1" -> "nuevo.blend1"). Si alguno choca con un
@@ -7151,7 +7151,7 @@ impl AppModel {
                 let paths: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
                 // El renombrado en lote no sabe de rutas virtuales (adentro
                 // de un comprimido) — mismo alcance que unique_dest/rename_path.
-                if paths.iter().any(|p| explorador_core::archive::parse_virtual_path(p).is_some()) {
+                if paths.iter().any(|p| waypoint_core::archive::parse_virtual_path(p).is_some()) {
                     self.error = Some("El renombrado en lote no funciona adentro de un comprimido".to_string());
                     return;
                 }
@@ -7282,7 +7282,7 @@ impl AppModel {
                 return gtk::glib::ControlFlow::Continue;
             }
             let (x, y) = label.translate_coordinates(&overlay, 0.0, 0.0).unwrap_or((0.0, 0.0));
-            if std::env::var("EXPLORADOR_DEBUG_MENU").is_ok() {
+            if std::env::var("WAYPOINT_DEBUG_MENU").is_ok() {
                 eprintln!("[rename-debug] idx={idx} label(x={x},y={y},w={},h={}) frame={}", label.width(), label.height(), frame_guard.get());
             }
             // Pedido real: "quiero que sea idéntico a como se está
@@ -7380,7 +7380,7 @@ impl AppModel {
             label.set_visible(false);
             *rename_hidden_label.borrow_mut() = Some(label.upcast());
             rename_select(&rename_entry.buffer(), sel_state.get());
-            if std::env::var("EXPLORADOR_DEBUG_MENU").is_ok() {
+            if std::env::var("WAYPOINT_DEBUG_MENU").is_ok() {
                 let re = rename_entry.clone();
                 let ov = overlay.clone();
                 for (tag, ms) in [("100ms", 100), ("500ms", 500), ("2000ms", 2000)] {
@@ -7402,8 +7402,8 @@ impl AppModel {
     fn show_open_with(&mut self, entry: EntryMeta, sender: &ComponentSender<Self>) {
         self.context_popover.popdown();
         let mime = entry.mime.clone();
-        let apps = mime.as_deref().map(|m| explorador_core::apps::list_apps_for_mime(m.to_string())).unwrap_or_default();
-        let current_default = mime.as_deref().and_then(|m| explorador_core::apps::get_default_app_for_mime(m.to_string())).map(|a| a.id);
+        let apps = mime.as_deref().map(|m| waypoint_core::apps::list_apps_for_mime(m.to_string())).unwrap_or_default();
+        let current_default = mime.as_deref().and_then(|m| waypoint_core::apps::get_default_app_for_mime(m.to_string())).map(|a| a.id);
 
         let list_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         list_box.set_margin_all(4);
@@ -7458,7 +7458,7 @@ impl AppModel {
     /// EntryMeta a mano (la carpeta ACTUAL no es una fila de la lista).
     fn show_open_with_for(&mut self, path: String, mime: String, sender: &ComponentSender<Self>) {
         self.background_popover.popdown();
-        let apps = explorador_core::apps::list_apps_for_mime(mime);
+        let apps = waypoint_core::apps::list_apps_for_mime(mime);
 
         let list_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         list_box.set_margin_all(4);
@@ -7495,7 +7495,7 @@ impl AppModel {
     /// más ida y vuelta).
     fn show_kdeconnect_share(&mut self, path: String) {
         self.context_popover.popdown();
-        let devices = explorador_core::share::list_kdeconnect_devices();
+        let devices = waypoint_core::share::list_kdeconnect_devices();
         let list_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         list_box.set_margin_all(4);
         if devices.is_empty() {
@@ -7513,7 +7513,7 @@ impl AppModel {
                 let popover_ref = popover_ref.clone();
                 btn.connect_clicked(move |_| {
                     popover_ref.popdown();
-                    let _ = explorador_core::share::share_via_kdeconnect(path.clone(), device.id.clone());
+                    let _ = waypoint_core::share::share_via_kdeconnect(path.clone(), device.id.clone());
                 });
                 list_box.append(&btn);
             }
@@ -7609,7 +7609,7 @@ impl AppModel {
         self.rebuild_breadcrumb(sender);
         // Marca la fila correspondiente en la barra lateral como activa
         // (con transición suave) — ver sidebar.rs::SidebarMsg::SetCurrentPath.
-        explorador_core::recents::record_visit(&self.current_path);
+        waypoint_core::recents::record_visit(&self.current_path);
         self.sidebar.emit(sidebar::SidebarMsg::SetCurrentPath(self.current_path.clone()));
 
         // Adentro de un comprimido (ver EntryActivatedIndex/GoUp) —
@@ -7618,7 +7618,7 @@ impl AppModel {
         // subcarpeta de adentro) ni de watch_dir (notify no entiende
         // rutas "adentro" de un zip) — solo el listado, vía 7z, en un
         // hilo aparte igual que el caso normal de más abajo.
-        if let Some((archive_path, internal)) = explorador_core::archive::parse_virtual_path(path) {
+        if let Some((archive_path, internal)) = waypoint_core::archive::parse_virtual_path(path) {
             self.recursive_total_size = None;
             let path_owned = path.to_string();
             let s = sender.clone();
@@ -7626,9 +7626,9 @@ impl AppModel {
                 // "7z l" ya trae TODO de una — el tamaño recursivo sale
                 // gratis del mismo listado, no hace falta un hilo aparte
                 // como en el caso real de abajo.
-                let total = explorador_core::archive::recursive_size(&archive_path, &internal);
+                let total = waypoint_core::archive::recursive_size(&archive_path, &internal);
                 s.input(AppMsg::RecursiveSizeComputed(gen, total));
-                let result = explorador_core::archive::list_archive_dir(&archive_path, &internal);
+                let result = waypoint_core::archive::list_archive_dir(&archive_path, &internal);
                 match result {
                     Ok(list) => {
                         s.input(AppMsg::DirLoadBatch(gen, list));
@@ -7667,12 +7667,12 @@ impl AppModel {
         // los hilos de fondo de esta función.
         {
             let s = sender.clone();
-            let _ = explorador_core::watch::watch_dir(path.to_string(), move |changed_path| {
+            let _ = waypoint_core::watch::watch_dir(path.to_string(), move |changed_path| {
                 s.input(AppMsg::ExternalChangeDetected(changed_path));
             });
         }
 
-        if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+        if std::env::var_os("WAYPOINT_DEBUG_TIMING").is_some() {
             eprintln!("[timing] load({path}): parte sincrona {:?}", self.load_started.elapsed());
         }
         let path_owned = path.to_string();
@@ -7690,7 +7690,7 @@ impl AppModel {
                 let result = fs_ops::list_dir_progressive(path_owned.clone(), |batch| {
                     batch_sender.input(AppMsg::DirLoadBatch(gen, batch));
                 });
-                if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+                if std::env::var_os("WAYPOINT_DEBUG_TIMING").is_some() {
                     eprintln!("[timing] hilo de lectura termino a los {:?}", t_load.elapsed());
                 }
                 s.input(AppMsg::DirLoadDone(gen, path_owned, result.map(|()| None)));
@@ -7817,16 +7817,16 @@ impl AppModel {
             // agrupado desde la primera tanda que trae a los dos, en vez
             // de mostrarse separado hasta que termine TODA la carga.
             let t_b = std::time::Instant::now();
-            let rules = explorador_core::relations::list_relation_rules();
-            self.groups = explorador_core::relations::compute_groups(&self.load_flat_entries, &rules);
-            if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+            let rules = waypoint_core::relations::list_relation_rules();
+            self.groups = waypoint_core::relations::compute_groups(&self.load_flat_entries, &rules);
+            if std::env::var_os("WAYPOINT_DEBUG_TIMING").is_some() {
                 eprintln!("[timing] tanda: compute_groups({}) {:?}", self.load_flat_entries.len(), t_b.elapsed());
             }
             self.apply_swapped_primaries();
             self.sort_groups();
             let t_r = std::time::Instant::now();
             self.smooth_repopulate(false);
-            if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+            if std::env::var_os("WAYPOINT_DEBUG_TIMING").is_some() {
                 eprintln!("[timing] tanda: repoblado {:?} (a los {:?})", t_r.elapsed(), self.load_started.elapsed());
             }
             self.last_batch_render = std::time::Instant::now();
@@ -7867,11 +7867,11 @@ impl AppModel {
                 // self.groups (accesibles desde "Abrir también") en vez
                 // de ocupar su propia fila.
                 let t_f = std::time::Instant::now();
-                let rules = explorador_core::relations::list_relation_rules();
-                self.groups = explorador_core::relations::compute_groups(&self.load_flat_entries, &rules);
+                let rules = waypoint_core::relations::list_relation_rules();
+                self.groups = waypoint_core::relations::compute_groups(&self.load_flat_entries, &rules);
                 self.apply_swapped_primaries();
                 self.sort_groups();
-                if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+                if std::env::var_os("WAYPOINT_DEBUG_TIMING").is_some() {
                     eprintln!("[timing] final: grupos+orden {:?} (a los {:?})", t_f.elapsed(), self.load_started.elapsed());
                 }
                 // Ver el comentario grande en smooth_repopulate — esta
@@ -7880,7 +7880,7 @@ impl AppModel {
                 // las de carga progresiva, medido de nuevo en Música
                 // (~950 archivos).
                 self.smooth_repopulate(true);
-                if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+                if std::env::var_os("WAYPOINT_DEBUG_TIMING").is_some() {
                     eprintln!("[timing] {path}: lista pintada a los {:?} del inicio de la carga ({} filas)", self.load_started.elapsed(), self.groups.len());
                 }
                 // Repoblar la factory le deja a GTK una selección
@@ -7977,14 +7977,14 @@ impl AppModel {
                     .iter()
                     .flat_map(|g| std::iter::once(&g.primary).chain(g.secondary.iter()))
                     .filter(|e| e.mime.as_deref().is_some_and(|m| m.starts_with("video/")))
-                    .filter(|e| explorador_core::icon_resolve::cached_thumbnail(&e.path).is_none())
+                    .filter(|e| waypoint_core::icon_resolve::cached_thumbnail(&e.path).is_none())
                     .map(|e| e.path.clone())
                     .collect();
                 if !pending.is_empty() {
                     let s = sender.clone();
                     std::thread::spawn(move || {
                         for video_path in pending {
-                            if let Ok(thumb) = explorador_core::icon_resolve::generate_video_thumbnail(&video_path) {
+                            if let Ok(thumb) = waypoint_core::icon_resolve::generate_video_thumbnail(&video_path) {
                                 s.input(AppMsg::ThumbnailReady(gen, video_path, thumb));
                             }
                         }
@@ -7999,8 +7999,8 @@ impl AppModel {
                     .groups
                     .iter()
                     .flat_map(|g| std::iter::once(&g.primary).chain(g.secondary.iter()))
-                    .filter(|e| !e.is_dir && e.extension.as_deref().is_some_and(explorador_core::icon_resolve::is_audio_cover_extension))
-                    .filter(|e| explorador_core::icon_resolve::audio_cover_needs_generation(&e.path))
+                    .filter(|e| !e.is_dir && e.extension.as_deref().is_some_and(waypoint_core::icon_resolve::is_audio_cover_extension))
+                    .filter(|e| waypoint_core::icon_resolve::audio_cover_needs_generation(&e.path))
                     .map(|e| e.path.clone())
                     .collect();
                 if !pending_covers.is_empty() {
@@ -8019,7 +8019,7 @@ impl AppModel {
                             }
                             let next = queue.lock().ok().and_then(|mut q| q.pop_front());
                             let Some(song) = next else { break };
-                            if let Ok(thumb) = explorador_core::icon_resolve::generate_audio_cover_thumbnail(&song) {
+                            if let Ok(thumb) = waypoint_core::icon_resolve::generate_audio_cover_thumbnail(&song) {
                                 s.input(AppMsg::ThumbnailReady(gen, song, thumb));
                             }
                         });
@@ -8033,8 +8033,8 @@ impl AppModel {
                     .groups
                     .iter()
                     .flat_map(|g| std::iter::once(&g.primary).chain(g.secondary.iter()))
-                    .filter(|e| !e.is_dir && e.extension.as_deref().is_some_and(explorador_core::icon_resolve::is_tool_image_extension))
-                    .filter(|e| e.icon_path.as_deref().is_none_or(|p| !p.contains("/explorador-img/")))
+                    .filter(|e| !e.is_dir && e.extension.as_deref().is_some_and(waypoint_core::icon_resolve::is_tool_image_extension))
+                    .filter(|e| e.icon_path.as_deref().is_none_or(|p| !p.contains("/waypoint-img/")))
                     .map(|e| e.path.clone())
                     .collect();
                 if !pending_tool.is_empty() {
@@ -8046,7 +8046,7 @@ impl AppModel {
                         std::thread::spawn(move || loop {
                             let next = queue.lock().ok().and_then(|mut q| q.pop());
                             let Some(img_path) = next else { break };
-                            if let Ok(thumb) = explorador_core::icon_resolve::generate_tool_thumbnail(&img_path) {
+                            if let Ok(thumb) = waypoint_core::icon_resolve::generate_tool_thumbnail(&img_path) {
                                 s.input(AppMsg::ThumbnailReady(gen, img_path, thumb));
                             }
                         });
@@ -8067,14 +8067,14 @@ impl AppModel {
                     .iter()
                     .flat_map(|g| std::iter::once(&g.primary).chain(g.secondary.iter()))
                     .filter(|e| e.extension.as_deref() == Some("blend"))
-                    .filter(|e| explorador_core::icon_resolve::cached_thumbnail(&e.path).is_none())
+                    .filter(|e| waypoint_core::icon_resolve::cached_thumbnail(&e.path).is_none())
                     .map(|e| e.path.clone())
                     .collect();
                 if !pending_blend.is_empty() {
                     let s = sender.clone();
                     std::thread::spawn(move || {
                         for blend_path in pending_blend {
-                            if let Ok(thumb) = explorador_core::icon_resolve::generate_blend_thumbnail(&blend_path) {
+                            if let Ok(thumb) = waypoint_core::icon_resolve::generate_blend_thumbnail(&blend_path) {
                                 s.input(AppMsg::ThumbnailReady(gen, blend_path, thumb));
                             }
                         }
@@ -8221,7 +8221,7 @@ impl AppModel {
             }
         }
         self.rendered_view = Some(self.view_mode);
-        if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+        if std::env::var_os("WAYPOINT_DEBUG_TIMING").is_some() {
             eprintln!("[timing] populate_active_factory total {:?}", t_pop.elapsed());
         }
     }
@@ -8480,7 +8480,7 @@ impl AppModel {
     /// cualquier `load()` (para que el nombre se actualice solo al
     /// navegar) y al crear/cerrar/cambiar de pestaña.
     fn rebuild_tab_bar(&self, sender: &ComponentSender<Self>) {
-        let home = explorador_core::user_dirs::get_user_dirs().home;
+        let home = waypoint_core::user_dirs::get_user_dirs().home;
         *self.tab_paths.borrow_mut() = (0..self.tabs.len()).map(|i| if i == self.active_tab { self.current_path.clone() } else { self.tabs[i].path.clone() }).collect();
         let force_rebuild = self.force_tab_rebuild.replace(false);
         // Actualización en el lugar cuando la CANTIDAD de pestañas no
@@ -8961,8 +8961,8 @@ impl AppModel {
         // el propio comprimido como una miga más, y recién después los
         // segmentos de ADENTRO, con la ruta virtual reconstruida bien en
         // cada una.
-        if let Some((archive_path, internal)) = explorador_core::archive::parse_virtual_path(&self.current_path) {
-            let home = explorador_core::user_dirs::get_user_dirs().home;
+        if let Some((archive_path, internal)) = waypoint_core::archive::parse_virtual_path(&self.current_path) {
+            let home = waypoint_core::user_dirs::get_user_dirs().home;
             let real_parent = std::path::Path::new(&archive_path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
             let archive_name = std::path::Path::new(&archive_path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
 
@@ -8983,11 +8983,11 @@ impl AppModel {
                     all.push((part.to_string(), acc.clone()));
                 }
             }
-            all.push((archive_name, explorador_core::archive::make_virtual_root(&archive_path)));
+            all.push((archive_name, waypoint_core::archive::make_virtual_root(&archive_path)));
             let mut acc_internal = String::new();
             for part in internal.split('/').filter(|s| !s.is_empty()) {
                 acc_internal = if acc_internal.is_empty() { part.to_string() } else { format!("{acc_internal}/{part}") };
-                all.push((part.to_string(), format!("{archive_path}{}{acc_internal}", explorador_core::archive::VIRTUAL_SEP)));
+                all.push((part.to_string(), format!("{archive_path}{}{acc_internal}", waypoint_core::archive::VIRTUAL_SEP)));
             }
 
             let last_idx = all.len().saturating_sub(1);
@@ -9017,7 +9017,7 @@ impl AppModel {
             }
             return;
         }
-        let home = explorador_core::user_dirs::get_user_dirs().home;
+        let home = waypoint_core::user_dirs::get_user_dirs().home;
         // Si la carpeta actual está adentro de Inicio, el primer segmento
         // es "Inicio" (mismo criterio que ya usan las pestañas) y el
         // resto son subcarpetas relativas a esa — si no (ej. una unidad
@@ -9121,13 +9121,13 @@ impl AppModel {
             // vista simple.
             let s = sender.clone();
             std::thread::spawn(move || {
-                let view = explorador_core::downloads_view::get_simple_view();
+                let view = waypoint_core::downloads_view::get_simple_view();
                 s.input(AppMsg::InstalledAppsReady(gen, view));
             });
         }
     }
 
-    fn populate_installed_apps_sections(&mut self, view: &explorador_core::downloads_view::SimpleView, sender: &ComponentSender<Self>) {
+    fn populate_installed_apps_sections(&mut self, view: &waypoint_core::downloads_view::SimpleView, sender: &ComponentSender<Self>) {
         for host in [&self.installed_apps_host, &self.installed_apps_host_grid] {
             while let Some(c) = host.first_child() {
                 host.remove(&c);
@@ -9227,7 +9227,7 @@ fn rebuild_installed_section(host: &gtk::Box, window: &gtk::Window, on_navigate:
     while let Some(c) = host.first_child() {
         host.remove(&c);
     }
-    let view = explorador_core::downloads_view::get_simple_view();
+    let view = waypoint_core::downloads_view::get_simple_view();
     let host2 = host.clone();
     let window2 = window.clone();
     let on_navigate2 = on_navigate.clone();
@@ -9242,11 +9242,11 @@ fn rebuild_installed_section(host: &gtk::Box, window: &gtk::Window, on_navigate:
     host.append(&section);
 }
 
-/// Solo con EXPLORADOR_DEBUG_TIMING=1: milisegundos desde que arrancó el proceso.
+/// Solo con WAYPOINT_DEBUG_TIMING=1: milisegundos desde que arrancó el proceso.
 fn startup_mark(label: &str) {
     static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     let t0 = T0.get_or_init(std::time::Instant::now);
-    if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+    if std::env::var_os("WAYPOINT_DEBUG_TIMING").is_some() {
         eprintln!("[arranque] {label}: {:?}", t0.elapsed());
     }
 }
@@ -9258,6 +9258,17 @@ fn main() {
         println!("{}", updater::current_build());
         return;
     }
+    // Lo corre install.sh después de instalar: pasa todo lo que dejó la app
+    // cuando se llamaba "Explorador" (datos, cachés, predeterminado, Meta+E).
+    if std::env::args().any(|a| a == "--migrate-legacy") {
+        let _ = waypoint_core::sidecar::data_dir();
+        waypoint_core::icon_resolve::migrate_legacy_cache_dirs();
+        waypoint_core::default_app::migrate_legacy_default();
+        println!("Migración de nombres lista.");
+        return;
+    }
+    let _ = waypoint_core::sidecar::data_dir(); // migra la carpeta de datos antes de que nada la use
+    std::thread::spawn(waypoint_core::icon_resolve::migrate_legacy_cache_dirs);
     // Reaping automático de procesos hijos — la app lanza procesos TODO el
     // día (apps del menú, 7z, ffmpegthumbnailer, kbuildsycoca, tear-out de
     // pestañas, flatpak...) con spawn() sin wait(); sin esto cada uno que
@@ -9273,14 +9284,14 @@ fn main() {
     // Carpetas temporales viejas de sesiones anteriores (preview de
     // comprimidos, staging de escritura...) — antes /tmp crecía sin límite
     // a lo largo de las sesiones.
-    explorador_core::archive::cleanup_stale_temp();
+    waypoint_core::archive::cleanup_stale_temp();
     // Renombrados viejos de apps que quedaron con traducciones (Name[es]) tapando el nombre nuevo.
-    std::thread::spawn(explorador_core::apps::migrate_localized_name_overrides);
-    std::thread::spawn(explorador_core::default_app::ensure_dbus_activation_if_default);
+    std::thread::spawn(waypoint_core::apps::migrate_localized_name_overrides);
+    std::thread::spawn(waypoint_core::default_app::ensure_dbus_activation_if_default);
     // TEMPORAL (diagnóstico): el warning "Tried to remove non-child" apareció
     // en bucle infinito una vez (llenó 32 GB de /tmp) y no se pudo reproducir
     // sin interacción. Este handler captura los primeros 5 backtraces de ese
-    // warning a /tmp/explorador-bt.log — con el backtrace se ve exactamente
+    // warning a /tmp/waypoint-bt.log — con el backtrace se ve exactamente
     // qué bucle lo dispara. Después de 5, los traga (para no volver a llenar
     // el disco). SACAR cuando se encuentre el bucle.
     let bt_count = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
@@ -9292,7 +9303,7 @@ fn main() {
                 let _ = std::fs::OpenOptions::new()
                     .create(true)
                     .append(true)
-                    .open("/tmp/explorador-bt.log")
+                    .open("/tmp/waypoint-bt.log")
                     .and_then(|mut f| {
                         std::io::Write::write_all(
                             &mut f,
@@ -9333,7 +9344,7 @@ fn main() {
     // pestaña como ventana nueva relanzando este mismo binario): con
     // NON_UNIQUE eso ya es el comportamiento normal de cualquier
     // lanzamiento, no algo que dependía de esquivar la instancia única.
-    let gtk_app = gtk::Application::builder().application_id("com.explorador.gtk").flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
+    let gtk_app = gtk::Application::builder().application_id("com.waypoint.explorer").flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
     let app = RelmApp::from_app(gtk_app).with_args(vec![]);
     app.run::<AppModel>(start_path);
 }

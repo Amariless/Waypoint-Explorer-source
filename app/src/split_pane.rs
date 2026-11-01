@@ -12,7 +12,7 @@
 // cosa de arrastrar y soltar, que ya funciona bien para eso).
 use entry_row::EntryRow;
 use grid_entry_row::GridEntryRow;
-use explorador_core::fs_ops;
+use waypoint_core::fs_ops;
 use gtk::prelude::*;
 use relm4::factory::FactoryVecDeque;
 use relm4::prelude::*;
@@ -894,7 +894,7 @@ impl SplitPaneModel {
 
         {
             let s = sender.clone();
-            let _ = explorador_core::watch::watch_dir_secondary(path.to_string(), move |changed_path| {
+            let _ = waypoint_core::watch::watch_dir_secondary(path.to_string(), move |changed_path| {
                 s.input(SplitPaneMsg::ExternalChangeDetected(changed_path));
             });
         }

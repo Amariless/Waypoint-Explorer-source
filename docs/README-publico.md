@@ -1,6 +1,6 @@
-# Explorador
+# Waypoint Explorer
 
-Explorador de archivos para Linux, hecho con GTK4 y Rust. Pensado para KDE Plasma sobre Wayland, aunque funciona en otros escritorios que tengan GTK4.
+Waypoint Explorer es un explorador de archivos para Linux, hecho con GTK4 y Rust. Pensado para KDE Plasma sobre Wayland, aunque funciona en otros escritorios que tengan GTK4.
 
 Este repositorio solo contiene los ejecutables. En la pestaña **Releases** está siempre la última versión.
 
@@ -68,18 +68,18 @@ sudo pacman -S p7zip ffmpeg ffmpegthumbnailer imagemagick librsvg libavif exiv2 
 
 ## Instalación
 
-1. Descargá `explorador-gtk-linux-x86_64.tar.gz` desde la última release.
+1. Descargá `waypoint-explorer-linux-x86_64.tar.gz` desde la última release.
 2. Extraelo y ejecutá el instalador:
 
 ```bash
-mkdir explorador && tar -xzf explorador-gtk-linux-x86_64.tar.gz -C explorador
-cd explorador
+mkdir waypoint-explorer && tar -xzf waypoint-explorer-linux-x86_64.tar.gz -C waypoint-explorer
+cd waypoint-explorer
 ./instalar.sh
 ```
 
-El instalador no pide permisos de administrador. Copia el programa a `~/.local/bin`, registra el ícono y agrega "Explorador" al menú de aplicaciones.
+El instalador no pide permisos de administrador. Copia el programa a `~/.local/bin`, registra el ícono y agrega "Waypoint Explorer" al menú de aplicaciones.
 
-Para usarlo como explorador predeterminado y con el atajo Meta+E (solo KDE Plasma), abrí **Preferencias, Sistema, Explorador predeterminado**.
+Para usarlo como explorador predeterminado y con el atajo Meta+E (solo KDE Plasma), abrí **Preferencias, Sistema, Waypoint Explorer predeterminado y Meta+E**.
 
 ## Actualizar
 
@@ -93,7 +93,7 @@ Desde la carpeta extraída:
 ./desinstalar.sh
 ```
 
-Los datos de la app (notas, marcadores, preferencias) quedan en `~/.local/share/explorador`. Podés borrar esa carpeta si no los querés conservar.
+Los datos de la app (notas, marcadores, preferencias) quedan en `~/.local/share/waypoint-explorer`. Podés borrar esa carpeta si no los querés conservar.
 
 ## Problemas y sugerencias
 

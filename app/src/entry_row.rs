@@ -4,7 +4,7 @@
 // la lista cambia).
 //
 // El ícono es el mismo `entry.icon_path` que ya resuelve
-// explorador-core::fs_ops (carpeta especial > mimetype, vía
+// waypoint-core::fs_ops (carpeta especial > mimetype, vía
 // icon_resolve.rs — el mismo módulo que ya usa la versión web, ver la
 // pelea que dimos ahí con el tamaño 24 vs 16 de los íconos de disco) — acá
 // no hace falta ningún truco de data: URL como en el webview, GTK carga el
@@ -12,7 +12,7 @@
 // fs_ops::build_entry) se cae a pedirle al tema GTK activo un ícono
 // genérico — así el widget siempre usa el mismo `set_from_file`, nunca
 // hay que elegir entre dos setters distintos según el caso.
-use explorador_core::fs_ops::EntryMeta;
+use waypoint_core::fs_ops::EntryMeta;
 use gtk::prelude::*;
 use relm4::factory::{DynamicIndex, FactoryComponent, FactorySender};
 use relm4::prelude::*;

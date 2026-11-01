@@ -313,7 +313,7 @@ pub fn create_shortcut(target_path: String, name: String, save_dir: String) -> R
     let safe_name = name.replace(['\n', '\r'], " ");
     let safe_target = target_path.replace(['\n', '\r'], "");
     let content = format!(
-        "[Desktop Entry]\nType=Application\nName={safe_name}\nExec=xdg-open \"{}\"\nIcon={icon}\nTerminal=false\nX-Explorador-Shortcut=true\n",
+        "[Desktop Entry]\nType=Application\nName={safe_name}\nExec=xdg-open \"{}\"\nIcon={icon}\nTerminal=false\nX-Waypoint-Shortcut=true\n",
         escape_desktop_quoted(&safe_target)
     );
     let dest_dir = PathBuf::from(&save_dir);

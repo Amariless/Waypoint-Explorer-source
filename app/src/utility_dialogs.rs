@@ -1,7 +1,7 @@
 // Dos ventanas de utilidad, independientes entre sí: analizador de
 // espacio en disco y buscador de duplicados. Ambas son de solo consulta
 // salvo la acción puntual de "mandar a la papelera" en duplicados.
-use explorador_core::{disk_usage, duplicates, fs_ops};
+use waypoint_core::{disk_usage, duplicates, fs_ops};
 use gtk::prelude::*;
 use relm4::RelmWidgetExt;
 use std::rc::Rc;
@@ -27,7 +27,7 @@ fn human_size(bytes: u64) -> String {
 pub fn show_disk_usage(parent: &gtk::Window, start_path: String) {
     let win = gtk::Window::builder()
         .transient_for(parent)
-        .modal(true).icon_name("explorador-gtk")
+        .modal(true).icon_name("waypoint-explorer")
         .title("Espacio en disco")
         .default_width(480)
         .default_height(420)
@@ -213,7 +213,7 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_changed: impl
     let on_changed = Rc::new(on_changed);
     let win = gtk::Window::builder()
         .transient_for(parent)
-        .modal(true).icon_name("explorador-gtk")
+        .modal(true).icon_name("waypoint-explorer")
         .title("Archivos duplicados")
         .default_width(560)
         .default_height(440)

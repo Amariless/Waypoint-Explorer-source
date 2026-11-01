@@ -15,9 +15,31 @@ use std::path::{Path, PathBuf};
 
 pub fn data_dir() -> PathBuf {
     let base = dirs_data_dir();
-    let dir = base.join("explorador");
+    let dir = base.join("waypoint-explorer");
+    static MIGRATE: std::sync::Once = std::sync::Once::new();
+    MIGRATE.call_once(|| migrate_legacy_data_dir(&base, &dir));
     let _ = fs::create_dir_all(&dir);
     dir
+}
+
+/// La app se llamaba "Explorador" y guardaba todo en `<datos>/explorador`.
+/// Se mueve la carpeta al nombre nuevo y se deja un enlace simbólico con el
+/// nombre viejo, así una ventana vieja que siga abierta escribe en el mismo
+/// lugar y no se pierde ni se duplica nada.
+fn migrate_legacy_data_dir(base: &Path, new: &Path) {
+    let old = base.join("explorador");
+    let Ok(meta) = fs::symlink_metadata(&old) else { return };
+    if !meta.is_dir() {
+        return; // ya es el enlace (o no existe): nada que migrar
+    }
+    let new_is_empty = fs::read_dir(new).map(|mut d| d.next().is_none()).unwrap_or(true);
+    if !new_is_empty {
+        return; // ya hay datos nuevos: no pisar nada
+    }
+    let _ = fs::remove_dir(new);
+    if fs::rename(&old, new).is_ok() {
+        let _ = std::os::unix::fs::symlink(new, &old);
+    }
 }
 
 fn dirs_data_dir() -> PathBuf {
@@ -37,7 +59,7 @@ pub fn load<T: DeserializeOwned + Default>(filename: &str) -> T {
         // pasa (corrupción externa, disco lleno) queda registrado en vez de
         // caer en Default() en silencio total.
         Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-            eprintln!("explorador: '{filename}' no se pudo parsear ({e}), se usan los valores por defecto");
+            eprintln!("waypoint: '{filename}' no se pudo parsear ({e}), se usan los valores por defecto");
             T::default()
         }),
         Err(_) => T::default(),

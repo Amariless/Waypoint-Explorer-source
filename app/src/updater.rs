@@ -11,12 +11,13 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-/// Repo público con las releases (owner/nombre). Cambiar acá si se mueve.
-pub const DEPLOY_REPO: &str = "Amariless/explorador-releases";
-const ASSET_NAME: &str = "explorador-gtk-linux-x86_64.tar.gz";
+/// Repo público con las releases (owner/nombre). Cambiar acá si se mueve. (Se llamaba
+/// `explorador-releases`: GitHub redirige el nombre viejo.)
+pub const DEPLOY_REPO: &str = "Amariless/waypoint-explorer-releases";
+const ASSET_NAME: &str = "waypoint-explorer-linux-x86_64.tar.gz";
 
 pub fn current_build() -> u64 {
-    env!("EXPLORADOR_BUILD_NUMBER").parse().unwrap_or(0)
+    env!("WAYPOINT_BUILD_NUMBER").parse().unwrap_or(0)
 }
 
 #[derive(Debug, Clone)]
@@ -61,7 +62,7 @@ pub fn check_latest() -> Result<Option<ReleaseInfo>, String> {
 pub fn install(info: &ReleaseInfo) -> Result<PathBuf, String> {
     let target = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = target.parent().ok_or("Ruta de instalación inválida")?;
-    let work = std::env::temp_dir().join(format!("explorador-update-{}", std::process::id()));
+    let work = std::env::temp_dir().join(format!("waypoint-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     let tarball = work.join(ASSET_NAME);
@@ -76,14 +77,14 @@ pub fn install(info: &ReleaseInfo) -> Result<PathBuf, String> {
         return Err("No se pudo descargar la actualización.".to_string());
     }
     let ex = Command::new("tar").arg("-xzf").arg(&tarball).arg("-C").arg(&work).status().map_err(|e| format!("No se pudo ejecutar tar: {e}"))?;
-    let new_bin = work.join("explorador-gtk");
+    let new_bin = work.join("waypoint-explorer");
     if !ex.success() || !new_bin.is_file() {
         let _ = std::fs::remove_dir_all(&work);
         return Err("El archivo descargado no es válido.".to_string());
     }
     // Se copia al lado del binario actual y se renombra encima: en Linux se
     // puede reemplazar el ejecutable de un proceso en marcha sin problema.
-    let staged = dir.join(".explorador-gtk.nuevo");
+    let staged = dir.join(".waypoint-explorer.nuevo");
     std::fs::copy(&new_bin, &staged).map_err(|e| format!("No se pudo escribir en {}: {e}", dir.display()))?;
     #[cfg(unix)]
     {

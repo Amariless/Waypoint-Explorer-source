@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Arma una build de verdad del Explorador (GTK4 + relm4, workspace de
+# Arma una build de verdad de Waypoint Explorer (GTK4 + relm4, workspace de
 # Cargo en la raíz del repo — core/ + app/). Reemplaza a la vieja versión
 # Tauri (borrada; recuperable del historial de git si hiciera falta).
 #
@@ -29,7 +29,7 @@ cargo build --release
 
 echo
 echo "Listo."
-echo "  Binario:  target/release/explorador-gtk"
+echo "  Binario:  target/release/waypoint-explorer"
 
 if $install; then
   echo

@@ -1,4 +1,4 @@
-# Explorador
+# Waypoint Explorer
 
 Explorador de archivos de escritorio para Linux (KDE Plasma / Cachy OS,
 Wayland), hecho con Tauri 2 + TypeScript en su origen, reescrito por
@@ -45,10 +45,10 @@ cargo check
 ```
 
 `install.sh` es una instalación "per-user" (sin sudo, todo adentro de
-`~/.local/`) — copia el binario a `~/.local/bin/explorador-gtk`, un ícono a
+`~/.local/`) — copia el binario a `~/.local/bin/waypoint-explorer`, un ícono a
 cada tamaño del tema de íconos, y un `.desktop` a
 `~/.local/share/applications/`. CachyOS es Arch y esto no es un paquete
-pacman, así que este es el camino real para que "Explorador" aparezca en
+pacman, así que este es el camino real para que "Waypoint Explorer" aparezca en
 el menú de aplicaciones de KDE con su ícono, buscable por nombre — no
 depende de ningún gestor de paquetes que esta distro no tenga.
 
@@ -62,7 +62,7 @@ La app tiene dos formas de actualizarse desde adentro:
   binario (`app/src/preferences.rs::show_dev_updater`).
 
 Para ponerla como explorador predeterminado (incluye el atajo Meta+E bajo
-KDE/KWin): dentro de la app, botón ⚙ → "Explorador predeterminado / Meta+E…".
+KDE/KWin): dentro de la app, botón ⚙ → "Waypoint Explorer predeterminado / Meta+E…".
 
 ## Estructura
 
@@ -72,7 +72,7 @@ KDE/KWin): dentro de la app, botón ⚙ → "Explorador predeterminado / Meta+E�
   de agrupamiento, apps `.desktop`, detección de juegos/apps de
   Steam/Heroic/Flatpak/AppImage, temas de íconos.
 - `core/src/sidecar.rs` — almacenamiento JSON en
-  `~/.local/share/explorador/` para todo lo que Linux no tiene forma
+  `~/.local/share/waypoint-explorer/` para todo lo que Linux no tiene forma
   nativa de pegar al archivo: notas, ocultos propios de la app,
   marcadores. Se indexa por ruta absoluta canónica — ver el comentario
   grande ahí sobre la limitación de mover/renombrar desde AFUERA de esta
@@ -84,8 +84,8 @@ KDE/KWin): dentro de la app, botón ⚙ → "Explorador predeterminado / Meta+E�
 
 ## Repositorios y publicación
 
-- **Código fuente** (privado): `Amariless/explorador`. Este repositorio.
-- **Ejecutables** (público): `Amariless/explorador-releases`. Solo tiene un
+- **Código fuente** (privado): `Amariless/waypoint-explorer`. Este repositorio.
+- **Ejecutables** (público): `Amariless/waypoint-explorer-releases`. Solo tiene un
   README y las releases con el binario. La fuente de verdad de ese README
   es `docs/README-publico.md`; si cambia, hay que copiarlo a mano al repo
   público.
@@ -100,7 +100,7 @@ Para publicar una build nueva:
 ./release.sh "Notas de esta versión"
 ```
 
-El script compila en release, arma `explorador-gtk-linux-x86_64.tar.gz`
+El script compila en release, arma `waypoint-explorer-linux-x86_64.tar.gz`
 (binario, íconos, `instalar.sh` y `desinstalar.sh`) y lo sube con `gh`.
 
 ## Contexto para retomar el proyecto en otra sesión

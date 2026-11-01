@@ -282,7 +282,7 @@ pub fn generate_video_thumbnail(path: &str) -> Result<String, String> {
     // nombre final dejaría a otro programa leyendo un PNG a medio
     // escribir; se genera aparte y recién se renombra (operación atómica
     // en el mismo filesystem) cuando ya está completo de verdad.
-    let tmp_path = format!("{thumb_dir}/.explorador-tmp-{}-{}.png", std::process::id(), hash);
+    let tmp_path = format!("{thumb_dir}/.waypoint-tmp-{}-{}.png", std::process::id(), hash);
 
     let output = std::process::Command::new("ffmpegthumbnailer")
         .args(["-i", path, "-o", &tmp_path, "-s", "256", "-c", "png"])
@@ -312,7 +312,7 @@ pub fn is_audio_cover_extension(ext: &str) -> bool {
 
 fn audio_cover_paths(path: &str) -> Option<(String, String, String, String)> {
     let home = std::env::var("HOME").ok()?;
-    let dir = format!("{home}/.cache/thumbnails/explorador-cover");
+    let dir = format!("{home}/.cache/thumbnails/waypoint-cover");
     let uri = format!("file://{}", percent_encode_path(path));
     let hash = format!("{:x}", md5::compute(uri.as_bytes()));
     let mtime = std::fs::metadata(path).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs().to_string()).unwrap_or_default();
@@ -362,7 +362,7 @@ pub fn audio_cover_needs_generation(path: &str) -> bool {
 /// solo leer un PNG chico.
 pub fn generate_audio_cover_thumbnail(path: &str) -> Result<String, String> {
     let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
-    let thumb_dir = format!("{home}/.cache/thumbnails/explorador-cover");
+    let thumb_dir = format!("{home}/.cache/thumbnails/waypoint-cover");
     std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
 
     let uri = format!("file://{}", percent_encode_path(path));
@@ -419,7 +419,7 @@ pub fn generate_audio_cover_thumbnail(path: &str) -> Result<String, String> {
         writer.write_image_data(&rgba).map_err(|e| e.to_string())?;
     }
 
-    let tmp_path = format!("{thumb_dir}/.explorador-tmp-{}-{}.png", std::process::id(), hash);
+    let tmp_path = format!("{thumb_dir}/.waypoint-tmp-{}-{}.png", std::process::id(), hash);
     std::fs::write(&tmp_path, &png_bytes).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
@@ -605,7 +605,7 @@ pub fn generate_blend_thumbnail(path: &str) -> Result<String, String> {
     // Nombre temporal único, mismo criterio que generate_video_thumbnail
     // (escribir directo al nombre final dejaría a otro programa leyendo
     // un PNG a medio escribir).
-    let tmp_path = format!("{thumb_dir}/.explorador-tmp-{}-{}.png", std::process::id(), hash);
+    let tmp_path = format!("{thumb_dir}/.waypoint-tmp-{}-{}.png", std::process::id(), hash);
     let write_result = (|| -> Result<(), String> {
         let file = std::fs::File::create(&tmp_path).map_err(|e| e.to_string())?;
         let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), w, h);
@@ -762,7 +762,7 @@ fn extract_ico_best_entry(data: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
 /// fuera a leerla).
 pub fn generate_ico_thumbnail(path: &str) -> Result<String, String> {
     let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
-    let thumb_dir = format!("{home}/.cache/thumbnails/explorador-ico");
+    let thumb_dir = format!("{home}/.cache/thumbnails/waypoint-ico");
     std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
 
     let uri = format!("file://{}", percent_encode_path(path));
@@ -775,7 +775,7 @@ pub fn generate_ico_thumbnail(path: &str) -> Result<String, String> {
     let data = std::fs::read(path).map_err(|e| format!("No se pudo leer el archivo: {e}"))?;
     let (_w, _h, png_bytes) = extract_ico_best_entry(&data)?;
 
-    let tmp_path = format!("{thumb_dir}/.explorador-tmp-{}-{}.png", std::process::id(), hash);
+    let tmp_path = format!("{thumb_dir}/.waypoint-tmp-{}-{}.png", std::process::id(), hash);
     std::fs::write(&tmp_path, &png_bytes).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
@@ -797,7 +797,7 @@ pub fn generate_ico_thumbnail(path: &str) -> Result<String, String> {
 /// mismo encoder que ya usa `generate_ico_thumbnail`.
 pub fn generate_gif_thumbnail(path: &str) -> Result<String, String> {
     let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
-    let thumb_dir = format!("{home}/.cache/thumbnails/explorador-gif");
+    let thumb_dir = format!("{home}/.cache/thumbnails/waypoint-gif");
     std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
 
     let uri = format!("file://{}", percent_encode_path(path));
@@ -826,7 +826,7 @@ pub fn generate_gif_thumbnail(path: &str) -> Result<String, String> {
         writer.write_image_data(&frame.buffer).map_err(|e| e.to_string())?;
     }
 
-    let tmp_path = format!("{thumb_dir}/.explorador-tmp-{}-{}.png", std::process::id(), hash);
+    let tmp_path = format!("{thumb_dir}/.waypoint-tmp-{}-{}.png", std::process::id(), hash);
     std::fs::write(&tmp_path, &png_bytes).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
@@ -937,7 +937,7 @@ fn decode_jpeg_rgba_bytes(data: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
 
 pub fn generate_cover_thumbnail(path: &str) -> Result<String, String> {
     let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
-    let thumb_dir = format!("{home}/.cache/thumbnails/explorador-cover");
+    let thumb_dir = format!("{home}/.cache/thumbnails/waypoint-cover");
     std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
 
     let uri = format!("file://{}", percent_encode_path(path));
@@ -986,7 +986,7 @@ pub fn generate_cover_thumbnail(path: &str) -> Result<String, String> {
         writer.write_image_data(&rgba).map_err(|e| e.to_string())?;
     }
 
-    let tmp_path = format!("{thumb_dir}/.explorador-tmp-{}-{}.png", std::process::id(), hash);
+    let tmp_path = format!("{thumb_dir}/.waypoint-tmp-{}-{}.png", std::process::id(), hash);
     std::fs::write(&tmp_path, &png_bytes).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
@@ -1034,7 +1034,7 @@ fn tool_thumb_paths(path: &str, subdir: &str) -> Option<(String, String)> {
 
 /// Solo mira la caché (barato, se llama por cada archivo al listar).
 pub fn cached_tool_thumbnail(path: &str) -> Option<String> {
-    let (_, final_path) = tool_thumb_paths(path, "explorador-img")?;
+    let (_, final_path) = tool_thumb_paths(path, "waypoint-img")?;
     std::path::Path::new(&final_path).is_file().then_some(final_path)
 }
 
@@ -1064,12 +1064,12 @@ fn run_tool_with_timeout(mut cmd: std::process::Command, secs: u64) -> bool {
 /// decodifica. Prueba, en orden, las herramientas que sirven para ese
 /// formato. Devuelve la ruta del PNG.
 pub fn generate_tool_thumbnail(path: &str) -> Result<String, String> {
-    generate_tool_image(path, 256, "explorador-img")
+    generate_tool_image(path, 256, "waypoint-img")
 }
 
 /// Versión grande (vista previa con Espacio) de lo mismo.
 pub fn generate_tool_preview(path: &str) -> Result<String, String> {
-    generate_tool_image(path, 1600, "explorador-img-big")
+    generate_tool_image(path, 1600, "waypoint-img-big")
 }
 
 fn generate_tool_image(path: &str, max: u32, subdir: &str) -> Result<String, String> {
@@ -1081,7 +1081,7 @@ fn generate_tool_image(path: &str, max: u32, subdir: &str) -> Result<String, Str
         return Ok(final_path);
     }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let tmp = format!("{dir}/.explorador-tmp-{}-{}.png", std::process::id(), std::path::Path::new(&final_path).file_stem().and_then(|s| s.to_str()).unwrap_or("x"));
+    let tmp = format!("{dir}/.waypoint-tmp-{}-{}.png", std::process::id(), std::path::Path::new(&final_path).file_stem().and_then(|s| s.to_str()).unwrap_or("x"));
     let ext = std::path::Path::new(path).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
 
     let ok_file = |p: &str| std::fs::metadata(p).map(|m| m.len() > 0).unwrap_or(false);
@@ -1184,5 +1184,22 @@ mod resize_tests {
         assert_eq!(&out[0..4], &[255, 0, 0, 255]);
         let last = out.len() - 4;
         assert_eq!(&out[last..], &[0, 0, 255, 255]);
+    }
+}
+
+/// Las miniaturas propias vivían en `~/.cache/thumbnails/explorador-*`; se
+/// renombran a `waypoint-*` para no regenerarlas todas (portadas, .ico, .gif...).
+pub fn migrate_legacy_cache_dirs() {
+    let Ok(home) = std::env::var("HOME") else { return };
+    let base = std::path::Path::new(&home).join(".cache/thumbnails");
+    let Ok(rd) = std::fs::read_dir(&base) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if let Some(rest) = name.strip_prefix("explorador-") {
+            let target = base.join(format!("waypoint-{rest}"));
+            if !target.exists() {
+                let _ = std::fs::rename(e.path(), target);
+            }
+        }
     }
 }

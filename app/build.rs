@@ -3,7 +3,7 @@
 // etiqueta `build-<número>` de la última release publicada.
 fn main() {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    println!("cargo:rustc-env=EXPLORADOR_BUILD_NUMBER={now}");
+    println!("cargo:rustc-env=WAYPOINT_BUILD_NUMBER={now}");
     // Solo se vuelve a calcular cuando cambia el código de la app.
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=build.rs");

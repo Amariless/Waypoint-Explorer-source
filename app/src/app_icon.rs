@@ -12,7 +12,7 @@ pub fn texture() -> gtk::gdk::Texture {
 }
 
 /// Instala una copia del ícono en ~/.local/share/icons/hicolor/... bajo
-/// el nombre "explorador-gtk" — sin esto, `Window::set_icon_name` no
+/// el nombre "waypoint-explorer" — sin esto, `Window::set_icon_name` no
 /// tiene nada que resolver y KDE/KWin no puede mostrar nada propio en la
 /// barra de tareas/alternador de ventanas. Mejor esfuerzo: si algo falla
 /// (sin $HOME, sin permisos) no rompe nada más, la app sigue con el
@@ -23,7 +23,7 @@ pub fn install_taskbar_icon_best_effort() {
     if std::fs::create_dir_all(&dir).is_err() {
         return;
     }
-    let dest = dir.join("explorador-gtk.png");
+    let dest = dir.join("waypoint-explorer.png");
     // No lo pisa si ya está — evita escribir a disco en cada arranque. Sin
     // gtk-update-icon-cache a propósito: necesita un index.theme que esta
     // carpeta de usuario no tiene (solo lo trae un tema instalado de

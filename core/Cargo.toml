@@ -1,5 +1,5 @@
 [package]
-name = "explorador-core"
+name = "waypoint-core"
 version = "0.1.0"
 edition = "2021"
 

@@ -95,7 +95,7 @@ fn store() -> &'static Mutex<Vec<RelationRule>> {
             serde_json::from_str::<StoredRules>(&text)
                 .map(|s| s.rules)
                 .unwrap_or_else(|_| {
-                    eprintln!("explorador: {FILE} en formato viejo o corrupto, se intenta migrar");
+                    eprintln!("waypoint: {FILE} en formato viejo o corrupto, se intenta migrar");
                     match serde_json::from_str::<Vec<RelationRule>>(&text) {
                         Ok(list) => {
                             // Se reescribe ya en el formato nuevo: el aviso salía en cada arranque.

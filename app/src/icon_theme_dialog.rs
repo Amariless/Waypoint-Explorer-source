@@ -3,7 +3,7 @@
 // siempre). Ventana aparte armada 100% a mano (mismo estilo que
 // dialogs.rs), con bastante más estado propio que esos diálogos chicos —
 // por eso vive en su propio módulo.
-use explorador_core::icon_themes::{self, IconTheme, FOLDER_SLOTS};
+use waypoint_core::icon_themes::{self, IconTheme, FOLDER_SLOTS};
 use gtk::prelude::*;
 use relm4::RelmWidgetExt;
 use std::cell::{Cell, RefCell};
@@ -38,7 +38,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
 
     let win = gtk::Window::builder()
         .transient_for(parent)
-        .modal(true).icon_name("explorador-gtk")
+        .modal(true).icon_name("waypoint-explorer")
         .title("Temas de íconos")
         .default_width(680)
         .default_height(460)
@@ -481,7 +481,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             if !dirty.get() {
                 return gtk::glib::Propagation::Proceed;
             }
-            let prompt = gtk::Window::builder().transient_for(w).modal(true).icon_name("explorador-gtk").title("Cambios sin guardar").default_width(320).build();
+            let prompt = gtk::Window::builder().transient_for(w).modal(true).icon_name("waypoint-explorer").title("Cambios sin guardar").default_width(320).build();
             // Escape acá == cerrar esta confirmación sin elegir nada
             // (mismo efecto que la X de la ventana, que ya se podía usar
             // para "no, seguí editando" sin un botón de Cancelar propio).
@@ -593,7 +593,7 @@ fn icon_slot_row(parent: &gtk::Window, label: &str, current: Option<String>, on_
 /// usado en otro tema, o quitar (volver al predeterminado).
 pub fn choose_icon_dialog(parent: &gtk::Window, current: Option<String>, on_pick: impl Fn(Option<String>) + 'static) {
     let on_pick = Rc::new(on_pick);
-    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("explorador-gtk").title("Elegir ícono").default_width(360).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title("Elegir ícono").default_width(360).build();
     crate::dialogs::bind_escape_to_close(&win);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
     body.set_margin_all(14);

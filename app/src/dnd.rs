@@ -9,16 +9,16 @@
 // real ya pisado), así que los destinos siguen aceptando solo MOVE y la
 // intención de copiar viaja con los datos. Limitación: el modificador se lee
 // al empezar el arrastre; apretar Ctrl a mitad de camino no cambia nada.
-use explorador_core::{archive, fs_ops};
+use waypoint_core::{archive, fs_ops};
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
-pub const COPY_PREFIX: &str = "explorador-copy:";
+pub const COPY_PREFIX: &str = "waypoint-copy:";
 
-/// Payload de arrastre de una PESTAÑA: `explorador-tab:<pid>:<índice>:<nonce>:<ruta>`.
-pub const TAB_PREFIX: &str = "explorador-tab:";
+/// Payload de arrastre de una PESTAÑA: `waypoint-tab:<pid>:<índice>:<nonce>:<ruta>`.
+pub const TAB_PREFIX: &str = "waypoint-tab:";
 /// Tipo de contenido propio de las pestañas arrastradas (no es texto: el escritorio no lo acepta).
-pub const TAB_MIME: &str = "application/x-explorador-tab";
+pub const TAB_MIME: &str = "application/x-waypoint-tab";
 
 pub fn tab_payload(pid: u32, idx: usize, nonce: &str, path: &str) -> String {
     format!("{TAB_PREFIX}{pid}:{idx}:{nonce}:{path}")
@@ -45,7 +45,7 @@ pub fn parse_tab(raw: &str) -> Option<(u32, usize, String, String)> {
 /// alguien aceptó la soltada).
 pub fn tab_accept_marker(nonce: &str) -> std::path::PathBuf {
     let base = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join(format!("explorador-tab-{nonce}.ok"))
+    base.join(format!("waypoint-tab-{nonce}.ok"))
 }
 
 pub fn new_nonce() -> String {
@@ -56,7 +56,7 @@ pub fn new_nonce() -> String {
 /// serializador a propósito: dentro de la app viaja tal cual, y las apps de
 /// afuera no ven ningún texto raro (solo la lista de archivos, text/uri-list).
 #[derive(Clone, Debug, gtk::glib::Boxed)]
-#[boxed_type(name = "ExploradorDragFiles")]
+#[boxed_type(name = "WaypointDragFiles")]
 pub struct DragFiles(pub String);
 
 /// Valor para el ContentProvider del arrastre (rutas por línea, con la

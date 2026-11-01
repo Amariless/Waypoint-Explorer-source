@@ -21,7 +21,7 @@ const MIME_KDE_CUT: &str = "application/x-kde-cutselection";
 pub fn publish(paths: &[String], cut: bool) {
     let Some(display) = gdk::Display::default() else { return };
     let clipboard = display.clipboard();
-    if paths.iter().any(|p| explorador_core::archive::parse_virtual_path(p).is_some()) {
+    if paths.iter().any(|p| waypoint_core::archive::parse_virtual_path(p).is_some()) {
         let _ = clipboard.set_content(None::<&gdk::ContentProvider>);
         return;
     }

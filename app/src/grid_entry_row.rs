@@ -4,7 +4,7 @@
 // padre (main.rs), igual que ya se hace para la lista — mismo patrón,
 // mismo motivo (mapear posición → índice → EntryMeta desde afuera).
 use crate::entry_row::EntryInit;
-use explorador_core::fs_ops::EntryMeta;
+use waypoint_core::fs_ops::EntryMeta;
 use gtk::prelude::*;
 use relm4::factory::{DynamicIndex, FactoryComponent, FactorySender};
 use relm4::prelude::*;

@@ -9,14 +9,14 @@
 // Pendiente de una próxima pasada: íconos reales del tema (ahora mismo
 // todo usa el genérico "folder" de GTK) y arrastrar-soltar archivos sobre
 // una fila para mover/copiar, que en la versión web sí tenemos.
-use explorador_core::user_dirs::UserDirs;
+use waypoint_core::user_dirs::UserDirs;
 use gtk::prelude::*;
 use relm4::prelude::*;
 
 // Prefijo del payload de arrastre cuando lo que se arrastra es un
 // marcador (para reordenar), no un archivo — ver add_removable_row/
 // add_row::connect_drop.
-const BOOKMARK_DRAG_PREFIX: &str = "explorador-bookmark:";
+const BOOKMARK_DRAG_PREFIX: &str = "waypoint-bookmark:";
 
 /// Tamaño fijo de TODOS los íconos del panel lateral — el mismo en cada
 /// fila, sin importar el origen (tema de íconos personalizado o ícono
@@ -39,7 +39,7 @@ const SIDEBAR_ICON_SIZE: i32 = 18;
 /// `Image::set_pixel_size` NO afecta íconos cargados por archivo), y los
 /// nombrados en una `gtk::Image` con pixel_size.
 fn sidebar_icon(name: &str) -> gtk::Widget {
-    if let Some(path) = explorador_core::icon_themes::active_folder_icon(name) {
+    if let Some(path) = waypoint_core::icon_themes::active_folder_icon(name) {
         let pic = gtk::Picture::for_filename(std::path::Path::new(&path));
         pic.set_content_fit(gtk::ContentFit::Contain);
         pic.set_can_shrink(true);
@@ -74,7 +74,7 @@ pub struct SidebarModel {
     // real de rendimiento). rebuild() pinta con la última copia conocida;
     // DataReady la actualiza y repinta si cambió algo.
     trash_count: usize,
-    drives: Vec<explorador_core::fs_ops::DriveInfo>,
+    drives: Vec<waypoint_core::fs_ops::DriveInfo>,
     data_gen: std::rc::Rc<std::cell::Cell<u64>>,
     // Mapa "ruta de la fila → botón" para el resaltado de fila activa
     // INCREMENTAL: cambiar de carpeta solo prende/apaga la clase CSS en
@@ -100,7 +100,7 @@ pub enum SidebarOutput {
     OpenTrash,
     /// Se soltó un archivo sobre una fila (mover a esa carpeta, o a la
     /// papelera de verdad si `to_trash`) — el propio módulo hace la
-    /// operación (es solo un llamado a explorador-core), pero el listado
+    /// operación (es solo un llamado a waypoint-core), pero el listado
     /// que se ve en la ventana principal lo tiene que refrescar quien lo
     /// esté mostrando, por eso el aviso.
     FilesMoved,
@@ -132,7 +132,7 @@ pub enum SidebarMsg {
     /// Resultado del escaneo en fondo de papelera+unidades (ver
     /// refresh_data) — el u64 es la generación que lo pidió, para
     /// descartar respuestas viejas si entremedio se pidió otra.
-    DataReady(u64, usize, Vec<explorador_core::fs_ops::DriveInfo>),
+    DataReady(u64, usize, Vec<waypoint_core::fs_ops::DriveInfo>),
 }
 
 #[relm4::component(pub)]
@@ -212,11 +212,11 @@ impl SimpleComponent for SidebarModel {
                 self.rebuild_in_place(&sender);
             }
             SidebarMsg::RemoveBookmark(id) => {
-                let _ = explorador_core::bookmarks::remove_bookmark(id);
+                let _ = waypoint_core::bookmarks::remove_bookmark(id);
                 self.rebuild_in_place(&sender);
             }
             SidebarMsg::ReorderBookmark(dragged_id, target_id) => {
-                let _ = explorador_core::bookmarks::reorder_bookmark_before(&dragged_id, &target_id);
+                let _ = waypoint_core::bookmarks::reorder_bookmark_before(&dragged_id, &target_id);
                 self.rebuild_in_place(&sender);
             }
             SidebarMsg::FilesDropped => {
@@ -287,8 +287,8 @@ impl SidebarModel {
         let gen = self.data_gen.get();
         let s = sender.clone();
         std::thread::spawn(move || {
-            let trash_count = explorador_core::fs_ops::list_trash().map(|v| v.len()).unwrap_or(0);
-            let drives = explorador_core::fs_ops::list_drives().unwrap_or_default();
+            let trash_count = waypoint_core::fs_ops::list_trash().map(|v| v.len()).unwrap_or(0);
+            let drives = waypoint_core::fs_ops::list_drives().unwrap_or_default();
             s.input(SidebarMsg::DataReady(gen, trash_count, drives));
         });
     }
@@ -385,9 +385,9 @@ impl SidebarModel {
         for p in [&self.dirs.desktop, &self.dirs.download, &self.dirs.documents, &self.dirs.pictures, &self.dirs.music, &self.dirs.videos].into_iter().flatten() {
             fixed.push(p.clone());
         }
-        fixed.extend(explorador_core::bookmarks::list_bookmarks().into_iter().map(|b| b.path));
+        fixed.extend(waypoint_core::bookmarks::list_bookmarks().into_iter().map(|b| b.path));
         fixed.extend(self.drives.iter().map(|d| d.mount_point.clone()));
-        explorador_core::recents::recent_folders(5, &fixed)
+        waypoint_core::recents::recent_folders(5, &fixed)
     }
 
     /// Reconstruye por un cambio que NO es navegar (plegar una sección, marcadores, unidades):
@@ -727,7 +727,7 @@ impl SidebarModel {
                 }
                 let (paths, _copy) = crate::dnd::parse(&dragged);
                 let s = s.clone();
-                std::thread::spawn(move || match explorador_core::fs_ops::delete_to_trash(paths) {
+                std::thread::spawn(move || match waypoint_core::fs_ops::delete_to_trash(paths) {
                     Ok(()) => s.input(SidebarMsg::FilesDropped),
                     Err(e) => s.input(SidebarMsg::DropFailed(e)),
                 });
@@ -743,7 +743,7 @@ impl SidebarModel {
         // Se releen de disco cada vez (no hace falta cachearlos en el
         // modelo) — son listas chicas, y así "Refresh" siempre muestra lo
         // último de verdad sin arrastrar estado viejo.
-        let bookmarks = explorador_core::bookmarks::list_bookmarks();
+        let bookmarks = waypoint_core::bookmarks::list_bookmarks();
         if !bookmarks.is_empty() {
             if !add_section_title("Marcadores") {
                 for bm in &bookmarks {

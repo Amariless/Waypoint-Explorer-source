@@ -3,7 +3,7 @@
 // `TrashEntry`, con un botón de Restaurar y la selección manejada a mano
 // (GTK4 GtkListBox en modo Multiple NO deselecciona las demás filas en un
 // clic sin modificadores — acumula, que es exactamente el bug reportado).
-use explorador_core::fs_ops::TrashEntry;
+use waypoint_core::fs_ops::TrashEntry;
 use gtk::prelude::*;
 use relm4::factory::{DynamicIndex, FactoryComponent, FactorySender};
 use relm4::prelude::*;

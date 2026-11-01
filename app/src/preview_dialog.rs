@@ -11,7 +11,7 @@
 // video, binarios) muestra el ícono grande + nombre — se dice así en vez
 // de fingir un panel vacío, mismo criterio que ya usa Propiedades para
 // los tipos que no cubre.
-use explorador_core::fs_ops::EntryMeta;
+use waypoint_core::fs_ops::EntryMeta;
 use gtk::prelude::*;
 use relm4::RelmWidgetExt;
 use std::cell::Cell;
@@ -92,9 +92,9 @@ fn build_body(entry: &EntryMeta) -> gtk::Box {
     if !entry.is_dir && mime_ref.is_some_and(|m| m.starts_with("image/")) {
         // Formatos que GTK no decodifica (AVIF, WebP, SVG, RAW...): se
         // convierte antes con las herramientas del sistema.
-        let needs_tool = ext.as_deref().is_some_and(|e| explorador_core::icon_resolve::is_tool_image_extension(e) || matches!(e, "ico" | "gif"));
+        let needs_tool = ext.as_deref().is_some_and(|e| waypoint_core::icon_resolve::is_tool_image_extension(e) || matches!(e, "ico" | "gif"));
         let src_path = if needs_tool {
-            explorador_core::icon_resolve::generate_tool_preview(&entry.path).unwrap_or_else(|_| entry.path.clone())
+            waypoint_core::icon_resolve::generate_tool_preview(&entry.path).unwrap_or_else(|_| entry.path.clone())
         } else {
             entry.path.clone()
         };
@@ -105,7 +105,7 @@ fn build_body(entry: &EntryMeta) -> gtk::Box {
         picture.set_hexpand(true);
         body.append(&picture);
     } else if !entry.is_dir && mime_ref.is_some_and(|m| m.starts_with("audio/")) {
-        match explorador_core::audio_cover::get_audio_cover_bytes(entry.path.clone()) {
+        match waypoint_core::audio_cover::get_audio_cover_bytes(entry.path.clone()) {
             Some(bytes) => {
                 let glib_bytes = gtk::glib::Bytes::from_owned(bytes);
                 match gtk::gdk::Texture::from_bytes(&glib_bytes) {
@@ -199,7 +199,7 @@ fn build_body(entry: &EntryMeta) -> gtk::Box {
 /// `show`). Solo archivos, nunca carpetas — `show` ya filtra eso antes de
 /// llamar acá.
 pub fn show(parent: &gtk::Window, entries: Vec<EntryMeta>, index: usize) {
-    let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("explorador-gtk").default_width(640).default_height(520).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").default_width(640).default_height(520).build();
 
     let entries = Rc::new(entries);
     let idx = Rc::new(Cell::new(index));

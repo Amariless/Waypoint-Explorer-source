@@ -19,7 +19,7 @@
 // menú contextual, soltar sobre carpetas y las columnas alineadas con la
 // cabecera.
 use crate::entry_row::{self, ColumnVisible, ColumnWidths};
-use explorador_core::fs_ops::EntryMeta;
+use waypoint_core::fs_ops::EntryMeta;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::{gdk, gio};
@@ -61,7 +61,7 @@ mod imp {
 
     #[glib::object_subclass]
     impl ObjectSubclass for RowItem {
-        const NAME: &'static str = "ExploradorRowItem";
+        const NAME: &'static str = "WaypointRowItem";
         type Type = super::RowItem;
     }
 
@@ -1132,7 +1132,7 @@ impl FileList {
         let new_mid: Vec<RowItem> = rows.into_iter().skip(prefix).take(new_keys.len() - prefix - suffix).map(RowItem::new).collect();
         let t_sp = std::time::Instant::now();
         self.0.store.splice(prefix as u32, removed as u32, &new_mid);
-        if std::env::var_os("EXPLORADOR_DEBUG_TIMING").is_some() {
+        if std::env::var_os("WAYPOINT_DEBUG_TIMING").is_some() {
             let v = &self.0.view;
             eprintln!("[timing] vlist.sync: splice de {} filas (quita {}) {:?}; vista {}x{} celdas armadas={}", new_mid.len(), removed, t_sp.elapsed(), v.width(), v.height(), self.0.states.borrow().len());
         }

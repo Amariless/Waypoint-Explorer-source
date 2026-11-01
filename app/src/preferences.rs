@@ -1,6 +1,6 @@
 // Preferencias propias de la app. Por ahora solo claro/oscuro/sistema,
 // guardado vía el mismo sidecar de siempre pero en un archivo aparte.
-use explorador_core::sidecar;
+use waypoint_core::sidecar;
 use gtk::prelude::*;
 use relm4::RelmWidgetExt;
 use serde::{Deserialize, Serialize};
@@ -230,12 +230,12 @@ pub fn apply_theme(theme: &str) {
 /// aparte (ver el comentario grande en core/src/default_app.rs): xdg-mime
 /// decide "Abrir con..."/qué usan otras apps, kglobalaccel decide qué
 /// lanza la tecla Meta+E. Ambos usan el MISMO id de .desktop
-/// ("com.explorador.app.desktop") que instala install.sh — si ese id
+/// ("com.waypoint.explorer.desktop") que instala install.sh — si ese id
 /// cambia algún día, hay que actualizarlo en los dos lugares a la vez.
 pub fn show_default_app_settings(parent: &gtk::Window) {
-    use explorador_core::default_app;
+    use waypoint_core::default_app;
 
-    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("explorador-gtk").title("Explorador predeterminado").default_width(420).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title("Waypoint Explorer predeterminado").default_width(420).build();
     crate::dialogs::bind_escape_to_close(&win);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
     body.set_margin_all(16);
@@ -273,8 +273,8 @@ pub fn show_default_app_settings(parent: &gtk::Window) {
         let mime_status = mime_status.clone();
         let winkey_status = winkey_status.clone();
         std::rc::Rc::new(move || {
-            mime_status.set_label(if default_app::is_explorador_default() { "Ya es el predeterminado ✓" } else { "No es el predeterminado" });
-            winkey_status.set_label(if default_app::is_win_e_bound_to_explorador() { "Meta+E ya apunta acá ✓" } else { "Meta+E apunta a otra app" });
+            mime_status.set_label(if default_app::is_waypoint_default() { "Ya es el predeterminado ✓" } else { "No es el predeterminado" });
+            winkey_status.set_label(if default_app::is_win_e_bound_to_waypoint() { "Meta+E ya apunta acá ✓" } else { "Meta+E apunta a otra app" });
         })
     };
     refresh();
@@ -294,7 +294,7 @@ pub fn show_default_app_settings(parent: &gtk::Window) {
             crate::dialogs::confirm(
                 &win,
                 "¿Asignar Meta+E?",
-                "Esto le va a quitar el atajo Meta+E a la app que lo tenga ahora (normalmente Dolphin) y se lo va a dar a Explorador. ¿Continuar?",
+                "Esto le va a quitar el atajo Meta+E a la app que lo tenga ahora (normalmente Dolphin) y se lo va a dar a Waypoint Explorer. ¿Continuar?",
                 "Asignar",
                 false,
                 move || {
@@ -328,13 +328,13 @@ const DEV_UPDATER_FILE: &str = "dev_updater.json";
 /// INSTALADA (la del menú de aplicaciones), no desde una sesión de `cargo
 /// run` (ahí los cambios ya se ven solos al recompilar a mano). Compila
 /// release EN la carpeta de desarrollo elegida y relanza directo desde
-/// ahí (<carpeta>/target/release/explorador-gtk), matando esta instancia
+/// ahí (<carpeta>/target/release/waypoint-explorer), matando esta instancia
 /// — mismo patrón que tenía la vieja versión Tauri (dev_updater.rs, ya
 /// borrado), simplificado: sin hash de "¿cambió algo?" contra una build
 /// anterior, cargo ya sabe solo si hace falta recompilar o no.
 pub fn show_dev_updater(parent: &gtk::Window) {
     let cfg: DevUpdaterConfig = sidecar::load(DEV_UPDATER_FILE);
-    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("explorador-gtk").title("Actualizar desde build").default_width(440).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title("Actualizar desde build").default_width(440).build();
     // win.close() ya pasa por connect_close_request de más abajo, que
     // marca `cancelled` igual que el botón "Cerrar" — Escape no se salta
     // esa cancelación.
@@ -449,7 +449,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
             std::thread::spawn(move || {
                 let outcome = match std::process::Command::new("cargo").args(["build", "--release"]).current_dir(&folder).status() {
                     Ok(s) if s.success() => {
-                        let binary = std::path::PathBuf::from(&folder).join("target/release/explorador-gtk");
+                        let binary = std::path::PathBuf::from(&folder).join("target/release/waypoint-explorer");
                         if binary.is_file() {
                             Ok(binary)
                         } else {

@@ -25,7 +25,7 @@ Criterio: que no le quiten rendimiento y que funcionen con GTK4 + relm4 + Rust p
 - **`blake3`**: hashes para "buscar duplicados" varias veces más rápidos que sha1/sha256.
 - **`sevenz-rust2` + `zip` + `tar`**: manejar comprimidos sin shellear a `7z`.
 - **`gio` (ya viene con gtk4-rs)**: GVfs da montajes de red (smb, sftp, mtp) y "Conectar a servidor" casi gratis.
-- **`tracing`**: reemplazar los `eprintln!` por logs con niveles y tiempos (hoy hay un `EXPLORADOR_DEBUG_TIMING` casero).
+- **`tracing`**: reemplazar los `eprintln!` por logs con niveles y tiempos (hoy hay un `WAYPOINT_DEBUG_TIMING` casero).
 - **`relm4-icons`**: set de íconos simbólicos embebidos, para no depender del tema instalado.
 - **`libadwaita` (`AdwTimedAnimation`, `AdwSpringAnimation`, `AdwToast`)**: animaciones de resorte y avisos. Ojo: arrastra el estilo de GNOME y choca con Breeze; solo conviene si se acepta rediseñar el tema. Sin libadwaita, `GtkRevealer`, `GtkStack` con transiciones y `transition:` en CSS cubren el 90 % (fuente: [GtkRevealer](https://docs.gtk.org/gtk4/property.Revealer.transition-type.html)).
 - **`gtk::Inscription`**: etiqueta liviana pensada para listas grandes (más barata que `Label`).

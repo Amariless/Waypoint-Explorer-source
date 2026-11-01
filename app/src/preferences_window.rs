@@ -229,7 +229,7 @@ fn extension_editor(notify: Rc<dyn Fn()>) -> gtk::Box {
 }
 
 pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, current_startup_folder: &str, current_show_apps: bool, cb: PrefsCallbacks) {
-    let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("explorador-gtk").default_width(760).default_height(560).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").default_width(760).default_height(560).build();
     crate::dialogs::bind_escape_to_close(&win);
 
     // Barra de título propia (sin la decoración del sistema).
@@ -317,7 +317,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         page.append(&group(
             "Al iniciar",
             &[
-                setting_row("Carpeta de inicio", "Qué se abre al lanzar Explorador sin una carpeta puntual (menú, Meta+E, buscador de KDE).", &folder_ctl),
+                setting_row("Carpeta de inicio", "Qué se abre al lanzar Waypoint Explorer sin una carpeta puntual (menú, Meta+E, buscador de KDE).", &folder_ctl),
                 setting_row("Restaurar pestañas", "Al cerrar se recuerdan las pestañas abiertas y se vuelven a abrir. Apagado: siempre arranca con una sola.", &restore_sw),
                 setting_row("Vista predeterminada", "Lista o grilla en las carpetas nuevas.", &view_seg),
             ],
@@ -345,7 +345,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             "",
             &[
                 setting_row("Tema", "Claro, oscuro, o el que use tu escritorio.", &theme_seg),
-                setting_row("Botones de ventana", "\"Del sistema\" copia el estilo de KDE; \"Personalizado\" usa los de Explorador.", &winbtn_seg),
+                setting_row("Botones de ventana", "\"Del sistema\" copia el estilo de KDE; \"Personalizado\" usa los de Waypoint Explorer.", &winbtn_seg),
             ],
         ));
         let icons_btn = tool_button("Temas de íconos\u{2026}", "preferences-desktop-theme-symbolic", {
@@ -433,7 +433,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         });
         page.append(&group(
             "",
-            &[setting_row("Explorador predeterminado y Meta+E", "Usar Explorador para abrir carpetas y asignarle el atajo Meta+E (solo KDE Plasma).", &default_btn)],
+            &[setting_row("Waypoint Explorer predeterminado y Meta+E", "Usar Waypoint Explorer para abrir carpetas y asignarle el atajo Meta+E (solo KDE Plasma).", &default_btn)],
         ));
 
         // Actualizaciones: consulta las releases públicas (ver updater.rs).
@@ -489,7 +489,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                                 if std::process::Command::new(&bin).spawn().is_ok() {
                                     gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(500), || std::process::exit(0));
                                 } else {
-                                    upd_status.set_label("Instalada. Cerrá y volvé a abrir Explorador.");
+                                    upd_status.set_label("Instalada. Cerrá y volvé a abrir Waypoint Explorer.");
                                 }
                             }
                             Err(e) => upd_status.set_label(&e),

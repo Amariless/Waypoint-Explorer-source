@@ -1,10 +1,10 @@
 // Interfaz D-Bus estándar `org.freedesktop.FileManager1`: es lo que usan otras
 // apps (navegadores, Discord, Steam, visores...) para su opción "Mostrar en
 // la carpeta" / "Abrir carpeta contenedora". Sin esto, esas apps le piden el
-// servicio a Dolphin aunque Explorador sea el explorador predeterminado.
+// servicio a Dolphin aunque Waypoint Explorer sea el explorador predeterminado.
 //
 // Se implementa con GDBus (viene con gtk4-rs, sin dependencias nuevas). Cada
-// instancia de Explorador pide el nombre; GDBus los encola, así que el
+// instancia de Waypoint Explorer pide el nombre; GDBus los encola, así que el
 // servicio lo tiene UNA instancia a la vez y, si esa se cierra, la siguiente
 // toma el relevo sola.
 use gtk::gio;

@@ -2,7 +2,7 @@
 // PBR, o lo que el usuario quiera armar) — mismo estilo a mano que
 // icon_theme_dialog.rs: una ventana con la lista + un editor aparte para
 // crear/modificar una regla puntual.
-use explorador_core::relations::{self, RelationRule, RuleKind};
+use waypoint_core::relations::{self, RelationRule, RuleKind};
 use gtk::prelude::*;
 use relm4::RelmWidgetExt;
 use std::cell::RefCell;
@@ -10,7 +10,7 @@ use std::rc::Rc;
 use uuid::Uuid;
 
 pub fn show_rules_manager(parent: &gtk::Window, on_changed: impl Fn() + 'static + Clone + 'static) {
-    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("explorador-gtk").title("Reglas de relación entre archivos").default_width(480).default_height(420).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title("Reglas de relación entre archivos").default_width(480).default_height(420).build();
     crate::dialogs::bind_escape_to_close(&win);
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -155,7 +155,7 @@ fn rule_row(parent: &gtk::Window, rule: RelationRule, on_changed: impl Fn() + 's
 /// andando bien.
 fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_saved: impl Fn() + 'static) {
     let is_suffix_default = matches!(existing.as_ref().map(|r| &r.kind), Some(RuleKind::SuffixGroup { .. }));
-    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("explorador-gtk").title(if existing.is_some() { "Editar regla" } else { "Nueva regla" }).default_width(380).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title(if existing.is_some() { "Editar regla" } else { "Nueva regla" }).default_width(380).build();
     crate::dialogs::bind_escape_to_close(&win);
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);

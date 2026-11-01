@@ -4,7 +4,7 @@
 // doble clic lanza, clic derecho ofrece Abrir/Abrir ubicación/Eliminar.
 // Widget puro (sin factory de relm4): se reconstruye entero cada vez que
 // hace falta, como sidebar.rs.
-use explorador_core::downloads_view::{self, AppGroup};
+use waypoint_core::downloads_view::{self, AppGroup};
 use gtk::prelude::*;
 use relm4::RelmWidgetExt;
 
@@ -294,7 +294,7 @@ pub fn build_section(
                         // tenía que fallar siempre. Se resuelve acá al
                         // .desktop real que Flatpak exporta.
                         let real_path = if let Some(stripped) = path.strip_prefix("flatpak://") {
-                            explorador_core::downloads_view::flatpak_desktop_path(stripped)
+                            waypoint_core::downloads_view::flatpak_desktop_path(stripped)
                         } else {
                             Some(path.clone())
                         };
@@ -364,10 +364,10 @@ pub fn build_section(
                             if has_real_desktop {
                                 if let Some(id) = app_id.clone() {
                                     let filename = if source == "Flatpak" { format!("{id}.desktop") } else { id };
-                                    let _ = explorador_core::apps::rename_app(filename, new_name);
+                                    let _ = waypoint_core::apps::rename_app(filename, new_name);
                                 }
                             } else {
-                                let _ = explorador_core::installed_overrides::set(path.clone(), new_name);
+                                let _ = waypoint_core::installed_overrides::set(path.clone(), new_name);
                             }
                             on_changed();
                         });
@@ -484,11 +484,11 @@ pub fn build_section(
         });
         header.add_controller(click);
 
-        // DIAGNÓSTICO temporal (EXPLORADOR_DEBUG_MENU=1): a los 3s de
+        // DIAGNÓSTICO temporal (WAYPOINT_DEBUG_MENU=1): a los 3s de
         // construida la sección abre el menú programáticamente y a los
         // +800ms loguea si de verdad quedó visible — separa "el Popover no
         // puede abrirse en este contexto" de "el gesto nunca dispara".
-        if std::env::var("EXPLORADOR_DEBUG_MENU").is_ok() {
+        if std::env::var("WAYPOINT_DEBUG_MENU").is_ok() {
             let popover = context_popover.clone();
             let source = group.source.clone();
             let path = group.items.first().map(|i| i.path.clone()).unwrap_or_default();

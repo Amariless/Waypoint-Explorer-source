@@ -280,49 +280,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
 
 [[package]]
-name = "explorador-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "chrono",
- "fast_image_resize",
- "freedesktop-icons",
- "gif",
- "ignore",
- "imagesize",
- "jpeg-decoder",
- "libc",
- "lofty",
- "md5",
- "mime_guess",
- "notify",
- "open",
- "png",
- "serde",
- "serde_json",
- "sha1",
- "sha2",
- "trash",
- "users",
- "uuid",
- "walkdir",
-]
-
-[[package]]
-name = "explorador-gtk"
-version = "0.1.0"
-dependencies = [
- "explorador-core",
- "gtk4",
- "libc",
- "relm4",
- "serde",
- "serde_json",
- "uuid",
-]
-
-[[package]]
 name = "fast_image_resize"
 version = "6.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1828,6 +1785,49 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ef64dbcc55df09c7e5a46182d181c2cfa3e925f3da937ea764728b4bbb9dcbf"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "waypoint-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "chrono",
+ "fast_image_resize",
+ "freedesktop-icons",
+ "gif",
+ "ignore",
+ "imagesize",
+ "jpeg-decoder",
+ "libc",
+ "lofty",
+ "md5",
+ "mime_guess",
+ "notify",
+ "open",
+ "png",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "trash",
+ "users",
+ "uuid",
+ "walkdir",
+]
+
+[[package]]
+name = "waypoint-explorer"
+version = "0.1.0"
+dependencies = [
+ "gtk4",
+ "libc",
+ "relm4",
+ "serde",
+ "serde_json",
+ "uuid",
+ "waypoint-core",
 ]
 
 [[package]]

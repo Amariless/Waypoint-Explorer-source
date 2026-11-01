@@ -1,10 +1,10 @@
 [package]
-name = "explorador-gtk"
+name = "waypoint-explorer"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-explorador-core = { path = "../core" }
+waypoint-core = { path = "../core" }
 relm4 = "0.9"
 gtk = { version = "0.9", package = "gtk4", features = ["v4_12"] }
 serde = { version = "1", features = ["derive"] }

@@ -17,7 +17,7 @@ Piezas (todas esperan vivir en /tmp/claude-1000, ajustar rutas si cambia):
   Comandos: `M x y` mover, `C` clic, `R` clic derecho, `D`/`U` apretar/soltar,
   `K code 1|0` tecla (codigos evdev: Ctrl 29, Shift 42, Esc 1, F2 60, Supr 111,
   Retroceso 14, A 30, X 45), `W n` rueda (+ abajo), `S ms` espera.
-- `vapp.sh <carpeta>`: corre `target/debug/explorador-gtk` en el KWin virtual con
+- `vapp.sh <carpeta>`: corre `target/debug/waypoint-explorer` en el KWin virtual con
   `XDG_DATA_HOME=/tmp/claude-1000/xdgdata` (prefs aisladas: editar ahi
   `gtk_app_prefs.json` para view_mode/icon_size/open_tabs/simple_mode).
 - `vt.sh`: ayudante con coordenadas relativas a la ventana (origen en
@@ -25,7 +25,7 @@ Piezas (todas esperan vivir en /tmp/claude-1000, ajustar rutas si cambia):
   drag, cdrag, wheel N x y delta, key, shot NOMBRE (captura con spectacle contra
   el bus privado y recorta la ventana a 1000x640).
 - Probar rendimiento: carpeta con 20.000 archivos (`/tmp/bigdir`) y
-  `EXPLORADOR_DEBUG_TIMING=1`.
+  `WAYPOINT_DEBUG_TIMING=1`.
 
 Notas: xdotool NO sirve (XTEST no mueve el puntero del KWin virtual). El
 arrastre y soltar solo es fiable con el backend Wayland nativo (GDK_BACKEND=wayland).
