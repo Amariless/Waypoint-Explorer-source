@@ -9767,34 +9767,44 @@ fn main() {
     // Renombrados viejos de apps que quedaron con traducciones (Name[es]) tapando el nombre nuevo.
     std::thread::spawn(waypoint_core::apps::migrate_localized_name_overrides);
     std::thread::spawn(waypoint_core::default_app::ensure_dbus_activation_if_default);
-    // TEMPORAL (diagnóstico): el warning "Tried to remove non-child" apareció
-    // en bucle infinito una vez (llenó 32 GB de /tmp) y no se pudo reproducir
-    // sin interacción. Este handler captura los primeros 5 backtraces de ese
-    // warning a /tmp/waypoint-bt.log — con el backtrace se ve exactamente
-    // qué bucle lo dispara. Después de 5, los traga (para no volver a llenar
-    // el disco). SACAR cuando se encuentre el bucle.
-    let bt_count = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
-    gtk::glib::log_set_handler(Some("Gtk"), gtk::glib::LogLevels::LEVEL_WARNING, false, false, move |domain: Option<&str>, level: gtk::glib::LogLevel, message: &str| {
-        if message.contains("non-child") {
-            let n = bt_count.fetch_update(std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst, |c| (c < 5).then_some(c + 1));
-            if let Ok(n) = n {
+    // Válvula de seguridad contra el bucle infinito de "Tried to remove non-child": GTK
+    // reintenta para siempre sacar un hijo que no es fila de un ListBox/FlowBox (a ~500.000
+    // avisos por segundo, con la ventana trabada y el registro del sistema al 100 %). El
+    // primer aviso deja su backtrace en `non-child-backtrace.log` (carpeta de datos de la app)
+    // para encontrar quién lo causa; se tragan los siguientes, y si el bucle sigue la
+    // ventana se cierra sola (mejor eso que horas de CPU quemada; las pestañas se restauran).
+    // Con GTK4 los avisos van por el log estructurado, así que hace falta el "writer"
+    // (un `log_set_handler` común nunca los ve).
+    static NON_CHILD_WARNINGS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    gtk::glib::log_set_writer_func(|level, fields| {
+        let is_loop = fields.iter().any(|f| f.key() == "MESSAGE" && f.value_str().is_some_and(|m| m.contains("Tried to remove non-child")));
+        if is_loop {
+            let n = NON_CHILD_WARNINGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if n == 0 {
                 let bt = std::backtrace::Backtrace::force_capture();
                 let _ = std::fs::OpenOptions::new()
                     .create(true)
                     .append(true)
-                    .open("/tmp/waypoint-bt.log")
-                    .and_then(|mut f| {
-                        std::io::Write::write_all(
-                            &mut f,
-                            format!("=== ocurrencia {} (dominio {:?}, nivel {:?}) ===\n{}\n\n{bt}\n", n + 1, domain, level, message).as_bytes(),
-                        )
-                    });
-            } else {
-                return; // tragar el resto del spam (el bucle sigue, el disco no)
+                    .open(waypoint_core::sidecar::data_dir().join("non-child-backtrace.log"))
+                    .and_then(|mut f| std::io::Write::write_all(&mut f, format!("=== Tried to remove non-child ===\n{bt}\n\n").as_bytes()));
+                return gtk::glib::log_writer_default(level, fields);
             }
+            if n >= 20_000 {
+                eprintln!("waypoint: bucle de 'Tried to remove non-child' sin fin, se cierra la ventana (backtrace en non-child-backtrace.log)");
+                std::process::exit(86);
+            }
+            return gtk::glib::LogWriterOutput::Handled;
         }
-        gtk::glib::log_default_handler(domain, level, Some(message));
+        gtk::glib::log_writer_default(level, fields)
     });
+    if std::env::var_os("WAYPOINT_DEBUG_NONCHILD").is_some() {
+        // Solo para probar la válvula de arriba: simula el bucle de avisos.
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_secs(3), || {
+            for _ in 0..30_000 {
+                gtk::glib::g_warning!("Gtk", "Tried to remove non-child {:p}", std::ptr::null::<u8>());
+            }
+        });
+    }
     // Primer argumento (si vino uno) = carpeta donde arrancar esta
     // ventana — usado tanto para "abrir con Explorador" desde afuera
     // (asociación de mimetype) como para "arrancar" una pestaña en una

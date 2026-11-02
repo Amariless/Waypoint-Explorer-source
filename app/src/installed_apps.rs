@@ -143,7 +143,12 @@ pub fn build_section(
         // FlowBox, todo centrado con halign Center) — análogo frágil.
         let context_popover = gtk::Popover::new();
         context_popover.set_has_arrow(true);
-        context_popover.set_parent(&flow);
+        // El padre es una Box envoltorio, NUNCA el FlowBox: un widget que no es FlowBoxChild
+        // dentro de un FlowBox cuelga el `while first_child { remove }` de GTK al destruirlo
+        // (bucle infinito de "Tried to remove non-child", ver CLAUDE.md).
+        let flow_wrap = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        flow_wrap.append(&flow);
+        context_popover.set_parent(&flow_wrap);
         for item in &group.items {
             let cell = gtk::Box::new(gtk::Orientation::Vertical, 4);
             cell.set_width_request(116);
@@ -447,7 +452,7 @@ pub fn build_section(
             gesture.set_button(3);
             {
                 let popover = context_popover.clone();
-                let flow = flow.clone();
+                let flow = flow_wrap.clone();
                 let menu = menu.clone();
                 gesture.connect_pressed(move |g, _, _, _| {
                     g.set_state(gtk::EventSequenceState::Claimed);
@@ -473,7 +478,7 @@ pub fn build_section(
         let revealer = gtk::Revealer::new();
         revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
         revealer.set_reveal_child(true);
-        revealer.set_child(Some(&flow));
+        revealer.set_child(Some(&flow_wrap));
         body.append(&revealer);
 
         let click = gtk::GestureClick::new();

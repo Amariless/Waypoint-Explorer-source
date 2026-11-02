@@ -427,7 +427,8 @@ impl SimpleComponent for SplitPaneModel {
         // a propósito (ver el comentario grande al inicio del archivo):
         // Abrir/Copiar/Cortar/Pegar/Renombrar/Eliminar/Propiedades, sin
         // notas/marcadores/plantillas/compartir/extraer.
-        model.context_popover.set_parent(entry_list);
+        // Sin padre hasta el primer popup_context_menu (que lo cuelga del Stack): colgado de la
+        // lista, destruir el panel antes del primer clic derecho cuelga el bucle de remove de GTK.
         model.context_popover.set_has_arrow(true);
         {
             let menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
