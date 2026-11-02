@@ -109,6 +109,9 @@ pub struct AppPrefs {
     /// Apagado: doble clic.
     #[serde(default)]
     pub single_click_open: bool,
+    /// Cada carpeta recuerda su propia vista (lista/grilla), orden y zoom.
+    #[serde(default = "default_true")]
+    pub remember_folder_view: bool,
     /// Al soltar archivos que vienen de OTRA app (escritorio, navegador...),
     /// preguntar si mover o copiar. Con Ctrl apretado nunca pregunta (copia).
     #[serde(default = "default_true")]

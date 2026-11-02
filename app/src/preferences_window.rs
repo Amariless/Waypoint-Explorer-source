@@ -330,11 +330,16 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             let notify = notify.clone();
             move |v| update_prefs(&notify, |p| p.single_click_open = v)
         });
+        let folder_view_sw = switch_for(prefs.remember_folder_view, {
+            let notify = notify.clone();
+            move |v| update_prefs(&notify, |p| p.remember_folder_view = v)
+        });
         page.append(&group(
             "Listado",
             &[
                 setting_row("Preguntar al soltar desde otras apps", "Al soltar archivos que vienen del escritorio u otra aplicación, ofrece Mover aquí o Copiar aquí. Con Ctrl apretado siempre copia sin preguntar.", &ask_drop_sw),
                 setting_row("Abrir con un clic", "Un clic abre carpetas y archivos (como en KDE por defecto). Apagado: doble clic. Ctrl o Shift + clic siguen seleccionando.", &single_click_sw),
+                setting_row("Recordar la vista por carpeta", "Cada carpeta conserva su lista o grilla, su orden y su zoom. Apagado: la vista es la misma en todas.", &folder_view_sw),
                 setting_row("Carpetas primero", "Mostrar las carpetas antes que los archivos al ordenar.", &folders_first_sw),
                 setting_row("Apps y juegos instalados", "Mostrar esa sección al entrar a Descargas sin necesitar la vista simple.", &apps_sw),
             ],

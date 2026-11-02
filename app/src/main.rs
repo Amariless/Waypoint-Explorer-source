@@ -1057,6 +1057,24 @@ enum SortField {
     Size,
 }
 
+fn sort_field_name(f: SortField) -> &'static str {
+    match f {
+        SortField::Name => "name",
+        SortField::Modified => "modified",
+        SortField::Kind => "kind",
+        SortField::Size => "size",
+    }
+}
+
+fn sort_field_from_name(name: &str) -> SortField {
+    match name {
+        "modified" => SortField::Modified,
+        "kind" => SortField::Kind,
+        "size" => SortField::Size,
+        _ => SortField::Name,
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 enum ClipMode {
     Copy,
@@ -4118,12 +4136,7 @@ impl SimpleComponent for AppModel {
             // Nombre/ascendente sin importar qué había dejado el
             // usuario la vez anterior, a diferencia de view_mode (que
             // sí se guardaba).
-            sort_field: match startup_prefs.sort_field.as_str() {
-                "modified" => SortField::Modified,
-                "kind" => SortField::Kind,
-                "size" => SortField::Size,
-                _ => SortField::Name,
-            },
+            sort_field: sort_field_from_name(&startup_prefs.sort_field),
             sort_ascending: startup_prefs.sort_ascending,
             column_widths,
             column_visible,
@@ -5975,7 +5988,9 @@ impl SimpleComponent for AppModel {
                 self.icon_size = if mode == ViewMode::List { 20 } else { 48 };
                 let mut p = preferences::load();
                 p.view_mode = if mode == ViewMode::List { "list".to_string() } else { "grid".to_string() };
+                p.icon_size = self.icon_size;
                 preferences::save(&p);
+                self.remember_current_folder_view();
                 // Sin releer la carpeta — self.groups ya tiene todo,
                 // populate_active_factory arma la vista que corresponda
                 // sola a partir de ahí.
@@ -5996,15 +6011,10 @@ impl SimpleComponent for AppModel {
                 // Pedido real (revisión de comodidad): "el orden no se
                 // recuerda al reiniciar" — mismo mecanismo que view_mode.
                 let mut p = preferences::load();
-                p.sort_field = match self.sort_field {
-                    SortField::Name => "name",
-                    SortField::Modified => "modified",
-                    SortField::Kind => "kind",
-                    SortField::Size => "size",
-                }
-                .to_string();
+                p.sort_field = sort_field_name(self.sort_field).to_string();
                 p.sort_ascending = self.sort_ascending;
                 preferences::save(&p);
+                self.remember_current_folder_view();
                 self.sort_groups();
                 self.smooth_repopulate(true);
                 // Mismo motivo que SetViewMode/handle_dir_load_done.
@@ -6069,7 +6079,9 @@ impl SimpleComponent for AppModel {
                     // reconstruir la factory en cada una.
                     let mut p = preferences::load();
                     p.icon_size = self.icon_size;
+                    p.view_mode = if self.view_mode == ViewMode::List { "list" } else { "grid" }.to_string();
                     preferences::save(&p);
+                    self.remember_current_folder_view();
                     // Acordarse de la selección de ANTES de repoblar —
                     // a diferencia de navegar/ordenar/cambiar de vista,
                     // acercar/alejar con la rueda es la MISMA carpeta, no
@@ -7699,6 +7711,48 @@ impl AppModel {
     /// "requestId" que ya usaba la versión web). La búsqueda por
     /// contenido (search_dir) no tiene forma progresiva propia — llega
     /// como una única tanda grande, igual que antes.
+    /// Guarda la vista de la carpeta actual (lista/grilla, orden y zoom) si la
+    /// preferencia está prendida.
+    fn remember_current_folder_view(&self) {
+        if self.mode != Mode::Folder || !preferences::load().remember_folder_view {
+            return;
+        }
+        waypoint_core::folder_views::set(
+            &self.current_path,
+            waypoint_core::folder_views::FolderView {
+                view: if self.view_mode == ViewMode::List { "list" } else { "grid" }.to_string(),
+                sort_field: sort_field_name(self.sort_field).to_string(),
+                sort_ascending: self.sort_ascending,
+                icon_size: self.icon_size,
+                touched: 0,
+            },
+        );
+    }
+
+    /// Al entrar a otra carpeta: aplica la vista que se recordó para ella, o la general
+    /// (la última que se eligió en cualquier lado) si no hay ninguna.
+    fn apply_folder_view(&mut self, path: &str) {
+        let prefs = preferences::load();
+        if !prefs.remember_folder_view {
+            return;
+        }
+        let (view, field, asc, size) = match waypoint_core::folder_views::get(path) {
+            Some(v) => (v.view, v.sort_field, v.sort_ascending, v.icon_size),
+            None => (prefs.view_mode.clone(), prefs.sort_field.clone(), prefs.sort_ascending, prefs.icon_size),
+        };
+        let new_mode = if view == "grid" { ViewMode::Grid } else { ViewMode::List };
+        let new_field = sort_field_from_name(&field);
+        let new_size = if size > 0 { size } else if new_mode == ViewMode::Grid { 64 } else { 20 };
+        let new_size = if new_mode == ViewMode::Grid { new_size.max(64) } else { new_size };
+        if new_mode != self.view_mode {
+            self.split_pane.emit(split_pane::SplitPaneMsg::SetViewGrid(new_mode == ViewMode::Grid));
+        }
+        self.view_mode = new_mode;
+        self.sort_field = new_field;
+        self.sort_ascending = asc;
+        self.icon_size = new_size;
+    }
+
     fn load(&mut self, path: &str, sender: &ComponentSender<Self>) {
         // La papelera no es una carpeta real: current_path vale el literal
         // "Papelera" en ese modo (ver AppMsg::OpenTrash). Pestañas, historial
@@ -7718,6 +7772,7 @@ impl AppModel {
         // después de una operación (copiar/borrar/renombrar), y ahí SÍ
         // hay que conservar el filtro que el usuario estaba usando.
         if path != self.current_path {
+            self.apply_folder_view(path);
             self.swapped_primaries.clear();
             self.search_query.clear();
             self.search_entry_widget.set_text("");
