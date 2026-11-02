@@ -14,6 +14,7 @@ mod format;
 mod grid_entry_row;
 mod icon_theme_dialog;
 mod installed_apps;
+mod pathbar;
 mod preferences;
 mod preferences_window;
 mod preview_dialog;
@@ -1073,8 +1074,9 @@ enum ClipMode {
 /// esperado), arrastrar y soltar, cualquier operación adentro de un
 /// comprimido, y el panel de pantalla dividida (tiene sus propias
 /// operaciones, con su propio historial de deshacer si algún día hace
-/// falta). Cualquier acción NUEVA de las de acá arriba pisa la anterior
-/// — deshacer es de una sola vez, no una pila.
+/// falta). ACTUALIZADO: es una pila (hasta MAX_UNDO acciones, Ctrl+Z deshace
+/// la última primero) y también cubre Copiar (las copias van a la papelera)
+/// y arrastrar y soltar sobre el panel o una pestaña. Todavía sin rehacer.
 enum UndoAction {
     Rename { old_path: String, new_path: String },
     BatchRename(Vec<(String, String)>),
@@ -1087,6 +1089,8 @@ enum UndoAction {
     // pedirle a restore_trash_item que lo traiga de vuelta.
     Delete(Vec<(String, String)>),
     Create { path: String },
+    // Copias creadas (se mandan a la papelera al deshacer).
+    Copy(Vec<String>),
 }
 
 /// Deshace una `UndoAction` de verdad — función libre (no método de
@@ -1128,6 +1132,7 @@ fn perform_undo(action: UndoAction) -> Result<(), String> {
             Ok(())
         }
         UndoAction::Create { path } => fs_ops::delete_to_trash(vec![path]),
+        UndoAction::Copy(copies) => fs_ops::delete_to_trash(copies),
     }
 }
 
@@ -1327,8 +1332,8 @@ struct AppModel {
     // que la versión web: cortar/copiar archivos es un estado interno,
     // "copiar ruta" (texto) sí usa el portapapeles real del sistema.
     clipboard: Option<(ClipMode, Vec<String>)>,
-    // Ctrl+Z de un solo nivel — ver el comentario grande en UndoAction.
-    last_undo: Option<UndoAction>,
+    // Pila de Ctrl+Z (la última acción al final) — ver el comentario grande en UndoAction.
+    undo_stack: Vec<UndoAction>,
     // Vacío = sin buscar. Sin campo de widget guardado en el modelo (no
     // hace falta arrastrarlo a mano como `list_widget`/`context_popover` —
     // este SÍ se puede declarar 100% dentro del view!, no necesita que
@@ -1694,8 +1699,9 @@ enum AppMsg {
     // (ver find_paste_conflicts) y recién con la respuesta se sabe qué
     // ConflictMode usar. Corre en un hilo aparte (revisión a fondo:
     // pegar algo grande trababa la ventana entera).
-    PerformPasteReal(ClipMode, Vec<String>, String, fs_ops::ConflictMode),
-    PasteRealDone(Result<Vec<(String, String)>, String>, ClipMode, fs_ops::ConflictMode),
+    PerformPasteReal(ClipMode, Vec<(String, fs_ops::ConflictMode)>, String),
+    /// El último dato: si algún archivo se REEMPLAZÓ (entonces no se ofrece deshacer).
+    PasteRealDone(Result<Vec<(String, String)>, String>, ClipMode, bool),
     // Mismo criterio que PasteRealDone, para los 3 casos de Pegar que
     // involucran un comprimido (real<->archivo, archivo<->archivo) — acá
     // el bool ya viene resuelto (si había que limpiar el portapapeles),
@@ -1705,7 +1711,7 @@ enum AppMsg {
     // Soltar un archivo arrastrado desde el panel de pantalla dividida o
     // sobre una pestaña — antes se tragaba el error en silencio
     // (.is_ok() sin más) además de correr sincrónico.
-    DropMoveDone(Result<(), String>),
+    DropMoveDone(Result<dnd::Done, String>),
     BackgroundProperties,
     PerformNewFromTemplate(String, String),
     ContextCreateShortcut,
@@ -2417,7 +2423,7 @@ impl SimpleComponent for AppModel {
                                 #[watch]
                                 set_visible: model.path_edit_mode,
                                 connect_activate[sender] => move |e| {
-                                    sender.input(AppMsg::Navigate(e.text().to_string()));
+                                    sender.input(AppMsg::Navigate(pathbar::expand_tilde(&e.text())));
                                     sender.input(AppMsg::ExitPathEditMode);
                                 },
                                 add_controller = gtk::EventControllerKey {
@@ -4069,7 +4075,7 @@ impl SimpleComponent for AppModel {
             installed_apps_gen: 0,
             installed_apps_for: None,
             clipboard: None,
-            last_undo: None,
+            undo_stack: Vec::new(),
             search_query: String::new(),
             search_gen: Rc::new(Cell::new(0)),
             type_ahead_buffer: String::new(),
@@ -4196,6 +4202,7 @@ impl SimpleComponent for AppModel {
             }
         }
         dnd::install_autoscroll(&widgets.grid_scroller_apps);
+        pathbar::install_completion(&widgets.path_entry);
         model.list_widget.set_single_click(startup_prefs.single_click_open);
         model.grid_list.set_single_click(startup_prefs.single_click_open);
         // Una pestaña soltada sobre cualquier parte de ESTA ventana que no sea una pastilla
@@ -5514,7 +5521,7 @@ impl SimpleComponent for AppModel {
                     let _ = min_index;
                     self.pending_select_index_after_load = None;
                     if !undo_items.is_empty() {
-                        self.last_undo = Some(UndoAction::Delete(undo_items));
+                        self.push_undo(UndoAction::Delete(undo_items));
                     }
                     let path = self.current_path.clone();
                     self.load(&path, &sender);
@@ -5554,7 +5561,7 @@ impl SimpleComponent for AppModel {
                     Ok(()) => {
                         if let Some(dir) = dir {
                             let pairs: Vec<(String, String)> = paths.into_iter().zip(new_names).map(|(old, name)| (old, dir.join(name).to_string_lossy().to_string())).collect();
-                            self.last_undo = Some(UndoAction::BatchRename(pairs));
+                            self.push_undo(UndoAction::BatchRename(pairs));
                         }
                     }
                 }
@@ -5727,7 +5734,7 @@ impl SimpleComponent for AppModel {
                 let name = fs_ops::unique_create_name(&parent, "Carpeta nueva");
                 match fs_ops::create_dir(parent.clone(), name) {
                     Ok(path) => {
-                        self.last_undo = Some(UndoAction::Create { path: path.clone() });
+                        self.push_undo(UndoAction::Create { path: path.clone() });
                         self.pending_rename_after_load = Some(path);
                     }
                     Err(e) => self.error = Some(format!("No se pudo crear la carpeta: {e}")),
@@ -5740,7 +5747,7 @@ impl SimpleComponent for AppModel {
                 let name = fs_ops::unique_create_name(&parent, "Documento nuevo.txt");
                 match fs_ops::create_file(parent.clone(), name) {
                     Ok(path) => {
-                        self.last_undo = Some(UndoAction::Create { path: path.clone() });
+                        self.push_undo(UndoAction::Create { path: path.clone() });
                         self.pending_rename_after_load = Some(path);
                     }
                     Err(e) => self.error = Some(format!("No se pudo crear el archivo: {e}")),
@@ -5752,7 +5759,7 @@ impl SimpleComponent for AppModel {
                 let name = fs_ops::unique_create_name(&parent, base_name);
                 match fs_ops::create_file(parent.clone(), name) {
                     Ok(path) => {
-                        self.last_undo = Some(UndoAction::Create { path: path.clone() });
+                        self.push_undo(UndoAction::Create { path: path.clone() });
                         self.pending_rename_after_load = Some(path);
                     }
                     Err(e) => self.error = Some(format!("No se pudo crear el archivo: {e}")),
@@ -5859,7 +5866,7 @@ impl SimpleComponent for AppModel {
                 let unique_name = fs_ops::unique_create_name(&parent, &name);
                 match fs_ops::new_from_template(template_path, parent.clone(), unique_name) {
                     Ok(path) => {
-                        self.last_undo = Some(UndoAction::Create { path: path.clone() });
+                        self.push_undo(UndoAction::Create { path: path.clone() });
                         self.pending_rename_after_load = Some(path);
                     }
                     Err(e) => self.error = Some(format!("No se pudo crear desde la plantilla: {e}")),
@@ -5920,7 +5927,10 @@ impl SimpleComponent for AppModel {
             AppMsg::ToggleColKind => self.toggle_column_visible(1),
             AppMsg::ToggleColSize => self.toggle_column_visible(2),
             AppMsg::Undo => {
-                let Some(action) = self.last_undo.take() else { return };
+                let Some(action) = self.undo_stack.pop() else {
+                    sender.input(AppMsg::ShowNotice("No hay nada que deshacer".to_string()));
+                    return;
+                };
                 let s = sender.clone();
                 std::thread::spawn(move || {
                     s.input(AppMsg::UndoDone(perform_undo(action)));
@@ -6161,7 +6171,7 @@ impl SimpleComponent for AppModel {
                 // avisar nada si fallaba) además de trabar la ventana.
                 let s = sender.clone();
                 std::thread::spawn(move || {
-                    s.input(AppMsg::DropMoveDone(dnd::transfer(paths, dest, copy)));
+                    s.input(AppMsg::DropMoveDone(dnd::transfer_undoable(paths, dest, copy)));
                 });
             }
             AppMsg::DroppedOnTab(idx, dragged) => {
@@ -6186,15 +6196,21 @@ impl SimpleComponent for AppModel {
                 }
                 let s = sender.clone();
                 std::thread::spawn(move || {
-                    s.input(AppMsg::DropMoveDone(dnd::transfer(paths, dest, copy)));
+                    s.input(AppMsg::DropMoveDone(dnd::transfer_undoable(paths, dest, copy)));
                 });
             }
             AppMsg::DropMoveDone(result) => {
-                if let Err(e) = result {
-                    self.error = Some(format!("No se pudo mover: {e}"));
-                } else {
-                    let cur = self.current_path.clone();
-                    self.load(&cur, &sender);
+                match result {
+                    Err(e) => self.error = Some(format!("No se pudo mover: {e}")),
+                    Ok(done) => {
+                        match done {
+                            dnd::Done::Moved(pairs) if !pairs.is_empty() => self.push_undo(UndoAction::Move(pairs)),
+                            dnd::Done::Copied(pairs) if !pairs.is_empty() => self.push_undo(UndoAction::Copy(pairs.into_iter().map(|(_, copy)| copy).collect())),
+                            _ => {}
+                        }
+                        let cur = self.current_path.clone();
+                        self.load(&cur, &sender);
+                    }
                 }
             }
             AppMsg::CopySelected => {
@@ -6783,41 +6799,18 @@ impl SimpleComponent for AppModel {
                         (None, None) => {
                             let conflicts = fs_ops::find_paste_conflicts(&paths, &dest);
                             if conflicts.is_empty() {
-                                sender.input(AppMsg::PerformPasteReal(mode, paths, dest, fs_ops::ConflictMode::AutoRename));
+                                let plan = paths.into_iter().map(|p| (p, fs_ops::ConflictMode::AutoRename)).collect();
+                                sender.input(AppMsg::PerformPasteReal(mode, plan, dest));
                             } else {
-                                // Pedido real (revisión de comodidad): "el
-                                // diálogo de conflictos puede mostrar una
-                                // pared de nombres sin resumir" — una
-                                // pegada con muchos choques armaba una
-                                // lista larguísima en una ventana de 360px
-                                // fija. Máximo 5 nombres, con un "y N
-                                // más" después.
-                                const MAX_NAMES_SHOWN: usize = 5;
-                                let names = if conflicts.len() > MAX_NAMES_SHOWN {
-                                    format!("{}, y {} más", conflicts[..MAX_NAMES_SHOWN].join(", "), conflicts.len() - MAX_NAMES_SHOWN)
-                                } else {
-                                    conflicts.join(", ")
-                                };
-                                let msg = if conflicts.len() == 1 {
-                                    format!("Ya existe algo llamado \"{names}\" en esta carpeta. ¿Reemplazarlo o mantener los dos?")
-                                } else {
-                                    format!("{} elementos ya existen en esta carpeta ({names}). ¿Reemplazarlos o mantener los dos?", conflicts.len())
-                                };
-                                let s1 = sender.clone();
-                                let s2 = sender.clone();
-                                let paths1 = paths.clone();
-                                let paths2 = paths.clone();
-                                let dest1 = dest.clone();
-                                let dest2 = dest.clone();
-                                dialogs::confirm_two_choices(
-                                    &self.window,
-                                    "¿Reemplazar?",
-                                    &msg,
-                                    "Reemplazar",
-                                    move || s1.input(AppMsg::PerformPasteReal(mode, paths1.clone(), dest1.clone(), fs_ops::ConflictMode::Overwrite)),
-                                    "Mantener los dos",
-                                    move || s2.input(AppMsg::PerformPasteReal(mode, paths2.clone(), dest2.clone(), fs_ops::ConflictMode::AutoRename)),
-                                );
+                                let infos = fs_ops::describe_paste_conflicts(&paths, &dest);
+                                let s = sender.clone();
+                                let dest_for_dialog = dest.clone();
+                                dialogs::show_conflicts(&self.window, &dest_for_dialog, infos, move |choices| {
+                                    // Lo que no tuvo conflicto se copia/mueve igual (nombre libre).
+                                    let plan: Vec<(String, fs_ops::ConflictMode)> =
+                                        paths.iter().map(|p| (p.clone(), choices.get(p).copied().unwrap_or(fs_ops::ConflictMode::AutoRename))).collect();
+                                    s.input(AppMsg::PerformPasteReal(mode, plan, dest.clone()));
+                                });
                             }
                         }
                     }
@@ -6841,7 +6834,8 @@ impl SimpleComponent for AppModel {
                     p.cancel();
                 }
             }
-            AppMsg::PerformPasteReal(mode, paths, dest, conflict_mode) => {
+            AppMsg::PerformPasteReal(mode, plan, dest) => {
+                let had_overwrite = plan.iter().any(|(_, m)| *m == fs_ops::ConflictMode::Overwrite);
                 self.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
                 self.busy_flag.set(true);
                 let progress = std::sync::Arc::new(fs_ops::OpProgress::default());
@@ -6861,13 +6855,13 @@ impl SimpleComponent for AppModel {
                 let s = sender.clone();
                 std::thread::spawn(move || {
                     let result = match mode {
-                        ClipMode::Copy => fs_ops::copy_paths_progress(paths, dest, conflict_mode, Some(&progress)).map(|()| Vec::new()),
-                        ClipMode::Cut => fs_ops::move_paths_progress(paths, dest, conflict_mode, Some(&progress)),
+                        ClipMode::Copy => fs_ops::copy_paths_plan(plan, dest, Some(&progress)),
+                        ClipMode::Cut => fs_ops::move_paths_plan(plan, dest, Some(&progress)),
                     };
-                    s.input(AppMsg::PasteRealDone(result, mode, conflict_mode));
+                    s.input(AppMsg::PasteRealDone(result, mode, had_overwrite));
                 });
             }
-            AppMsg::PasteRealDone(result, mode, conflict_mode) => {
+            AppMsg::PasteRealDone(result, mode, had_overwrite) => {
                 self.op_progress = None;
                 self.busy_label = None;
                 self.busy_flag.set(false);
@@ -6883,9 +6877,11 @@ impl SimpleComponent for AppModel {
                             // vuelta también (ver el comentario grande en
                             // UndoAction) — mejor no ofrecer un "deshacer"
                             // que deja las cosas a medias.
-                            if !pairs.is_empty() && conflict_mode == fs_ops::ConflictMode::AutoRename {
-                                self.last_undo = Some(UndoAction::Move(pairs));
+                            if !pairs.is_empty() && !had_overwrite {
+                                self.push_undo(UndoAction::Move(pairs));
                             }
+                        } else if !pairs.is_empty() && !had_overwrite {
+                            self.push_undo(UndoAction::Copy(pairs.into_iter().map(|(_, copy)| copy).collect()));
                         }
                     }
                 }
@@ -7259,7 +7255,7 @@ impl AppModel {
                     let _ = fs_ops::rename_path(sec_path, sec_new_name);
                 }
                 if !is_virtual {
-                    self.last_undo = Some(UndoAction::Rename { old_path: path, new_path });
+                    self.push_undo(UndoAction::Rename { old_path: path, new_path });
                 }
             }
             Err(e) => self.error = Some(format!("No se pudo renombrar: {e}")),
@@ -8552,6 +8548,15 @@ impl AppModel {
         format!("{name} — Waypoint Explorer")
     }
 
+    /// Apila una acción para Ctrl+Z (las más viejas se descartan pasado el máximo).
+    fn push_undo(&mut self, action: UndoAction) {
+        const MAX_UNDO: usize = 50;
+        self.undo_stack.push(action);
+        if self.undo_stack.len() > MAX_UNDO {
+            self.undo_stack.remove(0);
+        }
+    }
+
     fn sort_groups(&mut self) {
         let field = self.sort_field;
         let ascending = self.sort_ascending;
@@ -9218,12 +9223,19 @@ impl AppModel {
         all.extend(rest);
 
         let last_idx = all.len().saturating_sub(1);
+        // Al clic en un "/" entre migas se listan las subcarpetas de la miga anterior.
+        let nav: Rc<dyn Fn(String)> = {
+            let s = sender.clone();
+            Rc::new(move |p| s.input(AppMsg::Navigate(p)))
+        };
+        let mut prev: Option<String> = None;
+        let mut last_path = String::new();
         for (i, (label, path)) in all.into_iter().enumerate() {
-            if i > 0 {
-                let sep = gtk::Label::new(Some("/"));
-                sep.add_css_class("crumb-sep");
-                self.breadcrumb_host.append(&sep);
+            if let Some(parent) = prev.take() {
+                self.breadcrumb_host.append(&pathbar::crumb_separator(parent, Some(label.clone()), self.show_hidden, nav.clone()));
             }
+            prev = Some(path.clone());
+            last_path = path.clone();
             let btn = gtk::Button::builder().css_classes(["flat", "crumb-btn"]).build();
             // Ellipsize — auditoría UI/UX: un nombre de carpeta largo
             // inflaba SU miga y con ella toda la barra de herramientas
@@ -9241,6 +9253,10 @@ impl AppModel {
             let s = sender.clone();
             btn.connect_clicked(move |_| s.input(AppMsg::Navigate(path.clone())));
             self.breadcrumb_host.append(&btn);
+        }
+        // Un "/" final: las subcarpetas de la carpeta donde estás (para entrar sin soltar el teclado/ratón).
+        if self.mode == Mode::Folder && std::path::Path::new(&last_path).is_dir() {
+            self.breadcrumb_host.append(&pathbar::crumb_separator(last_path, None, self.show_hidden, nav));
         }
     }
 

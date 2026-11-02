@@ -223,21 +223,40 @@ pub fn parse(raw: &str) -> (Vec<String>, bool) {
     (body.split('\n').map(str::to_string).collect(), copy)
 }
 
+/// Qué pasó con un mover/copiar: sirve para poder deshacerlo.
+#[derive(Debug, Clone)]
+pub enum Done {
+    Nothing,
+    /// (ruta original, dónde quedó)
+    Moved(Vec<(String, String)>),
+    /// (ruta original, copia creada)
+    Copied(Vec<(String, String)>),
+}
+
 /// Mueve o copia `paths` a `dest`. Copiar solo aplica entre carpetas reales
 /// (adentro de comprimidos se sigue usando la lógica de move_paths_smart, que
 /// extrae/agrega según el caso).
 pub fn transfer(paths: Vec<String>, dest: String, copy: bool) -> Result<(), String> {
+    transfer_undoable(paths, dest, copy).map(|_| ())
+}
+
+/// Igual que `transfer`, pero devuelve lo que hizo (para Ctrl+Z).
+pub fn transfer_undoable(paths: Vec<String>, dest: String, copy: bool) -> Result<Done, String> {
     // Soltar en la misma carpeta donde ya están no hace nada (ni mover ni copiar).
     let paths: Vec<String> = paths.into_iter().filter(|p| std::path::Path::new(p).parent() != Some(std::path::Path::new(&dest))).collect();
     if paths.is_empty() {
-        return Ok(());
+        return Ok(Done::Nothing);
     }
     let all_real = archive::parse_virtual_path(&dest).is_none() && paths.iter().all(|p| archive::parse_virtual_path(p).is_none());
-    if copy && all_real {
-        fs_ops::copy_paths(paths, dest, fs_ops::ConflictMode::AutoRename)
-    } else {
-        archive::move_paths_smart(paths, dest)
+    if all_real {
+        let plan_mode = fs_ops::ConflictMode::AutoRename;
+        if copy {
+            let plan = paths.into_iter().map(|p| (p, plan_mode)).collect();
+            return fs_ops::copy_paths_plan(plan, dest, None).map(Done::Copied);
+        }
+        return fs_ops::move_paths(paths, dest, plan_mode).map(Done::Moved);
     }
+    archive::move_paths_smart(paths, dest).map(|()| Done::Nothing)
 }
 
 #[cfg(test)]

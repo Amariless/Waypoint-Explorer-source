@@ -899,3 +899,132 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
 
 use crate::format::{format_ts, human_size};
 
+
+/// Diálogo de choques de nombre al pegar: una fila por archivo (lo que ya está vs lo que
+/// llega, con tamaño y fecha) y una elección para cada uno — Reemplazar, Mantener los dos u
+/// Omitir — más un selector "Para todos". `on_done` recibe, por ruta de ORIGEN, la elección.
+/// Cancelar no llama a `on_done`.
+pub fn show_conflicts(
+    parent: &gtk::Window,
+    dest_dir: &str,
+    conflicts: Vec<fs_ops::ConflictInfo>,
+    on_done: impl Fn(std::collections::HashMap<String, fs_ops::ConflictMode>) + 'static,
+) {
+    use crate::format::{format_modified, human_size};
+    const MODES: [fs_ops::ConflictMode; 3] = [fs_ops::ConflictMode::Overwrite, fs_ops::ConflictMode::AutoRename, fs_ops::ConflictMode::Skip];
+    const LABELS: [&str; 3] = ["Reemplazar", "Mantener los dos", "Omitir"];
+    const KEEP_BOTH: u32 = 1;
+
+    let win = modal_window(parent, "Ya existen archivos con el mismo nombre");
+    win.set_default_width(580);
+    win.set_resizable(true);
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    body.set_margin_all(12);
+
+    let dest_name = std::path::Path::new(dest_dir).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| dest_dir.to_string());
+    let head = if conflicts.len() == 1 {
+        format!("Ya hay algo con ese nombre en \"{dest_name}\". Elige qué hacer:")
+    } else {
+        format!("{} elementos ya existen en \"{dest_name}\". Elige qué hacer con cada uno:", conflicts.len())
+    };
+    let head_lbl = gtk::Label::new(Some(&head));
+    head_lbl.set_wrap(true);
+    head_lbl.set_halign(gtk::Align::Start);
+    body.append(&head_lbl);
+
+    let all_dd = gtk::DropDown::from_strings(&LABELS);
+    all_dd.set_selected(KEEP_BOTH);
+    if conflicts.len() > 1 {
+        let all_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let lbl = gtk::Label::new(Some("Para todos:"));
+        lbl.set_hexpand(true);
+        lbl.set_halign(gtk::Align::End);
+        all_row.append(&lbl);
+        all_row.append(&all_dd);
+        body.append(&all_row);
+    }
+
+    let list = gtk::ListBox::new();
+    list.set_selection_mode(gtk::SelectionMode::None);
+    list.add_css_class("boxed-list");
+    let mut rows: Vec<(String, gtk::DropDown)> = Vec::new();
+    for c in &conflicts {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        row.set_margin_all(8);
+        let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        text.set_hexpand(true);
+        let name = gtk::Label::new(Some(&c.name));
+        name.set_halign(gtk::Align::Start);
+        name.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        name.add_css_class("heading");
+        text.append(&name);
+        let describe = |is_dir: bool, size: u64, modified: i64| {
+            let what = if is_dir { "carpeta".to_string() } else { human_size(size) };
+            let when = format_modified(modified);
+            if when.is_empty() { what } else { format!("{what} · {when}") }
+        };
+        let hint = if c.src_modified > c.dst_modified {
+            "  (el nuevo es más reciente)"
+        } else if c.src_modified < c.dst_modified {
+            "  (el nuevo es más antiguo)"
+        } else {
+            ""
+        };
+        for line in [
+            format!("Ya está:  {}", describe(c.dst_is_dir, c.dst_size, c.dst_modified)),
+            format!("Nuevo:    {}{hint}", describe(c.src_is_dir, c.src_size, c.src_modified)),
+        ] {
+            let l = gtk::Label::new(Some(&line));
+            l.set_halign(gtk::Align::Start);
+            l.add_css_class("dim-label");
+            l.add_css_class("caption");
+            text.append(&l);
+        }
+        row.append(&text);
+        let dd = gtk::DropDown::from_strings(&LABELS);
+        dd.set_selected(KEEP_BOTH);
+        dd.set_valign(gtk::Align::Center);
+        row.append(&dd);
+        list.append(&row);
+        rows.push((c.path.clone(), dd));
+    }
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_child(Some(&list));
+    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scroll.set_propagate_natural_height(true);
+    scroll.set_max_content_height(300);
+    body.append(&scroll);
+
+    {
+        let dds: Vec<gtk::DropDown> = rows.iter().map(|(_, d)| d.clone()).collect();
+        all_dd.connect_selected_notify(move |a| {
+            for d in &dds {
+                d.set_selected(a.selected());
+            }
+        });
+    }
+
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    buttons.set_halign(gtk::Align::End);
+    let cancel = gtk::Button::with_label("Cancelar");
+    let go = gtk::Button::with_label("Continuar");
+    go.add_css_class("suggested-action");
+    buttons.append(&cancel);
+    buttons.append(&go);
+    body.append(&buttons);
+    win.set_child(Some(&body));
+
+    {
+        let win = win.clone();
+        cancel.connect_clicked(move |_| win.close());
+    }
+    {
+        let win = win.clone();
+        go.connect_clicked(move |_| {
+            let choices = rows.iter().map(|(path, dd)| (path.clone(), MODES[(dd.selected() as usize).min(2)])).collect();
+            on_done(choices);
+            win.close();
+        });
+    }
+    win.present();
+}

@@ -1102,6 +1102,50 @@ pub fn unique_create_name(dir: &str, base_name: &str) -> String {
 pub enum ConflictMode {
     AutoRename,
     Overwrite,
+    /// No tocar ese archivo (el que ya estaba en el destino se queda como está).
+    Skip,
+}
+
+/// Un choque de nombres al pegar: lo que ya está en el destino frente a lo que llega
+/// (tamaño y fecha de los dos, para que el diálogo ayude a decidir).
+#[derive(Debug, Clone)]
+pub struct ConflictInfo {
+    pub path: String,
+    pub name: String,
+    pub src_is_dir: bool,
+    pub src_size: u64,
+    pub src_modified: i64,
+    pub dst_is_dir: bool,
+    pub dst_size: u64,
+    pub dst_modified: i64,
+}
+
+/// Igual que `find_paste_conflicts`, pero con los datos de cada lado.
+pub fn describe_paste_conflicts(paths: &[String], dest_dir: &str) -> Vec<ConflictInfo> {
+    let dest = Path::new(dest_dir);
+    paths
+        .iter()
+        .filter_map(|p| {
+            let src = Path::new(p);
+            let name = src.file_name()?.to_string_lossy().to_string();
+            if src.parent() == Some(dest) {
+                return None;
+            }
+            let dst = dest.join(&name);
+            let dst_meta = fs::symlink_metadata(&dst).ok()?;
+            let src_meta = fs::symlink_metadata(src).ok()?;
+            Some(ConflictInfo {
+                path: p.clone(),
+                name,
+                src_is_dir: src_meta.is_dir(),
+                src_size: if src_meta.is_dir() { 0 } else { src_meta.len() },
+                src_modified: to_unix_ms(src_meta.modified()),
+                dst_is_dir: dst_meta.is_dir(),
+                dst_size: if dst_meta.is_dir() { 0 } else { dst_meta.len() },
+                dst_modified: to_unix_ms(dst_meta.modified()),
+            })
+        })
+        .collect()
 }
 
 /// Nombres (no rutas completas) de `paths` que YA existen en `dest_dir` —
@@ -1144,22 +1188,36 @@ pub fn copy_paths(paths: Vec<String>, dest_dir: String, mode: ConflictMode) -> R
 
 /// Igual que `copy_paths`, pero informa el avance y se puede cancelar.
 pub fn copy_paths_progress(paths: Vec<String>, dest_dir: String, mode: ConflictMode, prog: Option<&OpProgress>) -> Result<(), String> {
+    copy_paths_plan(paths.into_iter().map(|p| (p, mode)).collect(), dest_dir, prog).map(|_| ())
+}
+
+/// Copia con una decisión de conflicto POR ARCHIVO (reemplazar / mantener los dos / omitir).
+/// Devuelve (origen, copia creada) de cada archivo copiado, para poder deshacer.
+pub fn copy_paths_plan(plan: Vec<(String, ConflictMode)>, dest_dir: String, prog: Option<&OpProgress>) -> Result<Vec<(String, String)>, String> {
     let dest = PathBuf::from(&dest_dir);
+    let mut copied = Vec::with_capacity(plan.len());
     if let Some(p) = prog {
-        let total: u64 = paths.iter().map(|x| tree_size_bytes(Path::new(x))).sum();
+        let total: u64 = plan.iter().map(|(x, _)| tree_size_bytes(Path::new(x))).sum();
         p.total.store(total, std::sync::atomic::Ordering::Relaxed);
     }
-    for path in paths {
+    for (path, mode) in plan {
         let src = PathBuf::from(&path);
         let name = src.file_name().ok_or("Nombre inválido")?.to_string_lossy().to_string();
         let target = match mode {
             ConflictMode::AutoRename => unique_dest(&dest, &name),
             ConflictMode::Overwrite => dest.join(&name),
+            ConflictMode::Skip => {
+                if dest.join(&name).exists() {
+                    continue;
+                }
+                dest.join(&name)
+            }
         };
         make_room_if_overwriting(&target, mode).map_err(|e| format!("Reemplazando '{name}': {e}"))?;
         copy_recursive(&src, &target, prog).map_err(|e| if e.kind() == std::io::ErrorKind::Interrupted { "Cancelado".to_string() } else { format!("Copiando '{name}': {e}") })?;
+        copied.push((path, target.to_string_lossy().to_string()));
     }
-    Ok(())
+    Ok(copied)
 }
 
 /// Devuelve (ruta original, dónde terminó quedando cada uno) — pedido
@@ -1176,9 +1234,14 @@ pub fn move_paths(paths: Vec<String>, dest_dir: String, mode: ConflictMode) -> R
 /// Igual que `move_paths`, con avance/cancelación (solo se nota cuando hay
 /// que copiar+borrar entre discos distintos; un rename es instantáneo).
 pub fn move_paths_progress(paths: Vec<String>, dest_dir: String, mode: ConflictMode, prog: Option<&OpProgress>) -> Result<Vec<(String, String)>, String> {
+    move_paths_plan(paths.into_iter().map(|p| (p, mode)).collect(), dest_dir, prog)
+}
+
+/// Mueve con una decisión de conflicto POR ARCHIVO (ver `copy_paths_plan`).
+pub fn move_paths_plan(plan: Vec<(String, ConflictMode)>, dest_dir: String, prog: Option<&OpProgress>) -> Result<Vec<(String, String)>, String> {
     let dest = PathBuf::from(&dest_dir);
-    let mut moved = Vec::with_capacity(paths.len());
-    for path in paths {
+    let mut moved = Vec::with_capacity(plan.len());
+    for (path, mode) in plan {
         let src = PathBuf::from(&path);
         // Soltar un archivo en la MISMA carpeta en la que ya está (pasa
         // fácil arrastrando sin querer, o al soltar sobre la pestaña que
@@ -1192,6 +1255,12 @@ pub fn move_paths_progress(paths: Vec<String>, dest_dir: String, mode: ConflictM
         let target = match mode {
             ConflictMode::AutoRename => unique_dest(&dest, &name),
             ConflictMode::Overwrite => dest.join(&name),
+            ConflictMode::Skip => {
+                if dest.join(&name).exists() {
+                    continue;
+                }
+                dest.join(&name)
+            }
         };
         make_room_if_overwriting(&target, mode).map_err(|e| format!("Reemplazando '{name}': {e}"))?;
         let old_key = sidecar::canon_key(&path);
@@ -2079,6 +2148,34 @@ mod tests {
         copy_paths(vec![src_dir.join("a.txt").to_string_lossy().to_string()], dest_dir.to_string_lossy().to_string(), ConflictMode::Overwrite).unwrap();
         assert_eq!(fs::read_to_string(dest_dir.join("a.txt")).unwrap(), "contenido nuevo");
         assert!(!dest_dir.join("a 1.txt").exists());
+    }
+
+    #[test]
+    fn plan_por_archivo_mezcla_reemplazar_omitir_y_mantener_los_dos() {
+        let src_dir = temp_subdir("plan_src");
+        let dest_dir = temp_subdir("plan_dest");
+        for n in ["r.txt", "o.txt", "k.txt", "nuevo.txt"] {
+            fs::write(src_dir.join(n), b"NUEVO").unwrap();
+        }
+        for n in ["r.txt", "o.txt", "k.txt"] {
+            fs::write(dest_dir.join(n), b"viejo").unwrap();
+        }
+        let p = |n: &str| src_dir.join(n).to_string_lossy().to_string();
+        let plan = vec![
+            (p("r.txt"), ConflictMode::Overwrite),
+            (p("o.txt"), ConflictMode::Skip),
+            (p("k.txt"), ConflictMode::AutoRename),
+            (p("nuevo.txt"), ConflictMode::Skip),
+        ];
+        let info = describe_paste_conflicts(&plan.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), dest_dir.to_str().unwrap());
+        assert_eq!(info.len(), 3);
+        let made = copy_paths_plan(plan, dest_dir.to_string_lossy().to_string(), None).unwrap();
+        assert_eq!(made.len(), 3); // el omitido no cuenta
+        assert_eq!(fs::read_to_string(dest_dir.join("r.txt")).unwrap(), "NUEVO");
+        assert_eq!(fs::read_to_string(dest_dir.join("o.txt")).unwrap(), "viejo");
+        assert_eq!(fs::read_to_string(dest_dir.join("k.txt")).unwrap(), "viejo");
+        assert_eq!(fs::read_to_string(dest_dir.join("k 1.txt")).unwrap(), "NUEVO");
+        assert_eq!(fs::read_to_string(dest_dir.join("nuevo.txt")).unwrap(), "NUEVO");
     }
 
     #[test]

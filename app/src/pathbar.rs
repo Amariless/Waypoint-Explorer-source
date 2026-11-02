@@ -1,0 +1,177 @@
+// Ayudas de la barra de dirección: autocompletado de rutas al escribir y el menú
+// de subcarpetas que se abre al hacer clic en la barra entre dos migas de pan.
+use gtk::prelude::*;
+use relm4::RelmWidgetExt;
+use std::cell::RefCell;
+use std::path::Path;
+use std::rc::Rc;
+use waypoint_core::fs_ops::natural_cmp;
+
+/// "~" y "~/algo" → ruta dentro de la carpeta personal. Lo demás queda igual.
+pub fn expand_tilde(text: &str) -> String {
+    let text = text.trim();
+    let Some(home) = std::env::var_os("HOME").map(|h| h.to_string_lossy().to_string()) else { return text.to_string() };
+    if text == "~" {
+        home
+    } else if let Some(rest) = text.strip_prefix("~/") {
+        format!("{}/{rest}", home.trim_end_matches('/'))
+    } else {
+        text.to_string()
+    }
+}
+
+/// Nombres de las SUBCARPETAS de `dir` (ordenadas de forma natural). Los enlaces a
+/// carpetas cuentan; los nombres que empiezan con punto solo si `hidden`.
+pub fn list_subdirs(dir: &Path, hidden: bool) -> Vec<String> {
+    let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut names: Vec<String> = read
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| hidden || !n.starts_with('.'))
+        .collect();
+    names.sort_by(|a, b| natural_cmp(a, b));
+    names
+}
+
+/// Autocompletado de la barra de dirección: mientras se escribe una ruta, sugiere las
+/// carpetas que empiezan igual (con la parte común ya completada en gris). Tab acepta lo
+/// que se ve completado, como en una terminal.
+#[allow(deprecated)] // GtkEntryCompletion: la única pieza de GTK4 que ya trae esto resuelto
+pub fn install_completion(entry: &gtk::Entry) {
+    let store = gtk::ListStore::new(&[String::static_type()]);
+    let completion = gtk::EntryCompletion::new();
+    completion.set_model(Some(&store));
+    completion.set_text_column(0);
+    completion.set_inline_completion(true);
+    completion.set_popup_completion(true);
+    completion.set_popup_single_match(false);
+    completion.set_minimum_key_length(1);
+    entry.set_completion(Some(&completion));
+
+    // La carpeta cuyas subcarpetas están hoy en `store` (para no releer en cada tecla).
+    let loaded_dir: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    entry.connect_changed(move |e| {
+        let text = expand_tilde(&e.text());
+        let Some(slash) = text.rfind('/') else { return };
+        let dir = if slash == 0 { "/".to_string() } else { text[..slash].to_string() };
+        if loaded_dir.borrow().as_deref() == Some(dir.as_str()) {
+            return;
+        }
+        *loaded_dir.borrow_mut() = Some(dir.clone());
+        store.clear();
+        let base = if dir == "/" { String::new() } else { dir.clone() };
+        // Con "." al principio del nombre se incluyen las ocultas; si no, no estorban.
+        let hidden = text[slash + 1..].starts_with('.');
+        for name in list_subdirs(Path::new(&dir), hidden).into_iter().take(500) {
+            store.set(&store.append(), &[(0, &format!("{base}/{name}/"))]);
+        }
+    });
+
+    // Tab: aceptar lo completado (mover el cursor al final); nunca saca el foco de la barra.
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let entry_weak = entry.downgrade();
+    keys.connect_key_pressed(move |_, key, _, _| {
+        if key != gtk::gdk::Key::Tab && key != gtk::gdk::Key::ISO_Left_Tab {
+            return gtk::glib::Propagation::Proceed;
+        }
+        if let Some(e) = entry_weak.upgrade() {
+            if e.selection_bounds().is_some() {
+                e.set_position(-1);
+            }
+        }
+        gtk::glib::Propagation::Stop
+    });
+    entry.add_controller(keys);
+}
+
+/// Botón-separador entre dos migas de pan: al hacer clic muestra las subcarpetas de
+/// `parent_path` para saltar de lado sin pasar por el panel. `highlight` es la carpeta
+/// que ya está en la ruta actual (se marca en negrita).
+pub fn crumb_separator(parent_path: String, highlight: Option<String>, hidden: bool, on_navigate: Rc<dyn Fn(String)>) -> gtk::Button {
+    let btn = gtk::Button::builder().css_classes(["flat", "crumb-btn", "crumb-sep"]).label("/").build();
+    btn.set_tooltip_text(Some("Carpetas de aquí"));
+    let popover = gtk::Popover::new();
+    popover.set_parent(&btn);
+    popover.set_position(gtk::PositionType::Bottom);
+    // Se dibuja de nuevo en cada apertura (las carpetas pueden haber cambiado).
+    {
+        let popover = popover.clone();
+        btn.connect_clicked(move |_| {
+            const MAX_SHOWN: usize = 200;
+            let names = list_subdirs(Path::new(&parent_path), hidden);
+            let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            list.set_margin_top(4);
+            list.set_margin_bottom(4);
+            list.set_margin_start(4);
+            list.set_margin_end(4);
+            if names.is_empty() {
+                let none = gtk::Label::new(Some("Sin subcarpetas"));
+                none.add_css_class("dim-label");
+                none.set_margin_all(8);
+                list.append(&none);
+            }
+            for name in names.iter().take(MAX_SHOWN) {
+                let item = gtk::Button::builder().css_classes(["flat"]).build();
+                let lbl = gtk::Label::new(Some(name));
+                lbl.set_halign(gtk::Align::Start);
+                lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                lbl.set_max_width_chars(36);
+                if highlight.as_deref() == Some(name.as_str()) {
+                    lbl.add_css_class("crumb-btn-last");
+                }
+                item.set_child(Some(&lbl));
+                let target = format!("{}/{name}", parent_path.trim_end_matches('/'));
+                let nav = on_navigate.clone();
+                let pop = popover.clone();
+                item.connect_clicked(move |_| {
+                    pop.popdown();
+                    nav(target.clone());
+                });
+                list.append(&item);
+            }
+            if names.len() > MAX_SHOWN {
+                let more = gtk::Label::new(Some(&format!("… y {} más", names.len() - MAX_SHOWN)));
+                more.add_css_class("dim-label");
+                list.append(&more);
+            }
+            let scroll = gtk::ScrolledWindow::new();
+            scroll.set_child(Some(&list));
+            scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+            scroll.set_propagate_natural_height(true);
+            scroll.set_propagate_natural_width(true);
+            scroll.set_max_content_height(340);
+            popover.set_child(Some(&scroll));
+            popover.popup();
+        });
+    }
+    btn
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tilde_se_expande_solo_al_principio() {
+        std::env::set_var("HOME", "/home/prueba");
+        assert_eq!(expand_tilde("~"), "/home/prueba");
+        assert_eq!(expand_tilde("~/Descargas"), "/home/prueba/Descargas");
+        assert_eq!(expand_tilde("/tmp/~x"), "/tmp/~x");
+        assert_eq!(expand_tilde("~otro"), "~otro");
+    }
+
+    #[test]
+    fn subcarpetas_naturales_sin_ocultas_ni_archivos() {
+        let dir = std::env::temp_dir().join(format!("waypoint-pathbar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for d in ["d10", "d2", ".oculta", "Zeta"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        std::fs::write(dir.join("archivo.txt"), b"x").unwrap();
+        assert_eq!(list_subdirs(&dir, false), ["d2", "d10", "Zeta"]);
+        assert_eq!(list_subdirs(&dir, true), [".oculta", "d2", "d10", "Zeta"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
