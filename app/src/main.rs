@@ -8203,6 +8203,31 @@ impl AppModel {
                     }
                 }
 
+                // Documentos (PDF, Office...): primera página con las herramientas del sistema.
+                let pending_docs: Vec<(String, Option<String>)> = self
+                    .groups
+                    .iter()
+                    .flat_map(|g| std::iter::once(&g.primary).chain(g.secondary.iter()))
+                    .filter(|e| !e.is_dir && e.icon_path.as_deref().is_none_or(|p| !p.contains("/waypoint-doc/")))
+                    .filter(|e| e.icon_path.is_none() || e.mime.as_deref() == Some("application/pdf"))
+                    .filter(|e| waypoint_core::icon_resolve::is_document_thumbnail_candidate(e.mime.as_deref(), e.extension.as_deref()))
+                    .map(|e| (e.path.clone(), e.mime.clone()))
+                    .collect();
+                if !pending_docs.is_empty() {
+                    let queue = std::sync::Arc::new(std::sync::Mutex::new(pending_docs));
+                    for _ in 0..2 {
+                        let queue = queue.clone();
+                        let s = sender.clone();
+                        std::thread::spawn(move || loop {
+                            let next = queue.lock().ok().and_then(|mut q| q.pop());
+                            let Some((doc_path, mime)) = next else { break };
+                            if let Ok(thumb) = waypoint_core::icon_resolve::generate_document_thumbnail(&doc_path, mime.as_deref()) {
+                                s.input(AppMsg::ThumbnailReady(gen, doc_path, thumb));
+                            }
+                        });
+                    }
+                }
+
                 // Miniatura embebida de .blend — pedido real: "hay
                 // algunos archivos como el de blender que tienen un tipo
                 // de preview especial... esta app no lo muestra". Mismo

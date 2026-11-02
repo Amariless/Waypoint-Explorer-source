@@ -359,6 +359,14 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
             }
         })
         .or_else(|| {
+            // PDF / Office: solo la caché; la app genera el resto en segundo plano.
+            if is_dir {
+                None
+            } else {
+                crate::icon_resolve::cached_document_thumbnail(&path.to_string_lossy())
+            }
+        })
+        .or_else(|| {
             // Miniatura real CACHEADA — pedido real: "hay algunos archivos
             // como el de blender que tienen un tipo de preview especial
             // (mostrando mi escena 3D), pero esta app no lo muestra" y

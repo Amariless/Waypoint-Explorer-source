@@ -1148,6 +1148,140 @@ fn generate_tool_image(path: &str, max: u32, subdir: &str) -> Result<String, Str
     Ok(final_path)
 }
 
+// ---- Miniaturas de documentos (PDF, Office, etc.) ----
+
+struct DocThumbnailer {
+    mimes: Vec<String>,
+    exec: String,
+    try_exec: Option<String>,
+}
+
+/// Miniaturadores del sistema (`.thumbnailer`, spec freedesktop) que sirven para
+/// documentos. Los de imagen/video/audio se dejan afuera: esos ya tienen su camino.
+fn doc_thumbnailers() -> &'static Vec<DocThumbnailer> {
+    static CACHE: OnceLock<Vec<DocThumbnailer>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        let mut dirs = vec!["/usr/share/thumbnailers".to_string(), "/usr/local/share/thumbnailers".to_string()];
+        if let Ok(home) = std::env::var("HOME") {
+            dirs.push(format!("{home}/.local/share/thumbnailers"));
+        }
+        let mut out = Vec::new();
+        for dir in dirs {
+            let Ok(read) = std::fs::read_dir(&dir) else { continue };
+            for entry in read.flatten() {
+                let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
+                let (mut exec, mut try_exec, mut mimes) = (None, None, Vec::new());
+                for line in text.lines() {
+                    if let Some(v) = line.strip_prefix("Exec=") {
+                        exec = Some(v.trim().to_string());
+                    } else if let Some(v) = line.strip_prefix("TryExec=") {
+                        try_exec = Some(v.trim().to_string());
+                    } else if let Some(v) = line.strip_prefix("MimeType=") {
+                        mimes = v
+                            .split(';')
+                            .map(str::trim)
+                            .filter(|m| !m.is_empty() && !m.starts_with("image/") && !m.starts_with("video/") && !m.starts_with("audio/"))
+                            .map(String::from)
+                            .collect();
+                    }
+                }
+                if let (Some(exec), false) = (exec, mimes.is_empty()) {
+                    out.push(DocThumbnailer { mimes, exec, try_exec });
+                }
+            }
+        }
+        out
+    })
+}
+
+fn binary_exists(name: &str) -> bool {
+    if name.contains('/') {
+        return std::path::Path::new(name).is_file();
+    }
+    std::env::var("PATH").unwrap_or_default().split(':').any(|d| std::path::Path::new(d).join(name).is_file())
+}
+
+fn is_pdf(mime: Option<&str>, ext: Option<&str>) -> bool {
+    mime == Some("application/pdf") || ext == Some("pdf")
+}
+
+/// ¿Vale la pena intentar una miniatura de documento para este archivo?
+pub fn is_document_thumbnail_candidate(mime: Option<&str>, ext: Option<&str>) -> bool {
+    if is_pdf(mime, ext) {
+        return binary_exists("pdftoppm") || doc_thumbnailers().iter().any(|t| t.mimes.iter().any(|m| m == "application/pdf"));
+    }
+    let Some(mime) = mime else { return false };
+    doc_thumbnailers().iter().any(|t| t.mimes.iter().any(|m| m == mime) && t.try_exec.as_deref().is_none_or(binary_exists))
+}
+
+fn doc_none_marker(final_path: &str) -> String {
+    final_path.trim_end_matches(".png").to_string() + ".none"
+}
+
+/// Solo mira la caché (barato, se llama por cada archivo al listar).
+pub fn cached_document_thumbnail(path: &str) -> Option<String> {
+    let (_, final_path) = tool_thumb_paths(path, "waypoint-doc")?;
+    std::path::Path::new(&final_path).is_file().then_some(final_path)
+}
+
+/// Genera (con caché) la miniatura de un documento: la primera página de un PDF con
+/// `pdftoppm`, o lo que sepa hacer el miniaturador del sistema para ese tipo. Si ninguno
+/// puede, deja una marca para no reintentar en cada listado.
+pub fn generate_document_thumbnail(path: &str, mime: Option<&str>) -> Result<String, String> {
+    let (dir, final_path) = tool_thumb_paths(path, "waypoint-doc").ok_or("sin $HOME o archivo ilegible")?;
+    if std::path::Path::new(&final_path).is_file() {
+        return Ok(final_path);
+    }
+    let none = doc_none_marker(&final_path);
+    if std::path::Path::new(&none).exists() {
+        return Err("ya se intentó y no se pudo".to_string());
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stem = std::path::Path::new(&final_path).file_stem().and_then(|s| s.to_str()).unwrap_or("x").to_string();
+    let tmp = format!("{dir}/.waypoint-tmp-{}-{stem}.png", std::process::id());
+    let ext = std::path::Path::new(path).extension().map(|e| e.to_string_lossy().to_lowercase());
+    let ok_file = |p: &str| std::fs::metadata(p).map(|m| m.len() > 0).unwrap_or(false);
+    let mut done = false;
+
+    if is_pdf(mime, ext.as_deref()) {
+        // pdftoppm agrega ".png" solo; -singlefile evita el sufijo de número de página.
+        let prefix = tmp.trim_end_matches(".png").to_string();
+        let mut c = std::process::Command::new("pdftoppm");
+        c.args(["-png", "-singlefile", "-scale-to", "256", "-f", "1", "-l", "1", path, &prefix]);
+        done = run_tool_with_timeout(c, 20) && ok_file(&tmp);
+    }
+    if !done {
+        if let Some(mime) = mime {
+            let uri = format!("file://{}", percent_encode_path(path));
+            for t in doc_thumbnailers().iter().filter(|t| t.mimes.iter().any(|m| m == mime)) {
+                if t.try_exec.as_deref().is_some_and(|b| !binary_exists(b)) {
+                    continue;
+                }
+                let mut parts = t.exec.split_whitespace().map(|a| a.replace("%i", path).replace("%u", &uri).replace("%o", &tmp).replace("%s", "256"));
+                let Some(bin) = parts.next() else { continue };
+                let mut c = std::process::Command::new(bin);
+                c.args(parts);
+                if run_tool_with_timeout(c, 20) && ok_file(&tmp) {
+                    done = true;
+                    break;
+                }
+            }
+        }
+    }
+    if !done {
+        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::write(&none, b"");
+        return Err("ninguna herramienta pudo hacer la miniatura".to_string());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, &final_path).map_err(|e| e.to_string())?;
+    Ok(final_path)
+}
+
 /// Lee un PNG y lo devuelve achicado (mismo reescalado que las portadas).
 fn shrink_png_file(path: &str, max_dim: u32) -> Option<Vec<u8>> {
     let bytes = std::fs::read(path).ok()?;
