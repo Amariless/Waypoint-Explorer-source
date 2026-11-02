@@ -214,8 +214,6 @@ impl SimpleComponent for SplitPaneModel {
             #[name(view_stack)]
             gtk::Stack {
                 set_vexpand: true,
-                #[watch]
-                set_visible_child_name: if model.grid { "grid" } else { "list" },
 
                 add_named[Some("list")] = &gtk::ScrolledWindow {
                 set_vexpand: true,
@@ -284,11 +282,13 @@ impl SimpleComponent for SplitPaneModel {
                             if let Some(w) = target.widget() {
                                 w.remove_css_class("drop-ok");
                             }
+                            let external = crate::dnd::is_external(value);
                             let Some(path) = crate::dnd::payload_from_value(value) else { return false };
                             if crate::dnd::is_tab_payload(&path) {
                                 return false;
                             }
-                            sender.input(SplitPaneMsg::Dropped(path));
+                            let s = sender.clone();
+                            crate::dnd::with_choice(target.widget(), external, path, "este panel", move |p| s.input(SplitPaneMsg::Dropped(p)));
                             true
                         }
                     },
@@ -348,11 +348,13 @@ impl SimpleComponent for SplitPaneModel {
                                 if let Some(w) = target.widget() {
                                     w.remove_css_class("drop-ok");
                                 }
+                                let external = crate::dnd::is_external(value);
                                 let Some(path) = crate::dnd::payload_from_value(value) else { return false };
                                 if crate::dnd::is_tab_payload(&path) {
                                     return false;
                                 }
-                                sender.input(SplitPaneMsg::Dropped(path));
+                                let s = sender.clone();
+                                crate::dnd::with_choice(target.widget(), external, path, "este panel", move |p| s.input(SplitPaneMsg::Dropped(p)));
                                 true
                             }
                         },
@@ -365,7 +367,12 @@ impl SimpleComponent for SplitPaneModel {
                             },
                         },
                     }
-                }
+                },
+
+                // Va DESPUÉS de los hijos: si se aplica antes de que existan
+                // "list" y "grid", GTK avisa "Child name 'list' not found".
+                #[watch]
+                set_visible_child_name: if model.grid { "grid" } else { "list" },
             }
         }
     }

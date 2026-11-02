@@ -322,9 +322,19 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 setting_row("Vista predeterminada", "Lista o grilla en las carpetas nuevas.", &view_seg),
             ],
         ));
+        let ask_drop_sw = switch_for(prefs.ask_on_external_drop, {
+            let notify = notify.clone();
+            move |v| update_prefs(&notify, |p| p.ask_on_external_drop = v)
+        });
+        let single_click_sw = switch_for(prefs.single_click_open, {
+            let notify = notify.clone();
+            move |v| update_prefs(&notify, |p| p.single_click_open = v)
+        });
         page.append(&group(
             "Listado",
             &[
+                setting_row("Preguntar al soltar desde otras apps", "Al soltar archivos que vienen del escritorio u otra aplicación, ofrece Mover aquí o Copiar aquí. Con Ctrl apretado siempre copia sin preguntar.", &ask_drop_sw),
+                setting_row("Abrir con un clic", "Un clic abre carpetas y archivos (como en KDE por defecto). Apagado: doble clic. Ctrl o Shift + clic siguen seleccionando.", &single_click_sw),
                 setting_row("Carpetas primero", "Mostrar las carpetas antes que los archivos al ordenar.", &folders_first_sw),
                 setting_row("Apps y juegos instalados", "Mostrar esa sección al entrar a Descargas sin necesitar la vista simple.", &apps_sw),
             ],

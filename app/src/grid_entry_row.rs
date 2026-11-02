@@ -261,11 +261,12 @@ impl FactoryComponent for GridEntryRow {
                     if !is_dir {
                         return false;
                     }
+                    let external = crate::dnd::is_external(value);
                     let Some(dragged) = crate::dnd::payload_from_value(value) else { return false };
                     if crate::dnd::is_tab_payload(&dragged) {
                         return false;
                     }
-                    let (paths, copy) = crate::dnd::parse(&dragged);
+                    let (paths, _) = crate::dnd::parse(&dragged);
                     if paths.iter().any(|p| p == &dest) {
                         return false;
                     }
@@ -273,10 +274,14 @@ impl FactoryComponent for GridEntryRow {
                     // patrón (aceptar YA, mover de verdad en un hilo
                     // aparte).
                     let s = sender.clone();
-                    let dest = dest.clone();
-                    std::thread::spawn(move || match crate::dnd::transfer(paths, dest, copy) {
-                        Ok(()) => { let _ = s.output(GridEntryRowOutput::Refresh); }
-                        Err(e) => { let _ = s.output(GridEntryRowOutput::Error(e)); }
+                    let dest_clone = dest.clone();
+                    let dest_name = std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    crate::dnd::with_choice(target.widget(), external, dragged, &dest_name, move |dragged| {
+                        let (paths, copy) = crate::dnd::parse(&dragged);
+                        std::thread::spawn(move || match crate::dnd::transfer(paths, dest_clone, copy) {
+                            Ok(()) => { let _ = s.output(GridEntryRowOutput::Refresh); }
+                            Err(e) => { let _ = s.output(GridEntryRowOutput::Error(e)); }
+                        });
                     });
                     true
                 }

@@ -530,7 +530,7 @@ pub fn get_simple_view() -> SimpleView {
             .filter(|(p, _)| *p == prio)
             .map(|(_, item)| item.clone())
             .collect();
-        items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        items.sort_by(|a, b| crate::fs_ops::natural_cmp(&a.name, &b.name));
         if !items.is_empty() {
             rebuilt.push(AppGroup { source: source.into(), items });
         }

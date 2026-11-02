@@ -375,9 +375,20 @@ pub fn recursive_size(archive_path: &str, internal_path: &str) -> u64 {
 /// puntuales extrae SOLO esas, preservando su estructura de carpetas
 /// relativa — no hace falta extraer el comprimido entero para copiar
 /// dos archivos de adentro.
+/// Una ruta interna de comprimido es segura si es relativa y no sube con `..`:
+/// 7z ya las neutraliza al extraer, pero acá además se cierra la puerta a
+/// que una entrada rara haga leer/abrir un archivo FUERA de la carpeta de destino.
+fn is_safe_internal_path(p: &str) -> bool {
+    let p = p.replace('\\', "/");
+    !p.starts_with('/') && !p.split('/').any(|c| c == "..")
+}
+
 pub fn extract_entries(archive_path: &str, internal_paths: &[String], dest_dir: &str) -> Result<(), String> {
     if internal_paths.is_empty() {
         return Ok(());
+    }
+    if let Some(bad) = internal_paths.iter().find(|p| !is_safe_internal_path(p)) {
+        return Err(format!("El comprimido trae una ruta sospechosa ('{bad}'): no se extrae."));
     }
     std::fs::create_dir_all(dest_dir).map_err(|e| format!("No se pudo crear la carpeta de destino: {e}"))?;
     let output = seven_zip()
@@ -409,7 +420,9 @@ pub fn extract_single_to_temp(archive_path: &str, internal_path: &str) -> Result
     let dest_dir = std::env::temp_dir().join("waypoint-archive-preview").join(hash);
     extract_entries(archive_path, &[internal_path.to_string()], &dest_dir.to_string_lossy())?;
     let extracted = dest_dir.join(internal_path);
-    if extracted.is_file() {
+    // Un enlace simbólico nunca se abre (podría apuntar a cualquier archivo del equipo).
+    let is_link = std::fs::symlink_metadata(&extracted).map(|m| m.file_type().is_symlink()).unwrap_or(false);
+    if extracted.is_file() && !is_link {
         Ok(extracted.to_string_lossy().to_string())
     } else {
         Err("7z no dejó el archivo esperado en el destino".to_string())
@@ -666,6 +679,16 @@ fn move_virtuals(paths: Vec<String>, dest: String, dest_virtual: Option<(String,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rutas_internas_seguras() {
+        assert!(is_safe_internal_path("a/b/c.txt"));
+        assert!(is_safe_internal_path("a..b/c"));
+        assert!(!is_safe_internal_path("../x"));
+        assert!(!is_safe_internal_path("a/../../x"));
+        assert!(!is_safe_internal_path("/etc/passwd"));
+        assert!(!is_safe_internal_path("a\\..\\b"));
+    }
 
     #[test]
     fn strips_double_extension() {

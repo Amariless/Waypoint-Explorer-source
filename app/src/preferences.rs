@@ -105,6 +105,14 @@ pub struct AppPrefs {
     /// Volver a abrir las pestañas de la sesión anterior.
     #[serde(default = "default_true")]
     pub restore_tabs: bool,
+    /// Abrir carpetas y archivos con UN clic (el valor por defecto de KDE).
+    /// Apagado: doble clic.
+    #[serde(default)]
+    pub single_click_open: bool,
+    /// Al soltar archivos que vienen de OTRA app (escritorio, navegador...),
+    /// preguntar si mover o copiar. Con Ctrl apretado nunca pregunta (copia).
+    #[serde(default = "default_true")]
+    pub ask_on_external_drop: bool,
     /// Carpetas antes que archivos al ordenar.
     #[serde(default = "default_true")]
     pub folders_first: bool,
@@ -157,6 +165,7 @@ pub fn load() -> AppPrefs {
         p.confirm_delete_in_archives = true;
         p.restore_tabs = true;
         p.folders_first = true;
+        p.ask_on_external_drop = true;
         p.search_recursive_default = true;
         p.window_width = default_window_width();
         p.window_height = default_window_height();

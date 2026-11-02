@@ -162,6 +162,13 @@ struct Inner {
 pub struct FileList(Rc<Inner>);
 
 thread_local! {
+    /// Preferencia "abrir con un clic" (la misma para lista y grilla). GTK trae
+    /// `single-click-activate`, pero abre también con Ctrl/Shift+clic, así que se
+    /// resuelve a mano en cada fila (ver el gesto de clic simple en `build_row`).
+    static SINGLE_CLICK: Cell<bool> = const { Cell::new(false) };
+}
+
+thread_local! {
     /// Texturas de íconos/miniaturas ya cargadas (ruta -> paintable): al
     /// desplazarse, las filas se reciclan y vuelven a pedir los mismos
     /// archivos una y otra vez.
@@ -438,11 +445,12 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             if !cur.entry.is_dir {
                 return false;
             }
+            let external = crate::dnd::is_external(value);
             let Some(dragged) = crate::dnd::payload_from_value(value) else { return false };
             if crate::dnd::is_tab_payload(&dragged) {
                 return false;
             }
-            let (paths, copy) = crate::dnd::parse(&dragged);
+            let (paths, _) = crate::dnd::parse(&dragged);
             let dest = cur.entry.path.clone();
             // No dejar que una carpeta se mueva adentro de sí misma.
             if paths.iter().any(|p| p == &dest) {
@@ -450,15 +458,46 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             }
             // Acepta ya y mueve en un hilo aparte (connect_drop tiene que
             // contestar al instante; una carpeta pesada trababa la ventana).
+            // Si viene de otra app, antes pregunta mover/copiar.
             let out = on_output.clone();
-            std::thread::spawn(move || match crate::dnd::transfer(paths, dest, copy) {
-                Ok(()) => out(RowOutput::Refresh),
-                Err(e) => out(RowOutput::Error(e)),
+            let dest_name = cur.entry.name.clone();
+            crate::dnd::with_choice(target.widget(), external, dragged, &dest_name, move |dragged| {
+                let (paths, copy) = crate::dnd::parse(&dragged);
+                std::thread::spawn(move || match crate::dnd::transfer(paths, dest, copy) {
+                    Ok(()) => out(RowOutput::Refresh),
+                    Err(e) => out(RowOutput::Error(e)),
+                });
             });
             true
         });
     }
     root.add_controller(drop.clone());
+
+    // --- Clic simple (si la preferencia está prendida): un clic SIN Ctrl/Shift abre.
+    // Los clics con modificador solo seleccionan, y un arrastre cancela el clic.
+    {
+        let item = item.clone();
+        let view = shared.view.clone();
+        let current = current.clone();
+        let click = gtk::GestureClick::new();
+        click.set_button(1);
+        click.connect_released(move |gesture, n_press, _, _| {
+            if n_press != 1 || !SINGLE_CLICK.with(|c| c.get()) {
+                return;
+            }
+            let mods = gesture.current_event_state();
+            if mods.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::ALT_MASK) {
+                return;
+            }
+            let pos = item.position();
+            // Sin archivo enlazado = fila del pie (apps instaladas): maneja sus propios clics.
+            if pos == gtk::INVALID_LIST_POSITION || current.borrow().is_none() {
+                return;
+            }
+            let _ = view.activate_action("list.activate-item", Some(&pos.to_variant()));
+        });
+        root.add_controller(click);
+    }
 
     // --- Clic derecho: menú contextual de esta fila.
     {
@@ -786,6 +825,12 @@ impl FileList {
 
     pub fn widget(&self) -> &gtk::Widget {
         &self.0.view
+    }
+
+    /// Abrir con un solo clic (como el valor por defecto de KDE) o con doble clic.
+    /// Ctrl/Shift+clic siguen seleccionando en los dos modos.
+    pub fn set_single_click(&self, on: bool) {
+        SINGLE_CLICK.with(|c| c.set(on));
     }
 
     /// El ListView (solo si se creó con Kind::List).

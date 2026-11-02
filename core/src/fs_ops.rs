@@ -458,6 +458,48 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
     })
 }
 
+/// Orden "natural" de nombres, como Dolphin/Nautilus: sin distinguir
+/// mayúsculas y comparando las tiras de dígitos por su VALOR (`img2` antes
+/// que `img10`, `9 cosas` antes que `10 cosas`). Si dos nombres quedan
+/// iguales así (`a.txt` / `A.txt`, `01` / `1`), desempata con el orden
+/// común para que el resultado sea siempre el mismo.
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let mut ai = a.chars().peekable();
+    let mut bi = b.chars().peekable();
+    loop {
+        match (ai.peek().copied(), bi.peek().copied()) {
+            (None, None) => return a.cmp(b),
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(ca), Some(cb)) => {
+                if ca.is_ascii_digit() && cb.is_ascii_digit() {
+                    let mut na = String::new();
+                    while let Some(c) = ai.next_if(|c| c.is_ascii_digit()) {
+                        na.push(c);
+                    }
+                    let mut nb = String::new();
+                    while let Some(c) = bi.next_if(|c| c.is_ascii_digit()) {
+                        nb.push(c);
+                    }
+                    let (ta, tb) = (na.trim_start_matches('0'), nb.trim_start_matches('0'));
+                    let ord = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb));
+                    if ord != Ordering::Equal {
+                        return ord;
+                    }
+                } else {
+                    let ord = ca.to_lowercase().cmp(cb.to_lowercase());
+                    if ord != Ordering::Equal {
+                        return ord;
+                    }
+                    ai.next();
+                    bi.next();
+                }
+            }
+        }
+    }
+}
+
 pub fn list_dir(path: String) -> Result<Vec<EntryMeta>, String> {
     let dir = PathBuf::from(&path);
     let read = fs::read_dir(&dir).map_err(|e| format!("No se pudo abrir '{path}': {e}"))?;
@@ -472,7 +514,7 @@ pub fn list_dir(path: String) -> Result<Vec<EntryMeta>, String> {
     out.sort_by(|a, b| match (a.is_dir, b.is_dir) {
         (true, false) => std::cmp::Ordering::Less,
         (false, true) => std::cmp::Ordering::Greater,
-        _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+        _ => natural_cmp(&a.name, &b.name),
     });
     Ok(out)
 }
@@ -521,9 +563,9 @@ pub fn list_dir_progressive(path: String, mut on_batch: impl FnMut(Vec<EntryMeta
         (true, false) => std::cmp::Ordering::Less,
         (false, true) => std::cmp::Ordering::Greater,
         _ => {
-            let na = a.0.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-            let nb = b.0.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-            na.cmp(&nb)
+            let na = a.0.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let nb = b.0.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            natural_cmp(&na, &nb)
         }
     });
 
@@ -1920,6 +1962,14 @@ fn disk_space(path: &str) -> (u64, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn orden_natural_de_nombres() {
+        let mut v = vec!["img10.png", "img2.png", "Img1.png", "10 cosas", "9 cosas", "b", "A", "a01", "a1", "a2"];
+        v.sort_by(|a, b| natural_cmp(a, b));
+        assert_eq!(v, ["9 cosas", "10 cosas", "A", "a01", "a1", "a2", "b", "Img1.png", "img2.png", "img10.png"]);
+        assert_eq!(natural_cmp("x", "x"), std::cmp::Ordering::Equal);
+    }
 
     #[test]
     fn ubicaciones_de_papelera_y_uris() {

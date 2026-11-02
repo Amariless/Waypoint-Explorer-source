@@ -515,6 +515,7 @@ impl SidebarModel {
                 if let Some(w) = target.widget() {
                     w.remove_css_class("drop-ok");
                 }
+                let external = crate::dnd::is_external(value);
                 let Some(dragged) = crate::dnd::payload_from_value(value) else { return false };
                 // Pedido real (revisión de comodidad): "los marcadores no
                 // se pueden reordenar" — un marcador arrastrado sobre
@@ -539,16 +540,20 @@ impl SidebarModel {
                 if crate::dnd::is_tab_payload(&dragged) {
                     return false;
                 }
-                let (paths, copy) = crate::dnd::parse(&dragged);
                 // Acepta YA (true) y mueve de verdad en un hilo aparte —
                 // revisión a fondo: esto corría sincrónico, trabando la
                 // ventana entera con algo pesado. Mismo criterio que
-                // entry_row.rs/grid_entry_row.rs.
+                // entry_row.rs/grid_entry_row.rs. Si viene de otra app,
+                // antes pregunta mover/copiar.
                 let s = s.clone();
                 let path = path.clone();
-                std::thread::spawn(move || match crate::dnd::transfer(paths, path, copy) {
-                    Ok(()) => s.input(SidebarMsg::FilesDropped),
-                    Err(e) => s.input(SidebarMsg::DropFailed(e)),
+                let dest_name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
+                crate::dnd::with_choice(target.widget(), external, dragged, &dest_name, move |dragged| {
+                    let (paths, copy) = crate::dnd::parse(&dragged);
+                    std::thread::spawn(move || match crate::dnd::transfer(paths, path, copy) {
+                        Ok(()) => s.input(SidebarMsg::FilesDropped),
+                        Err(e) => s.input(SidebarMsg::DropFailed(e)),
+                    });
                 });
                 true
             });

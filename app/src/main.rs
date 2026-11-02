@@ -1192,6 +1192,9 @@ struct AppModel {
     back: Vec<String>,
     forward: Vec<String>,
     tabs: Vec<TabState>,
+    /// Rutas de las pestañas cerradas en esta ventana (la última al final):
+    /// Ctrl+Shift+T reabre la más reciente.
+    closed_tabs: Vec<String>,
     active_tab: usize,
     tab_bar_host: gtk::Box,
     tab_indicator: gtk::Box,
@@ -1218,6 +1221,8 @@ struct AppModel {
     // clickeada (este menú se arma una sola vez en init(), no hay
     // #[watch] reactivo posible acá como en el view! declarativo).
     context_new_tab_btn: gtk::Button,
+    // "Extraer" solo se ofrece sobre comprimidos (se decide en ContextMenuAt).
+    context_extract_btn: gtk::Button,
     // Se reconstruye cada vez ("Abrir con…" depende del mimetype de CADA
     // entrada) pero el Popover en sí es el mismo de siempre — evita ir
     // creando y desechando Popovers reales cada clic.
@@ -1611,7 +1616,6 @@ enum AppMsg {
     // (child_activated) está bloqueada junto con todo el manejo nativo de
     // botón 1 del FlowBox (ver el EventControllerLegacy en init), así que
     // la celda detecta el doble clic y manda su ruta.
-    EntryActivatedPath(String),
     /// La selección de la papelera cambió a mano (clic en una fila o en el
     /// fondo) — solo empuja un update del modelo para que el #[watch] de
     /// la barra de estado re-evalúe lo que hay seleccionado AHORA.
@@ -1636,10 +1640,18 @@ enum AppMsg {
     /// entre un arrastre y el siguiente.
     PopulateActiveFactory,
     DeleteSelected,
+    /// Shift+Supr: borrar de verdad (sin pasar por la papelera), siempre con confirmación.
+    DeleteSelectedPermanent,
+    GoHome,
+    PropertiesSelected,
+    ReopenClosedTab,
+    CloseOtherTabs(usize),
+    CloseTabsRight(usize),
     RestoreTrashItem(TrashEntry),
     PerformDelete(Vec<String>),
     /// El lugar no tiene papelera: pide confirmar el borrado definitivo.
     DeleteNoTrash(Vec<String>),
+    DeleteNoTrashAsk(Vec<String>),
     PerformDeletePermanent(Vec<String>),
     ContextRename,
     ContextCopy,
@@ -1868,7 +1880,10 @@ impl SimpleComponent for AppModel {
 
     view! {
         gtk::Window {
-            set_title: Some("Waypoint Explorer"),
+            // El nombre de la carpeta en el título: en la barra de tareas se
+            // distingue cuál ventana es cuál (como Dolphin y Nautilus).
+            #[watch]
+            set_title: Some(&model.window_title()),
             set_default_width: 1000,
             set_default_height: 640,
 
@@ -2141,9 +2156,24 @@ impl SimpleComponent for AppModel {
                     let ctrl = state.contains(ModifierType::CONTROL_MASK);
                     let shift = state.contains(ModifierType::SHIFT_MASK);
                     let alt = state.contains(ModifierType::ALT_MASK);
+                    // Con Shift apretado GDK entrega la letra en mayúscula (Ctrl+Shift+T
+                    // llega como `T`): se normaliza para que los atajos con Shift y letra
+                    // coincidan siempre. Shift+Tab llega como ISO_Left_Tab.
+                    let left_tab = key == Key::ISO_Left_Tab;
+                    let key = if left_tab { Key::Tab } else { key.to_lower() };
+                    let shift = shift || left_tab;
                     let msg = match (key, ctrl, shift, alt) {
+                        (Key::Up, false, false, true) => Some(AppMsg::GoUp),
+                        (Key::Home, false, false, true) => Some(AppMsg::GoHome),
+                        (Key::F6, ..) => Some(AppMsg::EnterPathEditMode),
+                        (Key::F3, ..) => Some(AppMsg::ToggleSplitView),
+                        (Key::F4, ..) => Some(AppMsg::BackgroundOpenTerminal),
+                        (Key::r, true, false, false) => Some(AppMsg::Refresh),
+                        (Key::t, true, true, false) => Some(AppMsg::ReopenClosedTab),
+                        (Key::Return | Key::KP_Enter, false, false, true) => Some(AppMsg::PropertiesSelected),
                         (Key::BackSpace, false, _, false) => Some(AppMsg::GoUp),
                         (Key::F5, ..) => Some(AppMsg::Refresh),
+                        (Key::Delete, _, true, false) => Some(AppMsg::DeleteSelectedPermanent),
                         (Key::Delete, ..) => Some(AppMsg::DeleteSelected),
                         (Key::F2, ..) => Some(AppMsg::RenameSelected),
                         (Key::c, true, false, false) => Some(AppMsg::CopySelected),
@@ -3286,12 +3316,14 @@ impl SimpleComponent for AppModel {
                             add_controller = gtk::DropTarget {
                                 set_actions: gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY,
                                 set_types: crate::dnd::drop_types(),
-                                connect_drop[sender] => move |_, value, _, _| {
+                                connect_drop[sender] => move |target, value, _, _| {
+                                    let external = crate::dnd::is_external(value);
                                     let Some(path) = crate::dnd::payload_from_value(value) else { return false };
                                     if dnd::is_tab_payload(&path) {
                                         return false;
                                     }
-                                    sender.input(AppMsg::DroppedFromSplit(path));
+                                    let s = sender.clone();
+                                    crate::dnd::with_choice(target.widget(), external, path, "esta carpeta", move |p| s.input(AppMsg::DroppedFromSplit(p)));
                                     true
                                 }
                             },
@@ -3457,12 +3489,14 @@ impl SimpleComponent for AppModel {
                             add_controller = gtk::DropTarget {
                                 set_actions: gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY,
                                 set_types: crate::dnd::drop_types(),
-                                connect_drop[sender] => move |_, value, _, _| {
+                                connect_drop[sender] => move |target, value, _, _| {
+                                    let external = crate::dnd::is_external(value);
                                     let Some(path) = crate::dnd::payload_from_value(value) else { return false };
                                     if dnd::is_tab_payload(&path) {
                                         return false;
                                     }
-                                    sender.input(AppMsg::DroppedFromSplit(path));
+                                    let s = sender.clone();
+                                    crate::dnd::with_choice(target.widget(), external, path, "esta carpeta", move |p| s.input(AppMsg::DroppedFromSplit(p)));
                                     true
                                 }
                             },
@@ -3984,6 +4018,7 @@ impl SimpleComponent for AppModel {
             back: Vec::new(),
             forward: Vec::new(),
             tabs: initial_tabs,
+            closed_tabs: Vec::new(),
             active_tab: initial_active_tab,
             tab_bar_host: gtk::Box::new(gtk::Orientation::Horizontal, 2),
             tab_indicator: gtk::Box::new(gtk::Orientation::Horizontal, 0), // placeholder, se reemplaza tras view_output!()
@@ -3997,6 +4032,7 @@ impl SimpleComponent for AppModel {
             context_idx: None,
             secondary_menu_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             context_new_tab_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver comentario cerca de new_tab_btn
+            context_extract_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver extract_btn
             open_with_popover,
             background_popover,
             context_pos: (0.0, 0.0),
@@ -4154,6 +4190,14 @@ impl SimpleComponent for AppModel {
         startup_mark("init: antes de view_output");
         let widgets = view_output!();
         startup_mark("init: view_output listo");
+        for w in [entry_list.clone().upcast::<gtk::Widget>(), grid_widget.clone().upcast::<gtk::Widget>()] {
+            if let Some(sw) = w.ancestor(gtk::ScrolledWindow::static_type()).and_then(|a| a.downcast::<gtk::ScrolledWindow>().ok()) {
+                dnd::install_autoscroll(&sw);
+            }
+        }
+        dnd::install_autoscroll(&widgets.grid_scroller_apps);
+        model.list_widget.set_single_click(startup_prefs.single_click_open);
+        model.grid_list.set_single_click(startup_prefs.single_click_open);
         // Una pestaña soltada sobre cualquier parte de ESTA ventana que no sea una pastilla
         // no hace nada (y evita que se interprete como "soltada afuera").
         {
@@ -4883,6 +4927,7 @@ impl SimpleComponent for AppModel {
         let bookmark_btn = mk_item("Agregar a marcadores", "bookmark-new-symbolic", &[]);
         let shortcut_btn = mk_item("Crear acceso directo", "insert-link-symbolic", &[]);
         let extract_btn = mk_item("Extraer", "archive-extract-symbolic", &[]);
+        model.context_extract_btn = extract_btn.clone();
         // Pedido real (revisión de comodidad): "no se puede comprimir
         // una selección de archivos, solo la carpeta entera desde el
         // menú de fondo".
@@ -5169,11 +5214,6 @@ impl SimpleComponent for AppModel {
                     self.activate_entry(entry, &sender);
                 }
             }
-            AppMsg::EntryActivatedPath(path) => {
-                if let Some(entry) = self.groups.iter().find(|g| g.primary.path == path).map(|g| g.primary.clone()) {
-                    self.activate_entry(entry, &sender);
-                }
-            }
             AppMsg::TrashSelectionChanged => {
                 // Nada que calcular acá: el único propósito del mensaje es
                 // generar un update del modelo para que los #[watch] de la
@@ -5277,6 +5317,9 @@ impl SimpleComponent for AppModel {
                 }
                 self.fill_secondary_menu(idx, &sender);
                 self.context_new_tab_btn.set_visible(self.groups.get(idx as usize).is_some_and(|g| g.primary.is_dir));
+                self.context_extract_btn.set_visible(
+                    self.groups.get(idx as usize).is_some_and(|g| !g.primary.is_dir && waypoint_core::archive::is_archive_extension(&g.primary.path)),
+                );
                 self.reparent_popover_to_active_view(&self.context_popover.clone());
                 // wx/wy ya están en espacio de la envoltorio (padre del popover).
                 let rect = gtk::gdk::Rectangle::new(wx as i32, wy as i32, 1, 1);
@@ -5366,7 +5409,85 @@ impl SimpleComponent for AppModel {
                     sender.input(AppMsg::PerformDelete(paths));
                 }
             }
+            AppMsg::DeleteSelectedPermanent => {
+                // Dentro de un comprimido ya se borra "para siempre" con el Supr común.
+                let paths = self.selected_paths_cascaded(|g| g.cascade_delete);
+                if paths.iter().any(|p| waypoint_core::archive::parse_virtual_path(p).is_some()) {
+                    sender.input(AppMsg::DeleteSelected);
+                } else if !paths.is_empty() {
+                    sender.input(AppMsg::DeleteNoTrashAsk(paths));
+                }
+            }
+            AppMsg::GoHome => {
+                if let Some(home) = std::env::var_os("HOME") {
+                    self.navigate(home.to_string_lossy().to_string(), &sender);
+                }
+            }
+            AppMsg::PropertiesSelected => {
+                // Con selección: sus propiedades; sin nada seleccionado: las de la carpeta actual.
+                let path = self.selected_entries().first().map(|e| e.path.clone()).unwrap_or_else(|| self.current_path.clone());
+                if path != "Papelera" {
+                    self.show_properties(path, &sender);
+                }
+            }
+            AppMsg::ReopenClosedTab => {
+                if let Some(path) = self.closed_tabs.pop() {
+                    sender.input(AppMsg::NewTabAt(path));
+                }
+            }
+            AppMsg::CloseOtherTabs(keep) => {
+                if keep < self.tabs.len() && self.tabs.len() > 1 {
+                    self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
+                    for (i, t) in self.tabs.iter().enumerate() {
+                        if i != keep {
+                            self.closed_tabs.push(t.path.clone());
+                        }
+                    }
+                    let kept = self.tabs[keep].clone();
+                    let was_active = keep == self.active_tab;
+                    self.tabs = vec![kept.clone()];
+                    self.active_tab = 0;
+                    self.back = kept.back;
+                    self.forward = kept.forward;
+                    if was_active {
+                        self.rebuild_tab_bar(&sender);
+                    } else {
+                        self.load(&kept.path, &sender);
+                    }
+                }
+            }
+            AppMsg::CloseTabsRight(from) => {
+                if from + 1 < self.tabs.len() {
+                    self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
+                    for t in self.tabs.iter().skip(from + 1) {
+                        self.closed_tabs.push(t.path.clone());
+                    }
+                    self.tabs.truncate(from + 1);
+                    if self.active_tab > from {
+                        self.active_tab = from;
+                        let t = self.tabs[from].clone();
+                        self.back = t.back;
+                        self.forward = t.forward;
+                        self.load(&t.path, &sender);
+                    } else {
+                        self.rebuild_tab_bar(&sender);
+                    }
+                }
+            }
             AppMsg::PerformDelete(paths) => self.delete_paths(paths, &sender),
+            AppMsg::DeleteNoTrashAsk(paths) => {
+                let s = sender.clone();
+                let n = paths.len();
+                let msg = if n == 1 {
+                    let name = std::path::Path::new(&paths[0]).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    format!("'{name}' se va a borrar para siempre, sin pasar por la papelera. Esto NO se puede deshacer.")
+                } else {
+                    format!("{n} ítems se van a borrar para siempre, sin pasar por la papelera. Esto NO se puede deshacer.")
+                };
+                dialogs::confirm(&self.window, "Eliminar para siempre", &msg, "Eliminar para siempre", true, move || {
+                    s.input(AppMsg::PerformDeletePermanent(paths.clone()));
+                });
+            }
             AppMsg::DeleteNoTrash(paths) => {
                 let s = sender.clone();
                 let n = paths.len();
@@ -6376,6 +6497,7 @@ impl SimpleComponent for AppModel {
             AppMsg::CloseTab(idx) => {
                 if self.tabs.len() > 1 && idx < self.tabs.len() {
                     self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
+                    self.closed_tabs.push(self.tabs[idx].path.clone());
                     self.tabs.remove(idx);
                     if idx == self.active_tab {
                         self.active_tab = idx.min(self.tabs.len() - 1);
@@ -6706,6 +6828,8 @@ impl SimpleComponent for AppModel {
                 let p = preferences::load();
                 // Mostrar/ocultar Recientes en el panel lateral (rebuild solo si cambió).
                 self.sidebar.emit(sidebar::SidebarMsg::RecentsPrefChanged);
+                self.list_widget.set_single_click(p.single_click_open);
+                self.grid_list.set_single_click(p.single_click_open);
                 if self.folders_first != p.folders_first {
                     self.folders_first = p.folders_first;
                     self.sort_groups();
@@ -8410,6 +8534,24 @@ impl AppModel {
         }
     }
 
+    /// Título de la ventana: la carpeta donde estás, para distinguir ventanas
+    /// en la barra de tareas.
+    fn window_title(&self) -> String {
+        let p = self.current_path.as_str();
+        let home = std::env::var("HOME").unwrap_or_default();
+        let name = if p == "Papelera" {
+            "Papelera".to_string()
+        } else if p == "/" {
+            "/".to_string()
+        } else if !home.is_empty() && p.trim_end_matches('/') == home {
+            "Inicio".to_string()
+        } else {
+            let shown = waypoint_core::archive::parse_virtual_path(p).map(|(a, _)| a).unwrap_or_else(|| p.to_string());
+            std::path::Path::new(shown.trim_end_matches('/')).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(shown)
+        };
+        format!("{name} — Waypoint Explorer")
+    }
+
     fn sort_groups(&mut self) {
         let field = self.sort_field;
         let ascending = self.sort_ascending;
@@ -8420,7 +8562,7 @@ impl AppModel {
                 return dir_order;
             }
             let ord = match field {
-                SortField::Name => a.primary.name.to_lowercase().cmp(&b.primary.name.to_lowercase()),
+                SortField::Name => fs_ops::natural_cmp(&a.primary.name, &b.primary.name),
                 SortField::Modified => a.primary.modified.cmp(&b.primary.modified),
                 SortField::Kind => entry_row::kind_label(&a.primary).cmp(&entry_row::kind_label(&b.primary)),
                 SortField::Size => a.primary.size.cmp(&b.primary.size),
@@ -8772,10 +8914,33 @@ impl AppModel {
             tear_popover.set_parent(&btn);
             let tear_btn = gtk::Button::builder().label("Abrir en ventana nueva").css_classes(["flat"]).build();
             let dup_btn = gtk::Button::builder().label("Duplicar pestaña  Ctrl+D").css_classes(["flat"]).build();
+            let close_btn_menu = gtk::Button::builder().label("Cerrar pestaña  Ctrl+W").css_classes(["flat"]).build();
+            let close_others_btn = gtk::Button::builder().label("Cerrar las demás").css_classes(["flat"]).build();
+            let close_right_btn = gtk::Button::builder().label("Cerrar las de la derecha").css_classes(["flat"]).build();
+            close_others_btn.set_sensitive(self.tabs.len() > 1);
+            close_right_btn.set_sensitive(i + 1 < self.tabs.len());
+            close_btn_menu.set_sensitive(self.tabs.len() > 1);
             let tear_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
             tear_box.set_margin_all(4);
             tear_box.append(&dup_btn);
             tear_box.append(&tear_btn);
+            tear_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            tear_box.append(&close_btn_menu);
+            tear_box.append(&close_others_btn);
+            tear_box.append(&close_right_btn);
+            for (b, make) in [
+                (&close_btn_menu, (|i| AppMsg::CloseTab(i)) as fn(usize) -> AppMsg),
+                (&close_others_btn, |i| AppMsg::CloseOtherTabs(i)),
+                (&close_right_btn, |i| AppMsg::CloseTabsRight(i)),
+            ] {
+                let s3 = sender.clone();
+                let popover_ref = tear_popover.clone();
+                let idx = i;
+                b.connect_clicked(move |_| {
+                    popover_ref.popdown();
+                    s3.input(make(idx));
+                });
+            }
             tear_popover.set_child(Some(&tear_box));
             {
                 let s3 = sender.clone();

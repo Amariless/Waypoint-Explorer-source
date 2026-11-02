@@ -104,6 +104,104 @@ pub fn payload_from_value(value: &glib::Value) -> Option<String> {
     Some(tag(paths.join("\n"), ctrl))
 }
 
+/// Desplazamiento automático: mientras se arrastra algo y el puntero está
+/// cerca del borde de arriba o de abajo del `ScrolledWindow`, la lista se
+/// desplaza sola (más rápido cuanto más cerca del borde). Sin esto no se
+/// puede soltar un archivo sobre una carpeta que está fuera de la pantalla.
+pub fn install_autoscroll(sw: &gtk::ScrolledWindow) {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    const ZONE: f64 = 56.0;
+    const MAX_SPEED: f64 = 900.0; // px por segundo en el borde mismo
+    let pointer_y: Rc<Cell<Option<f64>>> = Rc::new(Cell::new(None));
+    let running = Rc::new(Cell::new(false));
+
+    let motion = gtk::DropControllerMotion::new();
+    // Capture: lo ve antes que los destinos de las filas (que son más específicos).
+    motion.set_propagation_phase(gtk::PropagationPhase::Capture);
+    {
+        let pointer_y = pointer_y.clone();
+        let running = running.clone();
+        let sw_weak = sw.downgrade();
+        motion.connect_motion(move |_, _, y| {
+            pointer_y.set(Some(y));
+            if running.get() {
+                return;
+            }
+            let Some(sw) = sw_weak.upgrade() else { return };
+            running.set(true);
+            let pointer_y = pointer_y.clone();
+            let running = running.clone();
+            let last = Cell::new(0i64);
+            sw.add_tick_callback(move |sw, clock| {
+                let Some(y) = pointer_y.get() else {
+                    running.set(false);
+                    return glib::ControlFlow::Break;
+                };
+                let now = clock.frame_time();
+                let dt = if last.get() == 0 { 0.016 } else { ((now - last.get()) as f64 / 1_000_000.0).min(0.1) };
+                last.set(now);
+                let h = sw.height() as f64;
+                let push = if y < ZONE {
+                    -(ZONE - y.max(0.0)) / ZONE
+                } else if y > h - ZONE {
+                    (y.min(h) - (h - ZONE)) / ZONE
+                } else {
+                    0.0
+                };
+                if push != 0.0 {
+                    let adj = sw.vadjustment();
+                    let max = (adj.upper() - adj.page_size()).max(adj.lower());
+                    adj.set_value((adj.value() + push * MAX_SPEED * dt).clamp(adj.lower(), max));
+                }
+                glib::ControlFlow::Continue
+            });
+        });
+    }
+    {
+        let pointer_y = pointer_y.clone();
+        motion.connect_leave(move |_| pointer_y.set(None));
+    }
+    sw.add_controller(motion);
+}
+
+/// ¿Lo soltado viene de AFUERA (escritorio, otra app) y no es el payload propio?
+pub fn is_external(value: &glib::Value) -> bool {
+    value.get::<DragFiles>().is_err() && value.get::<String>().is_err()
+}
+
+/// Si lo soltado viene de afuera, SIN Ctrl y la preferencia está prendida,
+/// pregunta "Mover aquí / Copiar aquí / Cancelar" (como Dolphin) y recién
+/// entonces llama a `then` con el payload ya marcado como mover o copiar.
+/// En los demás casos `then` corre al instante con el payload tal cual.
+/// `widget` es cualquier widget de la ventana (para colgar el diálogo).
+pub fn with_choice(widget: Option<gtk::Widget>, external: bool, payload: String, dest_name: &str, then: impl FnOnce(String) + 'static) {
+    let ctrl = payload.starts_with(COPY_PREFIX);
+    if !external || ctrl || !crate::preferences::load().ask_on_external_drop {
+        then(payload);
+        return;
+    }
+    let (paths, _) = parse(&payload);
+    let what = match paths.as_slice() {
+        [one] => format!("'{}'", std::path::Path::new(one).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()),
+        many => format!("{} elementos", many.len()),
+    };
+    let window = widget.and_then(|w| w.root()).and_then(|r| r.downcast::<gtk::Window>().ok());
+    let dialog = gtk::AlertDialog::builder()
+        .message(format!("¿Qué hacer con {what}?"))
+        .detail(format!("Viene de otra aplicación. Destino: {dest_name}"))
+        .buttons(["Mover aquí", "Copiar aquí", "Cancelar"])
+        .cancel_button(2)
+        .default_button(0)
+        .modal(true)
+        .build();
+    dialog.choose(window.as_ref(), gtk::gio::Cancellable::NONE, move |res| match res {
+        Ok(0) => then(tag(payload, false)),
+        Ok(1) => then(tag(payload, true)),
+        _ => {}
+    });
+}
+
 pub fn tag(payload: String, copy: bool) -> String {
     if copy {
         format!("{COPY_PREFIX}{payload}")
