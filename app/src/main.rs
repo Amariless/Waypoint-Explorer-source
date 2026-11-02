@@ -15,6 +15,7 @@ mod grid_entry_row;
 mod icon_theme_dialog;
 mod installed_apps;
 mod pathbar;
+mod taskbar;
 mod preferences;
 mod preferences_window;
 mod preview_dialog;
@@ -1228,6 +1229,10 @@ struct AppModel {
     context_new_tab_btn: gtk::Button,
     // "Extraer" solo se ofrece sobre comprimidos (se decide en ContextMenuAt).
     context_extract_btn: gtk::Button,
+    // Acciones de los menús de servicio de KDE (ver core/service_menus.rs): se
+    // rellenan en cada clic derecho según lo seleccionado (o la carpeta actual).
+    service_host: gtk::Box,
+    bg_service_host: gtk::Box,
     // Se reconstruye cada vez ("Abrir con…" depende del mimetype de CADA
     // entrada) pero el Popover en sí es el mismo de siempre — evita ir
     // creando y desechando Popovers reales cada clic.
@@ -1647,6 +1652,7 @@ enum AppMsg {
     DeleteSelected,
     /// Shift+Supr: borrar de verdad (sin pasar por la papelera), siempre con confirmación.
     DeleteSelectedPermanent,
+    ServiceFailed(String),
     GoHome,
     PropertiesSelected,
     ReopenClosedTab,
@@ -3933,6 +3939,7 @@ impl SimpleComponent for AppModel {
                 SidebarOutput::OpenTrash => AppMsg::OpenTrash,
                 SidebarOutput::FilesMoved => AppMsg::Refresh,
                 SidebarOutput::DropFailed(e) => AppMsg::DropMoveDone(Err(e)),
+                SidebarOutput::Error(e) => AppMsg::ServiceFailed(e),
             });
 
         // .forward (no .detach) en las dos — necesario para que soltar un
@@ -4039,6 +4046,8 @@ impl SimpleComponent for AppModel {
             secondary_menu_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             context_new_tab_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver comentario cerca de new_tab_btn
             context_extract_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver extract_btn
+            service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
+            bg_service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             open_with_popover,
             background_popover,
             context_pos: (0.0, 0.0),
@@ -4835,6 +4844,7 @@ impl SimpleComponent for AppModel {
             let open_with_btn = mk("Abrir carpeta con…", "system-run-symbolic");
             let terminal_btn = mk("Abrir terminal aquí", "utilities-terminal-symbolic");
             let compress_btn = mk("Comprimir carpeta", "package-x-generic-symbolic");
+            bg_box.append(&model.bg_service_host);
             bg_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
             let paste_btn = mk("Pegar", "edit-paste");
             let refresh_btn = mk("Actualizar", "view-refresh");
@@ -4960,6 +4970,7 @@ impl SimpleComponent for AppModel {
         for b in [&bookmark_btn, &shortcut_btn, &extract_btn, &compress_btn, &share_btn] {
             menu_box.append(b);
         }
+        menu_box.append(&model.service_host);
         menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         menu_box.append(&props_btn);
         menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -5323,6 +5334,12 @@ impl SimpleComponent for AppModel {
                     }
                 }
                 self.fill_secondary_menu(idx, &sender);
+                let targets: Vec<waypoint_core::service_menus::Target> = self
+                    .selected_entries()
+                    .iter()
+                    .map(|e| waypoint_core::service_menus::Target { path: e.path.clone(), is_dir: e.is_dir, mime: e.mime.clone() })
+                    .collect();
+                self.fill_service_host(&self.service_host, &self.context_popover, targets, &sender);
                 self.context_new_tab_btn.set_visible(self.groups.get(idx as usize).is_some_and(|g| g.primary.is_dir));
                 self.context_extract_btn.set_visible(
                     self.groups.get(idx as usize).is_some_and(|g| !g.primary.is_dir && waypoint_core::archive::is_archive_extension(&g.primary.path)),
@@ -5358,6 +5375,9 @@ impl SimpleComponent for AppModel {
                     ViewMode::Grid => self.grid_list.widget().translate_coordinates(&self.grid_wrap_box, x, y).unwrap_or((x, y)),
                 };
                 self.background_pos = (wx, wy);
+                let here = waypoint_core::service_menus::Target { path: self.current_path.clone(), is_dir: true, mime: None };
+                let targets = if self.mode == Mode::Folder && std::path::Path::new(&self.current_path).is_dir() { vec![here] } else { Vec::new() };
+                self.fill_service_host(&self.bg_service_host, &self.background_popover, targets, &sender);
                 self.reparent_popover_to_active_view(&self.background_popover.clone());
                 let rect = gtk::gdk::Rectangle::new(wx as i32, wy as i32, 1, 1);
                 self.background_popover.set_pointing_to(Some(&rect));
@@ -5425,6 +5445,7 @@ impl SimpleComponent for AppModel {
                     sender.input(AppMsg::DeleteNoTrashAsk(paths));
                 }
             }
+            AppMsg::ServiceFailed(e) => self.error = Some(e),
             AppMsg::GoHome => {
                 if let Some(home) = std::env::var_os("HOME") {
                     self.navigate(home.to_string_lossy().to_string(), &sender);
@@ -6816,7 +6837,11 @@ impl SimpleComponent for AppModel {
                     }
                 }
             }
-            AppMsg::ProgressTick => {}
+            AppMsg::ProgressTick => {
+                if let Some(p) = &self.op_progress {
+                    taskbar::set_progress(Some(p.fraction()));
+                }
+            }
             AppMsg::PrefsChanged => {
                 let p = preferences::load();
                 // Mostrar/ocultar Recientes en el panel lateral (rebuild solo si cambió).
@@ -6863,6 +6888,11 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::PasteRealDone(result, mode, had_overwrite) => {
                 self.op_progress = None;
+                taskbar::set_progress(None);
+                if result.is_ok() && !self.window.is_active() {
+                    let what = if matches!(mode, ClipMode::Cut) { "Se terminó de mover" } else { "Se terminó de copiar" };
+                    taskbar::notify("Waypoint Explorer", what);
+                }
                 self.busy_label = None;
                 self.busy_flag.set(false);
                 match result {
@@ -8546,6 +8576,46 @@ impl AppModel {
             std::path::Path::new(shown.trim_end_matches('/')).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(shown)
         };
         format!("{name} — Waypoint Explorer")
+    }
+
+    /// Rellena `host` con las acciones de los menús de servicio de KDE que aplican a
+    /// `targets` (vacío si no hay ninguna), con un separador arriba.
+    fn fill_service_host(&self, host: &gtk::Box, popover: &gtk::Popover, targets: Vec<waypoint_core::service_menus::Target>, sender: &ComponentSender<Self>) {
+        while let Some(c) = host.first_child() {
+            host.remove(&c);
+        }
+        let actions = waypoint_core::service_menus::actions_for(&targets);
+        if actions.is_empty() {
+            return;
+        }
+        host.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let paths: Vec<String> = targets.iter().map(|t| t.path.clone()).collect();
+        let cwd = if self.mode == Mode::Folder { self.current_path.clone() } else { "/".to_string() };
+        for action in actions {
+            let btn = gtk::Button::builder().css_classes(["flat"]).build();
+            let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let icon = action.icon.as_deref().filter(|i| !i.is_empty()).unwrap_or("system-run-symbolic");
+            let image = if icon.starts_with('/') { gtk::Image::from_file(icon) } else { gtk::Image::from_icon_name(icon) };
+            inner.append(&image);
+            let text = match &action.submenu {
+                Some(sub) => format!("{sub}: {}", action.name),
+                None => action.name.clone(),
+            };
+            let lbl = gtk::Label::new(Some(&text));
+            lbl.set_halign(gtk::Align::Start);
+            lbl.set_hexpand(true);
+            inner.append(&lbl);
+            btn.set_child(Some(&inner));
+            btn.set_halign(gtk::Align::Fill);
+            let (popover, paths, cwd, s) = (popover.clone(), paths.clone(), cwd.clone(), sender.clone());
+            btn.connect_clicked(move |_| {
+                popover.popdown();
+                if let Err(e) = waypoint_core::service_menus::run(&action, &paths, &cwd) {
+                    s.input(AppMsg::ServiceFailed(e));
+                }
+            });
+            host.append(&btn);
+        }
     }
 
     /// Apila una acción para Ctrl+Z (las más viejas se descartan pasado el máximo).

@@ -57,6 +57,37 @@ fn sidebar_icon(name: &str) -> gtk::Widget {
 
 use crate::format::human_size;
 
+/// Prefijo del "camino" de una fila de unidad todavía sin montar (no es una ruta real).
+const VOLUME_PREFIX: &str = "volume:";
+
+fn volume_id(v: &gtk::gio::Volume) -> String {
+    v.uuid().map(|u| u.to_string()).filter(|u| !u.is_empty()).unwrap_or_else(|| v.name().to_string())
+}
+
+fn find_volume(id: &str) -> Option<gtk::gio::Volume> {
+    gtk::gio::VolumeMonitor::get().volumes().into_iter().find(|v| volume_id(v) == id)
+}
+
+/// Pendrives/discos USB conectados que todavía no están montados.
+fn unmounted_removable_volumes() -> Vec<(String, String)> {
+    gtk::gio::VolumeMonitor::get()
+        .volumes()
+        .into_iter()
+        .filter(|v| v.get_mount().is_none() && v.can_mount() && v.drive().is_some_and(|d| d.is_removable()))
+        .map(|v| (volume_id(&v), v.name().to_string()))
+        .collect()
+}
+
+/// Agrega un botón de expulsar a la derecha de una fila de unidad.
+fn attach_eject_button(row: &gtk::Button, root: String, sender: &ComponentSender<SidebarModel>) {
+    let inner = row.child().and_downcast::<gtk::Box>().and_then(|outer| outer.first_child()).and_downcast::<gtk::Box>();
+    let Some(inner) = inner else { return };
+    let eject = gtk::Button::builder().icon_name("media-eject-symbolic").css_classes(["flat", "circular"]).tooltip_text("Expulsar de forma segura").valign(gtk::Align::Center).build();
+    let s = sender.clone();
+    eject.connect_clicked(move |_| s.input(SidebarMsg::Eject(root.clone())));
+    inner.append(&eject);
+}
+
 pub struct SidebarModel {
     dirs: UserDirs,
     rows_box: gtk::Box,
@@ -107,10 +138,16 @@ pub enum SidebarOutput {
     // Igual que FilesMoved pero cuando la operación de fondo falló — antes
     // se tragaba en silencio (.is_ok() nada más).
     DropFailed(String),
+    /// Un error para mostrar tal cual (montar/expulsar una unidad).
+    Error(String),
 }
 
 #[derive(Debug)]
 pub enum SidebarMsg {
+    /// Montar una unidad que está conectada pero sin montar (id de GIO).
+    MountVolume(String),
+    /// Desmontar/expulsar la unidad montada en esa ruta.
+    Eject(String),
     Clicked(String),
     ClickedTrash,
     Refresh,
@@ -196,13 +233,63 @@ impl SimpleComponent for SidebarModel {
         let mut model = SidebarModel { dirs, rows_box, indicator: widgets.indicator.clone(), ind_top: std::rc::Rc::new(std::cell::Cell::new(f64::NAN)), ind_gen: std::rc::Rc::new(std::cell::Cell::new(0)), current_path: String::new(), trash_count: 0, drives: Vec::new(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new(), shown_recents: Vec::new(), collapsed: crate::preferences::load().collapsed_sections.into_iter().collect() };
         model.refresh_data(&sender);
         model.rebuild(&sender);
+        // Conectar o quitar un pendrive/disco actualiza la lista de Unidades sola.
+        {
+            let monitor = gtk::gio::VolumeMonitor::get();
+            let (s1, s2, s3, s4) = (sender.clone(), sender.clone(), sender.clone(), sender.clone());
+            monitor.connect_mount_added(move |_, _| s1.input(SidebarMsg::Refresh));
+            monitor.connect_mount_removed(move |_, _| s2.input(SidebarMsg::Refresh));
+            monitor.connect_volume_added(move |_, _| s3.input(SidebarMsg::Refresh));
+            monitor.connect_volume_removed(move |_, _| s4.input(SidebarMsg::Refresh));
+        }
         ComponentParts { model, widgets }
     }
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
         match msg {
             SidebarMsg::Clicked(path) => {
-                let _ = sender.output(SidebarOutput::Navigate(path));
+                if let Some(id) = path.strip_prefix(VOLUME_PREFIX) {
+                    sender.input(SidebarMsg::MountVolume(id.to_string()));
+                } else {
+                    let _ = sender.output(SidebarOutput::Navigate(path));
+                }
+            }
+            SidebarMsg::MountVolume(id) => {
+                let Some(volume) = find_volume(&id) else { return };
+                let (s, v) = (sender.clone(), volume.clone());
+                volume.mount(gtk::gio::MountMountFlags::NONE, Some(&gtk::gio::MountOperation::new()), gtk::gio::Cancellable::NONE, move |res| match res {
+                    Ok(()) => {
+                        s.input(SidebarMsg::Refresh);
+                        if let Some(root) = v.get_mount().and_then(|m| m.root().path()) {
+                            let _ = s.output(SidebarOutput::Navigate(root.to_string_lossy().to_string()));
+                        }
+                    }
+                    Err(e) => {
+                        let _ = s.output(SidebarOutput::Error(format!("No se pudo montar la unidad: {}", e.message())));
+                    }
+                });
+            }
+            SidebarMsg::Eject(root) => {
+                let Some(mount) = gtk::gio::VolumeMonitor::get().mounts().into_iter().find(|m| m.root().path().is_some_and(|p| p.to_string_lossy() == root.as_str())) else { return };
+                let (s, cur, home) = (sender.clone(), self.current_path.clone(), self.dirs.home.clone());
+                let done = move |res: Result<(), gtk::glib::Error>| match res {
+                    Ok(()) => {
+                        // Si estabas parado dentro de la unidad, vuelve a Inicio.
+                        if cur == root || cur.starts_with(&format!("{root}/")) {
+                            let _ = s.output(SidebarOutput::Navigate(home));
+                        }
+                        s.input(SidebarMsg::Refresh);
+                    }
+                    Err(e) => {
+                        let _ = s.output(SidebarOutput::Error(format!("No se pudo expulsar la unidad: {}", e.message())));
+                    }
+                };
+                let op = gtk::gio::MountOperation::new();
+                if mount.can_eject() {
+                    mount.eject_with_operation(gtk::gio::MountUnmountFlags::NONE, Some(&op), gtk::gio::Cancellable::NONE, done);
+                } else {
+                    mount.unmount_with_operation(gtk::gio::MountUnmountFlags::NONE, Some(&op), gtk::gio::Cancellable::NONE, done);
+                }
             }
             SidebarMsg::ClickedTrash => {
                 let _ = sender.output(SidebarOutput::OpenTrash);
@@ -770,10 +857,25 @@ impl SidebarModel {
         // Unidades cacheadas por refresh_data (hilo de fondo) — ver el
         // comentario en SidebarModel.
         let drives = self.drives.clone();
-        if !drives.is_empty() {
+        let unmounted = unmounted_removable_volumes();
+        if !drives.is_empty() || !unmounted.is_empty() {
             if !add_section_title("Unidades") {
+                let mounts = gtk::gio::VolumeMonitor::get().mounts();
                 for d in &drives {
-                    add_row(&d.label, "drive-harddisk", d.mount_point.clone(), (d.total_bytes > 0).then_some((d.free_bytes, d.total_bytes)), None);
+                    let row = add_row(&d.label, "drive-harddisk", d.mount_point.clone(), (d.total_bytes > 0).then_some((d.free_bytes, d.total_bytes)), None);
+                    // Solo las extraíbles (USB, tarjetas) llevan botón de expulsar; los discos
+                    // internos no, para no desmontar el disco del sistema por un clic de más.
+                    let removable = mounts.iter().any(|m| {
+                        m.root().path().is_some_and(|p| p.to_string_lossy() == d.mount_point.as_str())
+                            && (m.can_eject() || m.can_unmount())
+                            && m.drive().is_some_and(|dr| dr.is_removable() || dr.can_eject())
+                    });
+                    if removable {
+                        attach_eject_button(&row, d.mount_point.clone(), sender);
+                    }
+                }
+                for (id, name) in &unmounted {
+                    add_row(&format!("{name} (sin montar)"), "drive-removable-media", format!("{VOLUME_PREFIX}{id}"), None, None);
                 }
             }
         }

@@ -24,6 +24,7 @@ pub mod metadata_migrate;
 pub mod notes;
 pub mod recents;
 pub mod relations;
+pub mod service_menus;
 pub mod share;
 pub mod sidecar;
 pub mod terminal;
