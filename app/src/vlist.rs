@@ -34,6 +34,8 @@ pub struct RowData {
     pub entry: EntryMeta,
     pub secondary_count: usize,
     pub cut: bool,
+    /// Carpeta del archivo relativa a la que se mira (solo en resultados de búsqueda).
+    pub subpath: Option<String>,
 }
 
 impl RowData {
@@ -41,7 +43,7 @@ impl RowData {
     /// nada. La parte antes del \u{1} es la ruta (identidad de la fila).
     fn key(&self, icon_size: i32) -> String {
         let e = &self.entry;
-        format!("{}\u{1}{}|{}|{}|{}|{}|{:?}|{:?}|{:?}", e.path, e.modified, e.size, self.secondary_count, self.cut, icon_size, e.icon_path, e.inner_icon_path, e.note)
+        format!("{}\u{1}{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}", e.path, e.modified, e.size, self.secondary_count, self.cut, icon_size, e.icon_path, e.inner_icon_path, e.note, self.subpath)
     }
 }
 
@@ -692,8 +694,21 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
         state.lock.set_pixel_size((icon_size / 2).clamp(10, 32));
     }
 
-    state.name_label.set_label(e.name.strip_suffix(".desktop").unwrap_or(&e.name));
-    state.name_label.set_tooltip_text(Some(&e.name));
+    let shown_name = e.name.strip_suffix(".desktop").unwrap_or(&e.name);
+    match (&d.subpath, grid) {
+        (Some(sub), false) => {
+            state.name_label.set_markup(&format!("{}  <span alpha='55%' size='small'>{}</span>", gtk::glib::markup_escape_text(shown_name), gtk::glib::markup_escape_text(sub)));
+            state.name_label.set_tooltip_text(Some(&e.path));
+        }
+        _ => {
+            state.name_label.set_use_markup(false);
+            state.name_label.set_label(shown_name);
+            state.name_label.set_tooltip_text(Some(&match &d.subpath {
+                Some(_) => e.path.clone(),
+                None => e.name.clone(),
+            }));
+        }
+    }
     if e.is_dir {
         state.name_label.add_css_class("row-name-dir");
     } else {

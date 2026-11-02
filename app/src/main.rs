@@ -1057,6 +1057,60 @@ enum SortField {
     Size,
 }
 
+/// Filtros de la barra de resultados de búsqueda. Los tres índices son los de sus desplegables
+/// (0 = sin filtro).
+fn search_filters_match(e: &EntryMeta, ftype: u32, fsize: u32, fdate: u32, now_ms: i64) -> bool {
+    let mime = e.mime.as_deref().unwrap_or("");
+    let ext = e.extension.as_deref().map(str::to_lowercase).unwrap_or_default();
+    let type_ok = match ftype {
+        1 => e.is_dir,
+        2 => !e.is_dir && mime.starts_with("image/"),
+        3 => {
+            !e.is_dir
+                && (mime.starts_with("text/")
+                    || mime == "application/pdf"
+                    || mime.contains("officedocument")
+                    || mime.contains("opendocument")
+                    || mime.contains("msword")
+                    || mime.contains("ms-excel")
+                    || mime.contains("ms-powerpoint")
+                    || matches!(ext.as_str(), "md" | "txt" | "doc" | "docx" | "odt" | "pdf" | "rtf" | "epub"))
+        }
+        4 => !e.is_dir && mime.starts_with("audio/"),
+        5 => !e.is_dir && mime.starts_with("video/"),
+        6 => !e.is_dir && waypoint_core::archive::is_archive_extension(&e.path),
+        _ => true,
+    };
+    if !type_ok {
+        return false;
+    }
+    let min_size: u64 = match fsize {
+        1 => 1 << 20,
+        2 => 100 << 20,
+        3 => 1 << 30,
+        _ => 0,
+    };
+    if min_size > 0 && (e.is_dir || e.size < min_size) {
+        return false;
+    }
+    let max_age_days: i64 = match fdate {
+        1 => 1,
+        2 => 7,
+        3 => 30,
+        4 => 365,
+        _ => 0,
+    };
+    max_age_days == 0 || e.modified >= now_ms - max_age_days * 86_400_000
+}
+
+/// Carpeta de `path` relativa a `base` ("sub/dir"), o None si está directamente en `base`.
+fn relative_parent(base: &str, path: &str) -> Option<String> {
+    let parent = std::path::Path::new(path).parent()?;
+    let rel = parent.strip_prefix(base).ok()?;
+    let rel = rel.to_string_lossy().to_string();
+    (!rel.is_empty()).then_some(rel)
+}
+
 fn sort_field_name(f: SortField) -> &'static str {
     match f {
         SortField::Name => "name",
@@ -1247,6 +1301,7 @@ struct AppModel {
     context_new_tab_btn: gtk::Button,
     // "Extraer" solo se ofrece sobre comprimidos (se decide en ContextMenuAt).
     context_extract_btn: gtk::Button,
+    context_reveal_btn: gtk::Button,
     // Acciones de los menús de servicio de KDE (ver core/service_menus.rs): se
     // rellenan en cada clic derecho según lo seleccionado (o la carpeta actual).
     service_host: gtk::Box,
@@ -1393,6 +1448,10 @@ struct AppModel {
     // sorprender a nadie que ya se acostumbró — son dos checkboxes nuevos
     // en "⋮" (ver ToggleSearchRecursive/ToggleSearchContent).
     search_recursive: bool,
+    // Filtros de resultados de búsqueda (índices de los desplegables de la barra de filtros).
+    filter_type: u32,
+    filter_size: u32,
+    filter_date: u32,
     search_content: bool,
     // Optimización: leer una carpeta (list_dir/search_dir — I/O real,
     // sniffing de mimetype, resolución de íconos por archivo) corre en un
@@ -1658,6 +1717,7 @@ enum AppMsg {
     SwapPrimary(String),
     ContextOpen,
     ContextOpenInNewTab,
+    ContextRevealInFolder,
     ContextDelete,
     Refresh,
     /// Repoblado puntual sin recargar la carpeta — a diferencia de
@@ -1745,6 +1805,7 @@ enum AppMsg {
     /// instalados en Descargas sin necesidad de la vista simple.
     SetShowInstalledApps(bool),
     ToggleSearchRecursive,
+    SetSearchFilter(u8, u32),
     ToggleSearchContent,
     ToggleColModified,
     ToggleColKind,
@@ -2986,6 +3047,37 @@ impl SimpleComponent for AppModel {
                         },
                     },
 
+                    // Filtros de los resultados de búsqueda (tipo, tamaño, fecha).
+                    gtk::Revealer {
+                        set_transition_type: gtk::RevealerTransitionType::SlideDown,
+                        #[watch]
+                        set_reveal_child: model.mode == Mode::Folder && !model.search_query.trim().is_empty(),
+                        gtk::Box {
+                            set_orientation: gtk::Orientation::Horizontal,
+                            set_spacing: 6,
+                            set_margin_start: 32,
+                            set_margin_end: 32,
+                            set_margin_top: 4,
+                            set_margin_bottom: 4,
+                            gtk::Label { set_label: "Filtrar:", add_css_class: "dim-label", add_css_class: "caption" },
+                            gtk::DropDown {
+                                set_model: Some(&gtk::StringList::new(&["Cualquier tipo", "Carpetas", "Imágenes", "Documentos", "Audio", "Video", "Comprimidos"])),
+                                set_selected: model.filter_type,
+                                connect_selected_notify[sender] => move |d| sender.input(AppMsg::SetSearchFilter(0, d.selected())),
+                            },
+                            gtk::DropDown {
+                                set_model: Some(&gtk::StringList::new(&["Cualquier tamaño", "Más de 1 MB", "Más de 100 MB", "Más de 1 GB"])),
+                                set_selected: model.filter_size,
+                                connect_selected_notify[sender] => move |d| sender.input(AppMsg::SetSearchFilter(1, d.selected())),
+                            },
+                            gtk::DropDown {
+                                set_model: Some(&gtk::StringList::new(&["Cualquier fecha", "Últimas 24 horas", "Últimos 7 días", "Últimos 30 días", "Último año"])),
+                                set_selected: model.filter_date,
+                                connect_selected_notify[sender] => move |d| sender.input(AppMsg::SetSearchFilter(2, d.selected())),
+                            },
+                        },
+                    },
+
                     // Cabecera de columnas "a la Windows" — clic ordena
                     // (flecha arriba/abajo marca cómo), las manijas finitas
                     // entre columnas se arrastran para achicar/agrandar
@@ -4074,6 +4166,7 @@ impl SimpleComponent for AppModel {
             context_idx: None,
             secondary_menu_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             context_new_tab_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver comentario cerca de new_tab_btn
+            context_reveal_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver reveal_btn
             context_extract_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver extract_btn
             service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             bg_service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
@@ -4121,6 +4214,9 @@ impl SimpleComponent for AppModel {
             last_activation: None,
             trash_sel_gen: 0,
             search_recursive: startup_prefs.search_recursive_default,
+            filter_type: 0,
+            filter_size: 0,
+            filter_date: 0,
             search_content: startup_prefs.search_content_default,
             load_gen: 0,
             zoom_gen: Rc::new(Cell::new(0)),
@@ -4961,6 +5057,10 @@ impl SimpleComponent for AppModel {
         // declarativo).
         let new_tab_btn = mk_item("Abrir en pestaña nueva", "tab-new-symbolic", &[]);
         model.context_new_tab_btn = new_tab_btn.clone();
+        // Solo mientras se muestran resultados de una búsqueda: salta a la carpeta
+        // real del resultado, con el archivo seleccionado.
+        let reveal_btn = mk_item("Mostrar en su carpeta", "folder-open-symbolic", &[]);
+        model.context_reveal_btn = reveal_btn.clone();
         let open_with_btn = mk_item("Abrir con…", "system-run-symbolic", &[]);
         let copy_btn = mk_item("Copiar", "edit-copy-symbolic", &[]);
         let cut_btn = mk_item("Cortar", "edit-cut-symbolic", &[]);
@@ -4985,6 +5085,7 @@ impl SimpleComponent for AppModel {
         // destructiva).
         menu_box.append(&open_btn);
         menu_box.append(&new_tab_btn);
+        menu_box.append(&reveal_btn);
         menu_box.append(&open_with_btn);
         menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         menu_box.append(&cut_btn);
@@ -5033,6 +5134,7 @@ impl SimpleComponent for AppModel {
         for (btn, msg) in [
             (&open_btn, AppMsg::ContextOpen),
             (&new_tab_btn, AppMsg::ContextOpenInNewTab),
+            (&reveal_btn, AppMsg::ContextRevealInFolder),
             (&open_with_btn, AppMsg::ContextOpenWith),
             (&copy_btn, AppMsg::ContextCopy),
             (&cut_btn, AppMsg::ContextCut),
@@ -5365,6 +5467,10 @@ impl SimpleComponent for AppModel {
                     .collect();
                 self.fill_service_host(&self.service_host, &self.context_popover, targets, &sender);
                 self.context_new_tab_btn.set_visible(self.groups.get(idx as usize).is_some_and(|g| g.primary.is_dir));
+                self.context_reveal_btn.set_visible(
+                    !self.search_query.trim().is_empty()
+                        && self.groups.get(idx as usize).is_some_and(|g| std::path::Path::new(&g.primary.path).parent().is_some_and(|p| p != std::path::Path::new(&self.current_path))),
+                );
                 self.context_extract_btn.set_visible(
                     self.groups.get(idx as usize).is_some_and(|g| !g.primary.is_dir && waypoint_core::archive::is_archive_extension(&g.primary.path)),
                 );
@@ -5414,6 +5520,12 @@ impl SimpleComponent for AppModel {
                     } else {
                         let _ = fs_ops::open_path(entry.path);
                     }
+                }
+            }
+            AppMsg::ContextRevealInFolder => {
+                if let Some(entry) = self.context_entry() {
+                    // Navigate con la ruta de un archivo entra a su carpeta y lo deja seleccionado.
+                    sender.input(AppMsg::Navigate(entry.path));
                 }
             }
             AppMsg::ContextOpenInNewTab => {
@@ -5958,6 +6070,18 @@ impl SimpleComponent for AppModel {
                 self.split_pane.emit(split_pane::SplitPaneMsg::SetSimpleMode(self.simple_mode));
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
+            }
+            AppMsg::SetSearchFilter(which, idx) => {
+                let slot = match which {
+                    0 => &mut self.filter_type,
+                    1 => &mut self.filter_size,
+                    _ => &mut self.filter_date,
+                };
+                if *slot != idx {
+                    *slot = idx;
+                    let cur = self.current_path.clone();
+                    self.load(&cur, &sender);
+                }
             }
             AppMsg::ToggleSearchRecursive => {
                 self.search_recursive = !self.search_recursive;
@@ -6651,6 +6775,11 @@ impl SimpleComponent for AppModel {
                 preferences::show_dev_updater(&self.window);
             }
             AppMsg::SearchChanged(q) => {
+                // Limpiar el cuadro por código al cambiar de carpeta también avisa acá: sin
+                // este corte se recargaba la carpeta recién abierta y se perdía la selección.
+                if q == self.search_query {
+                    return;
+                }
                 self.search_query = q;
                 // Debounce: el texto queda aplicado al toque, pero la carga
                 // real de la búsqueda se difiere 300 ms desde la última
@@ -7940,8 +8069,14 @@ impl AppModel {
         let show_hidden = self.show_hidden;
         let simple_mode = self.simple_mode;
         let at_root = self.current_path == "/";
+        let searching = !self.search_query.trim().is_empty();
+        let (ft, fs, fd) = (self.filter_type, self.filter_size, self.filter_date);
+        let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
         list.into_iter()
             .filter(|entry| {
+                if searching && !search_filters_match(entry, ft, fs, fd, now_ms) {
+                    return false;
+                }
                 if !(show_hidden || (!entry.dotfile_hidden && !entry.app_hidden)) {
                     return false;
                 }
@@ -8443,10 +8578,11 @@ impl AppModel {
         let t_pop = std::time::Instant::now();
         let icon_size = self.icon_size;
         let is_cut = |path: &str| self.is_cut_path(path);
+        let searching = self.mode == Mode::Folder && !self.search_query.trim().is_empty();
         let rows: Vec<vlist::RowData> = self
             .groups
             .iter()
-            .map(|g| vlist::RowData { entry: g.primary.clone(), secondary_count: g.secondary.len(), cut: is_cut(&g.primary.path) })
+            .map(|g| vlist::RowData { entry: g.primary.clone(), secondary_count: g.secondary.len(), cut: is_cut(&g.primary.path), subpath: if searching { relative_parent(&self.current_path, &g.primary.path) } else { None } })
             .collect();
         match self.view_mode {
             ViewMode::List => {
