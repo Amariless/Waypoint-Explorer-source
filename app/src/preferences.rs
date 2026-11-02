@@ -109,6 +109,9 @@ pub struct AppPrefs {
     /// Apagado: doble clic.
     #[serde(default)]
     pub single_click_open: bool,
+    /// Vaciar solo lo que lleva en la papelera más de N días (0 = nunca).
+    #[serde(default)]
+    pub trash_auto_empty_days: u32,
     /// Cada carpeta recuerda su propia vista (lista/grilla), orden y zoom.
     #[serde(default = "default_true")]
     pub remember_folder_view: bool,

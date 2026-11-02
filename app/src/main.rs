@@ -1146,7 +1146,7 @@ fn perform_undo(action: UndoAction) -> Result<(), String> {
         }
         UndoAction::Delete(items) => {
             for (name, parent) in items {
-                fs_ops::restore_trash_item(name, parent)?;
+                let _ = fs_ops::restore_trash_item(name, parent)?;
             }
             Ok(())
         }
@@ -3845,6 +3845,17 @@ impl SimpleComponent for AppModel {
         let dirs = waypoint_core::user_dirs::get_user_dirs();
         let home = dirs.home.clone();
         let startup_prefs = preferences::load();
+        // Vaciado automático de la papelera por antigüedad (en segundo plano).
+        if startup_prefs.trash_auto_empty_days > 0 {
+            let days = startup_prefs.trash_auto_empty_days;
+            std::thread::spawn(move || {
+                if let Ok(n) = fs_ops::purge_trash_older_than(days) {
+                    if n > 0 {
+                        eprintln!("waypoint: papelera: {n} ítems con más de {days} días eliminados");
+                    }
+                }
+            });
+        }
         // Pedido real (revisión de comodidad): "el tamaño de la ventana
         // no se recuerda al reiniciar" — set_default_width/height en el
         // view! de abajo son solo el valor de la PRIMERA vez que se
@@ -5572,9 +5583,10 @@ impl SimpleComponent for AppModel {
                 let name = entry.name.clone();
                 let original_path = entry.original_path.clone();
                 match fs_ops::restore_trash_item(entry.name, entry.original_path) {
-                    Ok(()) => {
+                    Ok(recreated) => {
                         let folder_name = std::path::Path::new(&original_path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(original_path);
-                        sender.input(AppMsg::ShowNotice(format!("'{name}' restaurado en {folder_name}")));
+                        let extra = if recreated { " (se recreó la carpeta, ya no existía)" } else { "" };
+                        sender.input(AppMsg::ShowNotice(format!("'{name}' restaurado en {folder_name}{extra}")));
                     }
                     Err(e) => self.error = Some(format!("No se pudo restaurar: {e}")),
                 }

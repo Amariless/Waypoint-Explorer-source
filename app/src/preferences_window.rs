@@ -301,6 +301,19 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 Rc::new(move |v| update_prefs(&notify, |p| p.view_mode = v))
             },
         );
+        let trash_seg = segmented(
+            match prefs.trash_auto_empty_days {
+                7 => "7",
+                30 => "30",
+                90 => "90",
+                _ => "0",
+            },
+            &[("Nunca", "0"), ("7 días", "7"), ("30 días", "30"), ("90 días", "90")],
+            {
+                let notify = notify.clone();
+                Rc::new(move |v| update_prefs(&notify, |p| p.trash_auto_empty_days = v.parse().unwrap_or(0)))
+            },
+        );
         let apps_sw = switch_for(current_show_apps, {
             let on_set = cb.on_set_show_apps.clone();
             move |v| on_set(v)
@@ -340,6 +353,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 setting_row("Preguntar al soltar desde otras apps", "Al soltar archivos que vienen del escritorio u otra aplicación, ofrece Mover aquí o Copiar aquí. Con Ctrl apretado siempre copia sin preguntar.", &ask_drop_sw),
                 setting_row("Abrir con un clic", "Un clic abre carpetas y archivos (como en KDE por defecto). Apagado: doble clic. Ctrl o Shift + clic siguen seleccionando.", &single_click_sw),
                 setting_row("Recordar la vista por carpeta", "Cada carpeta conserva su lista o grilla, su orden y su zoom. Apagado: la vista es la misma en todas.", &folder_view_sw),
+                setting_row("Vaciar la papelera sola", "Al abrir la app se borra para siempre lo que lleva en la papelera más que este tiempo.", &trash_seg),
                 setting_row("Carpetas primero", "Mostrar las carpetas antes que los archivos al ordenar.", &folders_first_sw),
                 setting_row("Apps y juegos instalados", "Mostrar esa sección al entrar a Descargas sin necesitar la vista simple.", &apps_sw),
             ],

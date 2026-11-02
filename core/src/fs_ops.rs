@@ -1414,7 +1414,9 @@ pub struct TrashEntry {
 }
 
 pub fn list_trash() -> Result<Vec<TrashEntry>, String> {
-    let items = trash::os_limited::list().map_err(|e| e.to_string())?;
+    let mut items = trash::os_limited::list().map_err(|e| e.to_string())?;
+    // Lo borrado más recientemente arriba.
+    items.sort_by(|a, b| b.time_deleted.cmp(&a.time_deleted));
     Ok(items
         .into_iter()
         .map(|it| {
@@ -1455,7 +1457,9 @@ pub fn list_trash() -> Result<Vec<TrashEntry>, String> {
         .collect())
 }
 
-pub fn restore_trash_item(name: String, original_path: String) -> Result<(), String> {
+/// Restaura un ítem. Si la carpeta donde estaba ya no existe, la vuelve a crear.
+/// Devuelve `true` cuando hubo que recrearla.
+pub fn restore_trash_item(name: String, original_path: String) -> Result<bool, String> {
     let items = trash::os_limited::list().map_err(|e| e.to_string())?;
     let matches: Vec<_> = items
         .into_iter()
@@ -1467,7 +1471,28 @@ pub fn restore_trash_item(name: String, original_path: String) -> Result<(), Str
     if matches.is_empty() {
         return Err("No se encontró el ítem en la papelera".into());
     }
-    trash::os_limited::restore_all(matches).map_err(|e| format!("{e:?}"))
+    let recreated = !std::path::Path::new(&original_path).is_dir();
+    if recreated {
+        std::fs::create_dir_all(&original_path).map_err(|e| format!("no se pudo recrear la carpeta original: {e}"))?;
+    }
+    trash::os_limited::restore_all(matches).map_err(|e| format!("{e:?}"))?;
+    Ok(recreated)
+}
+
+/// Borra para siempre lo que lleva en la papelera más de `days` días. Devuelve cuántos
+/// ítems se eliminaron.
+pub fn purge_trash_older_than(days: u32) -> Result<usize, String> {
+    if days == 0 {
+        return Ok(0);
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let limit = now - i64::from(days) * 86_400;
+    let old: Vec<_> = trash::os_limited::list().map_err(|e| e.to_string())?.into_iter().filter(|it| it.time_deleted < limit).collect();
+    let n = old.len();
+    if n > 0 {
+        trash::os_limited::purge_all(old).map_err(|e| format!("{e:?}"))?;
+    }
+    Ok(n)
 }
 
 /// "Vaciar papelera" — pedido real (revisión a fondo): no existía ninguna
@@ -2297,5 +2322,29 @@ mod search_tests {
         fs::write(base.join("a/b/x.txt"), "x").unwrap();
         assert!(dir_has_files(base.to_str().unwrap()));
         let _ = fs::remove_dir_all(&base);
+    }
+}
+
+#[cfg(test)]
+mod trash_restore_tests {
+    use super::*;
+
+    #[test]
+    fn restaurar_recrea_la_carpeta_original_que_ya_no_existe() {
+        let base = std::env::temp_dir().join(format!("waypoint-trash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("data")).unwrap();
+        std::env::set_var("XDG_DATA_HOME", base.join("data"));
+        let sub = base.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        let file = sub.join("recuerdo.txt");
+        std::fs::write(&file, b"hola").unwrap();
+        delete_to_trash(vec![file.to_string_lossy().to_string()]).unwrap();
+        std::fs::remove_dir(&sub).unwrap();
+        let parent = sub.to_string_lossy().to_string();
+        let recreated = restore_trash_item("recuerdo.txt".into(), parent).unwrap();
+        assert!(recreated);
+        assert_eq!(std::fs::read(&file).unwrap(), b"hola");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
