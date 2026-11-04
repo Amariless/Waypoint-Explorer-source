@@ -195,7 +195,7 @@ const APP_CSS: &str = "
                 al borde de la ventana; subido a 14px y compensado
                 achicando la pestaña misma (ver select_lbl/close_btn más
                 abajo) para no engordar el headerbar entero. */
-                padding: 14px 8px 4px; box-shadow: none;
+                padding: 5px 8px 0; box-shadow: none; min-height: 0;
                 background-color: @waypoint_paper;
                 background-image: none;
                 border-bottom: 1px solid @waypoint_hair;
@@ -297,14 +297,19 @@ const APP_CSS: &str = "
             carpeta de verdad, no un rectángulo) — solo las esquinas de
             arriba, las de abajo quedan rectas contra la línea del
             acento de la pestaña activa. */
-            .tab-pill { border-radius: 10px 10px 0 0; padding: 0; margin: 0; border-bottom: 2px solid transparent; }
-            /* min-height/min-width en 0 porque el botón 'Cerrar pestaña'
-            (gtk::Button de tema, no un widget propio) trae un tamaño
-            mínimo del tema Breeze de por sí — sin esto, la pestaña entera
-            queda más alta que el label a su lado, aunque el label tenga
-            menos margen (ver select_lbl/close_btn en el factory). */
-            .tab-pill button { border-radius: 10px 10px 0 0; padding: 2px; min-height: 0; min-width: 0; }
-            .tab-pill:hover { background-color: alpha(currentColor, 0.08); }
+            .tab-pill {
+                border-radius: 8px 8px 0 0; padding: 0; margin: 0; border-bottom: 2px solid transparent;
+                background-color: mix(@waypoint_paper, currentColor, 0.05);
+            }
+            .tab-pill button { border-radius: 6px; padding: 1px; min-height: 0; min-width: 0; margin: 0; }
+            .tab-pill:hover { background-color: mix(@waypoint_paper, currentColor, 0.10); }
+            .tab-pill.active-tab { background-color: mix(@waypoint_paper, currentColor, 0.14); }
+            /* Difuminado del final de un nombre largo (en vez de '...'): un
+            degradé del color de fondo de la pestaña, encima de la etiqueta. */
+            .tab-fade { background-image: linear-gradient(to right, alpha(mix(@waypoint_paper, currentColor, 0.05), 0), mix(@waypoint_paper, currentColor, 0.05)); }
+            .tab-pill:hover .tab-fade { background-image: linear-gradient(to right, alpha(mix(@waypoint_paper, currentColor, 0.10), 0), mix(@waypoint_paper, currentColor, 0.10)); }
+            .tab-pill.active-tab .tab-fade { background-image: linear-gradient(to right, alpha(mix(@waypoint_paper, currentColor, 0.14), 0), mix(@waypoint_paper, currentColor, 0.14)); }
+            .tab-add-btn { min-width: 22px; min-height: 22px; padding: 2px; border-radius: 6px; }
             /* Antes era un fondo azul sólido, igual al resaltado de
             selección de archivos — pedido real: 'las pestañas no deberían
             seleccionarse con ese highlight azul como tienen los archivos'.
@@ -1513,7 +1518,7 @@ struct AppModel {
     // Barra de título real — hace falta para prender/apagar en vivo el
     // estilo "Personalizado" de los botones de ventana (ver
     // preferences::apply_window_buttons) sin cerrar y reabrir la app.
-    headerbar: gtk::HeaderBar,
+    headerbar: gtk::Box,
     show_hidden: bool,
     simple_mode: bool,
     /// Lista de apps/juegos instalados visible en Descargas sin vista
@@ -2139,63 +2144,21 @@ impl SimpleComponent for AppModel {
             // doble clic maximiza (gtkwindowhandle.c). Cubre EXACTAMENTE
             // el padding (14px) para no tapar ningún botón: el contenido
             // del headerbar empieza recién después de su padding superior.
+            // La barra de título es una caja propia (no un GtkHeaderBar):
+            // así se controla el alto exacto y las pestañas pueden repartirse
+            // el ancho disponible. Va envuelta en un GtkWindowHandle: clic-
+            // arrastre en cualquier hueco libre mueve la ventana y doble clic
+            // maximiza (las pestañas y botones reclaman su propio clic).
             #[wrap(Some)]
-            set_titlebar = &gtk::Overlay {
+            set_titlebar = &gtk::WindowHandle {
                 #[wrap(Some)]
                 #[name(headerbar)]
-                set_child = &gtk::HeaderBar {
-                set_show_title_buttons: false,
-                add_css_class: "waypoint-headerbar",
-
-                // GtkHeaderBar arma solo, por defecto, una etiqueta
-                // centrada con el título de la ventana ("Explorador") si
-                // no se le da un title_widget propio — reemplazarla por
-                // una caja vacía la saca del medio. Sin esto competía por
-                // espacio con las pestañas (pedido real: "no hace falta
-                // el título, si se abren muchas pestañas este termina
-                // corriéndose y saliendo de la vista").
-                #[wrap(Some)]
-                set_title_widget = &gtk::Box {},
-
-                // Pedido real: "el desplegable que sale al darle clic al
-                // ícono es demasiado feo, haz una UI más apropiada para
-                // las configuraciones, haz que sean en una pestaña
-                // aparte bajo el botón de preferencias... además de
-                // mejorar ese desplegable". Antes esto era un
-                // MenuButton con un Popover chico donde vivía TODO junto
-                // (segmentados de Apariencia/Botones de ventana Y media
-                // docena de botones de herramientas sueltas). Ahora el
-                // ícono es un botón normal que abre de una la ventana de
-                // Preferencias de verdad (ver preferences_window.rs,
-                // con pestañas) — la forma más simple de "mejorar el
-                // desplegable" es no tener ningún desplegable de por
-                // medio.
-                pack_start = &gtk::Button {
-                    add_css_class: "flat",
-                    add_css_class: "app-icon-btn",
-                    set_tooltip_text: Some("Preferencias"),
-                    #[wrap(Some)]
-                    set_child = &gtk::Image {
-                        set_pixel_size: 20,
-                        set_paintable: Some(&app_icon::texture()),
-                    },
-                    connect_clicked[sender] => move |_| sender.input(AppMsg::OpenPreferencesWindow),
-                },
-
-                pack_start = &gtk::Box {
+                set_child = &gtk::Box {
                     set_orientation: gtk::Orientation::Horizontal,
                     set_spacing: 2,
-                    set_margin_start: 6,
+                    add_css_class: "waypoint-headerbar",
 
-                    // Con muchas pestañas abiertas, esta franja crecía
-                    // sin límite y terminaba empujando los botones de
-                    // minimizar/maximizar/cerrar afuera de la ventana
-                    // (pedido real, ver comentario de set_title_widget
-                    // arriba) — con esto, a partir de cierto ancho
-                    // aparece un scroll horizontal en vez de seguir
-                    // creciendo.
-                    // Flechas para desplazar las pestañas cuando no caben (reemplazan a la
-                    // barra de scroll, que se montaba sobre la línea de la pestaña activa).
+                    // Flechas para desplazar las pestañas cuando no caben.
                     #[name(tab_left)]
                     gtk::Button {
                         add_css_class: "flat",
@@ -2212,19 +2175,18 @@ impl SimpleComponent for AppModel {
                         },
                     },
 
+                    // Las pestañas miden todas lo mismo (homogéneas): anchas al
+                    // principio, se achican al llenarse y, al llegar al mínimo,
+                    // aparece el desplazamiento horizontal.
                     #[name(tab_scroller)]
                     gtk::ScrolledWindow {
                         set_hscrollbar_policy: gtk::PolicyType::External,
                         set_vscrollbar_policy: gtk::PolicyType::Never,
                         set_propagate_natural_width: true,
-                        // Sin esto, el ScrolledWindow no le pedía a la caja
-                        // de pestañas su alto NATURAL completo y le recortaba
-                        // el borde inferior de 2px que marca cuál pestaña
-                        // está activa — bug real reportado: "ahora no se ve
-                        // qué pestaña está seleccionada" (regresión de
-                        // cuando esto se envolvió en un ScrolledWindow).
                         set_propagate_natural_height: true,
-                        set_max_content_width: 480,
+                        set_min_content_width: 120,
+                        set_hexpand: false,
+                        set_valign: gtk::Align::End,
 
                         gtk::Overlay {
                             #[wrap(Some)]
@@ -2232,6 +2194,7 @@ impl SimpleComponent for AppModel {
                             set_child = &gtk::Box {
                                 set_orientation: gtk::Orientation::Horizontal,
                                 set_spacing: 2,
+                                set_homogeneous: true,
                             },
                             // Línea de la pestaña activa: una sola barra que se desliza y
                             // cambia de ancho hasta la pestaña nueva (ver update_tab_indicator).
@@ -2266,105 +2229,77 @@ impl SimpleComponent for AppModel {
                         set_icon_name: "list-add",
                         set_tooltip_text: Some("Nueva pestaña"),
                         add_css_class: "flat",
+                        add_css_class: "tab-add-btn",
+                        set_valign: gtk::Align::Center,
                         connect_clicked[sender] => move |_| sender.input(AppMsg::NewTab),
                     },
-                },
 
-                // winbtn-close/maximize/minimize: clases FIJAS (siempre
-                // puestas) que solo hacen algo cuando el headerbar además
-                // tiene "custom-winbtns" — ver el CSS en init() y
-                // Preferencias > Explorador predeterminado > "Botones de
-                // ventana". Por default ninguna hace nada (quedan como el
-                // símbolo normal del tema instalado).
-                //
-                // Pedido real, con captura: "los botones de ventana
-                // personalizados son 3 líneas amarilla, verde y roja, no
-                // parecen botones" — antes usaban set_icon_name (crea un
-                // Image interno propio, sin acceso directo) y se
-                // escondía por CSS con opacity:0 — a propósito, para no
-                // "romper el tamaño mínimo del botón" según el comentario
-                // viejo, pero opacity:0 NO saca al ícono del cálculo de
-                // layout, sigue reservando su ancho — y el ancho NATURAL
-                // de un botón de barra de título (con el tema instalado)
-                // resultó ser bastante más ancho que alto, dando un
-                // óvalo/línea en vez de un punto redondo al aplicarle
-                // border-radius:999px. Ahora el ícono es un hijo
-                // EXPLÍCITO (así si podemos esconderlo de VERDAD con
-                // set_visible, sacándolo del layout) y el botón pide un
-                // tamaño cuadrado de verdad en modo personalizado.
-                pack_end = &gtk::Button {
-                    add_css_class: "flat",
-                    add_css_class: "winbtn-close",
-                    // Sin esto el botón se estira a lo alto de la barra de título
-                    // y el "punto" de color salía como un óvalo altísimo.
-                    set_valign: gtk::Align::Center,
-                    #[watch]
-                    set_width_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
-                    #[watch]
-                    set_height_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
-                    set_tooltip_text: Some("Cerrar"),
-                    #[wrap(Some)]
-                    set_child = &gtk::Image {
-                        set_icon_name: Some("window-close-symbolic"),
-                        #[watch]
-                        set_visible: model.winbtn_pref != "custom",
+                    // Hueco para agarrar la ventana: ocupa lo que sobra y nunca
+                    // baja de 56 px, aunque las pestañas llenen el resto.
+                    gtk::Box {
+                        set_hexpand: true,
+                        set_width_request: 56,
                     },
-                    connect_clicked[root] => move |_| root.close(),
-                },
-                pack_end = &gtk::Button {
-                    add_css_class: "flat",
-                    add_css_class: "winbtn-maximize",
-                    // Sin esto el botón se estira a lo alto de la barra de título
-                    // y el "punto" de color salía como un óvalo altísimo.
-                    set_valign: gtk::Align::Center,
-                    #[watch]
-                    set_width_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
-                    #[watch]
-                    set_height_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
-                    set_tooltip_text: Some("Maximizar/restaurar"),
-                    #[wrap(Some)]
-                    set_child = &gtk::Image {
-                        set_icon_name: Some("window-maximize-symbolic"),
-                        #[watch]
-                        set_visible: model.winbtn_pref != "custom",
-                    },
-                    connect_clicked[root] => move |_| {
-                        if root.is_maximized() { root.unmaximize(); } else { root.maximize(); }
-                    },
-                },
-                pack_end = &gtk::Button {
-                    add_css_class: "flat",
-                    add_css_class: "winbtn-minimize",
-                    // Sin esto el botón se estira a lo alto de la barra de título
-                    // y el "punto" de color salía como un óvalo altísimo.
-                    set_valign: gtk::Align::Center,
-                    #[watch]
-                    set_width_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
-                    #[watch]
-                    set_height_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
-                    set_tooltip_text: Some("Minimizar"),
-                    #[wrap(Some)]
-                    set_child = &gtk::Image {
-                        set_icon_name: Some("window-minimize-symbolic"),
-                        #[watch]
-                        set_visible: model.winbtn_pref != "custom",
-                    },
-                    connect_clicked[root] => move |_| root.minimize(),
-                },
-                }, // cierra el HeaderBar (hijo del Overlay del titlebar)
 
-                // La franja arrastrable — Gtk::WindowHandle de verdad, la
-                // misma primitiva que usa el headerbar interno. Alto EXACTO
-                // al padding superior del headerbar (14px, ver el CSS de
-                // theme_prefix) para cubrir la franja sin tapar ningún
-                // botón (el contenido del headerbar arranca después del
-                // padding). Sin set_tooltip ni nada: es solo zona de
-                // arrastre (clic-arrastre mueve; doble clic maximiza).
-                add_overlay = &gtk::WindowHandle {
-                    set_valign: gtk::Align::Start,
-                    set_height_request: 14,
+                    // winbtn-*: clases FIJAS que solo hacen algo con
+                    // "custom-winbtns" en la barra (ver el CSS en init()).
+                    // El ícono es un hijo explícito para poder esconderlo de
+                    // verdad en el modo personalizado (punto de color).
+                    gtk::Button {
+                        add_css_class: "flat",
+                        add_css_class: "winbtn-minimize",
+                        set_valign: gtk::Align::Center,
+                        #[watch]
+                        set_width_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
+                        #[watch]
+                        set_height_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
+                        set_tooltip_text: Some("Minimizar"),
+                        #[wrap(Some)]
+                        set_child = &gtk::Image {
+                            set_icon_name: Some("window-minimize-symbolic"),
+                            #[watch]
+                            set_visible: model.winbtn_pref != "custom",
+                        },
+                        connect_clicked[root] => move |_| root.minimize(),
+                    },
+                    gtk::Button {
+                        add_css_class: "flat",
+                        add_css_class: "winbtn-maximize",
+                        set_valign: gtk::Align::Center,
+                        #[watch]
+                        set_width_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
+                        #[watch]
+                        set_height_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
+                        set_tooltip_text: Some("Maximizar/restaurar"),
+                        #[wrap(Some)]
+                        set_child = &gtk::Image {
+                            set_icon_name: Some("window-maximize-symbolic"),
+                            #[watch]
+                            set_visible: model.winbtn_pref != "custom",
+                        },
+                        connect_clicked[root] => move |_| {
+                            if root.is_maximized() { root.unmaximize(); } else { root.maximize(); }
+                        },
+                    },
+                    gtk::Button {
+                        add_css_class: "flat",
+                        add_css_class: "winbtn-close",
+                        set_valign: gtk::Align::Center,
+                        #[watch]
+                        set_width_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
+                        #[watch]
+                        set_height_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
+                        set_tooltip_text: Some("Cerrar"),
+                        #[wrap(Some)]
+                        set_child = &gtk::Image {
+                            set_icon_name: Some("window-close-symbolic"),
+                            #[watch]
+                            set_visible: model.winbtn_pref != "custom",
+                        },
+                        connect_clicked[root] => move |_| root.close(),
+                    },
                 },
-            }, // cierra el Overlay del titlebar
+            },
 
             // Atajos globales de la ventana — Backspace/F5/Supr son los
             // mismos tres que ya tiene la versión web (goUp/refresh/
@@ -4300,7 +4235,7 @@ impl SimpleComponent for AppModel {
             mode: Mode::Folder,
             trash_entries,
             window: root.clone(),
-            headerbar: gtk::HeaderBar::new(), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
+            headerbar: gtk::Box::new(gtk::Orientation::Horizontal, 0), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
             show_hidden: startup_prefs.show_hidden,
             simple_mode: startup_prefs.simple_mode,
             show_installed_apps: startup_prefs.show_installed_apps,
@@ -4509,7 +4444,12 @@ impl SimpleComponent for AppModel {
             };
             {
                 let u = update_arrows.clone();
-                adj.connect_changed(move |_| u());
+                let host = widgets.tab_bar_host.clone();
+                adj.connect_changed(move |_| {
+                    u();
+                    let host = host.clone();
+                    gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(40), move || Self::update_tab_fades(&host));
+                });
                 let u = update_arrows.clone();
                 adj.connect_value_changed(move |_| u());
             }
@@ -9030,6 +8970,52 @@ impl AppModel {
     /// más el "+" que ya vive fijo en el view!. Se llama al final de
     /// cualquier `load()` (para que el nombre se actualice solo al
     /// navegar) y al crear/cerrar/cambiar de pestaña.
+    /// Etiqueta con el nombre dentro de una pastilla de pestaña.
+    fn tab_label(pill: &gtk::Widget) -> Option<gtk::Label> {
+        fn find(w: &gtk::Widget) -> Option<gtk::Label> {
+            if let Some(l) = w.downcast_ref::<gtk::Label>() {
+                return Some(l.clone());
+            }
+            let mut child = w.first_child();
+            while let Some(c) = child {
+                if let Some(l) = find(&c) {
+                    return Some(l);
+                }
+                child = c.next_sibling();
+            }
+            None
+        }
+        let mut child = pill.first_child();
+        while let Some(c) = child {
+            if c.is::<gtk::Overlay>() {
+                return find(&c);
+            }
+            child = c.next_sibling();
+        }
+        None
+    }
+
+    /// Muestra el degradé del final solo en las pestañas cuyo nombre no entra.
+    fn update_tab_fades(host: &gtk::Box) {
+        let mut child = host.first_child();
+        while let Some(pill) = child {
+            child = pill.next_sibling();
+            let Some(label) = Self::tab_label(&pill) else { continue };
+            let Some(overlay) = label.ancestor(gtk::Overlay::static_type()) else { continue };
+            let mut fade = None;
+            let mut o = overlay.first_child();
+            while let Some(w) = o {
+                if w.has_css_class("tab-fade") {
+                    fade = Some(w.clone());
+                }
+                o = w.next_sibling();
+            }
+            let Some(fade) = fade else { continue };
+            let text_w = label.layout().pixel_size().0;
+            fade.set_visible(overlay.width() > 0 && text_w > overlay.width());
+        }
+    }
+
     fn rebuild_tab_bar(&self, sender: &ComponentSender<Self>) {
         let home = waypoint_core::user_dirs::get_user_dirs().home;
         *self.tab_paths.borrow_mut() = (0..self.tabs.len()).map(|i| if i == self.active_tab { self.current_path.clone() } else { self.tabs[i].path.clone() }).collect();
@@ -9061,7 +9047,7 @@ impl AppModel {
                 } else {
                     std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone())
                 };
-                if let Some(select_lbl) = pill.first_child().and_then(|w| w.downcast::<gtk::Label>().ok()) {
+                if let Some(select_lbl) = Self::tab_label(pill) {
                     select_lbl.set_label(&label_text);
                 }
                 if i == self.active_tab {
@@ -9071,6 +9057,7 @@ impl AppModel {
                 }
             }
             self.update_tab_indicator();
+            self.schedule_tab_fades();
             return;
         }
         while let Some(c) = self.tab_bar_host.first_child() {
@@ -9092,6 +9079,7 @@ impl AppModel {
             // la otra).
             let btn = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             btn.add_css_class("tab-pill");
+            btn.set_hexpand(false);
             if i == self.active_tab {
                 btn.add_css_class("active-tab");
             }
@@ -9106,25 +9094,39 @@ impl AppModel {
             // sobre un botón interno que podía terminar con un área de
             // clic más chica que lo que se ve pintado.
             let select_lbl = gtk::Label::new(Some(&label_text));
-            select_lbl.set_margin_start(10);
-            select_lbl.set_margin_end(10);
-            // Ellipsize + tope de caracteres: sin esto, un nombre de
-            // carpeta largo inflaba SU pestaña hasta el tope del
-            // ScrolledWindow (480px) y apretaba a todas las demás — mismo
-            // comportamiento que cualquier navegador ("…"). El nombre
-            // completo sigue en el tooltip de la pastilla.
-            select_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            select_lbl.set_max_width_chars(18);
-            // Piso de ancho: con muchas pestañas el nombre se lee (y aparece el scroll
-            // horizontal) en vez de quedar reducido a "…".
-            select_lbl.set_width_request(84);
+            select_lbl.set_xalign(0.0);
+            select_lbl.set_margin_top(1);
+            select_lbl.set_margin_bottom(1);
             select_lbl.set_single_line_mode(true);
-            // Pedido real: "pestañas un poco más chicas verticalmente"
-            // (para poder subir el padding de arriba del headerbar sin
-            // engordar la ventana entera) — bajado de 4px a 2px.
-            select_lbl.set_margin_top(2);
-            select_lbl.set_margin_bottom(2);
-            btn.append(&select_lbl);
+            // El nombre vive en un ScrolledWindow sin barras: pide siempre 160 px
+            // (natural, sin importar el nombre; el mínimo es 50 px) y recorta lo
+            // que no entra. El final recortado se difumina con .tab-fade.
+            let label_clip = gtk::ScrolledWindow::new();
+            label_clip.set_hscrollbar_policy(gtk::PolicyType::External);
+            label_clip.set_vscrollbar_policy(gtk::PolicyType::Never);
+            label_clip.set_propagate_natural_width(true);
+            label_clip.set_max_content_width(160);
+            label_clip.set_min_content_width(50);
+            label_clip.set_hexpand(true);
+            label_clip.set_can_target(false);
+            select_lbl.set_width_chars(40);
+            label_clip.set_child(Some(&select_lbl));
+            let folder_icon = gtk::Image::from_icon_name(if path == &home { "user-home" } else if path.starts_with("trash:") { "user-trash" } else { "folder" });
+            folder_icon.set_pixel_size(14);
+            folder_icon.set_margin_start(8);
+            folder_icon.set_margin_end(5);
+            btn.append(&folder_icon);
+            let fade = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            fade.add_css_class("tab-fade");
+            fade.set_halign(gtk::Align::End);
+            fade.set_width_request(26);
+            fade.set_can_target(false);
+            fade.set_visible(false);
+            let label_overlay = gtk::Overlay::new();
+            label_overlay.set_hexpand(true);
+            label_overlay.set_child(Some(&label_clip));
+            label_overlay.add_overlay(&fade);
+            btn.append(&label_overlay);
 
             // Un solo gesto por pastilla para clic Y arrastre (button 1). Reclama la
             // secuencia al PRESIONAR: así la barra de título (GtkWindowHandle, que está
@@ -9413,6 +9415,14 @@ impl AppModel {
             self.tab_bar_host.append(&btn);
         }
         self.update_tab_indicator();
+        self.schedule_tab_fades();
+    }
+
+    fn schedule_tab_fades(&self) {
+        for delay in [60u64, 400] {
+            let host = self.tab_bar_host.clone();
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(delay), move || Self::update_tab_fades(&host));
+        }
     }
 
     /// Desliza (y ajusta el ancho de) la línea de la pestaña activa hasta su pastilla. Las

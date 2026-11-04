@@ -184,7 +184,7 @@ pub fn load() -> AppPrefs {
 /// un solo toggle de clase en el headerbar, nada más. Se llama al
 /// arrancar (con lo que ya estaba guardado) y en vivo cuando el usuario
 /// cambia la opción en Apariencia.
-pub fn apply_window_buttons(headerbar: &gtk::HeaderBar, style: &str) {
+pub fn apply_window_buttons(headerbar: &gtk::Box, style: &str) {
     if style == "custom" {
         headerbar.add_css_class("custom-winbtns");
     } else {
