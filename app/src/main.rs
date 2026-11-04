@@ -273,6 +273,42 @@ const APP_CSS: &str = "
             en una píldora blanca/oscura encima. */
             /* Tarjetas de la ventana de Preferencias: filas con título +
             descripción agrupadas, separadas por líneas finas. */
+            /* Ventana de Preferencias */
+            window.prefs-window { background-color: @waypoint_paper; }
+            .prefs-nav-box { background-color: @waypoint_surface2; border-right: 1px solid @waypoint_hair; }
+            .prefs-nav { background-color: transparent; }
+            .prefs-nav row { border-radius: 0; padding: 9px 16px; border-left: 3px solid transparent; }
+            .prefs-nav row:hover { background-color: alpha(currentColor, 0.06); }
+            .prefs-nav row:selected { background-color: alpha(@waypoint_accent, 0.14); border-left-color: @waypoint_accent; color: inherit; }
+            .prefs-nav row:selected label { font-weight: 600; }
+            .prefs-title { font-weight: 600; }
+            /* Interruptores, checks y campos de texto de la app. */
+            switch {
+                min-width: 40px; min-height: 22px; border-radius: 999px; border: none; box-shadow: none; outline: none;
+                background-image: none; background-color: alpha(currentColor, 0.30); padding: 0;
+            }
+            switch:checked { background-color: @waypoint_accent; }
+            switch slider {
+                min-width: 16px; min-height: 16px; margin: 3px; border-radius: 999px; border: none;
+                background-image: none; background-color: #FFFFFF; box-shadow: 0 1px 2px alpha(#000000, 0.35);
+            }
+            check, radio {
+                min-width: 16px; min-height: 16px; border: 1.5px solid alpha(currentColor, 0.5);
+                background-image: none; background-color: transparent; box-shadow: none; color: #FFFFFF;
+            }
+            check { border-radius: 4px; }
+            radio { border-radius: 999px; }
+            check:checked, radio:checked, check:indeterminate { background-color: @waypoint_accent; border-color: @waypoint_accent; }
+            entry, spinbutton {
+                background-image: none; background-color: alpha(currentColor, 0.06); border: 1px solid @waypoint_hair;
+                border-radius: 8px; box-shadow: none; padding: 5px 10px; min-height: 22px;
+            }
+            entry:focus-within, spinbutton:focus-within { border-color: @waypoint_accent; background-color: alpha(currentColor, 0.09); }
+            .prefs-window button:not(.flat):not(.pill):not(.titlebutton) {
+                background-image: none; background-color: alpha(currentColor, 0.09); border: none; box-shadow: none;
+                border-radius: 8px; padding: 6px 12px; min-height: 0;
+            }
+            .prefs-window button:not(.flat):not(.pill):hover { background-color: alpha(currentColor, 0.16); }
             .prefs-group {
                 background-color: alpha(currentColor, 0.045);
                 border: 1px solid @waypoint_hair; border-radius: 10px;
@@ -2005,6 +2041,7 @@ enum AppMsg {
     ToggleInstalledApps,
     ToggleCommandBarItem(String),
     ToggleTwoRowLayout,
+    SetTwoRowLayout(bool),
     ContextShareEmail,
     ContextShareBluetooth,
     ContextShareKdeConnect,
@@ -5334,8 +5371,9 @@ impl SimpleComponent for AppModel {
                 p.command_bar_hidden = self.command_bar_hidden.clone();
                 preferences::save(&p);
             }
-            AppMsg::ToggleTwoRowLayout => {
-                self.two_rows = !self.two_rows;
+            AppMsg::ToggleTwoRowLayout => sender.input(AppMsg::SetTwoRowLayout(!self.two_rows)),
+            AppMsg::SetTwoRowLayout(v) => {
+                self.two_rows = v;
                 let mut p = preferences::load();
                 p.two_row_layout = self.two_rows;
                 preferences::save(&p);
@@ -6679,19 +6717,19 @@ impl SimpleComponent for AppModel {
                 let s9 = sender.clone();
                 let s10 = sender.clone();
                 let startup_folder = preferences::load().startup_folder;
-                let show_apps = self.show_installed_apps;
+                let two_rows = self.two_rows;
                 let s11 = sender.clone();
                 preferences_window::show(
                     &self.window,
                     &self.theme_pref,
                     &self.winbtn_pref,
                     &startup_folder,
-                    show_apps,
+                    two_rows,
                     preferences_window::PrefsCallbacks {
                         on_set_theme: Rc::new(move |t| s1.input(AppMsg::SetTheme(t))),
                         on_set_winbtn: Rc::new(move |w| s2.input(AppMsg::SetWindowButtonStyle(w))),
                         on_set_startup_folder: Rc::new(move |f| s9.input(AppMsg::SetStartupFolder(f))),
-                        on_set_show_apps: Rc::new(move |v| s10.input(AppMsg::SetShowInstalledApps(v))),
+                        on_set_two_rows: Rc::new(move |v| s10.input(AppMsg::SetTwoRowLayout(v))),
                         on_prefs_changed: Rc::new(move || s11.input(AppMsg::PrefsChanged)),
                         on_open_default_app: Rc::new(move || s3.input(AppMsg::OpenDefaultAppSettings)),
                         on_open_icon_themes: Rc::new(move || s4.input(AppMsg::OpenIconThemes)),

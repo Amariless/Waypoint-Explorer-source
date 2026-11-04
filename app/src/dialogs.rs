@@ -48,6 +48,28 @@ fn modal_window(parent: &gtk::Window, title: &str) -> gtk::Window {
 /// que dependen, en vez de dejarlas huérfanas. Como este helper YA se
 /// llama desde cada una de esas ventanas sueltas, alcanza con agregarlo
 /// acá una sola vez.
+/// Barra de título delgada, igual a la de la ventana principal: el título a la
+/// izquierda y un botón de cerrar, sin la barra alta del sistema.
+pub fn slim_titlebar(win: &gtk::Window, title: &str) {
+    let bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    bar.add_css_class("waypoint-headerbar");
+    let label = gtk::Label::new(Some(title));
+    label.add_css_class("prefs-title");
+    label.set_hexpand(true);
+    label.set_xalign(0.0);
+    label.set_margin_start(6);
+    bar.append(&label);
+    let close = gtk::Button::from_icon_name("window-close-symbolic");
+    close.add_css_class("flat");
+    close.set_valign(gtk::Align::Center);
+    let w = win.clone();
+    close.connect_clicked(move |_| w.close());
+    bar.append(&close);
+    let handle = gtk::WindowHandle::new();
+    handle.set_child(Some(&bar));
+    win.set_titlebar(Some(&handle));
+}
+
 pub fn bind_escape_to_close(win: &gtk::Window) {
     win.set_destroy_with_parent(true);
     let key = gtk::EventControllerKey::new();

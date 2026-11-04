@@ -21,7 +21,7 @@ pub struct PrefsCallbacks {
     pub on_set_theme: Rc<dyn Fn(String)>,
     pub on_set_winbtn: Rc<dyn Fn(String)>,
     pub on_set_startup_folder: Rc<dyn Fn(String)>,
-    pub on_set_show_apps: Rc<dyn Fn(bool)>,
+    pub on_set_two_rows: Rc<dyn Fn(bool)>,
     pub on_prefs_changed: Rc<dyn Fn()>,
     pub on_open_default_app: Rc<dyn Fn()>,
     pub on_open_icon_themes: Rc<dyn Fn()>,
@@ -228,22 +228,22 @@ fn extension_editor(notify: Rc<dyn Fn()>) -> gtk::Box {
     root
 }
 
-pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, current_startup_folder: &str, current_show_apps: bool, cb: PrefsCallbacks) {
-    let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").default_width(760).default_height(560).build();
+pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, current_startup_folder: &str, current_two_rows: bool, cb: PrefsCallbacks) {
+    let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").default_width(780).default_height(580).build();
+    win.add_css_class("prefs-window");
     crate::dialogs::bind_escape_to_close(&win);
-
-    // Barra de título propia (sin la decoración del sistema).
-    let header = gtk::HeaderBar::new();
-    header.set_title_widget(Some(&gtk::Label::builder().label("Preferencias").css_classes(["heading"]).build()));
-    win.set_titlebar(Some(&header));
+    crate::dialogs::slim_titlebar(&win, "Preferencias");
 
     let stack = gtk::Stack::new();
     stack.set_hexpand(true);
     stack.set_vexpand(true);
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-    let sidebar = gtk::StackSidebar::new();
-    sidebar.set_stack(&stack);
-    sidebar.set_width_request(180);
+    // Navegación propia (lista plana con la sección elegida marcada con una barra
+    // de acento a la izquierda), en vez de GtkStackSidebar con su selección redondeada.
+    let nav = gtk::ListBox::new();
+    nav.add_css_class("prefs-nav");
+    nav.set_selection_mode(gtk::SelectionMode::Single);
+    nav.set_width_request(190);
 
     let prefs = preferences::load();
     let notify = cb.on_prefs_changed.clone();
@@ -314,10 +314,6 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 Rc::new(move |v| update_prefs(&notify, |p| p.trash_auto_empty_days = v.parse().unwrap_or(0)))
             },
         );
-        let apps_sw = switch_for(current_show_apps, {
-            let on_set = cb.on_set_show_apps.clone();
-            move |v| on_set(v)
-        });
         let recents_sw = switch_for(prefs.show_recents, {
             let notify = notify.clone();
             move |v| update_prefs(&notify, |p| p.show_recents = v)
@@ -355,7 +351,6 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 setting_row("Recordar la vista por carpeta", "Cada carpeta conserva su lista o grilla, su orden y su zoom. Apagado: la vista es la misma en todas.", &folder_view_sw),
                 setting_row("Vaciar la papelera sola", "Al abrir la app se borra para siempre lo que lleva en la papelera más que este tiempo.", &trash_seg),
                 setting_row("Carpetas primero", "Mostrar las carpetas antes que los archivos al ordenar.", &folders_first_sw),
-                setting_row("Apps y juegos instalados", "Mostrar esa sección al entrar a Descargas sin necesitar la vista simple.", &apps_sw),
             ],
         ));
         page.append(&group(
@@ -376,6 +371,18 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 setting_row("Tema", "Claro, oscuro, o el que use tu escritorio.", &theme_seg),
                 setting_row("Botones de ventana", "\"Del sistema\" copia el estilo de KDE; \"Personalizado\" usa los de Waypoint Explorer.", &winbtn_seg),
             ],
+        ));
+        let layout_seg = segmented(
+            if current_two_rows { "two" } else { "one" },
+            &[("Dos filas", "two"), ("Una sola", "one")],
+            {
+                let f = cb.on_set_two_rows.clone();
+                Rc::new(move |v| f(v == "two"))
+            },
+        );
+        page.append(&group(
+            "Barras",
+            &[setting_row("Diseño de la barra superior", "\"Dos filas\" agrega una barra de comandos (Nuevo, copiar, ordenar, ver\u{2026}) bajo la barra de dirección. \"Una sola\" junta todo en una fila.", &layout_seg)],
         ));
         let icons_btn = tool_button("Temas de íconos\u{2026}", "preferences-desktop-theme-symbolic", {
             let f = cb.on_open_icon_themes.clone();
@@ -568,9 +575,34 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         stack.add_titled(&page_scroller(&page), Some("tools"), "Herramientas");
     }
 
+    // Una fila de la navegación por cada página del Stack.
+    let pages = stack.pages();
+    for i in 0..pages.n_items() {
+        if let Some(page) = pages.item(i).and_then(|o| o.downcast::<gtk::StackPage>().ok()) {
+            let label = gtk::Label::new(page.title().as_deref());
+            label.set_xalign(0.0);
+            let row = gtk::ListBoxRow::new();
+            row.set_child(Some(&label));
+            row.set_widget_name(&page.name().unwrap_or_default());
+            nav.append(&row);
+        }
+    }
+    {
+        let stack = stack.clone();
+        nav.connect_row_selected(move |_, row| {
+            if let Some(row) = row {
+                stack.set_visible_child_name(&row.widget_name());
+            }
+        });
+    }
+    if let Some(first) = nav.row_at_index(0) {
+        nav.select_row(Some(&first));
+    }
     let hbox = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    hbox.append(&sidebar);
-    hbox.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+    let nav_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    nav_box.add_css_class("prefs-nav-box");
+    nav_box.append(&nav);
+    hbox.append(&nav_box);
     hbox.append(&stack);
     win.set_child(Some(&hbox));
     win.present();
