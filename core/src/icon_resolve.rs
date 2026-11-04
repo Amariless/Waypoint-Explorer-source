@@ -15,7 +15,34 @@ fn cache() -> &'static Mutex<HashMap<String, Option<String>>> {
 /// KDE guarda el tema de íconos activo en kdeglobals — Breeze es el de
 /// fábrica de Plasma, así que es un fallback razonable si no se puede leer
 /// (usuario con Plasma sin tocar esa config, u otro entorno).
+fn theme_override() -> &'static Mutex<Option<String>> {
+    static OVERRIDE: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    OVERRIDE.get_or_init(|| Mutex::new(None))
+}
+
+/// Tema de íconos que pide la propia app (claro/oscuro) en vez del de KDE.
+/// `None` vuelve al de KDE. Vacía el caché de rutas ya resueltas.
+pub fn set_theme_override(theme: Option<String>) {
+    let mut cur = theme_override().lock().unwrap();
+    if *cur != theme {
+        *cur = theme;
+        cache().lock().unwrap().clear();
+    }
+}
+
+/// Tema de íconos que KDE tiene configurado (kdeglobals).
+pub fn system_theme() -> String {
+    system_theme_inner()
+}
+
 fn active_theme() -> String {
+    if let Some(t) = theme_override().lock().unwrap().clone() {
+        return t;
+    }
+    system_theme_inner()
+}
+
+fn system_theme_inner() -> String {
     let home = std::env::var("HOME").unwrap_or_default();
     if let Ok(content) = std::fs::read_to_string(format!("{home}/.config/kdeglobals")) {
         let mut in_icons = false;

@@ -229,6 +229,15 @@ pub fn apply_theme(theme: &str) {
     let Some(settings) = gtk::Settings::default() else { return };
     let current = settings.gtk_theme_name().map(|s| s.to_string()).unwrap_or_default();
     let base = current.strip_suffix("-dark").or_else(|| current.strip_suffix("-Dark")).unwrap_or(&current).to_string();
+    thread_local! {
+        static ORIGINAL_ICONS: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+    ORIGINAL_ICONS.with(|o| {
+        if o.borrow().is_none() {
+            *o.borrow_mut() = settings.gtk_icon_theme_name().map(|s| s.to_string());
+        }
+    });
+    let original_icons = ORIGINAL_ICONS.with(|o| o.borrow().clone());
     match theme {
         "dark" => {
             settings.set_gtk_application_prefer_dark_theme(true);
@@ -238,15 +247,111 @@ pub fn apply_theme(theme: &str) {
                     break;
                 }
             }
+            set_palette_override(Some(false));
+            set_icon_variant(&settings, original_icons.as_deref(), Some(false));
         }
         "light" => {
             settings.set_gtk_application_prefer_dark_theme(false);
             if theme_variant_exists(&base) {
                 settings.set_gtk_theme_name(Some(&base));
             }
+            set_palette_override(Some(true));
+            set_icon_variant(&settings, original_icons.as_deref(), Some(true));
         }
-        _ => {}
+        _ => {
+            set_palette_override(None);
+            set_icon_variant(&settings, original_icons.as_deref(), None);
+        }
     }
+}
+
+/// kde-gtk-config guarda los colores del esquema de KDE en ~/.config/gtk-4.0/colors.css
+/// (nombres `*_breeze`) con prioridad de usuario: si KDE está en oscuro, esos colores
+/// pisan al tema claro y todo queda con texto blanco sobre blanco. Con un tema elegido
+/// a mano en la app se vuelven a definir esos nombres (mismo nivel, cargados después).
+fn set_palette_override(light: Option<bool>) {
+    thread_local! {
+        static PROVIDER: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
+    }
+    let Some(display) = gtk::gdk::Display::default() else { return };
+    PROVIDER.with(|p| {
+        let mut p = p.borrow_mut();
+        let provider = p.get_or_insert_with(|| {
+            let provider = gtk::CssProvider::new();
+            gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_USER);
+            provider
+        });
+        provider.load_from_data(&match light {
+            Some(light) => palette_css(light),
+            None => String::new(),
+        });
+    });
+}
+
+fn palette_css(light: bool) -> String {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let Ok(text) = std::fs::read_to_string(format!("{home}/.config/gtk-4.0/colors.css")) else { return String::new() };
+    let mut out = String::new();
+    for decl in text.split(';') {
+        let Some(rest) = decl.trim().strip_prefix("@define-color ") else { continue };
+        let Some((name, _)) = rest.split_once(char::is_whitespace) else { continue };
+        if let Some(v) = breeze_color(name, light) {
+            out.push_str(&format!("@define-color {name} {v};\n"));
+        }
+    }
+    out
+}
+
+fn breeze_color(name: &str, light: bool) -> Option<&'static str> {
+    let n = name.strip_suffix("_breeze")?;
+    let (fg, bg, base, hdr, hdr_bd, border, border_ins, ins_fg, ins_bg, tt_bg, tt_bd) = if light {
+        ("#232627", "#eff0f1", "#fcfcfc", "#e3e5e7", "#eff0f1", "#bcbebf", "#dcdde0", "#a8abac", "#e5e6e7", "#f7f7f7", "#c5c7c9")
+    } else {
+        ("#fcfcfc", "#202326", "#141618", "#292c30", "#202326", "#4c4e51", "#2d3033", "#686a6c", "#272a2e", "#292c30", "#535659")
+    };
+    if ["error", "success", "warning", "link"].iter().any(|p| n.starts_with(p)) || n.contains("decoration") || n.contains("selected_bg") || n.contains("hovering") {
+        return None;
+    }
+    if n.contains("selected_fg") {
+        return Some(if n.contains("insensitive") { ins_fg } else { "#fcfcfc" });
+    }
+    if n.starts_with("tooltip") {
+        return Some(if n.contains("text") { fg } else if n.contains("border") { tt_bd } else { tt_bg });
+    }
+    if n.contains("borders") {
+        return Some(if n.contains("insensitive") { border_ins } else { border });
+    }
+    if n.contains("insensitive") {
+        return Some(if n.contains("foreground") || n.contains("fg") { ins_fg } else { ins_bg });
+    }
+    if n.contains("foreground") || n.contains("fg_color") || n.contains("text_color") {
+        return Some(fg);
+    }
+    if n.contains("header_background") || n.contains("titlebar_background") {
+        return Some(if n.contains("backdrop") { hdr_bd } else { hdr });
+    }
+    if n.contains("base_color") || n.contains("view_bg") || n.contains("content_view") {
+        return Some(base);
+    }
+    if n.contains("background") || n.contains("bg_color") {
+        return Some(bg);
+    }
+    None
+}
+
+/// Íconos de la interfaz y de los archivos acordes al modo: claros (para fondo
+/// oscuro) o los oscuros. Solo toca temas que tienen variante (Breeze).
+fn set_icon_variant(settings: &gtk::Settings, original: Option<&str>, light: Option<bool>) {
+    let system = original.map(|s| s.to_string()).unwrap_or_else(waypoint_core::icon_resolve::system_theme);
+    let strip = |t: &str| t.strip_suffix("-dark").or_else(|| t.strip_suffix("-Dark")).or_else(|| t.strip_suffix("_Dark")).unwrap_or(t).to_string();
+    let icons_dir_has = |n: &str| ["/usr/share/icons", "/usr/local/share/icons"].iter().any(|d| std::path::Path::new(d).join(n).is_dir());
+    let target = match light {
+        None => None,
+        Some(true) => Some(strip(&system)).filter(|t| *t != system && icons_dir_has(t)),
+        Some(false) => Some(format!("{}-dark", strip(&system))).filter(|t| *t != system && icons_dir_has(t)),
+    };
+    settings.set_gtk_icon_theme_name(target.as_deref().or(original));
+    waypoint_core::icon_resolve::set_theme_override(target);
 }
 
 /// Explorador predeterminado / atajo Meta+E — dos mecanismos totalmente
