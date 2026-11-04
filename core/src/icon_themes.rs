@@ -42,11 +42,28 @@ pub struct IconTheme {
 struct IconThemesConfig {
     themes: Vec<IconTheme>,
     active_id: Option<String>,
+    /// Versión de los temas incluidos ya sembrados (ver icon_themes_builtin).
+    #[serde(default)]
+    seeded_version: u32,
 }
 
 fn store() -> &'static Mutex<IconThemesConfig> {
     static STORE: OnceLock<Mutex<IconThemesConfig>> = OnceLock::new();
-    STORE.get_or_init(|| Mutex::new(sidecar::load(FILE)))
+    STORE.get_or_init(|| {
+        let mut cfg: IconThemesConfig = sidecar::load(FILE);
+        // Siembra los temas incluidos una sola vez (por versión): después son
+        // temas comunes, el usuario los puede editar o borrar.
+        if cfg.seeded_version < crate::icon_themes_builtin::BUILTIN_VERSION {
+            for t in crate::icon_themes_builtin::build_all() {
+                if !cfg.themes.iter().any(|x| x.id == t.id) {
+                    cfg.themes.push(t);
+                }
+            }
+            cfg.seeded_version = crate::icon_themes_builtin::BUILTIN_VERSION;
+            persist(&cfg);
+        }
+        Mutex::new(cfg)
+    })
 }
 
 fn persist(cfg: &IconThemesConfig) {
@@ -190,7 +207,7 @@ pub fn list_icons_in_use() -> Vec<IconInUse> {
     let cfg = store().lock().unwrap();
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
-    for t in &cfg.themes {
+    for t in cfg.themes.iter().filter(|t| !t.id.starts_with("builtin-")) {
         for (slot, path) in &t.folder_icons {
             if seen.insert(path.clone()) {
                 let label = FOLDER_SLOTS.iter().find(|(k, _)| *k == slot).map(|(_, l)| *l).unwrap_or(slot.as_str());

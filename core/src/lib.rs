@@ -21,6 +21,7 @@ pub mod hidden;
 pub mod icon_resolve;
 pub mod installed_overrides;
 pub mod icon_themes;
+pub mod icon_themes_builtin;
 pub mod metadata_migrate;
 pub mod notes;
 pub mod recents;
