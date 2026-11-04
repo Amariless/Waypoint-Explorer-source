@@ -6,6 +6,7 @@
 // migración). Papelera todavía no tiene vista propia: por ahora muestra un
 // aviso en vez de inventar contenido.
 mod app_icon;
+mod commandbar;
 mod dbus_filemanager;
 mod dnd;
 mod dialogs;
@@ -309,6 +310,19 @@ const APP_CSS: &str = "
             .tab-fade { background-image: linear-gradient(to right, alpha(mix(@waypoint_paper, currentColor, 0.05), 0), mix(@waypoint_paper, currentColor, 0.05)); }
             .tab-pill:hover .tab-fade { background-image: linear-gradient(to right, alpha(mix(@waypoint_paper, currentColor, 0.10), 0), mix(@waypoint_paper, currentColor, 0.10)); }
             .tab-pill.active-tab .tab-fade { background-image: linear-gradient(to right, alpha(mix(@waypoint_paper, currentColor, 0.14), 0), mix(@waypoint_paper, currentColor, 0.14)); }
+            /* Segunda fila: barra de comandos. */
+            .command-bar-host { background-color: @waypoint_paper; border-bottom: 1px solid @waypoint_hair; }
+            .command-bar { padding: 3px 10px 5px; }
+            .command-bar > button, .command-bar > menubutton > button {
+                background-image: none; background-color: transparent; border: none; box-shadow: none;
+                padding: 3px 8px; min-height: 26px; min-width: 0; border-radius: 6px;
+            }
+            .command-bar > button:hover, .command-bar > menubutton > button:hover { background-color: alpha(currentColor, 0.10); }
+            .command-bar > button:disabled, .command-bar > menubutton > button:disabled { opacity: 0.35; }
+            .command-bar > menubutton > button:checked { background-color: alpha(currentColor, 0.16); }
+            .command-bar > menubutton.cmd-primary > button { background-color: alpha(@waypoint_accent, 0.20); font-weight: 600; }
+            .command-bar > menubutton.cmd-primary > button:hover { background-color: alpha(@waypoint_accent, 0.32); }
+            .cmd-sep { margin: 4px 6px; }
             .tab-add-btn { min-width: 22px; min-height: 22px; padding: 2px; border-radius: 6px; }
             /* Antes era un fondo azul sólido, igual al resaltado de
             selección de archivos — pedido real: 'las pestañas no deberían
@@ -1524,6 +1538,12 @@ struct AppModel {
     /// Lista de apps/juegos instalados visible en Descargas sin vista
     /// simple — ver preferences::AppPrefs::show_installed_apps.
     show_installed_apps: bool,
+    /// Diseño de dos filas: barra de dirección + barra de comandos debajo.
+    two_rows: bool,
+    command_bar: commandbar::CommandBar,
+    command_bar_hidden: Vec<String>,
+    sel_count: usize,
+    sel_extractable: bool,
     downloads_dir: Option<String>,
     installed_apps_host: gtk::Box,
     installed_apps_host_grid: gtk::Box,
@@ -1975,6 +1995,16 @@ enum AppMsg {
     DebugTriggerRename(usize),
     ContextAddBookmark,
     ContextExtract,
+    ExtractSelected,
+    CompressSelected,
+    /// 0 correo, 1 Bluetooth, 2 KDE Connect — sobre lo seleccionado.
+    ShareSelected(u8),
+    SetIconSize(i32),
+    ToggleViewMode,
+    SetSortAscending(bool),
+    ToggleInstalledApps,
+    ToggleCommandBarItem(String),
+    ToggleTwoRowLayout,
     ContextShareEmail,
     ContextShareBluetooth,
     ContextShareKdeConnect,
@@ -2496,6 +2526,14 @@ impl SimpleComponent for AppModel {
                             },
                         },
 
+                        gtk::Button {
+                            set_icon_name: "view-refresh-symbolic",
+                            set_tooltip_text: Some("Actualizar  F5"),
+                            add_css_class: "flat",
+                            set_valign: gtk::Align::Center,
+                            connect_clicked[sender] => move |_| sender.input(AppMsg::Refresh),
+                        },
+
                         // Migas de pan (Inicio / Proyectos / Carpeta) por
                         // default — pedido real, comparando la maqueta
                         // contra la app: "son 2 UIs completamente
@@ -2624,7 +2662,7 @@ impl SimpleComponent for AppModel {
                             // AppMsg::SearchChanged/reload_trash), así
                             // que puede quedarse visible siempre.
                             #[watch]
-                            set_placeholder_text: Some(if model.mode == Mode::Trash { "Buscar en la papelera…" } else { "Buscar en esta carpeta…" }),
+                            set_placeholder_text: Some(&model.search_placeholder()),
                             set_width_request: 180,
                             connect_search_changed[sender] => move |e| {
                                 sender.input(AppMsg::SearchChanged(e.text().to_string()));
@@ -2713,34 +2751,23 @@ impl SimpleComponent for AppModel {
                         // comparando contra la maqueta, que sí lo tiene
                         // como control de primer nivel — mw-viewseg). El
                         // "⋮" ya no repite esto (ver más abajo).
-                        gtk::Box {
-                            add_css_class: "view-seg",
-
-                            gtk::ToggleButton {
-                                set_icon_name: "view-list-symbolic",
-                                set_tooltip_text: Some("Vista de lista"),
-                                #[watch]
-                                #[block_signal(list_toggle_handler)]
-                                set_active: model.view_mode == ViewMode::List,
-                                connect_toggled[sender] => move |btn| {
-                                    if btn.is_active() { sender.input(AppMsg::SetViewMode(ViewMode::List)); }
-                                } @list_toggle_handler,
-                            },
-                            gtk::ToggleButton {
-                                set_icon_name: "view-grid-symbolic",
-                                set_tooltip_text: Some("Vista de grilla"),
-                                #[watch]
-                                #[block_signal(grid_toggle_handler)]
-                                set_active: model.view_mode == ViewMode::Grid,
-                                connect_toggled[sender] => move |btn| {
-                                    if btn.is_active() { sender.input(AppMsg::SetViewMode(ViewMode::Grid)); }
-                                } @grid_toggle_handler,
-                            },
+                        // Un solo botón con dos estados: muestra a qué vista se pasa al tocarlo.
+                        gtk::Button {
+                            #[watch]
+                            set_icon_name: if model.view_mode == ViewMode::List { "view-grid-symbolic" } else { "view-list-symbolic" },
+                            #[watch]
+                            set_tooltip_text: Some(if model.view_mode == ViewMode::List { "Cambiar a vista de grilla" } else { "Cambiar a vista de lista" }),
+                            #[watch]
+                            set_visible: !model.two_rows,
+                            add_css_class: "flat",
+                            connect_clicked[sender] => move |_| sender.input(AppMsg::ToggleViewMode),
                         },
 
                         gtk::ToggleButton {
                             set_icon_name: "view-dual-symbolic",
                             set_tooltip_text: Some("Pantalla dividida"),
+                            #[watch]
+                            set_visible: !model.two_rows,
                             #[watch]
                             #[block_signal(split_toggle_handler)]
                             set_active: model.split_view,
@@ -2756,6 +2783,8 @@ impl SimpleComponent for AppModel {
                         gtk::MenuButton {
                             set_icon_name: "view-more-symbolic",
                             set_tooltip_text: Some("Más opciones de vista"),
+                            #[watch]
+                            set_visible: !model.two_rows,
                             #[wrap(Some)]
                             set_popover = &gtk::Popover {
                                 gtk::Box {
@@ -2973,6 +3002,13 @@ impl SimpleComponent for AppModel {
                             },
                         },
                     },
+
+                #[name(command_bar_host)]
+                gtk::Box {
+                    add_css_class: "command-bar-host",
+                    #[watch]
+                    set_visible: model.two_rows && model.mode != Mode::Trash,
+                },
 
                 gtk::Paned {
                     set_orientation: gtk::Orientation::Horizontal,
@@ -4239,6 +4275,11 @@ impl SimpleComponent for AppModel {
             show_hidden: startup_prefs.show_hidden,
             simple_mode: startup_prefs.simple_mode,
             show_installed_apps: startup_prefs.show_installed_apps,
+            two_rows: startup_prefs.two_row_layout,
+            command_bar: commandbar::CommandBar::new(&sender),
+            command_bar_hidden: startup_prefs.command_bar_hidden.clone(),
+            sel_count: 0,
+            sel_extractable: false,
             downloads_dir: waypoint_core::user_dirs::get_user_dirs().download,
             installed_apps_host: gtk::Box::new(gtk::Orientation::Vertical, 0),
             installed_apps_host_grid: gtk::Box::new(gtk::Orientation::Vertical, 0),
@@ -4558,6 +4599,7 @@ impl SimpleComponent for AppModel {
             });
         }
 
+        widgets.command_bar_host.append(&model.command_bar.root);
         model.content_paned = widgets.content_paned.clone();
         model.headerbar = widgets.headerbar.clone();
         model.breadcrumb_host = widgets.breadcrumb_host.clone();
@@ -5231,9 +5273,73 @@ impl SimpleComponent for AppModel {
         ComponentParts { model, widgets }
     }
 
+    fn post_view() {
+        model.command_bar.sync(model.command_bar_state());
+    }
+
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
         match msg {
-            AppMsg::SelectionChanged => {}
+            AppMsg::SelectionChanged => {
+                let idx = match self.view_mode {
+                    ViewMode::List => self.list_widget.selected_indices(),
+                    ViewMode::Grid => self.grid_list.selected_indices(),
+                };
+                self.sel_count = idx.len();
+                self.sel_extractable = idx.len() == 1
+                    && idx.first().and_then(|i| self.groups.get(*i)).is_some_and(|g| !g.primary.is_dir && waypoint_core::archive::is_archive_extension(&g.primary.path));
+            }
+            AppMsg::ShareSelected(kind) => {
+                if let Some(i) = match self.view_mode {
+                    ViewMode::List => self.list_widget.selected_indices(),
+                    ViewMode::Grid => self.grid_list.selected_indices(),
+                }
+                .first()
+                {
+                    self.context_idx = Some(*i as i32);
+                    sender.input(match kind {
+                        0 => AppMsg::ContextShareEmail,
+                        1 => AppMsg::ContextShareBluetooth,
+                        _ => AppMsg::ContextShareKdeConnect,
+                    });
+                }
+            }
+            AppMsg::SetIconSize(size) => {
+                self.icon_size = size;
+                self.view_mode = if size <= 34 { ViewMode::List } else { ViewMode::Grid };
+                self.split_pane.emit(split_pane::SplitPaneMsg::SetViewGrid(self.view_mode == ViewMode::Grid));
+                self.zoom_gen.set(self.zoom_gen.get() + 1);
+                sender.input(AppMsg::ZoomSettled(self.zoom_gen.get()));
+            }
+            AppMsg::ToggleViewMode => {
+                let next = if self.view_mode == ViewMode::List { ViewMode::Grid } else { ViewMode::List };
+                sender.input(AppMsg::SetViewMode(next));
+            }
+            AppMsg::SetSortAscending(asc) => {
+                if self.sort_ascending != asc {
+                    let field = self.sort_field;
+                    // SetSort sobre el mismo campo invierte el sentido.
+                    sender.input(AppMsg::SetSort(field));
+                }
+            }
+            AppMsg::ToggleInstalledApps => {
+                sender.input(AppMsg::SetShowInstalledApps(!self.show_installed_apps));
+            }
+            AppMsg::ToggleCommandBarItem(id) => {
+                if let Some(pos) = self.command_bar_hidden.iter().position(|h| *h == id) {
+                    self.command_bar_hidden.remove(pos);
+                } else {
+                    self.command_bar_hidden.push(id);
+                }
+                let mut p = preferences::load();
+                p.command_bar_hidden = self.command_bar_hidden.clone();
+                preferences::save(&p);
+            }
+            AppMsg::ToggleTwoRowLayout => {
+                self.two_rows = !self.two_rows;
+                let mut p = preferences::load();
+                p.two_row_layout = self.two_rows;
+                preferences::save(&p);
+            }
             AppMsg::DismissError => {
                 self.error = None;
             }
@@ -6000,11 +6106,13 @@ impl SimpleComponent for AppModel {
                             i += 1;
                         }
                 let s = sender.clone();
-                self.busy_label = Some("Comprimiendo…".to_string());
-                self.busy_flag.set(true);
+                let progress = self.start_op_progress(&sender, "Comprimiendo…", &dest.to_string_lossy());
                 std::thread::spawn(move || {
-                    let result = waypoint_core::archive::compress_dir_contents(&source, &dest.to_string_lossy())
+                    let result = waypoint_core::archive::compress_dir_contents(&source, &dest.to_string_lossy(), Some(&progress))
                         .map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                    if result.is_err() {
+                        let _ = std::fs::remove_file(&dest);
+                    }
                     s.input(AppMsg::CompressDone(result));
                 });
             }
@@ -6030,32 +6138,34 @@ impl SimpleComponent for AppModel {
                 let unique_name = fs_ops::unique_create_name(&self.current_path, &format!("{base_name}.zip"));
                 let dest = std::path::Path::new(&self.current_path).join(unique_name);
                 let s = sender.clone();
-                self.busy_label = Some("Comprimiendo…".to_string());
-                self.busy_flag.set(true);
+                let progress = self.start_op_progress(&sender, "Comprimiendo…", &dest.to_string_lossy());
                 std::thread::spawn(move || {
-                    let result = waypoint_core::archive::compress_paths(&paths, &dest.to_string_lossy()).map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                    let result = waypoint_core::archive::compress_paths(&paths, &dest.to_string_lossy(), Some(&progress)).map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                    if result.is_err() {
+                        let _ = std::fs::remove_file(&dest);
+                    }
                     s.input(AppMsg::CompressDone(result));
                 });
             }
             AppMsg::CompressDone(result) => {
                 // Apaga el indicador de "Comprimiendo…" que prendió
                 // BackgroundCompress/ContextCompress.
-                self.busy_label = None;
-                self.busy_flag.set(false);
+                self.finish_op_progress();
                 match result {
                     Ok(name) => sender.input(AppMsg::ShowNotice(format!("Comprimido en '{name}'"))),
+                    Err(e) if e == "Cancelado" => sender.input(AppMsg::ShowNotice("Compresión cancelada".to_string())),
                     Err(e) => self.error = Some(format!("No se pudo comprimir: {e}")),
                 }
             }
             AppMsg::ExtractDone(result) => {
-                // Apaga el indicador de "Extrayendo…" de ContextExtract.
-                self.busy_label = None;
-                self.busy_flag.set(false);
+                // Apaga el indicador de "Extrayendo…".
+                self.finish_op_progress();
                 match result {
                     Ok(dest) => {
                         let folder_name = std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(dest);
                         sender.input(AppMsg::ShowNotice(format!("Extraído en '{folder_name}'")));
                     }
+                    Err(e) if e.ends_with("Cancelado") => sender.input(AppMsg::ShowNotice("Extracción cancelada".to_string())),
                     Err(e) => self.error = Some(format!("No se pudo extraer: {e}")),
                 }
                 let cur = self.current_path.clone();
@@ -6496,20 +6606,36 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ContextExtract => {
                 if let Some(entry) = self.context_entry() {
-                    // Pedido real: "no hay nada de feedback de que un
-                    // archivo comprimido se ha extraído con éxito" — el
-                    // resultado (y el aviso/error) se aplican en
-                    // ExtractDone. Corre en un hilo aparte (revisión a
-                    // fondo: un archivo grande trababa la ventana entera
-                    // mientras 7z extraía todo, sin ningún indicio de qué
-                    // estaba pasando).
-                    let s = sender.clone();
-                    self.busy_label = Some("Extrayendo…".to_string());
-                    self.busy_flag.set(true);
-                    std::thread::spawn(move || {
-                        s.input(AppMsg::ExtractDone(waypoint_core::archive::extract_archive_here(entry.path)));
-                    });
+                    self.start_extract(entry.path, &sender);
                 }
+            }
+            AppMsg::ExtractSelected => {
+                if let Some(entry) = self.selected_entries().into_iter().find(|e| !e.is_dir && waypoint_core::archive::is_archive_extension(&e.path)) {
+                    self.start_extract(entry.path, &sender);
+                }
+            }
+            AppMsg::CompressSelected => {
+                self.context_idx = None;
+                let paths: Vec<String> = self.selected_entries().into_iter().map(|e| e.path).collect();
+                if paths.is_empty() {
+                    return;
+                }
+                let base_name = if paths.len() == 1 {
+                    std::path::Path::new(&paths[0]).file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Comprimido".to_string())
+                } else {
+                    "Comprimido".to_string()
+                };
+                let unique_name = fs_ops::unique_create_name(&self.current_path, &format!("{base_name}.zip"));
+                let dest = std::path::Path::new(&self.current_path).join(unique_name);
+                let s = sender.clone();
+                let progress = self.start_op_progress(&sender, "Comprimiendo…", &dest.to_string_lossy());
+                std::thread::spawn(move || {
+                    let result = waypoint_core::archive::compress_paths(&paths, &dest.to_string_lossy(), Some(&progress)).map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                    if result.is_err() {
+                        let _ = std::fs::remove_file(&dest);
+                    }
+                    s.input(AppMsg::CompressDone(result));
+                });
             }
             AppMsg::ContextShareEmail => {
                 if let Some(entry) = self.context_entry() {
@@ -8650,6 +8776,77 @@ impl AppModel {
         }
     }
 
+    /// "Buscar en Documentos" — con el nombre de la carpeta de verdad, sin "…".
+    fn search_placeholder(&self) -> String {
+        if self.mode == Mode::Trash {
+            return "Buscar en la papelera".to_string();
+        }
+        let home = waypoint_core::user_dirs::get_user_dirs().home;
+        let name = if self.current_path == home {
+            "Inicio".to_string()
+        } else {
+            std::path::Path::new(&self.current_path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| self.current_path.clone())
+        };
+        format!("Buscar en {name}")
+    }
+
+    fn command_bar_state(&self) -> commandbar::BarState {
+        commandbar::BarState {
+            sel_count: self.sel_count,
+            sel_extractable: self.sel_extractable,
+            show_hidden: self.show_hidden,
+            simple_mode: self.simple_mode,
+            installed_apps: self.show_installed_apps,
+            search_recursive: self.search_recursive,
+            search_content: self.search_content,
+            cols: self.column_visible.get(),
+            sort_field: Some(self.sort_field),
+            sort_ascending: self.sort_ascending,
+            grid: self.view_mode == ViewMode::Grid,
+            icon_size: self.icon_size,
+            split: self.split_view,
+            hidden_items: self.command_bar_hidden.clone(),
+        }
+    }
+
+    /// Prende la barra de progreso de abajo para una operación en segundo plano
+    /// (comprimir/extraer) y repinta ~7 veces por segundo mientras dure. Hay que
+    /// llamar a `finish_op_progress` al terminar.
+    fn start_op_progress(&mut self, sender: &ComponentSender<Self>, verb: &str, name: &str) -> std::sync::Arc<fs_ops::OpProgress> {
+        self.busy_label = Some(verb.to_string());
+        self.busy_flag.set(true);
+        let progress = std::sync::Arc::new(fs_ops::OpProgress::default());
+        if let Ok(mut cur) = progress.current.lock() {
+            *cur = std::path::Path::new(name).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        }
+        self.op_progress = Some(progress.clone());
+        let s = sender.clone();
+        let watch = progress.clone();
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
+            if std::sync::Arc::strong_count(&watch) <= 2 {
+                return gtk::glib::ControlFlow::Break;
+            }
+            s.input(AppMsg::ProgressTick);
+            gtk::glib::ControlFlow::Continue
+        });
+        progress
+    }
+
+    fn finish_op_progress(&mut self) {
+        self.op_progress = None;
+        taskbar::set_progress(None);
+        self.busy_label = None;
+        self.busy_flag.set(false);
+    }
+
+    fn start_extract(&mut self, archive_path: String, sender: &ComponentSender<Self>) {
+        let s = sender.clone();
+        let progress = self.start_op_progress(sender, "Extrayendo…", &archive_path);
+        std::thread::spawn(move || {
+            s.input(AppMsg::ExtractDone(waypoint_core::archive::extract_archive_here(archive_path, Some(&progress))));
+        });
+    }
+
     /// "Copiando… 1.2 GB de 4.0 GB · archivo.iso" para la barra de progreso.
     fn progress_text(&self) -> String {
         let Some(p) = &self.op_progress else { return String::new() };
@@ -8657,6 +8854,9 @@ impl AppModel {
         let total = p.total.load(std::sync::atomic::Ordering::Relaxed);
         let verb = self.busy_label.clone().unwrap_or_else(|| "Trabajando…".to_string());
         let name = p.current.lock().map(|c| c.clone()).unwrap_or_default();
+        if p.percent_mode.load(std::sync::atomic::Ordering::Relaxed) {
+            return format!("{verb} {done}% · {name}");
+        }
         if total == 0 {
             return format!("{verb} {name}");
         }

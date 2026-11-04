@@ -127,6 +127,13 @@ pub struct AppPrefs {
     pub search_recursive_default: bool,
     #[serde(default)]
     pub search_content_default: bool,
+    /// Diseño de dos filas (barra de dirección + barra de comandos). Apagado:
+    /// una sola barra con todo junto, como antes.
+    #[serde(default = "default_true")]
+    pub two_row_layout: bool,
+    /// Elementos de la barra de comandos que el usuario escondió.
+    #[serde(default)]
+    pub command_bar_hidden: Vec<String>,
 }
 
 fn default_true() -> bool {
@@ -173,6 +180,7 @@ pub fn load() -> AppPrefs {
         p.folders_first = true;
         p.ask_on_external_drop = true;
         p.search_recursive_default = true;
+        p.two_row_layout = true;
         p.window_width = default_window_width();
         p.window_height = default_window_height();
     }

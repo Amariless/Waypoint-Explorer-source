@@ -32,21 +32,69 @@ fn seven_zip() -> std::process::Command {
     cmd
 }
 
-fn run_7z_extract(archive_path: &str, dest_dir: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dest_dir).map_err(|e| format!("No se pudo crear la carpeta de destino: {e}"))?;
-    let output = seven_zip()
-        .arg("x")
-        .arg("-spd")
-        .arg(archive_path)
-        .arg(format!("-o{}", dest_dir.to_string_lossy()))
-        .arg("-y")
-        .output()
-        .map_err(|e| format!("No se pudo ejecutar 7z (¿está instalado 'p7zip'?): {e}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("7z no pudo extraer el archivo: {}", stderr.trim()));
+/// Corre un comando de 7z mostrando el avance: `-bsp1` hace que 7z escriba
+/// "NN%" en su salida, y ese número va a `progress` (modo porcentaje). Si se
+/// cancela desde la UI se mata el proceso. Sin `progress` corre igual.
+fn run_7z(mut cmd: std::process::Command, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
+    use std::io::Read;
+    use std::sync::atomic::Ordering;
+    cmd.arg("-bso0").arg("-bsp1");
+    cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| format!("No se pudo ejecutar 7z (¿está instalado 'p7zip'?): {e}"))?;
+    if let Some(p) = progress {
+        p.percent_mode.store(true, Ordering::Relaxed);
+        p.total.store(100, Ordering::Relaxed);
+    }
+    let mut stderr = child.stderr.take();
+    let err_thread = std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(e) = stderr.as_mut() {
+            let _ = e.read_to_string(&mut text);
+        }
+        text
+    });
+    if let Some(mut out) = child.stdout.take() {
+        let mut buf = [0u8; 512];
+        let mut cancelled = false;
+        while let Ok(n) = out.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            if let Some(p) = progress {
+                if p.cancelled.load(Ordering::Relaxed) {
+                    cancelled = true;
+                    break;
+                }
+                // El último "NN%" del trozo leído.
+                let text = String::from_utf8_lossy(&buf[..n]);
+                if let Some(idx) = text.rfind('%') {
+                    let digits: String = text[..idx].chars().rev().take_while(|c| c.is_ascii_digit()).collect::<Vec<_>>().into_iter().rev().collect();
+                    if let Ok(v) = digits.parse::<u64>() {
+                        p.done.store(v.min(100), Ordering::Relaxed);
+                    }
+                }
+            }
+        }
+        if cancelled {
+            let _ = child.kill();
+        }
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let stderr_text = err_thread.join().unwrap_or_default();
+    if progress.is_some_and(|p| p.cancelled.load(Ordering::Relaxed)) {
+        return Err("Cancelado".to_string());
+    }
+    if !status.success() {
+        return Err(stderr_text.trim().to_string());
     }
     Ok(())
+}
+
+fn run_7z_extract(archive_path: &str, dest_dir: &Path, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
+    std::fs::create_dir_all(dest_dir).map_err(|e| format!("No se pudo crear la carpeta de destino: {e}"))?;
+    let mut cmd = seven_zip();
+    cmd.arg("x").arg("-spd").arg(archive_path).arg(format!("-o{}", dest_dir.to_string_lossy())).arg("-y");
+    run_7z(cmd, progress).map_err(|e| format!("7z no pudo extraer el archivo: {e}"))
 }
 
 /// Limpieza de carpetas temporales viejas de esta app en /tmp (preview de
@@ -74,7 +122,7 @@ pub fn cleanup_stale_temp() {
 /// nombre (sin extensión) — así "Extraer aquí" nunca desparrama archivos
 /// sueltos en la carpeta actual, sea cual sea el contenido real del
 /// archivador. Devuelve la ruta de la carpeta creada.
-pub fn extract_archive_here(archive_path: String) -> Result<String, String> {
+pub fn extract_archive_here(archive_path: String, progress: Option<&crate::fs_ops::OpProgress>) -> Result<String, String> {
     let path = Path::new(&archive_path);
     let parent = path.parent().ok_or("Ruta inválida")?;
     let base = archive_base_name(path);
@@ -84,7 +132,7 @@ pub fn extract_archive_here(archive_path: String) -> Result<String, String> {
         dest = parent.join(format!("{base} ({i})"));
         i += 1;
     }
-    run_7z_extract(&archive_path, &dest)?;
+    run_7z_extract(&archive_path, &dest, progress)?;
     Ok(dest.to_string_lossy().to_string())
 }
 
@@ -99,7 +147,7 @@ pub fn extract_archive_here(archive_path: String) -> Result<String, String> {
 /// source_dir por separado (no el directorio en sí) para que el .zip
 /// resultante tenga los archivos/carpetas SUELTOS adentro, no un único
 /// nivel extra con el nombre de la carpeta original envolviendo todo.
-pub fn compress_dir_contents(source_dir: &str, dest_archive: &str) -> Result<(), String> {
+pub fn compress_dir_contents(source_dir: &str, dest_archive: &str, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
     let dir = Path::new(source_dir);
     let entries: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
         .map_err(|e| format!("No se pudo leer la carpeta a comprimir: {e}"))?
@@ -109,7 +157,7 @@ pub fn compress_dir_contents(source_dir: &str, dest_archive: &str) -> Result<(),
     if entries.is_empty() {
         return Err("La carpeta está vacía, no hay nada que comprimir".to_string());
     }
-    compress_entries(&entries, dest_archive)
+    compress_entries(&entries, dest_archive, progress)
 }
 
 /// "Comprimir" sobre una SELECCIÓN puntual de archivos/carpetas — pedido
@@ -117,15 +165,15 @@ pub fn compress_dir_contents(source_dir: &str, dest_archive: &str) -> Result<(),
 /// solo la carpeta entera desde el menú de fondo". Mismo "7z a" de
 /// compress_dir_contents, generalizado para recibir rutas sueltas en vez
 /// de leer un directorio completo.
-pub fn compress_paths(paths: &[String], dest_archive: &str) -> Result<(), String> {
+pub fn compress_paths(paths: &[String], dest_archive: &str, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
     if paths.is_empty() {
         return Err("No hay nada seleccionado para comprimir".to_string());
     }
     let entries: Vec<std::path::PathBuf> = paths.iter().map(std::path::PathBuf::from).collect();
-    compress_entries(&entries, dest_archive)
+    compress_entries(&entries, dest_archive, progress)
 }
 
-fn compress_entries(entries: &[std::path::PathBuf], dest_archive: &str) -> Result<(), String> {
+fn compress_entries(entries: &[std::path::PathBuf], dest_archive: &str, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
     // BUG REAL que reemplaza esto: pasando rutas ABSOLUTAS ("7z a dest.zip
     // /home/usuario/...") 7z solo les pela la barra inicial y el .zip salía con
     // TODA la jerarquía anidada adentro (home/usuario/...) en vez de los
@@ -150,11 +198,7 @@ fn compress_entries(entries: &[std::path::PathBuf], dest_archive: &str) -> Resul
             cmd.arg(name);
         }
         cmd.current_dir(parent);
-        let output = cmd.output().map_err(|e| format!("No se pudo ejecutar 7z (¿está instalado 'p7zip'?): {e}"))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(format!("7z no pudo comprimir: {}", stderr.trim()));
-        }
+        run_7z(cmd, progress).map_err(|e| format!("7z no pudo comprimir: {e}"))?;
     }
     Ok(())
 }

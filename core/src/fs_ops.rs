@@ -891,6 +891,8 @@ pub struct OpProgress {
     pub total: std::sync::atomic::AtomicU64,
     pub cancelled: std::sync::atomic::AtomicBool,
     pub current: std::sync::Mutex<String>,
+    /// `done`/`total` son un porcentaje (0-100), no bytes (7z no da bytes).
+    pub percent_mode: std::sync::atomic::AtomicBool,
 }
 
 impl Default for OpProgress {
@@ -901,6 +903,7 @@ impl Default for OpProgress {
             total: Default::default(),
             cancelled: Default::default(),
             current: Default::default(),
+            percent_mode: Default::default(),
         }
     }
 }
