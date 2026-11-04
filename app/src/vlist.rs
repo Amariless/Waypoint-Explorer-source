@@ -879,6 +879,92 @@ impl FileList {
         out
     }
 
+    /// Ajuste de scroll vertical de la vista.
+    pub fn vadjustment(&self) -> Option<gtk::Adjustment> {
+        if let Some(v) = self.0.view.downcast_ref::<gtk::ListView>() {
+            v.vadjustment()
+        } else {
+            self.0.view.downcast_ref::<gtk::GridView>().and_then(|v| v.vadjustment())
+        }
+    }
+
+    /// Geometría de las filas/celdas armadas ahora: (posición, izquierda, arriba, ancho, alto)
+    /// en coordenadas de la vista.
+    fn realized_geometry(&self) -> Vec<(u32, f64, f64, f64, f64)> {
+        let n = self.len();
+        let mut out = Vec::new();
+        for (pos, s) in self.realized_positions() {
+            if pos >= n {
+                continue;
+            }
+            let Some(parent) = s.root.parent() else { continue };
+            if parent.height() <= 0 {
+                continue;
+            }
+            if let Some((l, t)) = parent.translate_coordinates(&self.0.view, 0.0, 0.0) {
+                out.push((pos, l, t, parent.width() as f64, parent.height() as f64));
+            }
+        }
+        out.sort_by_key(|r| r.0);
+        out
+    }
+
+    /// Disposición del contenido completo (también lo que está fuera de pantalla), deducida
+    /// de las celdas armadas: (columnas, ancho de celda, paso vertical, Y del borde superior del
+    /// contenido en coordenadas de contenido, o sea sumando el scroll).
+    fn content_layout(&self) -> Option<(u32, f64, f64, f64)> {
+        let geo = self.realized_geometry();
+        let first = *geo.first()?;
+        let last = *geo.last()?;
+        let scroll = self.vadjustment().map(|a| a.value()).unwrap_or(0.0);
+        let is_grid = self.0.view.is::<gtk::GridView>();
+        let cell_w = first.3.max(1.0);
+        let cols = if is_grid { ((self.0.view.width() as f64 / cell_w).round() as u32).max(1) } else { 1 };
+        let (r1, r2) = (first.0 / cols, last.0 / cols);
+        let pitch = if r2 > r1 { (last.2 - first.2) / (r2 - r1) as f64 } else { first.4 };
+        let origin = first.2 + scroll - r1 as f64 * pitch;
+        Some((cols, cell_w, pitch.max(1.0), origin))
+    }
+
+    /// Posición de la fila (lista) cuya franja contiene la coordenada Y de CONTENIDO (vista + scroll),
+    /// aunque esa fila no esté armada. Se queda en los extremos fuera de rango.
+    pub fn index_at_content_y(&self, yc: f64) -> Option<usize> {
+        let n = self.len();
+        if n == 0 {
+            return None;
+        }
+        let (_, _, pitch, origin) = self.content_layout()?;
+        let i = ((yc - origin) / pitch).floor();
+        Some(i.clamp(0.0, (n - 1) as f64) as usize)
+    }
+
+    /// Posiciones de las celdas (grilla) que toca el área X en coordenadas de la vista, Y en
+    /// coordenadas de CONTENIDO (de `yc0` a `yc1`), incluidas las que no están armadas.
+    pub fn indices_in_content_rect(&self, x0: f64, x1: f64, yc0: f64, yc1: f64) -> Vec<i32> {
+        let n = self.len();
+        let Some((cols, cell_w, pitch, origin)) = self.content_layout() else { return Vec::new() };
+        let (ya, yb) = (yc0.min(yc1), yc0.max(yc1));
+        let first_row = (((ya - origin) / pitch).floor().max(0.0)) as u32;
+        let last_row_f = ((yb - origin) / pitch).floor();
+        if last_row_f < 0.0 {
+            return Vec::new();
+        }
+        let last_row = last_row_f as u32;
+        let (xa, xb) = (x0.min(x1), x0.max(x1));
+        let first_col = ((xa / cell_w).floor().max(0.0) as u32).min(cols - 1);
+        let last_col = ((xb / cell_w).floor().max(0.0) as u32).min(cols - 1);
+        let mut out = Vec::new();
+        for r in first_row..=last_row {
+            for c in first_col..=last_col {
+                let i = r * cols + c;
+                if i < n {
+                    out.push(i as i32);
+                }
+            }
+        }
+        out
+    }
+
     /// Cantidad de archivos (sin contar el pie).
     pub fn len(&self) -> u32 {
         let n = self.0.store.n_items();

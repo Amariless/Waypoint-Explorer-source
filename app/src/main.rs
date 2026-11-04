@@ -1047,6 +1047,139 @@ enum ViewMode {
     Grid,
 }
 
+/// Goma elástica de selección anclada al CONTENIDO: el punto donde se empezó a arrastrar se queda
+/// pegado al archivo (no a la pantalla), así que al hacer scroll con la rueda, o al acercar el mouse
+/// al borde (se desplaza solo), se seleccionan también los que ya salieron de la vista.
+#[derive(Clone)]
+struct Band(std::rc::Rc<BandInner>);
+
+struct BandInner {
+    grid: bool,
+    active: std::cell::Cell<bool>,
+    start: std::cell::Cell<(f64, f64)>,
+    start_scroll: std::cell::Cell<f64>,
+    offset: std::cell::Cell<(f64, f64)>,
+    tick: std::cell::RefCell<Option<gtk::glib::SourceId>>,
+    wrap: std::cell::RefCell<Option<gtk::Widget>>,
+    rect: std::cell::RefCell<Option<gtk::Widget>>,
+    list: std::cell::RefCell<Option<vlist::FileList>>,
+}
+
+impl Band {
+    fn new(grid: bool) -> Self {
+        Band(std::rc::Rc::new(BandInner {
+            grid,
+            active: Default::default(),
+            start: Default::default(),
+            start_scroll: Default::default(),
+            offset: Default::default(),
+            tick: Default::default(),
+            wrap: Default::default(),
+            rect: Default::default(),
+            list: Default::default(),
+        }))
+    }
+
+    /// Se llama una vez armada la ventana: la caja envoltura (donde está el gesto), el rectángulo
+    /// visible de la goma y la lista/grilla.
+    fn attach(&self, wrap: &impl IsA<gtk::Widget>, rect: &impl IsA<gtk::Widget>, list: &vlist::FileList) {
+        *self.0.wrap.borrow_mut() = Some(wrap.clone().upcast());
+        *self.0.rect.borrow_mut() = Some(rect.clone().upcast());
+        *self.0.list.borrow_mut() = Some(list.clone());
+        if let Some(adj) = list.vadjustment() {
+            let me = self.clone();
+            adj.connect_value_changed(move |_| {
+                if me.0.active.get() {
+                    me.refresh();
+                }
+            });
+        }
+    }
+
+    fn scroll_now(&self) -> f64 {
+        self.0.list.borrow().as_ref().and_then(|l| l.vadjustment()).map(|a| a.value()).unwrap_or(0.0)
+    }
+
+    fn begin(&self, x: f64, y: f64) {
+        self.0.active.set(true);
+        self.0.start.set((x, y));
+        self.0.offset.set((0.0, 0.0));
+        self.0.start_scroll.set(self.scroll_now());
+        // Desplazamiento automático mientras el mouse esté cerca (o más allá) del borde de arriba/abajo.
+        let me = self.clone();
+        let id = gtk::glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
+            if !me.0.active.get() {
+                return gtk::glib::ControlFlow::Break;
+            }
+            let Some(wrap) = me.0.wrap.borrow().clone() else { return gtk::glib::ControlFlow::Continue };
+            let bh = wrap.height() as f64;
+            let y = me.0.start.get().1 - (me.scroll_now() - me.0.start_scroll.get());
+            let _ = y; // el mouse real se calcula con el offset guardado
+            let (_, sy0) = me.0.start.get();
+            let pointer_y = sy0 + me.0.offset.get().1;
+            let zone = 36.0;
+            let dy = if pointer_y < zone {
+                -((zone - pointer_y) * 0.45).clamp(2.0, 45.0)
+            } else if pointer_y > bh - zone {
+                ((pointer_y - (bh - zone)) * 0.45).clamp(2.0, 45.0)
+            } else {
+                0.0
+            };
+            if dy != 0.0 {
+                if let Some(adj) = me.0.list.borrow().as_ref().and_then(|l| l.vadjustment()) {
+                    let max = (adj.upper() - adj.page_size()).max(0.0);
+                    adj.set_value((adj.value() + dy).clamp(0.0, max));
+                }
+            }
+            gtk::glib::ControlFlow::Continue
+        });
+        *self.0.tick.borrow_mut() = Some(id);
+    }
+
+    fn update(&self, ox: f64, oy: f64) {
+        self.0.offset.set((ox, oy));
+        self.refresh();
+    }
+
+    fn end(&self) {
+        self.0.active.set(false);
+        if let Some(id) = self.0.tick.borrow_mut().take() {
+            id.remove();
+        }
+        if let Some(r) = self.0.rect.borrow().as_ref() {
+            r.set_visible(false);
+        }
+    }
+
+    fn refresh(&self) {
+        let (Some(wrap), Some(rect), Some(list)) = (self.0.wrap.borrow().clone(), self.0.rect.borrow().clone(), self.0.list.borrow().clone()) else { return };
+        let (bw, bh) = (wrap.width() as f64, wrap.height() as f64);
+        let (sx, sy0) = self.0.start.get();
+        let (ox, oy) = self.0.offset.get();
+        let scroll = self.scroll_now();
+        let sy = sy0 - (scroll - self.0.start_scroll.get()); // dónde cae hoy el punto de partida en la pantalla
+        let cx = (sx + ox).clamp(0.0, bw);
+        let cy = (sy0 + oy).clamp(0.0, bh);
+        // Rectángulo visible (recortado a lo que se ve).
+        let (vy0, vy1) = (sy.clamp(0.0, bh), cy);
+        let (left, w) = (sx.min(cx), (cx - sx).abs());
+        let (top, h) = (vy0.min(vy1), (vy1 - vy0).abs());
+        rect.set_margin_start(left as i32);
+        rect.set_margin_top(top as i32);
+        rect.set_size_request(w as i32, h as i32);
+        rect.set_visible(true);
+        // Selección: en coordenadas de CONTENIDO, sin recortar el punto de partida.
+        let Some((vx, vy)) = wrap.translate_coordinates(list.widget(), 0.0, 0.0) else { return };
+        let (yc_start, yc_cur) = (sy0 + vy + self.0.start_scroll.get(), cy + vy + scroll);
+        if self.0.grid {
+            let hits = list.indices_in_content_rect(left + vx, left + w + vx, yc_start, yc_cur);
+            list.select_only(&hits);
+        } else if let (Some(a), Some(b)) = (list.index_at_content_y(yc_start), list.index_at_content_y(yc_cur)) {
+            list.select_range(a.min(b) as i32, a.max(b) as i32);
+        }
+    }
+}
+
 /// Campo por el que ordena la vista de lista — clic en la cabecera de
 /// columna correspondiente (ver rebuild de la cabecera en el view!).
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
@@ -3389,7 +3522,7 @@ impl SimpleComponent for AppModel {
                             // de apps, se deniega para no robarle nada.
                             add_controller = gtk::GestureDrag {
                                 set_button: 1,
-                                connect_drag_begin[press_on_entry = list_press_on_entry.clone()] => move |gesture, x, y| {
+                                connect_drag_begin[press_on_entry = list_press_on_entry.clone(), band = list_band.clone()] => move |gesture, x, y| {
                                     let Some(widget) = gesture.widget() else { return };
                                     // pick() le pregunta a GTK qué widget hay de verdad bajo el punto.
                                     let picked = widget.pick(x, y, gtk::PickFlags::DEFAULT);
@@ -3401,30 +3534,14 @@ impl SimpleComponent for AppModel {
                                     } else {
                                         // Espacio vacío de verdad: reclamar la secuencia.
                                         gesture.set_state(gtk::EventSequenceState::Claimed);
+                                        band.begin(x, y);
                                     }
                                 },
-                                connect_drag_update[sender, file_list = file_list.clone(), rubber_band] => move |gesture, offset_x, offset_y| {
-                                    let Some(widget) = gesture.widget() else { return };
-                                    let Some((sx, sy)) = gesture.start_point() else { return };
-                                    // Recorta el mouse a los bordes de este widget.
-                                    let (bw, bh) = (widget.width() as f64, widget.height() as f64);
-                                    let cx = (sx + offset_x).clamp(0.0, bw);
-                                    let cy = (sy + offset_y).clamp(0.0, bh);
-                                    let (left, top) = (sx.min(cx), sy.min(cy));
-                                    let (w, h) = ((cx - sx).abs(), (cy - sy).abs());
-                                    rubber_band.set_margin_start(left as i32);
-                                    rubber_band.set_margin_top(top as i32);
-                                    rubber_band.set_size_request(w as i32, h as i32);
-                                    rubber_band.set_visible(true);
-
-                                    let top_row = widget.translate_coordinates(file_list.widget(), left, top).and_then(|(_, ty)| file_list.index_near_y(ty));
-                                    let bottom_row = widget.translate_coordinates(file_list.widget(), left, top + h).and_then(|(_, ty)| file_list.index_near_y(ty));
-                                    if let (Some(a), Some(b)) = (top_row, bottom_row) {
-                                        sender.input(AppMsg::SelectRowRange(a.min(b) as i32, a.max(b) as i32));
-                                    }
+                                connect_drag_update[band = list_band.clone()] => move |_, offset_x, offset_y| {
+                                    band.update(offset_x, offset_y);
                                 },
-                                connect_drag_end[sender, rubber_band, press_on_entry = list_press_on_entry.clone()] => move |_, offset_x, offset_y| {
-                                    rubber_band.set_visible(false);
+                                connect_drag_end[sender, band = list_band.clone(), press_on_entry = list_press_on_entry.clone()] => move |_, offset_x, offset_y| {
+                                    band.end();
                                     // SOLO deseleccionar si el press arrancó en espacio vacío:
                                     // GTK emite drag-end(0,0) también cuando la secuencia se corta.
                                     if !press_on_entry.get() && offset_x.abs() < 4.0 && offset_y.abs() < 4.0 {
@@ -3567,7 +3684,7 @@ impl SimpleComponent for AppModel {
                             // apagada: arranca a los 8 px y le gana a un arrastre rápido.
                             add_controller = gtk::GestureDrag {
                                 set_button: 1,
-                                connect_drag_begin[press_on_entry = grid_press_on_entry.clone()] => move |gesture, x, y| {
+                                connect_drag_begin[press_on_entry = grid_press_on_entry.clone(), band = grid_band.clone()] => move |gesture, x, y| {
                                     let Some(widget) = gesture.widget() else { return };
                                     let picked = widget.pick(x, y, gtk::PickFlags::DEFAULT);
                                     let on_cell = picked.as_ref().is_some_and(|w| within_grid_cell(w));
@@ -3577,27 +3694,14 @@ impl SimpleComponent for AppModel {
                                         gesture.set_state(gtk::EventSequenceState::Denied);
                                     } else {
                                         gesture.set_state(gtk::EventSequenceState::Claimed);
+                                        band.begin(x, y);
                                     }
                                 },
-                                connect_drag_update[grid_list = grid_list.clone(), rubber_band_grid] => move |gesture, offset_x, offset_y| {
-                                    let Some(widget) = gesture.widget() else { return };
-                                    let Some((sx, sy)) = gesture.start_point() else { return };
-                                    // Recorta el mouse a los bordes de este widget.
-                                    let (bw, bh) = (widget.width() as f64, widget.height() as f64);
-                                    let cx = (sx + offset_x).clamp(0.0, bw);
-                                    let cy = (sy + offset_y).clamp(0.0, bh);
-                                    let (left, top) = (sx.min(cx), sy.min(cy));
-                                    let (w, h) = ((cx - sx).abs(), (cy - sy).abs());
-                                    rubber_band_grid.set_margin_start(left as i32);
-                                    rubber_band_grid.set_margin_top(top as i32);
-                                    rubber_band_grid.set_size_request(w as i32, h as i32);
-                                    rubber_band_grid.set_visible(true);
-                                    let Some((gleft, gtop)) = widget.translate_coordinates(grid_list.widget(), left, top) else { return };
-                                    let hits = grid_list.indices_in_rect(gleft, gtop, w, h);
-                                    grid_list.select_only(&hits);
+                                connect_drag_update[band = grid_band.clone()] => move |_, offset_x, offset_y| {
+                                    band.update(offset_x, offset_y);
                                 },
-                                connect_drag_end[sender, rubber_band_grid, press_on_entry = grid_press_on_entry.clone()] => move |_, offset_x, offset_y| {
-                                    rubber_band_grid.set_visible(false);
+                                connect_drag_end[sender, band = grid_band.clone(), press_on_entry = grid_press_on_entry.clone()] => move |_, offset_x, offset_y| {
+                                    band.end();
                                     // SOLO deseleccionar si el press arrancó en espacio vacío
                                     // (GTK emite drag-end(0,0) también al cortarse la secuencia).
                                     if !press_on_entry.get() && offset_x.abs() < 4.0 && offset_y.abs() < 4.0 {
@@ -4308,11 +4412,9 @@ impl SimpleComponent for AppModel {
 
         let entry_list_widget = model.list_widget.list_view();
         let entry_list = &entry_list_widget;
-        let file_list = model.list_widget.clone();
         let trash_list = model.trash_entries.widget();
         let grid_view_widget = model.grid_list.grid_view();
         let grid_widget = &grid_view_widget;
-        let grid_list = model.grid_list.clone();
         // Ver connect_drag_begin/drag_end de los dos GestureDrag de la envoltura: true
         // cuando el press de la secuencia cayó sobre una fila/celda (o un botón de apps
         // instaladas) — en ese caso el drag se auto-niega, y GTK emite drag-end(0,0) al
@@ -4322,8 +4424,12 @@ impl SimpleComponent for AppModel {
         // press (bug real reportado: shift/ctrl+clic "no hacía nada").
         let list_press_on_entry: std::rc::Rc<std::cell::Cell<bool>> = std::rc::Rc::new(std::cell::Cell::new(false));
         let grid_press_on_entry: std::rc::Rc<std::cell::Cell<bool>> = std::rc::Rc::new(std::cell::Cell::new(false));
+        let list_band = Band::new(false);
+        let grid_band = Band::new(true);
         startup_mark("init: antes de view_output");
         let widgets = view_output!();
+        list_band.attach(&widgets.list_wrap_box, &widgets.rubber_band, &model.list_widget);
+        grid_band.attach(&widgets.grid_wrap_box, &widgets.rubber_band_grid, &model.grid_list);
         startup_mark("init: view_output listo");
         for w in [entry_list.clone().upcast::<gtk::Widget>(), grid_widget.clone().upcast::<gtk::Widget>()] {
             if let Some(sw) = w.ancestor(gtk::ScrolledWindow::static_type()).and_then(|a| a.downcast::<gtk::ScrolledWindow>().ok()) {
