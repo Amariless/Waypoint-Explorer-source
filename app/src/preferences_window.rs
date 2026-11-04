@@ -395,10 +395,18 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
     // --- Archivos
     {
         let page = gtk::Box::new(gtk::Orientation::Vertical, 18);
-        let folders_sw = switch_for(prefs.confirm_delete_folders, {
-            let notify = notify.clone();
-            move |v| update_prefs(&notify, |p| p.confirm_delete_folders = v)
-        });
+        let confirm_seg = segmented(
+            match prefs.confirm_delete_mode.as_str() {
+                "never" => "never",
+                "always" => "always",
+                _ => "smart",
+            },
+            &[("Nunca", "never"), ("Según el caso", "smart"), ("Siempre", "always")],
+            {
+                let notify = notify.clone();
+                Rc::new(move |v| update_prefs(&notify, |p| p.confirm_delete_mode = v))
+            },
+        );
         let archives_sw = switch_for(prefs.confirm_delete_in_archives, {
             let notify = notify.clone();
             move |v| update_prefs(&notify, |p| p.confirm_delete_in_archives = v)
@@ -406,7 +414,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         page.append(&group(
             "Confirmar antes de eliminar",
             &[
-                setting_row("Carpetas con archivos", "Las carpetas vacías, o con solo carpetas vacías, nunca piden confirmación.", &folders_sw),
+                setting_row("Al mandar a la papelera", "\"Según el caso\" solo pregunta si son 10 o más ítems, una carpeta con más de 50 archivos o más de 1 GB. Lo que va a la papelera se puede recuperar (y deshacer con Ctrl+Z).", &confirm_seg),
                 setting_row("Dentro de comprimidos", "Ahí no hay papelera: borrar no se puede deshacer.", &archives_sw),
             ],
         ));

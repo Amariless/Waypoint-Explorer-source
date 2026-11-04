@@ -1075,19 +1075,58 @@ fn rename_path_maybe_virtual(path: String, new_name: String) -> Result<String, S
     }
 }
 
+/// ¿Esta carpeta/archivo es "mucho"? Recorre el árbol con tope: más de 50 archivos,
+/// 1 GiB o un árbol enorme cuentan como mucho (ante la duda, preguntar).
+fn is_big_delete(path: &std::path::Path) -> bool {
+    const MAX_FILES: usize = 50;
+    const MAX_BYTES: u64 = 1 << 30;
+    const MAX_VISITED: usize = 5000;
+    let (mut files, mut bytes, mut visited) = (0usize, 0u64, 0usize);
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(p) = stack.pop() {
+        let Ok(meta) = std::fs::symlink_metadata(&p) else { continue };
+        if meta.is_dir() {
+            let Ok(rd) = std::fs::read_dir(&p) else { continue };
+            for e in rd.flatten() {
+                visited += 1;
+                if visited > MAX_VISITED {
+                    return true;
+                }
+                stack.push(e.path());
+            }
+        } else {
+            files += 1;
+            bytes += meta.len();
+            if files > MAX_FILES || bytes >= MAX_BYTES {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Reglas de confirmación al eliminar (modo "smart", el predeterminado, parecido a
+/// Windows con papelera): a la papelera se va sin preguntar mientras sea poco y
+/// liviano (se recupera y además está Ctrl+Z); se pregunta si son 10 o más ítems, si
+/// hay una carpeta con más de 50 archivos o la selección pasa 1 GiB, si el tipo está
+/// en la lista del usuario, o siempre que no haya papelera de por medio.
 fn needs_delete_confirmation(paths: &[String]) -> bool {
     let prefs = preferences::load();
     if paths.first().is_some_and(|p| waypoint_core::archive::parse_virtual_path(p).is_some()) {
         return prefs.confirm_delete_in_archives;
     }
-    paths.iter().any(|p| {
-        let path = std::path::Path::new(p);
-        if path.is_dir() {
-            return prefs.confirm_delete_folders && fs_ops::dir_has_files(p);
-        }
-        let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let listed_extension = paths.iter().any(|p| {
+        let ext = std::path::Path::new(p).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         !ext.is_empty() && prefs.confirm_delete_extensions.iter().any(|x| *x == ext)
-    })
+    });
+    if listed_extension {
+        return true;
+    }
+    match prefs.confirm_delete_mode.as_str() {
+        "never" => false,
+        "always" => true,
+        _ => paths.len() >= 10 || paths.iter().any(|p| is_big_delete(std::path::Path::new(p))),
+    }
 }
 
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]

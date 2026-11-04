@@ -94,6 +94,11 @@ pub struct AppPrefs {
     /// (las que solo tienen carpetas vacías nunca piden confirmación).
     #[serde(default = "default_true")]
     pub confirm_delete_folders: bool,
+    /// Cuándo pedir confirmación al mandar a la papelera: "smart" (solo si es mucho o
+    /// pesado), "never" o "always". Lo que se puede recuperar de la papelera no frena
+    /// el flujo; borrados sin papelera siempre preguntan.
+    #[serde(default = "default_confirm_mode")]
+    pub confirm_delete_mode: String,
     /// Confirmar antes de borrar algo de ADENTRO de un comprimido (ahí no
     /// hay papelera, no se puede deshacer).
     #[serde(default = "default_true")]
@@ -139,6 +144,9 @@ pub struct AppPrefs {
 fn default_true() -> bool {
     true
 }
+fn default_confirm_mode() -> String {
+    "smart".to_string()
+}
 fn default_sort_field() -> String {
     "name".to_string()
 }
@@ -181,6 +189,7 @@ pub fn load() -> AppPrefs {
         p.ask_on_external_drop = true;
         p.search_recursive_default = true;
         p.two_row_layout = true;
+        p.confirm_delete_mode = default_confirm_mode();
         p.window_width = default_window_width();
         p.window_height = default_window_height();
     }

@@ -740,8 +740,11 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
     let show_inner = e.is_dir && e.inner_icon_path.is_some();
     state.inner_icon.set_visible(show_inner);
     if show_inner {
-        let half = (icon_size / 2).max(10);
+        // Chica y apoyada sobre el cuerpo de la carpeta (la mitad de abajo),
+        // para que no tape casi todo el ícono.
+        let half = (icon_size * 2 / 5).max(8);
         state.inner_icon.set_size_request(half, half);
+        state.inner_icon.set_margin_top(icon_size / 8);
         set_picture_file(&state.inner_icon, e.inner_icon_path.as_deref());
     }
     state.count_badge.set_visible(d.secondary_count > 0);
