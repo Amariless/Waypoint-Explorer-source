@@ -276,7 +276,7 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             nl.set_ellipsize(gtk::pango::EllipsizeMode::End);
             entry_row.append(&nl);
             let cc = lbl(&["cut-chip"]);
-            cc.set_label("cortado");
+            cc.set_label(crate::i18n::tr("cortado"));
             cc.set_margin_start(4);
             entry_row.append(&cc);
 
@@ -671,7 +671,7 @@ fn tooltip_markup(d: &RowData) -> String {
     if let Some(note) = &e.note {
         lines.push(format!("Nota: {}", esc(note)));
     }
-    lines.join("\n")
+    lines.iter().map(|l| crate::i18n::tr_dyn(l)).collect::<Vec<_>>().join("\n")
 }
 
 /// Pinta `data` en la fila (o la prepara como pie si `data` es None y hay

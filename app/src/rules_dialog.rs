@@ -10,14 +10,14 @@ use std::rc::Rc;
 use uuid::Uuid;
 
 pub fn show_rules_manager(parent: &gtk::Window, on_changed: impl Fn() + 'static + Clone + 'static) {
-    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title("Reglas de relación entre archivos").default_width(480).default_height(420).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title(crate::i18n::tr("Reglas de relación entre archivos")).default_width(480).default_height(420).build();
     crate::dialogs::bind_escape_to_close(&win);
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
     root.set_margin_all(12);
     root.append(
         &gtk::Label::builder()
-            .label("Agrupa archivos relacionados (ej. un .blend con sus copias de seguridad, o texturas con su base), solo se ve el \"principal\", el resto queda como \"Abrir también\" en el menú.")
+            .label(crate::i18n::tr("Agrupa archivos relacionados (ej. un .blend con sus copias de seguridad, o texturas con su base), solo se ve el \"principal\", el resto queda como \"Abrir también\" en el menú."))
             .halign(gtk::Align::Start)
             .wrap(true)
             .css_classes(["dim-label", "caption"])
@@ -31,11 +31,11 @@ pub fn show_rules_manager(parent: &gtk::Window, on_changed: impl Fn() + 'static 
     scroll.set_child(Some(&list));
     root.append(&scroll);
 
-    let new_btn = gtk::Button::with_label("+ Nueva regla");
+    let new_btn = gtk::Button::with_label(crate::i18n::tr("+ Nueva regla"));
     new_btn.set_halign(gtk::Align::Start);
     root.append(&new_btn);
 
-    let close = gtk::Button::with_label("Cerrar");
+    let close = gtk::Button::with_label(crate::i18n::tr("Cerrar"));
     close.set_halign(gtk::Align::End);
     root.append(&close);
 
@@ -109,9 +109,9 @@ fn rule_row(parent: &gtk::Window, rule: RelationRule, on_changed: impl Fn() + 's
     row.append(&text);
 
     let edit_btn = gtk::Button::from_icon_name("document-edit");
-    edit_btn.set_tooltip_text(Some("Editar"));
+    edit_btn.set_tooltip_text(Some(crate::i18n::tr("Editar")));
     let delete_btn = gtk::Button::from_icon_name("user-trash");
-    delete_btn.set_tooltip_text(Some("Eliminar"));
+    delete_btn.set_tooltip_text(Some(crate::i18n::tr("Eliminar")));
     row.append(&edit_btn);
     row.append(&delete_btn);
 
@@ -161,7 +161,7 @@ fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_sav
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
     body.set_margin_all(16);
 
-    body.append(&gtk::Label::builder().label("Nombre:").halign(gtk::Align::Start).build());
+    body.append(&gtk::Label::builder().label(crate::i18n::tr("Nombre:")).halign(gtk::Align::Start).build());
     let name_entry = gtk::Entry::new();
     name_entry.set_text(existing.as_ref().map(|r| r.name.as_str()).unwrap_or(""));
     // Pedido real (revisión de comodidad): "Enter no hace nada en el
@@ -170,9 +170,9 @@ fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_sav
     name_entry.set_activates_default(true);
     body.append(&name_entry);
 
-    body.append(&gtk::Label::builder().label("Tipo:").halign(gtk::Align::Start).margin_top(6).build());
-    let kind_group = gtk::CheckButton::with_label("Mismo nombre, distinta extensión (ej. .blend + .blend1)");
-    let kind_suffix = gtk::CheckButton::with_label("Nombre con sufijo agrupado (ej. textura_normal + textura_basecolor)");
+    body.append(&gtk::Label::builder().label(crate::i18n::tr("Tipo:")).halign(gtk::Align::Start).margin_top(6).build());
+    let kind_group = gtk::CheckButton::with_label(crate::i18n::tr("Mismo nombre, distinta extensión (ej. .blend + .blend1)"));
+    let kind_suffix = gtk::CheckButton::with_label(crate::i18n::tr("Nombre con sufijo agrupado (ej. textura_normal + textura_basecolor)"));
     kind_suffix.set_group(Some(&kind_group));
     if is_suffix_default {
         kind_suffix.set_active(true);
@@ -188,7 +188,7 @@ fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_sav
     // poner un + abajo para añadir mas". Una fila por extensión/sufijo, en
     // vez de un solo Entry con comas — el prefijo gris (label, no
     // editable) cambia solo según el tipo de regla elegido arriba.
-    let list_label = gtk::Label::new(Some("Extensiones:"));
+    let list_label = gtk::Label::new(Some(crate::i18n::tr("Extensiones:")));
     list_label.set_halign(gtk::Align::Start);
     list_label.set_margin_top(6);
     body.append(&list_label);
@@ -222,7 +222,7 @@ fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_sav
             entry.set_hexpand(true);
             let remove_btn = gtk::Button::from_icon_name("edit-delete-symbolic");
             remove_btn.add_css_class("flat");
-            remove_btn.set_tooltip_text(Some("Quitar"));
+            remove_btn.set_tooltip_text(Some(crate::i18n::tr("Quitar")));
             row.append(&prefix);
             row.append(&entry);
             row.append(&remove_btn);
@@ -256,7 +256,7 @@ fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_sav
         }
     }
 
-    let add_item_btn = gtk::Button::with_label("+ Extensión");
+    let add_item_btn = gtk::Button::with_label(crate::i18n::tr("+ Extensión"));
     add_item_btn.set_halign(gtk::Align::Start);
     add_item_btn.set_margin_top(2);
     body.append(&add_item_btn);
@@ -283,10 +283,10 @@ fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_sav
         });
     }
 
-    let cascade_delete = gtk::CheckButton::with_label("Eliminar los agrupados junto con el principal");
+    let cascade_delete = gtk::CheckButton::with_label(crate::i18n::tr("Eliminar los agrupados junto con el principal"));
     cascade_delete.set_active(existing.as_ref().map(|r| r.cascade_delete).unwrap_or(false));
     cascade_delete.set_margin_top(8);
-    let cascade_move = gtk::CheckButton::with_label("Mover/copiar los agrupados junto con el principal");
+    let cascade_move = gtk::CheckButton::with_label(crate::i18n::tr("Mover/copiar los agrupados junto con el principal"));
     cascade_move.set_active(existing.as_ref().map(|r| r.cascade_move).unwrap_or(true));
     body.append(&cascade_delete);
     body.append(&cascade_move);
@@ -294,8 +294,8 @@ fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_sav
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     buttons.set_halign(gtk::Align::End);
     buttons.set_margin_top(10);
-    let cancel_btn = gtk::Button::with_label("Cancelar");
-    let save_btn = gtk::Button::with_label("Guardar");
+    let cancel_btn = gtk::Button::with_label(crate::i18n::tr("Cancelar"));
+    let save_btn = gtk::Button::with_label(crate::i18n::tr("Guardar"));
     save_btn.add_css_class("suggested-action");
     buttons.append(&cancel_btn);
     buttons.append(&save_btn);

@@ -164,7 +164,7 @@ fn build_body(entry: &EntryMeta) -> gtk::Box {
                 let text = String::from_utf8_lossy(slice).to_string();
                 body2.append(&text_view_for(&text));
                 if truncated {
-                    let note = gtk::Label::new(Some("Vista previa truncada, el archivo sigue después de esto."));
+                    let note = gtk::Label::new(Some(crate::i18n::tr("Vista previa truncada, el archivo sigue después de esto.")));
                     note.add_css_class("dim-label");
                     body2.append(&note);
                 }

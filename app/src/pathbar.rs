@@ -91,7 +91,7 @@ pub fn install_completion(entry: &gtk::Entry) {
 /// que ya está en la ruta actual (se marca en negrita).
 pub fn crumb_separator(parent_path: String, highlight: Option<String>, hidden: bool, on_navigate: Rc<dyn Fn(String)>) -> gtk::Button {
     let btn = gtk::Button::builder().css_classes(["flat", "crumb-btn", "crumb-sep"]).label("/").build();
-    btn.set_tooltip_text(Some("Carpetas de aquí"));
+    btn.set_tooltip_text(Some(crate::i18n::tr("Carpetas de aquí")));
     let popover = gtk::Popover::new();
     popover.set_parent(&btn);
     popover.set_position(gtk::PositionType::Bottom);
@@ -107,7 +107,7 @@ pub fn crumb_separator(parent_path: String, highlight: Option<String>, hidden: b
             list.set_margin_start(4);
             list.set_margin_end(4);
             if names.is_empty() {
-                let none = gtk::Label::new(Some("Sin subcarpetas"));
+                let none = gtk::Label::new(Some(crate::i18n::tr("Sin subcarpetas")));
                 none.add_css_class("dim-label");
                 none.set_margin_all(8);
                 list.append(&none);

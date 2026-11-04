@@ -660,7 +660,7 @@ impl SidebarModel {
             btn.set_tooltip_text(Some(&format!("{path}\n\nClic derecho para quitar este marcador\nArrastrar para reordenar")));
             let popover = gtk::Popover::new();
             popover.set_parent(&btn);
-            let remove_btn = gtk::Button::builder().label("Quitar marcador").css_classes(["flat"]).build();
+            let remove_btn = gtk::Button::builder().label(crate::i18n::tr("Quitar marcador")).css_classes(["flat"]).build();
             popover.set_child(Some(&remove_btn));
             let s = sender.clone();
             let popover_ref = popover.clone();
@@ -704,7 +704,7 @@ impl SidebarModel {
             // lo soporta) — pedido real, comparando la maqueta contra la
             // app: los títulos de sección de la maqueta van en versalita
             // ("MARCADORES", "UNIDADES"), no en minúscula normal.
-            let lbl = gtk::Label::new(Some(&label.to_uppercase()));
+            let lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(label).to_uppercase()));
             lbl.set_halign(gtk::Align::Start);
             lbl.set_hexpand(true);
             lbl.add_css_class("dim-label");
@@ -729,25 +729,25 @@ impl SidebarModel {
             is_collapsed
         };
 
-        add_row("Inicio", "user-home", self.dirs.home.clone(), None, None);
+        add_row(crate::i18n::tr("Inicio"), "user-home", self.dirs.home.clone(), None, None);
         add_sep();
         if let Some(p) = &self.dirs.desktop {
-            add_row("Escritorio", "user-desktop", p.clone(), None, None);
+            add_row(crate::i18n::tr("Escritorio"), "user-desktop", p.clone(), None, None);
         }
         if let Some(p) = &self.dirs.download {
-            add_row("Descargas", "folder-download", p.clone(), None, None);
+            add_row(crate::i18n::tr("Descargas"), "folder-download", p.clone(), None, None);
         }
         if let Some(p) = &self.dirs.documents {
-            add_row("Documentos", "folder-documents", p.clone(), None, None);
+            add_row(crate::i18n::tr("Documentos"), "folder-documents", p.clone(), None, None);
         }
         if let Some(p) = &self.dirs.pictures {
-            add_row("Imágenes", "folder-pictures", p.clone(), None, None);
+            add_row(crate::i18n::tr("Imágenes"), "folder-pictures", p.clone(), None, None);
         }
         if let Some(p) = &self.dirs.music {
-            add_row("Música", "folder-music", p.clone(), None, None);
+            add_row(crate::i18n::tr("Música"), "folder-music", p.clone(), None, None);
         }
         if let Some(p) = &self.dirs.videos {
-            add_row("Vídeos", "folder-videos", p.clone(), None, None);
+            add_row(crate::i18n::tr("Vídeos"), "folder-videos", p.clone(), None, None);
         }
         add_sep();
         {
@@ -764,7 +764,7 @@ impl SidebarModel {
             inner.set_valign(gtk::Align::Center);
             inner.set_halign(gtk::Align::Fill);
             inner.append(&sidebar_icon("user-trash"));
-            let lbl = gtk::Label::new(Some("Papelera"));
+            let lbl = gtk::Label::new(Some(crate::i18n::tr("Papelera")));
             lbl.set_halign(gtk::Align::Start);
             lbl.set_valign(gtk::Align::Center);
             lbl.set_hexpand(true);

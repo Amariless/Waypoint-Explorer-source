@@ -184,7 +184,7 @@ impl FactoryComponent for TrashRow {
             gtk::Box { set_width_request: 6 },
             gtk::Button {
                 set_icon_name: "edit-undo",
-                set_tooltip_text: Some("Restaurar"),
+                set_tooltip_text: Some(crate::i18n::tr("Restaurar")),
                 set_valign: gtk::Align::Center,
                 connect_clicked[sender, entry = self.entry.clone()] => move |_| {
                     let _ = sender.output(TrashRowOutput::Restore(entry.clone()));

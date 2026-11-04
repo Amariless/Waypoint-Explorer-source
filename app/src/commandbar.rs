@@ -165,18 +165,18 @@ impl CommandBar {
         let mut widgets: Vec<(&'static str, gtk::Widget)> = Vec::new();
 
         // ---- + Nuevo
-        let new_btn = labeled_menu_button("list-add-symbolic", "Nuevo", "Crear carpeta o archivo");
+        let new_btn = labeled_menu_button("list-add-symbolic", crate::i18n::tr("Nuevo"), crate::i18n::tr("Crear carpeta o archivo"));
         new_btn.add_css_class("cmd-primary");
         let pop = gtk::Popover::new();
         let b = popover_box();
-        action(&pop, &b, sender, "Carpeta", "folder-new-symbolic", || AppMsg::NewFolder);
+        action(&pop, &b, sender, crate::i18n::tr("Carpeta"), "folder-new-symbolic", || AppMsg::NewFolder);
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        action(&pop, &b, sender, "Documento de texto", "text-x-generic-symbolic", || AppMsg::NewFile);
-        action(&pop, &b, sender, "Markdown", "text-x-generic-symbolic", || AppMsg::NewFileWithName("Documento nuevo.md"));
-        action(&pop, &b, sender, "Página HTML", "text-html-symbolic", || AppMsg::NewFileWithName("Página nueva.html"));
-        action(&pop, &b, sender, "Datos JSON", "text-x-generic-symbolic", || AppMsg::NewFileWithName("Datos nuevos.json"));
-        action(&pop, &b, sender, "Script de shell", "utilities-terminal-symbolic", || AppMsg::NewFileWithName("Script nuevo.sh"));
-        action(&pop, &b, sender, "Script de Python", "utilities-terminal-symbolic", || AppMsg::NewFileWithName("Script nuevo.py"));
+        action(&pop, &b, sender, crate::i18n::tr("Documento de texto"), "text-x-generic-symbolic", || AppMsg::NewFile);
+        action(&pop, &b, sender, crate::i18n::tr("Markdown"), "text-x-generic-symbolic", || AppMsg::NewFileWithName("Documento nuevo.md"));
+        action(&pop, &b, sender, crate::i18n::tr("Página HTML"), "text-html-symbolic", || AppMsg::NewFileWithName("Página nueva.html"));
+        action(&pop, &b, sender, crate::i18n::tr("Datos JSON"), "text-x-generic-symbolic", || AppMsg::NewFileWithName("Datos nuevos.json"));
+        action(&pop, &b, sender, crate::i18n::tr("Script de shell"), "utilities-terminal-symbolic", || AppMsg::NewFileWithName("Script nuevo.sh"));
+        action(&pop, &b, sender, crate::i18n::tr("Script de Python"), "utilities-terminal-symbolic", || AppMsg::NewFileWithName("Script nuevo.py"));
         pop.set_child(Some(&b));
         new_btn.set_popover(Some(&pop));
         root.append(&new_btn);
@@ -197,16 +197,16 @@ impl CommandBar {
 
         let send = gtk::MenuButton::new();
         send.set_icon_name("mail-send-symbolic");
-        send.set_tooltip_text(Some("Enviar"));
+        send.set_tooltip_text(Some(crate::i18n::tr("Enviar")));
         send.add_css_class("flat");
         send.add_css_class("cmd-btn");
         let pop = gtk::Popover::new();
         let b = popover_box();
-        action(&pop, &b, sender, "Comprimir en ZIP", "package-x-generic-symbolic", || AppMsg::CompressSelected);
+        action(&pop, &b, sender, crate::i18n::tr("Comprimir en ZIP"), "package-x-generic-symbolic", || AppMsg::CompressSelected);
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        action(&pop, &b, sender, "Por correo", "mail-send-symbolic", || AppMsg::ShareSelected(0));
-        action(&pop, &b, sender, "Por Bluetooth", "bluetooth-symbolic", || AppMsg::ShareSelected(1));
-        action(&pop, &b, sender, "Con KDE Connect", "phone-symbolic", || AppMsg::ShareSelected(2));
+        action(&pop, &b, sender, crate::i18n::tr("Por correo"), "mail-send-symbolic", || AppMsg::ShareSelected(0));
+        action(&pop, &b, sender, crate::i18n::tr("Por Bluetooth"), "bluetooth-symbolic", || AppMsg::ShareSelected(1));
+        action(&pop, &b, sender, crate::i18n::tr("Con KDE Connect"), "phone-symbolic", || AppMsg::ShareSelected(2));
         pop.set_child(Some(&b));
         send.set_popover(Some(&pop));
         root.append(&send);
@@ -219,9 +219,9 @@ impl CommandBar {
         let extract = gtk::Button::new();
         let ec = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         ec.append(&gtk::Image::from_icon_name("archive-extract-symbolic"));
-        ec.append(&gtk::Label::new(Some("Extraer")));
+        ec.append(&gtk::Label::new(Some(crate::i18n::tr("Extraer"))));
         extract.set_child(Some(&ec));
-        extract.set_tooltip_text(Some("Extraer el archivo comprimido seleccionado"));
+        extract.set_tooltip_text(Some(crate::i18n::tr("Extraer el archivo comprimido seleccionado")));
         extract.add_css_class("flat");
         extract.add_css_class("cmd-btn");
         {
@@ -236,7 +236,7 @@ impl CommandBar {
         root.append(&sep2);
 
         // ---- Ordenar
-        let sort_btn = labeled_menu_button("view-sort-ascending-symbolic", "Ordenar", "Ordenar los archivos");
+        let sort_btn = labeled_menu_button("view-sort-ascending-symbolic", crate::i18n::tr("Ordenar"), crate::i18n::tr("Ordenar los archivos"));
         let pop = gtk::Popover::new();
         let b = popover_box();
         let mut sort_radios = Vec::new();
@@ -257,7 +257,7 @@ impl CommandBar {
         widgets.push(("sort", sort_btn.clone().upcast()));
 
         // ---- Ver
-        let view_btn = labeled_menu_button("view-grid-symbolic", "Ver", "Cómo se ven los archivos");
+        let view_btn = labeled_menu_button("view-grid-symbolic", crate::i18n::tr("Ver"), crate::i18n::tr("Cómo se ven los archivos"));
         let pop = gtk::Popover::new();
         let b = popover_box();
         let mut view_radios = Vec::new();
@@ -281,7 +281,7 @@ impl CommandBar {
         // ---- "…"
         let more = gtk::MenuButton::new();
         more.set_icon_name("view-more-symbolic");
-        more.set_tooltip_text(Some("Más opciones y ajustes"));
+        more.set_tooltip_text(Some(crate::i18n::tr("Más opciones y ajustes")));
         more.add_css_class("flat");
         more.add_css_class("cmd-btn");
         let pop = gtk::Popover::new();
@@ -289,31 +289,31 @@ impl CommandBar {
         b.set_width_request(250);
         let hidden = check(&b, &syncing, sender, "Mostrar ocultos", || AppMsg::ToggleHidden);
         let simple = check(&b, &syncing, sender, "Vista simple", || AppMsg::ToggleSimpleMode);
-        simple.set_tooltip_text(Some("Esconde ruido en Descargas"));
+        simple.set_tooltip_text(Some(crate::i18n::tr("Esconde ruido en Descargas")));
         let installed = check(&b, &syncing, sender, "Apps y juegos instalados", || AppMsg::ToggleInstalledApps);
-        installed.set_tooltip_text(Some("Muestra las apps y juegos instalados debajo de Descargas"));
+        installed.set_tooltip_text(Some(crate::i18n::tr("Muestra las apps y juegos instalados debajo de Descargas")));
         let split = check(&b, &syncing, sender, "Pantalla dividida", || AppMsg::ToggleSplitView);
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        action(&pop, &b, sender, "Seleccionar por patrón…", "edit-select-all-symbolic", || AppMsg::SelectByPatternPrompt);
-        action(&pop, &b, sender, "Invertir selección", "edit-select-all-symbolic", || AppMsg::InvertSelection);
-        action(&pop, &b, sender, "Vista previa", "view-reveal-symbolic", || AppMsg::TogglePreview);
-        action(&pop, &b, sender, "Abrir terminal aquí", "utilities-terminal-symbolic", || AppMsg::BackgroundOpenTerminal);
-        action(&pop, &b, sender, "Propiedades", "document-properties-symbolic", || AppMsg::PropertiesSelected);
-        b.append(&section_label("Buscar"));
+        action(&pop, &b, sender, crate::i18n::tr("Seleccionar por patrón…"), "edit-select-all-symbolic", || AppMsg::SelectByPatternPrompt);
+        action(&pop, &b, sender, crate::i18n::tr("Invertir selección"), "edit-select-all-symbolic", || AppMsg::InvertSelection);
+        action(&pop, &b, sender, crate::i18n::tr("Vista previa"), "view-reveal-symbolic", || AppMsg::TogglePreview);
+        action(&pop, &b, sender, crate::i18n::tr("Abrir terminal aquí"), "utilities-terminal-symbolic", || AppMsg::BackgroundOpenTerminal);
+        action(&pop, &b, sender, crate::i18n::tr("Propiedades"), "document-properties-symbolic", || AppMsg::PropertiesSelected);
+        b.append(&section_label(crate::i18n::tr("Buscar")));
         let recursive = check(&b, &syncing, sender, "En subcarpetas", || AppMsg::ToggleSearchRecursive);
         let content = check(&b, &syncing, sender, "También en el contenido", || AppMsg::ToggleSearchContent);
-        b.append(&section_label("Columnas (vista de lista)"));
+        b.append(&section_label(crate::i18n::tr("Columnas (vista de lista)")));
         let c0 = check(&b, &syncing, sender, "Modificado", || AppMsg::ToggleColModified);
         let c1 = check(&b, &syncing, sender, "Tipo", || AppMsg::ToggleColKind);
         let c2 = check(&b, &syncing, sender, "Tamaño", || AppMsg::ToggleColSize);
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        action(&pop, &b, sender, "Temas de íconos…", "applications-graphics-symbolic", || AppMsg::OpenIconThemes);
-        action(&pop, &b, sender, "Uso de disco…", "drive-harddisk-symbolic", || AppMsg::OpenDiskUsage);
-        action(&pop, &b, sender, "Archivos duplicados…", "edit-copy-symbolic", || AppMsg::OpenDuplicates);
-        action(&pop, &b, sender, "Reglas de agrupamiento…", "view-list-symbolic", || AppMsg::OpenRulesManager);
-        action(&pop, &b, sender, "Atajos de teclado…", "help-about-symbolic", || AppMsg::OpenShortcuts);
+        action(&pop, &b, sender, crate::i18n::tr("Temas de íconos…"), "applications-graphics-symbolic", || AppMsg::OpenIconThemes);
+        action(&pop, &b, sender, crate::i18n::tr("Uso de disco…"), "drive-harddisk-symbolic", || AppMsg::OpenDiskUsage);
+        action(&pop, &b, sender, crate::i18n::tr("Archivos duplicados…"), "edit-copy-symbolic", || AppMsg::OpenDuplicates);
+        action(&pop, &b, sender, crate::i18n::tr("Reglas de agrupamiento…"), "view-list-symbolic", || AppMsg::OpenRulesManager);
+        action(&pop, &b, sender, crate::i18n::tr("Atajos de teclado…"), "help-about-symbolic", || AppMsg::OpenShortcuts);
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        let expander = gtk::Expander::new(Some("Personalizar esta barra"));
+        let expander = gtk::Expander::new(Some(crate::i18n::tr("Personalizar esta barra")));
         let eb = gtk::Box::new(gtk::Orientation::Vertical, 2);
         eb.set_margin_start(6);
         let mut customize = Vec::new();
@@ -331,8 +331,8 @@ impl CommandBar {
         }
         expander.set_child(Some(&eb));
         b.append(&expander);
-        action(&pop, &b, sender, "Volver a una sola barra", "view-restore-symbolic", || AppMsg::ToggleTwoRowLayout);
-        action(&pop, &b, sender, "Preferencias…", "preferences-system-symbolic", || AppMsg::OpenPreferencesWindow);
+        action(&pop, &b, sender, crate::i18n::tr("Volver a una sola barra"), "view-restore-symbolic", || AppMsg::ToggleTwoRowLayout);
+        action(&pop, &b, sender, crate::i18n::tr("Preferencias…"), "preferences-system-symbolic", || AppMsg::OpenPreferencesWindow);
         let scroller = gtk::ScrolledWindow::new();
         scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
         scroller.set_propagate_natural_height(true);

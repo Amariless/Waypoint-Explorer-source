@@ -448,13 +448,13 @@ impl SimpleComponent for SplitPaneModel {
                 btn.set_halign(gtk::Align::Fill);
                 btn
             };
-            let open_btn = mk("Abrir", "document-open-symbolic", &[]);
-            let copy_btn = mk("Copiar", "edit-copy-symbolic", &[]);
-            let cut_btn = mk("Cortar", "edit-cut-symbolic", &[]);
-            let paste_btn = mk("Pegar", "edit-paste-symbolic", &[]);
-            let rename_btn = mk("Renombrar", "document-edit-symbolic", &[]);
-            let props_btn = mk("Propiedades", "document-properties-symbolic", &[]);
-            let delete_btn = mk("Eliminar", "user-trash-symbolic", &["destructive-action"]);
+            let open_btn = mk(crate::i18n::tr("Abrir"), "document-open-symbolic", &[]);
+            let copy_btn = mk(crate::i18n::tr("Copiar"), "edit-copy-symbolic", &[]);
+            let cut_btn = mk(crate::i18n::tr("Cortar"), "edit-cut-symbolic", &[]);
+            let paste_btn = mk(crate::i18n::tr("Pegar"), "edit-paste-symbolic", &[]);
+            let rename_btn = mk(crate::i18n::tr("Renombrar"), "document-edit-symbolic", &[]);
+            let props_btn = mk(crate::i18n::tr("Propiedades"), "document-properties-symbolic", &[]);
+            let delete_btn = mk(crate::i18n::tr("Eliminar"), "user-trash-symbolic", &["destructive-action"]);
             menu.append(&open_btn);
             menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
             menu.append(&copy_btn);

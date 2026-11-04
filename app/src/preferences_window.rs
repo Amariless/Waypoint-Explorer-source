@@ -37,7 +37,7 @@ fn segmented(current: &str, options: &[(&str, &str)], on_change: Rc<dyn Fn(Strin
     seg.set_valign(gtk::Align::Center);
     let mut first_btn: Option<gtk::ToggleButton> = None;
     for (label, value) in options {
-        let btn = gtk::ToggleButton::builder().label(*label).build();
+        let btn = gtk::ToggleButton::builder().label(crate::i18n::tr_dyn(label)).build();
         if let Some(f) = &first_btn {
             btn.set_group(Some(f));
         } else {
@@ -159,9 +159,9 @@ fn extension_editor(notify: Rc<dyn Fn()>) -> gtk::Box {
 
     let add_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let entry = gtk::Entry::new();
-    entry.set_placeholder_text(Some("ej. blend, psd, zip"));
+    entry.set_placeholder_text(Some(crate::i18n::tr("ej. blend, psd, zip")));
     entry.set_hexpand(true);
-    let add_btn = gtk::Button::with_label("Agregar");
+    let add_btn = gtk::Button::with_label(crate::i18n::tr("Agregar"));
     add_row.append(&entry);
     add_row.append(&add_btn);
     root.append(&add_row);
@@ -178,7 +178,7 @@ fn extension_editor(notify: Rc<dyn Fn()>) -> gtk::Box {
             for ext in preferences::load().confirm_delete_extensions {
                 let btn = gtk::Button::with_label(&format!(".{ext}  \u{2715}"));
                 btn.add_css_class("pill");
-                btn.set_tooltip_text(Some("Quitar"));
+                btn.set_tooltip_text(Some(crate::i18n::tr("Quitar")));
                 let notify = notify.clone();
                 let rebuild = rebuild.clone();
                 let ext2 = ext.clone();
@@ -252,13 +252,13 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
     {
         let page = gtk::Box::new(gtk::Orientation::Vertical, 18);
 
-        let folder_label = gtk::Label::new(Some(if current_startup_folder.is_empty() { "Inicio" } else { current_startup_folder }));
+        let folder_label = gtk::Label::new(Some(if current_startup_folder.is_empty() { crate::i18n::tr("Inicio") } else { current_startup_folder }));
         folder_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         folder_label.set_max_width_chars(26);
         folder_label.add_css_class("dim-label");
         let choose = gtk::Button::with_label("Elegir\u{2026}");
-        let reset = gtk::Button::with_label("Inicio");
-        reset.set_tooltip_text(Some("Volver a abrir en tu carpeta personal"));
+        let reset = gtk::Button::with_label(crate::i18n::tr("Inicio"));
+        reset.set_tooltip_text(Some(crate::i18n::tr("Volver a abrir en tu carpeta personal")));
         let folder_ctl = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         folder_ctl.append(&folder_label);
         folder_ctl.append(&choose);
@@ -268,7 +268,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             let folder_label = folder_label.clone();
             let win_ref = win.clone();
             choose.connect_clicked(move |_| {
-                let dialog = gtk::FileDialog::builder().title("Elegir carpeta de inicio").build();
+                let dialog = gtk::FileDialog::builder().title(crate::i18n::tr("Elegir carpeta de inicio")).build();
                 let on_set = on_set.clone();
                 let folder_label = folder_label.clone();
                 dialog.select_folder(Some(&win_ref), gtk::gio::Cancellable::NONE, move |res| {
@@ -284,7 +284,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             let on_set = cb.on_set_startup_folder.clone();
             let folder_label = folder_label.clone();
             reset.connect_clicked(move |_| {
-                folder_label.set_label("Inicio");
+                folder_label.set_label(crate::i18n::tr("Inicio"));
                 on_set(String::new());
             });
         }
@@ -324,11 +324,11 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         });
 
         page.append(&group(
-            "Al iniciar",
+            crate::i18n::tr("Al iniciar"),
             &[
-                setting_row("Carpeta de inicio", "Qué se abre al lanzar Waypoint Explorer sin una carpeta puntual (menú, Meta+E, buscador de KDE).", &folder_ctl),
-                setting_row("Restaurar pestañas", "Al cerrar se recuerdan las pestañas abiertas y se vuelven a abrir. Apagado: siempre arranca con una sola.", &restore_sw),
-                setting_row("Vista predeterminada", "Lista o grilla en las carpetas nuevas.", &view_seg),
+                setting_row(crate::i18n::tr("Carpeta de inicio"), crate::i18n::tr("Qué se abre al lanzar Waypoint Explorer sin una carpeta puntual (menú, Meta+E, buscador de KDE)."), &folder_ctl),
+                setting_row(crate::i18n::tr("Restaurar pestañas"), crate::i18n::tr("Al cerrar se recuerdan las pestañas abiertas y se vuelven a abrir. Apagado: siempre arranca con una sola."), &restore_sw),
+                setting_row(crate::i18n::tr("Vista predeterminada"), crate::i18n::tr("Lista o grilla en las carpetas nuevas."), &view_seg),
             ],
         ));
         let ask_drop_sw = switch_for(prefs.ask_on_external_drop, {
@@ -344,18 +344,18 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             move |v| update_prefs(&notify, |p| p.remember_folder_view = v)
         });
         page.append(&group(
-            "Listado",
+            crate::i18n::tr("Listado"),
             &[
-                setting_row("Preguntar al soltar desde otras apps", "Al soltar archivos que vienen del escritorio u otra aplicación, ofrece Mover aquí o Copiar aquí. Con Ctrl apretado siempre copia sin preguntar.", &ask_drop_sw),
-                setting_row("Abrir con un clic", "Un clic abre carpetas y archivos (como en KDE por defecto). Apagado: doble clic. Ctrl o Shift + clic siguen seleccionando.", &single_click_sw),
-                setting_row("Recordar la vista por carpeta", "Cada carpeta conserva su lista o grilla, su orden y su zoom. Apagado: la vista es la misma en todas.", &folder_view_sw),
-                setting_row("Vaciar la papelera sola", "Al abrir la app se borra para siempre lo que lleva en la papelera más que este tiempo.", &trash_seg),
-                setting_row("Carpetas primero", "Mostrar las carpetas antes que los archivos al ordenar.", &folders_first_sw),
+                setting_row(crate::i18n::tr("Preguntar al soltar desde otras apps"), crate::i18n::tr("Al soltar archivos que vienen del escritorio u otra aplicación, ofrece Mover aquí o Copiar aquí. Con Ctrl apretado siempre copia sin preguntar."), &ask_drop_sw),
+                setting_row(crate::i18n::tr("Abrir con un clic"), crate::i18n::tr("Un clic abre carpetas y archivos (como en KDE por defecto). Apagado: doble clic. Ctrl o Shift + clic siguen seleccionando."), &single_click_sw),
+                setting_row(crate::i18n::tr("Recordar la vista por carpeta"), crate::i18n::tr("Cada carpeta conserva su lista o grilla, su orden y su zoom. Apagado: la vista es la misma en todas."), &folder_view_sw),
+                setting_row(crate::i18n::tr("Vaciar la papelera sola"), crate::i18n::tr("Al abrir la app se borra para siempre lo que lleva en la papelera más que este tiempo."), &trash_seg),
+                setting_row(crate::i18n::tr("Carpetas primero"), crate::i18n::tr("Mostrar las carpetas antes que los archivos al ordenar."), &folders_first_sw),
             ],
         ));
         page.append(&group(
-            "Panel lateral",
-            &[setting_row("Carpetas recientes", "Mostrar la sección Recientes con las últimas carpetas que visitaste.", &recents_sw)],
+            crate::i18n::tr("Panel lateral"),
+            &[setting_row(crate::i18n::tr("Carpetas recientes"), crate::i18n::tr("Mostrar la sección Recientes con las últimas carpetas que visitaste."), &recents_sw)],
         ));
         stack.add_titled(&page_scroller(&page), Some("general"), "General");
     }
@@ -368,8 +368,8 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         page.append(&group(
             "",
             &[
-                setting_row("Tema", "Claro, oscuro, o el que use tu escritorio.", &theme_seg),
-                setting_row("Botones de ventana", "\"Del sistema\" copia el estilo de KDE; \"Personalizado\" usa los de Waypoint Explorer.", &winbtn_seg),
+                setting_row(crate::i18n::tr("Tema"), crate::i18n::tr("Claro, oscuro, o el que use tu escritorio."), &theme_seg),
+                setting_row(crate::i18n::tr("Botones de ventana"), crate::i18n::tr("\"Del sistema\" copia el estilo de KDE; \"Personalizado\" usa los de Waypoint Explorer."), &winbtn_seg),
             ],
         ));
         let layout_seg = segmented(
@@ -381,14 +381,14 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             },
         );
         page.append(&group(
-            "Barras",
-            &[setting_row("Diseño de la barra superior", "\"Dos filas\" agrega una barra de comandos (Nuevo, copiar, ordenar, ver\u{2026}) bajo la barra de dirección. \"Una sola\" junta todo en una fila.", &layout_seg)],
+            crate::i18n::tr("Barras"),
+            &[setting_row(crate::i18n::tr("Diseño de la barra superior"), "\"Dos filas\" agrega una barra de comandos (Nuevo, copiar, ordenar, ver\u{2026}) bajo la barra de dirección. \"Una sola\" junta todo en una fila.", &layout_seg)],
         ));
         let icons_btn = tool_button("Temas de íconos\u{2026}", "preferences-desktop-theme-symbolic", {
             let f = cb.on_open_icon_themes.clone();
             move || f()
         });
-        page.append(&group("Íconos", &[setting_row("Íconos de carpetas y tipos de archivo", "Crear y activar temas propios.", &icons_btn)]));
+        page.append(&group(crate::i18n::tr("Íconos"), &[setting_row(crate::i18n::tr("Íconos de carpetas y tipos de archivo"), crate::i18n::tr("Crear y activar temas propios."), &icons_btn)]));
         stack.add_titled(&page_scroller(&page), Some("appearance"), "Apariencia");
     }
 
@@ -412,14 +412,14 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             move |v| update_prefs(&notify, |p| p.confirm_delete_in_archives = v)
         });
         page.append(&group(
-            "Confirmar antes de eliminar",
+            crate::i18n::tr("Confirmar antes de eliminar"),
             &[
-                setting_row("Al mandar a la papelera", "\"Según el caso\" solo pregunta si son 10 o más ítems, una carpeta con más de 50 archivos o más de 1 GB. Lo que va a la papelera se puede recuperar (y deshacer con Ctrl+Z).", &confirm_seg),
-                setting_row("Dentro de comprimidos", "Ahí no hay papelera: borrar no se puede deshacer.", &archives_sw),
+                setting_row(crate::i18n::tr("Al mandar a la papelera"), crate::i18n::tr("\"Según el caso\" solo pregunta si son 10 o más ítems, una carpeta con más de 50 archivos o más de 1 GB. Lo que va a la papelera se puede recuperar (y deshacer con Ctrl+Z)."), &confirm_seg),
+                setting_row(crate::i18n::tr("Dentro de comprimidos"), crate::i18n::tr("Ahí no hay papelera: borrar no se puede deshacer."), &archives_sw),
             ],
         ));
         let ext_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        let ext_desc = gtk::Label::new(Some("Estos tipos de archivo siempre piden confirmación al eliminarse."));
+        let ext_desc = gtk::Label::new(Some(crate::i18n::tr("Estos tipos de archivo siempre piden confirmación al eliminarse.")));
         ext_desc.set_halign(gtk::Align::Start);
         ext_desc.add_css_class("dim-label");
         ext_desc.add_css_class("caption");
@@ -428,15 +428,15 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         let ext_row = gtk::Box::new(gtk::Orientation::Vertical, 0);
         ext_row.add_css_class("prefs-row");
         ext_row.append(&ext_box);
-        page.append(&group("Extensiones que siempre preguntan", &[ext_row]));
+        page.append(&group(crate::i18n::tr("Extensiones que siempre preguntan"), &[ext_row]));
 
         let rules_btn = tool_button("Reglas de relación\u{2026}", "preferences-system-symbolic", {
             let f = cb.on_open_rules.clone();
             move || f()
         });
         page.append(&group(
-            "Archivos relacionados",
-            &[setting_row("Agrupar archivos que van juntos", "Por ejemplo un .blend con sus copias de seguridad, o texturas con su base.", &rules_btn)],
+            crate::i18n::tr("Archivos relacionados"),
+            &[setting_row(crate::i18n::tr("Agrupar archivos que van juntos"), crate::i18n::tr("Por ejemplo un .blend con sus copias de seguridad, o texturas con su base."), &rules_btn)],
         ));
         stack.add_titled(&page_scroller(&page), Some("files"), "Archivos");
     }
@@ -453,13 +453,13 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             move |v| update_prefs(&notify, |p| p.search_content_default = v)
         });
         page.append(&group(
-            "Valores iniciales de la búsqueda",
+            crate::i18n::tr("Valores iniciales de la búsqueda"),
             &[
-                setting_row("Buscar también en subcarpetas", "Se puede cambiar en cualquier momento desde la barra de búsqueda.", &rec_sw),
-                setting_row("Buscar dentro del contenido", "Más lento: lee los archivos de texto. Se puede cambiar desde la barra de búsqueda.", &content_sw),
+                setting_row(crate::i18n::tr("Buscar también en subcarpetas"), crate::i18n::tr("Se puede cambiar en cualquier momento desde la barra de búsqueda."), &rec_sw),
+                setting_row(crate::i18n::tr("Buscar dentro del contenido"), crate::i18n::tr("Más lento: lee los archivos de texto. Se puede cambiar desde la barra de búsqueda."), &content_sw),
             ],
         ));
-        let tip = gtk::Label::new(Some("La búsqueda ignora mayúsculas y acentos, acepta varias palabras (todas deben estar) y comodines como *.png o foto?."));
+        let tip = gtk::Label::new(Some(crate::i18n::tr("La búsqueda ignora mayúsculas y acentos, acepta varias palabras (todas deben estar) y comodines como *.png o foto?.")));
         tip.set_wrap(true);
         tip.set_xalign(0.0);
         tip.add_css_class("dim-label");
@@ -477,7 +477,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         });
         page.append(&group(
             "",
-            &[setting_row("Waypoint Explorer predeterminado y Meta+E", "Usar Waypoint Explorer para abrir carpetas y asignarle el atajo Meta+E (solo KDE Plasma).", &default_btn)],
+            &[setting_row(crate::i18n::tr("Waypoint Explorer predeterminado y Meta+E"), crate::i18n::tr("Usar Waypoint Explorer para abrir carpetas y asignarle el atajo Meta+E (solo KDE Plasma)."), &default_btn)],
         ));
 
         // Actualizaciones: consulta las releases públicas (ver updater.rs).
@@ -486,7 +486,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         upd_status.set_wrap(true);
         upd_status.set_max_width_chars(30);
         upd_status.set_xalign(1.0);
-        let upd_btn = gtk::Button::with_label("Buscar");
+        let upd_btn = gtk::Button::with_label(crate::i18n::tr("Buscar"));
         let upd_spinner = gtk::Spinner::new();
         let upd_ctl = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         upd_ctl.append(&upd_spinner);
@@ -524,16 +524,16 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                                 if !info.notes.trim().is_empty() {
                                     upd_status.set_tooltip_text(Some(&info.notes));
                                 }
-                                btn.set_label("Instalar y reiniciar");
+                                btn.set_label(crate::i18n::tr("Instalar y reiniciar"));
                                 *pending.borrow_mut() = Some(info);
                             }
-                            Ok((None, None)) => upd_status.set_label("Ya tenés la última versión"),
+                            Ok((None, None)) => upd_status.set_label(crate::i18n::tr("Ya tenés la última versión")),
                             Ok((_, Some(bin))) => {
-                                upd_status.set_label("Instalada, reiniciando…");
+                                upd_status.set_label(crate::i18n::tr("Instalada, reiniciando…"));
                                 if std::process::Command::new(&bin).spawn().is_ok() {
                                     gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(500), || std::process::exit(0));
                                 } else {
-                                    upd_status.set_label("Instalada. Cerrá y volvé a abrir Waypoint Explorer.");
+                                    upd_status.set_label(crate::i18n::tr("Instalada. Cerrá y volvé a abrir Waypoint Explorer."));
                                 }
                             }
                             Err(e) => upd_status.set_label(&e),
@@ -544,13 +544,13 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                     Err(_) => {
                         upd_spinner.set_spinning(false);
                         btn.set_sensitive(true);
-                        upd_status.set_label("Falló la consulta");
+                        upd_status.set_label(crate::i18n::tr("Falló la consulta"));
                         gtk::glib::ControlFlow::Break
                     }
                 });
             });
         }
-        page.append(&group("Actualizaciones", &[setting_row("Buscar actualizaciones", "Compara tu build con la última publicada en GitHub.", &upd_ctl)]));
+        page.append(&group(crate::i18n::tr("Actualizaciones"), &[setting_row(crate::i18n::tr("Buscar actualizaciones"), crate::i18n::tr("Compara tu build con la última publicada en GitHub."), &upd_ctl)]));
         stack.add_titled(&page_scroller(&page), Some("system"), "Sistema");
     }
 
@@ -571,7 +571,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         let dups_row = gtk::Box::new(gtk::Orientation::Vertical, 0);
         dups_row.add_css_class("prefs-row");
         dups_row.append(&dups);
-        page.append(&group("Herramientas", &[disk_row, dups_row]));
+        page.append(&group(crate::i18n::tr("Herramientas"), &[disk_row, dups_row]));
         let upd = tool_button("Actualizar desde build\u{2026}", "system-software-update-symbolic", {
             let f = cb.on_open_updater.clone();
             move || f()
@@ -579,7 +579,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         let upd_row = gtk::Box::new(gtk::Orientation::Vertical, 0);
         upd_row.add_css_class("prefs-row");
         upd_row.append(&upd);
-        page.append(&group("Para desarrolladores", &[upd_row]));
+        page.append(&group(crate::i18n::tr("Para desarrolladores"), &[upd_row]));
         stack.add_titled(&page_scroller(&page), Some("tools"), "Herramientas");
     }
 

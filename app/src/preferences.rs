@@ -132,6 +132,9 @@ pub struct AppPrefs {
     pub search_recursive_default: bool,
     #[serde(default)]
     pub search_content_default: bool,
+    /// "auto" (idioma del sistema) o un código de i18n::LANGUAGES.
+    #[serde(default)]
+    pub language: String,
     /// Diseño de dos filas (barra de dirección + barra de comandos). Apagado:
     /// una sola barra con todo junto, como antes.
     #[serde(default = "default_true")]
@@ -372,7 +375,7 @@ fn set_icon_variant(settings: &gtk::Settings, original: Option<&str>, light: Opt
 pub fn show_default_app_settings(parent: &gtk::Window) {
     use waypoint_core::default_app;
 
-    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title("Waypoint Explorer predeterminado").default_width(420).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title(crate::i18n::tr("Waypoint Explorer predeterminado")).default_width(420).build();
     crate::dialogs::bind_escape_to_close(&win);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
     body.set_margin_all(16);
@@ -381,7 +384,7 @@ pub fn show_default_app_settings(parent: &gtk::Window) {
     let mime_status = gtk::Label::new(None);
     mime_status.set_hexpand(true);
     mime_status.set_halign(gtk::Align::Start);
-    let mime_btn = gtk::Button::with_label("Poner como predeterminado");
+    let mime_btn = gtk::Button::with_label(crate::i18n::tr("Poner como predeterminado"));
     mime_row.append(&mime_status);
     mime_row.append(&mime_btn);
     body.append(&mime_row);
@@ -390,7 +393,7 @@ pub fn show_default_app_settings(parent: &gtk::Window) {
     let winkey_status = gtk::Label::new(None);
     winkey_status.set_hexpand(true);
     winkey_status.set_halign(gtk::Align::Start);
-    let winkey_btn = gtk::Button::with_label("Asignarme Meta+E");
+    let winkey_btn = gtk::Button::with_label(crate::i18n::tr("Asignarme Meta+E"));
     winkey_row.append(&winkey_status);
     winkey_row.append(&winkey_btn);
     body.append(&winkey_row);
@@ -399,7 +402,7 @@ pub fn show_default_app_settings(parent: &gtk::Window) {
     // atajo a Dolphin sin avisar" — el texto de abajo solo mencionaba el
     // requisito de KDE/KWin, nunca que apretar el botón le quita Meta+E a
     // lo que sea que lo tenga hoy (típicamente Dolphin).
-    let note = gtk::Label::new(Some("Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo acá se lo quita a la app que lo tenga ahora (normalmente Dolphin)."));
+    let note = gtk::Label::new(Some(crate::i18n::tr("Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo acá se lo quita a la app que lo tenga ahora (normalmente Dolphin).")));
     note.add_css_class("dim-label");
     note.add_css_class("caption");
     note.set_wrap(true);
@@ -442,7 +445,7 @@ pub fn show_default_app_settings(parent: &gtk::Window) {
         });
     }
 
-    let close = gtk::Button::with_label("Cerrar");
+    let close = gtk::Button::with_label(crate::i18n::tr("Cerrar"));
     close.set_halign(gtk::Align::End);
     close.set_margin_top(6);
     {
@@ -471,7 +474,7 @@ const DEV_UPDATER_FILE: &str = "dev_updater.json";
 /// anterior, cargo ya sabe solo si hace falta recompilar o no.
 pub fn show_dev_updater(parent: &gtk::Window) {
     let cfg: DevUpdaterConfig = sidecar::load(DEV_UPDATER_FILE);
-    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title("Actualizar desde build").default_width(440).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title(crate::i18n::tr("Actualizar desde build")).default_width(440).build();
     // win.close() ya pasa por connect_close_request de más abajo, que
     // marca `cancelled` igual que el botón "Cerrar" — Escape no se salta
     // esa cancelación.
@@ -481,7 +484,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
     body.set_margin_all(16);
     body.append(
         &gtk::Label::builder()
-            .label("Recompila esta app desde una carpeta de desarrollo y la relanza, para seguir iterando sobre la copia instalada sin reinstalar a mano cada vez.")
+            .label(crate::i18n::tr("Recompila esta app desde una carpeta de desarrollo y la relanza, para seguir iterando sobre la copia instalada sin reinstalar a mano cada vez."))
             .wrap(true)
             .halign(gtk::Align::Start)
             .css_classes(["dim-label", "caption"])
@@ -493,7 +496,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
     folder_label.set_hexpand(true);
     folder_label.set_halign(gtk::Align::Start);
     folder_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
-    let choose_btn = gtk::Button::with_label("Elegir carpeta…");
+    let choose_btn = gtk::Button::with_label(crate::i18n::tr("Elegir carpeta…"));
     folder_row.append(&folder_label);
     folder_row.append(&choose_btn);
     body.append(&folder_row);
@@ -512,10 +515,10 @@ pub fn show_dev_updater(parent: &gtk::Window) {
     let button_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     button_row.set_halign(gtk::Align::End);
     button_row.set_margin_top(6);
-    let update_btn = gtk::Button::with_label("Actualizar y reiniciar");
+    let update_btn = gtk::Button::with_label(crate::i18n::tr("Actualizar y reiniciar"));
     update_btn.add_css_class("suggested-action");
     update_btn.set_sensitive(cfg.dev_folder.is_some());
-    let close_btn = gtk::Button::with_label("Cerrar");
+    let close_btn = gtk::Button::with_label(crate::i18n::tr("Cerrar"));
     button_row.append(&update_btn);
     button_row.append(&close_btn);
     body.append(&button_row);
@@ -539,7 +542,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
         let status = status.clone();
         choose_btn.connect_clicked(move |_| {
             let dialog = gtk::FileDialog::new();
-            dialog.set_title("Elegir la carpeta del proyecto");
+            dialog.set_title(crate::i18n::tr("Elegir la carpeta del proyecto"));
             let current_folder = current_folder.clone();
             let folder_label = folder_label.clone();
             let update_btn = update_btn.clone();
@@ -551,7 +554,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
                 // vieja versión Tauri: acá ahora Cargo.toml + app/ + core/
                 // viven en la RAÍZ del checkout (ya no hay src-tauri/).
                 if !path.join("Cargo.toml").is_file() || !path.join("app").is_dir() || !path.join("core").is_dir() {
-                    status.set_label("Esa carpeta no parece ser la raíz del proyecto (no tiene Cargo.toml + app/ + core/ adentro).");
+                    status.set_label(crate::i18n::tr("Esa carpeta no parece ser la raíz del proyecto (no tiene Cargo.toml + app/ + core/ adentro)."));
                     return;
                 }
                 status.set_label("");
@@ -573,7 +576,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
         let cancelled = cancelled.clone();
         update_btn.connect_clicked(move |_| {
             let Some(folder) = current_folder.borrow().clone() else { return };
-            status.set_label("Compilando (esto puede tardar un rato)…");
+            status.set_label(crate::i18n::tr("Compilando (esto puede tardar un rato)…"));
             spinner.set_spinning(true);
             update_btn2.set_sensitive(false);
 
@@ -614,13 +617,13 @@ pub fn show_dev_updater(parent: &gtk::Window) {
                 match rx.try_recv() {
                     Ok(Ok(binary)) => {
                         spinner2.set_spinning(false);
-                        status2.set_label("Listo, reiniciando…");
+                        status2.set_label(crate::i18n::tr("Listo, reiniciando…"));
                         if std::process::Command::new(&binary).spawn().is_ok() {
                             gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(400), || {
                                 std::process::exit(0);
                             });
                         } else {
-                            status2.set_label("Compiló bien pero no pude relanzar, abrila a mano.");
+                            status2.set_label(crate::i18n::tr("Compiló bien pero no pude relanzar, abrila a mano."));
                             update_btn3.set_sensitive(true);
                         }
                         let _ = &win2;
@@ -635,7 +638,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
                     Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                         spinner2.set_spinning(false);
-                        status2.set_label("Algo falló arrancando la build.");
+                        status2.set_label(crate::i18n::tr("Algo falló arrancando la build."));
                         update_btn3.set_sensitive(true);
                         gtk::glib::ControlFlow::Break
                     }

@@ -1,0 +1,129 @@
+// Traducciones. El texto original de la app es español: `tr("texto en español")`
+// devuelve la traducción al idioma elegido, o el mismo texto si no hay (o si
+// el idioma es español). Cada idioma es un archivo `app/i18n/<código>.txt`
+// con una línea por frase: `español<TAB>traducción` (\n escapado como `\n`).
+// Para sumar un idioma: crear ese archivo, listarlo en `LANGUAGES` y en
+// `table_for`.
+
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+/// (código, nombre en su propio idioma)
+pub const LANGUAGES: &[(&str, &str)] = &[("es", "Español"), ("en", "English")];
+
+fn current() -> &'static Mutex<&'static str> {
+    static CUR: OnceLock<Mutex<&'static str>> = OnceLock::new();
+    CUR.get_or_init(|| Mutex::new("es"))
+}
+
+/// `\n` escrito en el archivo pasa a salto de línea (solo se aloca si hace falta).
+fn unescape(s: &'static str) -> &'static str {
+    if s.contains("\\n") {
+        Box::leak(s.replace("\\n", "\n").into_boxed_str())
+    } else {
+        s
+    }
+}
+
+fn parse(raw: &'static str) -> HashMap<&'static str, &'static str> {
+    let mut map = HashMap::new();
+    for line in raw.lines() {
+        if line.starts_with('#') {
+            continue;
+        }
+        if let Some((es, tr)) = line.split_once('\t') {
+            if !tr.is_empty() {
+                map.insert(unescape(es), unescape(tr));
+            }
+        }
+    }
+    map
+}
+
+fn table_for(code: &str) -> Option<&'static HashMap<&'static str, &'static str>> {
+    static EN: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    match code {
+        "en" => Some(EN.get_or_init(|| parse(include_str!("../i18n/en.txt")))),
+        _ => None,
+    }
+}
+
+/// Idioma del sistema (LANG / LC_MESSAGES) si la app lo tiene; si no, español.
+pub fn detect() -> &'static str {
+    let raw = std::env::var("LC_ALL").or_else(|_| std::env::var("LC_MESSAGES")).or_else(|_| std::env::var("LANG")).unwrap_or_default();
+    let code = raw.split(['_', '.', '@']).next().unwrap_or("").to_lowercase();
+    LANGUAGES.iter().find(|(c, _)| *c == code).map(|(c, _)| *c).unwrap_or(if code.is_empty() || code == "c" || code == "posix" { "en" } else { "en" })
+}
+
+/// `pref` es "auto" o un código de LANGUAGES.
+pub fn init(pref: &str) {
+    let code = if pref == "auto" || pref.is_empty() { detect() } else { LANGUAGES.iter().find(|(c, _)| *c == pref).map(|(c, _)| *c).unwrap_or("es") };
+    *current().lock().unwrap() = code;
+}
+
+pub fn tr(s: &'static str) -> &'static str {
+    let code = *current().lock().unwrap();
+    if code == "es" {
+        return s;
+    }
+    table_for(code).and_then(|t| t.get(s).copied()).unwrap_or(s)
+}
+
+/// Igual que `tr` para frases con huecos `{}` ya armadas con format!: se traduce
+/// la plantilla y se rellenan los huecos en orden.
+pub fn trf(template: &'static str, args: &[&str]) -> String {
+    let mut out = tr(template).to_string();
+    for a in args {
+        out = out.replacen("{}", a, 1);
+    }
+    out
+}
+
+/// Traduce un texto ya armado con format!: busca la frase exacta y, si no, una
+/// plantilla con huecos `{}` (las partes variables se copian tal cual, en orden).
+pub fn tr_dyn(text: &str) -> String {
+    let code = *current().lock().unwrap();
+    if code == "es" {
+        return text.to_string();
+    }
+    let Some(table) = table_for(code) else { return text.to_string() };
+    if let Some(t) = table.get(text) {
+        return t.to_string();
+    }
+    for (key, val) in table.iter().filter(|(k, _)| k.contains("{}")) {
+        if let Some(args) = match_template(key, text) {
+            let mut out = val.to_string();
+            for a in args {
+                out = out.replacen("{}", a, 1);
+            }
+            return out;
+        }
+    }
+    text.to_string()
+}
+
+/// Si `text` encaja con `template` (huecos `{}`), devuelve lo que ocupa cada hueco.
+fn match_template<'a>(template: &str, text: &'a str) -> Option<Vec<&'a str>> {
+    let parts: Vec<&str> = template.split("{}").collect();
+    let mut rest = text.strip_prefix(parts[0])?;
+    let mut args = Vec::new();
+    for (i, part) in parts.iter().enumerate().skip(1) {
+        let last = i == parts.len() - 1;
+        let idx = if last {
+            if !rest.ends_with(part) {
+                return None;
+            }
+            rest.len() - part.len()
+        } else if part.is_empty() {
+            return None;
+        } else {
+            rest.find(part)?
+        };
+        args.push(&rest[..idx]);
+        rest = &rest[idx + part.len()..];
+    }
+    if !rest.is_empty() {
+        return None;
+    }
+    Some(args)
+}

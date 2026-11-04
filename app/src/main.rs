@@ -13,6 +13,7 @@ mod dialogs;
 mod entry_row;
 mod format;
 mod grid_entry_row;
+mod i18n;
 mod icon_theme_dialog;
 mod installed_apps;
 mod pathbar;
@@ -2333,7 +2334,7 @@ impl SimpleComponent for AppModel {
 
                     gtk::Button {
                         set_icon_name: "list-add",
-                        set_tooltip_text: Some("Nueva pestaña"),
+                        set_tooltip_text: Some(crate::i18n::tr("Nueva pestaña")),
                         add_css_class: "flat",
                         add_css_class: "tab-add-btn",
                         set_valign: gtk::Align::Center,
@@ -2359,7 +2360,7 @@ impl SimpleComponent for AppModel {
                         set_width_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
                         #[watch]
                         set_height_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
-                        set_tooltip_text: Some("Minimizar"),
+                        set_tooltip_text: Some(crate::i18n::tr("Minimizar")),
                         #[wrap(Some)]
                         set_child = &gtk::Image {
                             set_icon_name: Some("window-minimize-symbolic"),
@@ -2376,7 +2377,7 @@ impl SimpleComponent for AppModel {
                         set_width_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
                         #[watch]
                         set_height_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
-                        set_tooltip_text: Some("Maximizar/restaurar"),
+                        set_tooltip_text: Some(crate::i18n::tr("Maximizar/restaurar")),
                         #[wrap(Some)]
                         set_child = &gtk::Image {
                             set_icon_name: Some("window-maximize-symbolic"),
@@ -2395,7 +2396,7 @@ impl SimpleComponent for AppModel {
                         set_width_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
                         #[watch]
                         set_height_request: if model.winbtn_pref == "custom" { 14 } else { -1 },
-                        set_tooltip_text: Some("Cerrar"),
+                        set_tooltip_text: Some(crate::i18n::tr("Cerrar")),
                         #[wrap(Some)]
                         set_child = &gtk::Image {
                             set_icon_name: Some("window-close-symbolic"),
@@ -2583,28 +2584,28 @@ impl SimpleComponent for AppModel {
 
                             gtk::Button {
                                 set_icon_name: "go-previous-symbolic",
-                                set_tooltip_text: Some("Atrás"),
+                                set_tooltip_text: Some(crate::i18n::tr("Atrás")),
                                 #[watch]
                                 set_sensitive: !model.back.is_empty(),
                                 connect_clicked[sender] => move |_| sender.input(AppMsg::GoBack),
                             },
                             gtk::Button {
                                 set_icon_name: "go-next-symbolic",
-                                set_tooltip_text: Some("Adelante"),
+                                set_tooltip_text: Some(crate::i18n::tr("Adelante")),
                                 #[watch]
                                 set_sensitive: !model.forward.is_empty(),
                                 connect_clicked[sender] => move |_| sender.input(AppMsg::GoForward),
                             },
                             gtk::Button {
                                 set_icon_name: "go-up-symbolic",
-                                set_tooltip_text: Some("Subir un nivel"),
+                                set_tooltip_text: Some(crate::i18n::tr("Subir un nivel")),
                                 connect_clicked[sender] => move |_| sender.input(AppMsg::GoUp),
                             },
                         },
 
                         gtk::Button {
                             set_icon_name: "view-refresh-symbolic",
-                            set_tooltip_text: Some("Actualizar  F5"),
+                            set_tooltip_text: Some(crate::i18n::tr("Actualizar  F5")),
                             add_css_class: "flat",
                             set_valign: gtk::Align::Center,
                             connect_clicked[sender] => move |_| sender.input(AppMsg::Refresh),
@@ -2738,7 +2739,7 @@ impl SimpleComponent for AppModel {
                             // AppMsg::SearchChanged/reload_trash), así
                             // que puede quedarse visible siempre.
                             #[watch]
-                            set_placeholder_text: Some(&model.search_placeholder()),
+                            set_placeholder_text: Some(&i18n::tr_dyn(&model.search_placeholder())),
                             set_width_request: 180,
                             connect_search_changed[sender] => move |e| {
                                 sender.input(AppMsg::SearchChanged(e.text().to_string()));
@@ -2778,9 +2779,9 @@ impl SimpleComponent for AppModel {
                                 set_orientation: gtk::Orientation::Horizontal,
                                 set_spacing: 6,
                                 gtk::Image { set_icon_name: Some("edit-undo-symbolic") },
-                                gtk::Label { set_label: "Restaurar" },
+                                gtk::Label { set_label: crate::i18n::tr("Restaurar") },
                             },
-                            set_tooltip_text: Some("Restaurar seleccionados"),
+                            set_tooltip_text: Some(crate::i18n::tr("Restaurar seleccionados")),
                             #[watch]
                             set_visible: model.mode == Mode::Trash,
                             connect_clicked[sender] => move |_| sender.input(AppMsg::RestoreSelectedTrash),
@@ -2791,10 +2792,10 @@ impl SimpleComponent for AppModel {
                                 set_orientation: gtk::Orientation::Horizontal,
                                 set_spacing: 6,
                                 gtk::Image { set_icon_name: Some("edit-delete-symbolic") },
-                                gtk::Label { set_label: "Borrar" },
+                                gtk::Label { set_label: crate::i18n::tr("Borrar") },
                             },
                             add_css_class: "destructive-action",
-                            set_tooltip_text: Some("Eliminar para siempre"),
+                            set_tooltip_text: Some(crate::i18n::tr("Eliminar para siempre")),
                             #[watch]
                             set_visible: model.mode == Mode::Trash,
                             connect_clicked[sender] => move |_| sender.input(AppMsg::ConfirmDeleteSelectedTrashForever),
@@ -2811,10 +2812,10 @@ impl SimpleComponent for AppModel {
                                 set_orientation: gtk::Orientation::Horizontal,
                                 set_spacing: 6,
                                 gtk::Image { set_icon_name: Some("user-trash-symbolic") },
-                                gtk::Label { set_label: "Vaciar" },
+                                gtk::Label { set_label: crate::i18n::tr("Vaciar") },
                             },
                             add_css_class: "destructive-action",
-                            set_tooltip_text: Some("Vaciar papelera"),
+                            set_tooltip_text: Some(crate::i18n::tr("Vaciar papelera")),
                             #[watch]
                             set_visible: model.mode == Mode::Trash,
                             connect_clicked[sender] => move |_| sender.input(AppMsg::ConfirmEmptyTrash),
@@ -2841,7 +2842,7 @@ impl SimpleComponent for AppModel {
 
                         gtk::ToggleButton {
                             set_icon_name: "view-dual-symbolic",
-                            set_tooltip_text: Some("Pantalla dividida"),
+                            set_tooltip_text: Some(crate::i18n::tr("Pantalla dividida")),
                             #[watch]
                             set_visible: !model.two_rows,
                             #[watch]
@@ -2858,7 +2859,7 @@ impl SimpleComponent for AppModel {
                         // maqueta). Lista/grilla salió de acá, ver arriba.
                         gtk::MenuButton {
                             set_icon_name: "view-more-symbolic",
-                            set_tooltip_text: Some("Más opciones de vista"),
+                            set_tooltip_text: Some(crate::i18n::tr("Más opciones de vista")),
                             #[watch]
                             set_visible: !model.two_rows,
                             #[wrap(Some)]
@@ -2877,7 +2878,7 @@ impl SimpleComponent for AppModel {
                                     },
                                     gtk::CheckButton {
                                         set_label: Some("Vista simple"),
-                                        set_tooltip_text: Some("Esconde ruido en Descargas, agrega apps/juegos instalados"),
+                                        set_tooltip_text: Some(crate::i18n::tr("Esconde ruido en Descargas, agrega apps/juegos instalados")),
                                         #[watch]
                                         #[block_signal(simple_check_handler)]
                                         set_active: model.simple_mode,
@@ -2885,18 +2886,18 @@ impl SimpleComponent for AppModel {
                                     },
                                     gtk::Separator { set_orientation: gtk::Orientation::Horizontal },
                                     gtk::Button {
-                                        set_label: "Seleccionar por patrón…  Ctrl+S",
+                                        set_label: crate::i18n::tr("Seleccionar por patrón…  Ctrl+S"),
                                         add_css_class: "flat",
                                         connect_clicked[sender] => move |_| sender.input(AppMsg::SelectByPatternPrompt),
                                     },
                                     gtk::Button {
-                                        set_label: "Invertir selección  Ctrl+Shift+A",
+                                        set_label: crate::i18n::tr("Invertir selección  Ctrl+Shift+A"),
                                         add_css_class: "flat",
                                         connect_clicked[sender] => move |_| sender.input(AppMsg::InvertSelection),
                                     },
                                     gtk::Separator { set_orientation: gtk::Orientation::Horizontal },
                                     gtk::Label {
-                                        set_label: "Ordenar por",
+                                        set_label: crate::i18n::tr("Ordenar por"),
                                         set_halign: gtk::Align::Start,
                                         add_css_class: "dim-label",
                                         add_css_class: "caption",
@@ -2957,7 +2958,7 @@ impl SimpleComponent for AppModel {
                                     // comportamiento de siempre) para no
                                     // sorprender a nadie ya acostumbrado.
                                     gtk::Label {
-                                        set_label: "Buscar",
+                                        set_label: crate::i18n::tr("Buscar"),
                                         set_halign: gtk::Align::Start,
                                         add_css_class: "dim-label",
                                         add_css_class: "caption",
@@ -2965,7 +2966,7 @@ impl SimpleComponent for AppModel {
                                     },
                                     gtk::CheckButton {
                                         set_label: Some("En subcarpetas"),
-                                        set_tooltip_text: Some("Si se apaga, solo busca entre lo que se ve en esta carpeta"),
+                                        set_tooltip_text: Some(crate::i18n::tr("Si se apaga, solo busca entre lo que se ve en esta carpeta")),
                                         #[watch]
                                         #[block_signal(search_recursive_handler)]
                                         set_active: model.search_recursive,
@@ -2973,7 +2974,7 @@ impl SimpleComponent for AppModel {
                                     },
                                     gtk::CheckButton {
                                         set_label: Some("También en el contenido"),
-                                        set_tooltip_text: Some("Busca el texto también DENTRO de cada archivo, no solo en el nombre"),
+                                        set_tooltip_text: Some(crate::i18n::tr("Busca el texto también DENTRO de cada archivo, no solo en el nombre")),
                                         #[watch]
                                         #[block_signal(search_content_handler)]
                                         set_active: model.search_content,
@@ -2988,7 +2989,7 @@ impl SimpleComponent for AppModel {
                                     // acá, mismo criterio que "Ordenar
                                     // por" arriba.
                                     gtk::Label {
-                                        set_label: "Columnas (vista de lista)",
+                                        set_label: crate::i18n::tr("Columnas (vista de lista)"),
                                         set_halign: gtk::Align::Start,
                                         add_css_class: "dim-label",
                                         add_css_class: "caption",
@@ -3026,7 +3027,7 @@ impl SimpleComponent for AppModel {
                                         set_orientation: gtk::Orientation::Horizontal,
                                         set_spacing: 6,
                                         gtk::Label {
-                                            set_label: "Tamaño de íconos",
+                                            set_label: crate::i18n::tr("Tamaño de íconos"),
                                             set_hexpand: true,
                                             set_halign: gtk::Align::Start,
                                             add_css_class: "dim-label",
@@ -3045,13 +3046,13 @@ impl SimpleComponent for AppModel {
                                         gtk::Button {
                                             set_icon_name: "zoom-out-symbolic",
                                             add_css_class: "flat",
-                                            set_tooltip_text: Some("Íconos más chicos"),
+                                            set_tooltip_text: Some(crate::i18n::tr("Íconos más chicos")),
                                             connect_clicked[sender] => move |_| sender.input(AppMsg::ZoomStep(-1.0)),
                                         },
                                         gtk::Button {
                                             set_icon_name: "zoom-in-symbolic",
                                             add_css_class: "flat",
-                                            set_tooltip_text: Some("Íconos más grandes"),
+                                            set_tooltip_text: Some(crate::i18n::tr("Íconos más grandes")),
                                             connect_clicked[sender] => move |_| sender.input(AppMsg::ZoomStep(1.0)),
                                         },
                                     },
@@ -3070,7 +3071,7 @@ impl SimpleComponent for AppModel {
                                             set_orientation: gtk::Orientation::Horizontal,
                                             set_spacing: 8,
                                             gtk::Image { set_icon_name: Some("help-about-symbolic") },
-                                            gtk::Label { set_label: "Atajos de teclado…", set_halign: gtk::Align::Start },
+                                            gtk::Label { set_label: crate::i18n::tr("Atajos de teclado…"), set_halign: gtk::Align::Start },
                                         },
                                         connect_clicked[sender] => move |_| sender.input(AppMsg::OpenShortcuts),
                                     },
@@ -3183,7 +3184,7 @@ impl SimpleComponent for AppModel {
                             },
                             gtk::Label {
                                 #[watch]
-                                set_label: model.error.as_deref().unwrap_or(""),
+                                set_label: &i18n::tr_dyn(model.error.as_deref().unwrap_or("")),
                                 set_wrap: true,
                                 set_halign: gtk::Align::Start,
                                 set_hexpand: true,
@@ -3219,7 +3220,7 @@ impl SimpleComponent for AppModel {
                             },
                             gtk::Label {
                                 #[watch]
-                                set_label: model.notice.as_deref().unwrap_or(""),
+                                set_label: &i18n::tr_dyn(model.notice.as_deref().unwrap_or("")),
                                 set_wrap: true,
                                 set_halign: gtk::Align::Start,
                                 set_hexpand: true,
@@ -3239,7 +3240,7 @@ impl SimpleComponent for AppModel {
                             set_margin_end: 32,
                             set_margin_top: 4,
                             set_margin_bottom: 4,
-                            gtk::Label { set_label: "Filtrar:", add_css_class: "dim-label", add_css_class: "caption" },
+                            gtk::Label { set_label: crate::i18n::tr("Filtrar:"), add_css_class: "dim-label", add_css_class: "caption" },
                             gtk::DropDown {
                                 set_model: Some(&gtk::StringList::new(&["Cualquier tipo", "Carpetas", "Imágenes", "Documentos", "Audio", "Video", "Comprimidos"])),
                                 set_selected: model.filter_type,
@@ -3350,7 +3351,7 @@ impl SimpleComponent for AppModel {
                                 // resuelve el ellipsize solo (la palabra
                                 // "NOMBRE" es corta, no hace falta
                                 // ponerle un piso más chico todavía).
-                                gtk::Label { set_label: "NOMBRE", set_halign: gtk::Align::Fill, set_xalign: 0.0, set_hexpand: true, set_ellipsize: gtk::pango::EllipsizeMode::End, add_css_class: "dim-label", add_css_class: "col-head-label" },
+                                gtk::Label { set_label: crate::i18n::tr("NOMBRE"), set_halign: gtk::Align::Fill, set_xalign: 0.0, set_hexpand: true, set_ellipsize: gtk::pango::EllipsizeMode::End, add_css_class: "dim-label", add_css_class: "col-head-label" },
                                 gtk::Image {
                                     #[watch]
                                     set_visible: model.sort_field == SortField::Name,
@@ -3420,7 +3421,7 @@ impl SimpleComponent for AppModel {
                                 // columna (y arrastrando el problema a
                                 // las de la derecha) respecto de la fila.
                                 gtk::Label {
-                                    set_label: "MODIFICADO", set_halign: gtk::Align::Start, set_hexpand: true,
+                                    set_label: crate::i18n::tr("MODIFICADO"), set_halign: gtk::Align::Start, set_hexpand: true,
                                     set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                     // Bug real reportado (con captura):
                                     // "las columnas siguen diciendo ...",
@@ -3474,7 +3475,7 @@ impl SimpleComponent for AppModel {
                             set_child = &gtk::Box {
                                 set_spacing: 4,
                                 gtk::Label {
-                                    set_label: "TIPO", set_halign: gtk::Align::Start, set_hexpand: true,
+                                    set_label: crate::i18n::tr("TIPO"), set_halign: gtk::Align::Start, set_hexpand: true,
                                     set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                     // Ver el comentario grande en el
                                     // Label "MODIFICADO" de acá arriba.
@@ -3510,7 +3511,7 @@ impl SimpleComponent for AppModel {
                             set_child = &gtk::Box {
                                 set_spacing: 4,
                                 gtk::Label {
-                                    set_label: "TAMAÑO", set_halign: gtk::Align::End, set_hexpand: true,
+                                    set_label: crate::i18n::tr("TAMAÑO"), set_halign: gtk::Align::End, set_hexpand: true,
                                     set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                     // Ver el comentario grande en el
                                     // Label "MODIFICADO" de acá arriba.
@@ -3689,7 +3690,7 @@ impl SimpleComponent for AppModel {
                                 add_css_class: "dim-label",
                             },
                             gtk::Label {
-                                set_label: "Esta carpeta está vacía",
+                                set_label: crate::i18n::tr("Esta carpeta está vacía"),
                                 add_css_class: "dim-label",
                             },
                         },
@@ -3869,7 +3870,7 @@ impl SimpleComponent for AppModel {
                                 add_css_class: "dim-label",
                             },
                             gtk::Label {
-                                set_label: "Esta carpeta está vacía",
+                                set_label: crate::i18n::tr("Esta carpeta está vacía"),
                                 add_css_class: "dim-label",
                             },
                         },
@@ -3893,24 +3894,24 @@ impl SimpleComponent for AppModel {
 
                             gtk::Box { set_width_request: 20 },
                             gtk::Box { set_width_request: 10 },
-                            gtk::Label { set_label: "NOMBRE", set_halign: gtk::Align::Start, set_hexpand: true, set_ellipsize: gtk::pango::EllipsizeMode::End, add_css_class: "dim-label", add_css_class: "col-head-label" },
+                            gtk::Label { set_label: crate::i18n::tr("NOMBRE"), set_halign: gtk::Align::Start, set_hexpand: true, set_ellipsize: gtk::pango::EllipsizeMode::End, add_css_class: "dim-label", add_css_class: "col-head-label" },
                             gtk::Box { set_width_request: 6 },
                             gtk::Label {
-                                set_label: "MODIFICADO", set_halign: gtk::Align::Start, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
+                                set_label: crate::i18n::tr("MODIFICADO"), set_halign: gtk::Align::Start, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                 #[watch]
                                 set_width_request: model.column_widths.get().0,
                                 add_css_class: "dim-label", add_css_class: "col-head-label",
                             },
                             gtk::Box { set_width_request: 6 },
                             gtk::Label {
-                                set_label: "TIPO", set_halign: gtk::Align::Start, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
+                                set_label: crate::i18n::tr("TIPO"), set_halign: gtk::Align::Start, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                 #[watch]
                                 set_width_request: model.column_widths.get().1,
                                 add_css_class: "dim-label", add_css_class: "col-head-label",
                             },
                             gtk::Box { set_width_request: 6 },
                             gtk::Label {
-                                set_label: "TAMAÑO", set_halign: gtk::Align::End, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
+                                set_label: crate::i18n::tr("TAMAÑO"), set_halign: gtk::Align::End, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                 #[watch]
                                 set_width_request: model.column_widths.get().2,
                                 add_css_class: "dim-label", add_css_class: "col-head-label",
@@ -3996,7 +3997,7 @@ impl SimpleComponent for AppModel {
 
                             gtk::Label {
                                 #[watch]
-                                set_label: &model.progress_text(),
+                                set_label: &i18n::tr_dyn(&model.progress_text()),
                                 add_css_class: "tabular-data",
                                 set_halign: gtk::Align::Start,
                                 set_ellipsize: gtk::pango::EllipsizeMode::Middle,
@@ -4010,7 +4011,7 @@ impl SimpleComponent for AppModel {
                                 set_fraction: model.op_progress.as_ref().map(|p| p.fraction()).unwrap_or(0.0),
                             },
                             gtk::Button {
-                                set_label: "Cancelar",
+                                set_label: crate::i18n::tr("Cancelar"),
                                 add_css_class: "flat",
                                 connect_clicked[sender] => move |_| sender.input(AppMsg::CancelOperation),
                             },
@@ -4028,7 +4029,7 @@ impl SimpleComponent for AppModel {
 
                         gtk::Label {
                             #[watch]
-                            set_label: &model.status_text(),
+                            set_label: &i18n::tr_dyn(&model.status_text()),
                             add_css_class: "tabular-data",
                             set_halign: gtk::Align::Start,
                             set_hexpand: true,
@@ -4036,7 +4037,7 @@ impl SimpleComponent for AppModel {
                         },
                         gtk::Label {
                             #[watch]
-                            set_label: &model.selection_status_text(),
+                            set_label: &i18n::tr_dyn(&model.selection_status_text()),
                             add_css_class: "tabular-data",
                             set_halign: gtk::Align::End,
                             set_ellipsize: gtk::pango::EllipsizeMode::Start,
@@ -5025,29 +5026,29 @@ impl SimpleComponent for AppModel {
             // ocupando casi todo el menú. Mismo patrón de submenú con
             // hover retrasado que "Compartir" en el menú de archivo (ver
             // wire_hover_open_submenu).
-            let new_btn = mk("Nuevo", "list-add");
+            let new_btn = mk(crate::i18n::tr("Nuevo"), "list-add");
             new_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
             let new_submenu = gtk::Popover::new();
             new_submenu.set_parent(&new_btn);
             new_submenu.set_position(gtk::PositionType::Right);
             let new_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
             new_box.set_margin_all(4);
-            let new_folder_btn = mk_into(&new_box, "Carpeta", "folder-new");
+            let new_folder_btn = mk_into(&new_box, crate::i18n::tr("Carpeta"), "folder-new");
             // Pedido real: "las opciones de nuevo son decepcionantes".
             // Tipos de texto plano comunes con su ícono real; Word/Excel
             // y demás binarios salen del submenú de plantillas (un
             // archivo vacío con esa extensión no abriría en nada).
-            let new_text_btn = mk_into(&new_box, "Documento de texto", "text-x-generic");
-            let new_md_btn = mk_into(&new_box, "Documento Markdown", "text-markdown");
-            let new_html_btn = mk_into(&new_box, "Página web (HTML)", "text-html");
-            let new_json_btn = mk_into(&new_box, "Datos JSON", "application-json");
-            let new_sh_btn = mk_into(&new_box, "Script de shell", "text-x-script");
-            let new_py_btn = mk_into(&new_box, "Script de Python", "text-x-python");
+            let new_text_btn = mk_into(&new_box, crate::i18n::tr("Documento de texto"), "text-x-generic");
+            let new_md_btn = mk_into(&new_box, crate::i18n::tr("Documento Markdown"), "text-markdown");
+            let new_html_btn = mk_into(&new_box, crate::i18n::tr("Página web (HTML)"), "text-html");
+            let new_json_btn = mk_into(&new_box, crate::i18n::tr("Datos JSON"), "application-json");
+            let new_sh_btn = mk_into(&new_box, crate::i18n::tr("Script de shell"), "text-x-script");
+            let new_py_btn = mk_into(&new_box, crate::i18n::tr("Script de Python"), "text-x-python");
             new_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
             // "Desde plantilla ▸" como submenú desplegable de este mismo
             // menú, con el ícono real de cada tipo; se vuelve a llenar
             // cada vez que se abre (las plantillas cambian).
-            let tmpl_btn = mk_into(&new_box, "Desde plantilla", "text-x-generic-template");
+            let tmpl_btn = mk_into(&new_box, crate::i18n::tr("Desde plantilla"), "text-x-generic-template");
             tmpl_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
             let tmpl_submenu = gtk::Popover::new();
             tmpl_submenu.set_parent(&tmpl_btn);
@@ -5068,7 +5069,7 @@ impl SimpleComponent for AppModel {
                     let dir = waypoint_core::user_dirs::get_or_create_templates_dir();
                     let items: Vec<_> = fs_ops::list_dir(dir).map(|v| v.into_iter().filter(|e| !e.is_dir).collect()).unwrap_or_default();
                     if items.is_empty() {
-                        let lbl = gtk::Label::new(Some("Todavía no hay plantillas. Agregá una desde Propiedades de cualquier archivo."));
+                        let lbl = gtk::Label::new(Some(crate::i18n::tr("Todavía no hay plantillas. Agregá una desde Propiedades de cualquier archivo.")));
                         lbl.add_css_class("dim-label");
                         lbl.set_wrap(true);
                         lbl.set_max_width_chars(28);
@@ -5107,17 +5108,17 @@ impl SimpleComponent for AppModel {
             // propio desplegable de ordenamiento (con marcas de cuál está
             // activo); este es solo un atajo más a mano, clic derecho en
             // vacío sin tener que ir hasta la barra.
-            let sort_btn = mk("Ordenar por", "view-sort-ascending-symbolic");
+            let sort_btn = mk(crate::i18n::tr("Ordenar por"), "view-sort-ascending-symbolic");
             sort_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
             let sort_submenu = gtk::Popover::new();
             sort_submenu.set_parent(&sort_btn);
             sort_submenu.set_position(gtk::PositionType::Right);
             let sort_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
             sort_box.set_margin_all(4);
-            let sort_name_btn = mk_into(&sort_box, "Nombre", "sort-name-symbolic");
-            let sort_mod_btn = mk_into(&sort_box, "Modificado", "document-open-recent-symbolic");
-            let sort_kind_btn = mk_into(&sort_box, "Tipo", "text-x-generic-symbolic");
-            let sort_size_btn = mk_into(&sort_box, "Tamaño", "drive-harddisk-symbolic");
+            let sort_name_btn = mk_into(&sort_box, crate::i18n::tr("Nombre"), "sort-name-symbolic");
+            let sort_mod_btn = mk_into(&sort_box, crate::i18n::tr("Modificado"), "document-open-recent-symbolic");
+            let sort_kind_btn = mk_into(&sort_box, crate::i18n::tr("Tipo"), "text-x-generic-symbolic");
+            let sort_size_btn = mk_into(&sort_box, crate::i18n::tr("Tamaño"), "drive-harddisk-symbolic");
             sort_submenu.set_child(Some(&sort_box));
             wire_hover_open_submenu(&sort_btn, &sort_submenu);
 
@@ -5125,15 +5126,15 @@ impl SimpleComponent for AppModel {
             // Espacio que liberó el submenú "Nuevo" de arriba — pedido
             // real: "aprovecha ese espacio extra para funciones como:
             // abrir carpeta con, abrir terminal aquí, comprimir".
-            let open_with_btn = mk("Abrir carpeta con…", "system-run-symbolic");
-            let terminal_btn = mk("Abrir terminal aquí", "utilities-terminal-symbolic");
-            let compress_btn = mk("Comprimir carpeta", "package-x-generic-symbolic");
+            let open_with_btn = mk(crate::i18n::tr("Abrir carpeta con…"), "system-run-symbolic");
+            let terminal_btn = mk(crate::i18n::tr("Abrir terminal aquí"), "utilities-terminal-symbolic");
+            let compress_btn = mk(crate::i18n::tr("Comprimir carpeta"), "package-x-generic-symbolic");
             bg_box.append(&model.bg_service_host);
             bg_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-            let paste_btn = mk("Pegar", "edit-paste");
-            let refresh_btn = mk("Actualizar", "view-refresh");
+            let paste_btn = mk(crate::i18n::tr("Pegar"), "edit-paste");
+            let refresh_btn = mk(crate::i18n::tr("Actualizar"), "view-refresh");
             bg_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-            let props_btn = mk("Propiedades", "document-properties-symbolic");
+            let props_btn = mk(crate::i18n::tr("Propiedades"), "document-properties-symbolic");
             for (btn, msg) in [
                 (&new_folder_btn, AppMsg::NewFolder),
                 (&new_text_btn, AppMsg::NewFile),
@@ -7488,7 +7489,7 @@ impl AppModel {
         let Some(group) = self.groups.get(idx as usize) else { return };
         // Si este grupo ya tiene un principal intercambiado, ofrecer volver al original.
         if self.swapped_primaries.contains(&group.primary.path) {
-            let btn = gtk::Button::builder().label("Volver al archivo principal original").css_classes(["flat"]).build();
+            let btn = gtk::Button::builder().label(crate::i18n::tr("Volver al archivo principal original")).css_classes(["flat"]).build();
             btn.set_halign(gtk::Align::Fill);
             btn.child().unwrap().set_halign(gtk::Align::Start);
             let s = sender.clone();
@@ -7960,7 +7961,7 @@ impl AppModel {
         let list_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         list_box.set_margin_all(4);
         if apps.is_empty() {
-            let lbl = gtk::Label::new(Some("No hay otra app asociada a este tipo de archivo."));
+            let lbl = gtk::Label::new(Some(crate::i18n::tr("No hay otra app asociada a este tipo de archivo.")));
             lbl.add_css_class("dim-label");
             lbl.set_margin_all(8);
             list_box.append(&lbl);
@@ -8015,7 +8016,7 @@ impl AppModel {
         let list_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         list_box.set_margin_all(4);
         if apps.is_empty() {
-            let lbl = gtk::Label::new(Some("No hay otra app asociada a este tipo."));
+            let lbl = gtk::Label::new(Some(crate::i18n::tr("No hay otra app asociada a este tipo.")));
             lbl.add_css_class("dim-label");
             lbl.set_margin_all(8);
             list_box.append(&lbl);
@@ -8051,7 +8052,7 @@ impl AppModel {
         let list_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         list_box.set_margin_all(4);
         if devices.is_empty() {
-            let lbl = gtk::Label::new(Some("No se encontró ningún dispositivo de KDE Connect visible."));
+            let lbl = gtk::Label::new(Some(crate::i18n::tr("No se encontró ningún dispositivo de KDE Connect visible.")));
             lbl.add_css_class("dim-label");
             lbl.set_margin_all(8);
             list_box.append(&lbl);
@@ -8860,7 +8861,7 @@ impl AppModel {
         }
         let home = waypoint_core::user_dirs::get_user_dirs().home;
         let name = if self.current_path == home {
-            "Inicio".to_string()
+            crate::i18n::tr("Inicio").to_string()
         } else {
             std::path::Path::new(&self.current_path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| self.current_path.clone())
         };
@@ -9121,7 +9122,7 @@ impl AppModel {
         } else if p == "/" {
             "/".to_string()
         } else if !home.is_empty() && p.trim_end_matches('/') == home {
-            "Inicio".to_string()
+            crate::i18n::tr("Inicio").to_string()
         } else {
             let shown = waypoint_core::archive::parse_virtual_path(p).map(|(a, _)| a).unwrap_or_else(|| p.to_string());
             std::path::Path::new(shown.trim_end_matches('/')).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(shown)
@@ -9320,7 +9321,7 @@ impl AppModel {
             for (i, pill) in existing.iter().enumerate() {
                 let path = if i == self.active_tab { &self.current_path } else { &self.tabs[i].path };
                 let label_text = if path == &home {
-                    "Inicio".to_string()
+                    crate::i18n::tr("Inicio").to_string()
                 } else {
                     std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone())
                 };
@@ -9343,7 +9344,7 @@ impl AppModel {
         for (i, tab) in self.tabs.iter().enumerate() {
             let path = if i == self.active_tab { &self.current_path } else { &tab.path };
             let label_text = if path == &home {
-                "Inicio".to_string()
+                crate::i18n::tr("Inicio").to_string()
             } else {
                 std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone())
             };
@@ -9600,11 +9601,11 @@ impl AppModel {
             // larga acumulaba Popovers huérfanos).
             let tear_popover = gtk::Popover::new();
             tear_popover.set_parent(&btn);
-            let tear_btn = gtk::Button::builder().label("Abrir en ventana nueva").css_classes(["flat"]).build();
-            let dup_btn = gtk::Button::builder().label("Duplicar pestaña  Ctrl+D").css_classes(["flat"]).build();
-            let close_btn_menu = gtk::Button::builder().label("Cerrar pestaña  Ctrl+W").css_classes(["flat"]).build();
-            let close_others_btn = gtk::Button::builder().label("Cerrar las demás").css_classes(["flat"]).build();
-            let close_right_btn = gtk::Button::builder().label("Cerrar las de la derecha").css_classes(["flat"]).build();
+            let tear_btn = gtk::Button::builder().label(crate::i18n::tr("Abrir en ventana nueva")).css_classes(["flat"]).build();
+            let dup_btn = gtk::Button::builder().label(crate::i18n::tr("Duplicar pestaña  Ctrl+D")).css_classes(["flat"]).build();
+            let close_btn_menu = gtk::Button::builder().label(crate::i18n::tr("Cerrar pestaña  Ctrl+W")).css_classes(["flat"]).build();
+            let close_others_btn = gtk::Button::builder().label(crate::i18n::tr("Cerrar las demás")).css_classes(["flat"]).build();
+            let close_right_btn = gtk::Button::builder().label(crate::i18n::tr("Cerrar las de la derecha")).css_classes(["flat"]).build();
             close_others_btn.set_sensitive(self.tabs.len() > 1);
             close_right_btn.set_sensitive(i + 1 < self.tabs.len());
             close_btn_menu.set_sensitive(self.tabs.len() > 1);
@@ -9683,7 +9684,7 @@ impl AppModel {
                 close_btn.set_margin_top(2);
                 close_btn.set_margin_bottom(2);
                 close_btn.set_margin_end(4);
-                close_btn.set_tooltip_text(Some("Cerrar pestaña"));
+                close_btn.set_tooltip_text(Some(crate::i18n::tr("Cerrar pestaña")));
                 let s = sender.clone();
                 close_btn.connect_clicked(move |_| s.input(AppMsg::CloseTab(i)));
                 btn.append(&close_btn);
@@ -9829,9 +9830,9 @@ impl AppModel {
 
             let mut all: Vec<(String, String)> = Vec::new();
             if real_parent == home {
-                all.push(("Inicio".to_string(), home.clone()));
+                all.push((crate::i18n::tr("Inicio").to_string(), home.clone()));
             } else if let Some(relative) = real_parent.strip_prefix(&format!("{home}/")) {
-                all.push(("Inicio".to_string(), home.clone()));
+                all.push((crate::i18n::tr("Inicio").to_string(), home.clone()));
                 let mut acc = home.clone();
                 for part in relative.split('/').filter(|s| !s.is_empty()) {
                     acc = format!("{acc}/{part}");
@@ -9885,7 +9886,7 @@ impl AppModel {
         // externa montada en /mnt/...), se arman los segmentos desde la
         // raíz tal cual, sin ningún "Inicio" artificial.
         let (first_label, first_path, rest): (String, String, Vec<(String, String)>) = if self.current_path == home {
-            ("Inicio".to_string(), home.clone(), Vec::new())
+            (crate::i18n::tr("Inicio").to_string(), home.clone(), Vec::new())
         } else if let Some(relative) = self.current_path.strip_prefix(&format!("{home}/")) {
             let mut acc = home.clone();
             let mut segs = Vec::new();
@@ -9893,7 +9894,7 @@ impl AppModel {
                 acc = format!("{acc}/{part}");
                 segs.push((part.to_string(), acc.clone()));
             }
-            ("Inicio".to_string(), home.clone(), segs)
+            (crate::i18n::tr("Inicio").to_string(), home.clone(), segs)
         } else {
             let mut acc = String::new();
             let mut segs = Vec::new();
@@ -10125,6 +10126,7 @@ fn startup_mark(label: &str) {
 
 fn main() {
     startup_mark("main");
+    i18n::init(&preferences::load().language);
     // Usado por release.sh para etiquetar la release con el número de build real.
     if std::env::args().any(|a| a == "--build-number") {
         println!("{}", updater::current_build());

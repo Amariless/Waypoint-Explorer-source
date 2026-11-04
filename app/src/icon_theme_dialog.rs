@@ -39,7 +39,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
     let win = gtk::Window::builder()
         .transient_for(parent)
         .modal(true).icon_name("waypoint-explorer")
-        .title("Temas de íconos")
+        .title(crate::i18n::tr("Temas de íconos"))
         .default_width(680)
         .default_height(460)
         .build();
@@ -59,7 +59,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
 
     let left = gtk::Box::new(gtk::Orientation::Vertical, 6);
     left.set_width_request(200);
-    left.append(&gtk::Label::builder().label("Mis temas").halign(gtk::Align::Start).css_classes(["heading"]).build());
+    left.append(&gtk::Label::builder().label(crate::i18n::tr("Mis temas")).halign(gtk::Align::Start).css_classes(["heading"]).build());
     let themes_scroll = gtk::ScrolledWindow::new();
     themes_scroll.set_vexpand(true);
     themes_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
@@ -69,13 +69,13 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
     left.append(&themes_scroll);
     let left_buttons = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let new_btn = gtk::Button::from_icon_name("list-add");
-    new_btn.set_tooltip_text(Some("Nuevo tema"));
+    new_btn.set_tooltip_text(Some(crate::i18n::tr("Nuevo tema")));
     let copy_btn = gtk::Button::from_icon_name("edit-copy");
-    copy_btn.set_tooltip_text(Some("Copiar tema seleccionado"));
+    copy_btn.set_tooltip_text(Some(crate::i18n::tr("Copiar tema seleccionado")));
     let rename_btn = gtk::Button::from_icon_name("document-edit");
-    rename_btn.set_tooltip_text(Some("Renombrar"));
+    rename_btn.set_tooltip_text(Some(crate::i18n::tr("Renombrar")));
     let delete_btn = gtk::Button::from_icon_name("user-trash");
-    delete_btn.set_tooltip_text(Some("Eliminar"));
+    delete_btn.set_tooltip_text(Some(crate::i18n::tr("Eliminar")));
     left_buttons.append(&new_btn);
     left_buttons.append(&copy_btn);
     left_buttons.append(&rename_btn);
@@ -107,16 +107,16 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
     let spinner = gtk::Spinner::new();
     spinner.set_spinning(true);
     loading_row.append(&spinner);
-    loading_row.append(&gtk::Label::new(Some("Cargando…")));
+    loading_row.append(&gtk::Label::new(Some(crate::i18n::tr("Cargando…"))));
     root.append(&loading_row);
 
     let close_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     close_row.set_halign(gtk::Align::End);
     close_row.set_margin_top(4);
-    let activate_btn = gtk::Button::with_label("Activar tema");
-    let save_btn = gtk::Button::with_label("Guardar");
+    let activate_btn = gtk::Button::with_label(crate::i18n::tr("Activar tema"));
+    let save_btn = gtk::Button::with_label(crate::i18n::tr("Guardar"));
     save_btn.add_css_class("suggested-action");
-    let close_btn = gtk::Button::with_label("Cerrar");
+    let close_btn = gtk::Button::with_label(crate::i18n::tr("Cerrar"));
     close_row.append(&activate_btn);
     close_row.append(&save_btn);
     close_row.append(&close_btn);
@@ -170,7 +170,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             let id = selected_id.borrow().clone();
             if id == DEFAULT_THEME_ID {
                 activate_btn.set_visible(false);
-                let lbl = gtk::Label::new(Some("El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elegí o creá un tema de la izquierda para personalizar íconos."));
+                let lbl = gtk::Label::new(Some(crate::i18n::tr("El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elegí o creá un tema de la izquierda para personalizar íconos.")));
                 lbl.set_wrap(true);
                 lbl.add_css_class("dim-label");
                 editor_box.append(&lbl);
@@ -204,7 +204,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             }
 
             editor_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-            editor_box.append(&gtk::Label::builder().label("Extensiones").halign(gtk::Align::Start).css_classes(["heading"]).build());
+            editor_box.append(&gtk::Label::builder().label(crate::i18n::tr("Extensiones")).halign(gtk::Align::Start).css_classes(["heading"]).build());
             let mut exts: Vec<(String, String)> = theme.extension_icons.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
             exts.sort();
             for (ext, path) in exts {
@@ -236,8 +236,8 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             let new_ext_prefix = gtk::Label::new(Some("."));
             new_ext_prefix.add_css_class("dim-label");
             let new_ext_entry = gtk::Entry::new();
-            new_ext_entry.set_placeholder_text(Some("extensión (ej. pdf)"));
-            let new_ext_pick_btn = gtk::Button::with_label("Elegir ícono…");
+            new_ext_entry.set_placeholder_text(Some(crate::i18n::tr("extensión (ej. pdf)")));
+            let new_ext_pick_btn = gtk::Button::with_label(crate::i18n::tr("Elegir ícono…"));
             new_ext_pick_btn.set_sensitive(false);
             new_ext_row.append(&new_ext_prefix);
             new_ext_row.append(&new_ext_entry);
@@ -292,7 +292,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             // "Predeterminado" — fila fija, siempre primera, no se puede
             // borrar (ver el chequeo en delete_btn/rename_btn más abajo).
             let default_row = gtk::ListBoxRow::new();
-            let default_lbl = gtk::Label::new(Some("Predeterminado (sistema)"));
+            let default_lbl = gtk::Label::new(Some(crate::i18n::tr("Predeterminado (sistema)")));
             default_lbl.set_halign(gtk::Align::Start);
             default_lbl.set_margin_all(8);
             default_row.set_child(Some(&default_lbl));
@@ -481,20 +481,20 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             if !dirty.get() {
                 return gtk::glib::Propagation::Proceed;
             }
-            let prompt = gtk::Window::builder().transient_for(w).modal(true).icon_name("waypoint-explorer").title("Cambios sin guardar").default_width(320).build();
+            let prompt = gtk::Window::builder().transient_for(w).modal(true).icon_name("waypoint-explorer").title(crate::i18n::tr("Cambios sin guardar")).default_width(320).build();
             // Escape acá == cerrar esta confirmación sin elegir nada
             // (mismo efecto que la X de la ventana, que ya se podía usar
             // para "no, seguí editando" sin un botón de Cancelar propio).
             crate::dialogs::bind_escape_to_close(&prompt);
             let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
             body.set_margin_all(16);
-            body.append(&gtk::Label::builder().label("Tenés cambios de íconos sin guardar en este tema.").wrap(true).build());
+            body.append(&gtk::Label::builder().label(crate::i18n::tr("Tenés cambios de íconos sin guardar en este tema.")).wrap(true).build());
             let btn_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             btn_row.set_halign(gtk::Align::End);
             btn_row.set_margin_top(10);
-            let discard_btn = gtk::Button::with_label("Descartar cambios");
+            let discard_btn = gtk::Button::with_label(crate::i18n::tr("Descartar cambios"));
             discard_btn.add_css_class("destructive-action");
-            let save_btn2 = gtk::Button::with_label("Guardar y cerrar");
+            let save_btn2 = gtk::Button::with_label(crate::i18n::tr("Guardar y cerrar"));
             save_btn2.add_css_class("suggested-action");
             btn_row.append(&discard_btn);
             btn_row.append(&save_btn2);
@@ -574,7 +574,7 @@ fn icon_slot_row(parent: &gtk::Window, label: &str, current: Option<String>, on_
     status.add_css_class("dim-label");
     row.append(&status);
 
-    let change_btn = gtk::Button::with_label("Cambiar…");
+    let change_btn = gtk::Button::with_label(crate::i18n::tr("Cambiar…"));
     let parent = parent.clone();
     let on_pick = Rc::new(on_pick);
     {
@@ -593,19 +593,19 @@ fn icon_slot_row(parent: &gtk::Window, label: &str, current: Option<String>, on_
 /// usado en otro tema, o quitar (volver al predeterminado).
 pub fn choose_icon_dialog(parent: &gtk::Window, current: Option<String>, on_pick: impl Fn(Option<String>) + 'static) {
     let on_pick = Rc::new(on_pick);
-    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title("Elegir ícono").default_width(360).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title(crate::i18n::tr("Elegir ícono")).default_width(360).build();
     crate::dialogs::bind_escape_to_close(&win);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
     body.set_margin_all(14);
 
-    let file_btn = gtk::Button::with_label("Elegir archivo de imagen…");
+    let file_btn = gtk::Button::with_label(crate::i18n::tr("Elegir archivo de imagen…"));
     body.append(&file_btn);
     {
         let win = win.clone();
         let on_pick = on_pick.clone();
         file_btn.connect_clicked(move |_| {
             let dialog = gtk::FileDialog::new();
-            dialog.set_title("Elegir ícono");
+            dialog.set_title(crate::i18n::tr("Elegir ícono"));
             let filter = gtk::FileFilter::new();
             filter.set_name(Some("Imágenes"));
             filter.add_mime_type("image/*");
@@ -626,7 +626,7 @@ pub fn choose_icon_dialog(parent: &gtk::Window, current: Option<String>, on_pick
     }
 
     if current.is_some() {
-        let clear_btn = gtk::Button::with_label("Quitar (usar predeterminado)");
+        let clear_btn = gtk::Button::with_label(crate::i18n::tr("Quitar (usar predeterminado)"));
         clear_btn.add_css_class("destructive-action");
         let win = win.clone();
         let on_pick = on_pick.clone();
@@ -652,10 +652,10 @@ pub fn choose_icon_dialog(parent: &gtk::Window, current: Option<String>, on_pick
     let in_use_spinner = gtk::Spinner::new();
     in_use_spinner.set_spinning(true);
     in_use_placeholder.append(&in_use_spinner);
-    in_use_placeholder.append(&gtk::Label::new(Some("Buscando íconos ya en uso…")));
+    in_use_placeholder.append(&gtk::Label::new(Some(crate::i18n::tr("Buscando íconos ya en uso…"))));
     body.append(&in_use_placeholder);
 
-    let cancel_btn = gtk::Button::with_label("Cancelar");
+    let cancel_btn = gtk::Button::with_label(crate::i18n::tr("Cancelar"));
     cancel_btn.set_halign(gtk::Align::End);
     cancel_btn.set_margin_top(8);
     {
@@ -680,7 +680,7 @@ pub fn choose_icon_dialog(parent: &gtk::Window, current: Option<String>, on_pick
             }
             let section = gtk::Box::new(gtk::Orientation::Vertical, 4);
             section.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-            section.append(&gtk::Label::builder().label("O usar uno que ya está en otro tema:").halign(gtk::Align::Start).build());
+            section.append(&gtk::Label::builder().label(crate::i18n::tr("O usar uno que ya está en otro tema:")).halign(gtk::Align::Start).build());
             let scroll = gtk::ScrolledWindow::new();
             scroll.set_max_content_height(220);
             scroll.set_propagate_natural_height(true);

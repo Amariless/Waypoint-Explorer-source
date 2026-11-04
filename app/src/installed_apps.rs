@@ -63,7 +63,7 @@ pub fn build_section(
     let top_open = TOP_SECTION_OPEN.with(|c| c.get());
     let top_chevron = gtk::Image::from_icon_name(if top_open { "pan-down-symbolic" } else { "pan-end-symbolic" });
     top_header.append(&top_chevron);
-    top_header.append(&gtk::Label::builder().label("Apps y juegos instalados").halign(gtk::Align::Start).css_classes(["heading"]).build());
+    top_header.append(&gtk::Label::builder().label(crate::i18n::tr("Apps y juegos instalados")).halign(gtk::Align::Start).css_classes(["heading"]).build());
     section.append(&top_header);
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -260,10 +260,10 @@ pub fn build_section(
             // asigna como hijo, se apunta a la celda y se abre.
             let menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
 
-            let open_btn = gtk::Button::builder().label("Abrir").css_classes(["flat"]).build();
-                let loc_btn = gtk::Button::builder().label("Abrir ubicación").css_classes(["flat"]).build();
-                let rename_btn = gtk::Button::builder().label("Cambiar nombre…").css_classes(["flat"]).build();
-                let del_btn = gtk::Button::builder().label("Eliminar…").css_classes(["flat", "destructive-action"]).build();
+            let open_btn = gtk::Button::builder().label(crate::i18n::tr("Abrir")).css_classes(["flat"]).build();
+                let loc_btn = gtk::Button::builder().label(crate::i18n::tr("Abrir ubicación")).css_classes(["flat"]).build();
+                let rename_btn = gtk::Button::builder().label(crate::i18n::tr("Cambiar nombre…")).css_classes(["flat"]).build();
+                let del_btn = gtk::Button::builder().label(crate::i18n::tr("Eliminar…")).css_classes(["flat", "destructive-action"]).build();
                 menu.append(&open_btn);
                 menu.append(&loc_btn);
                 menu.append(&rename_btn);

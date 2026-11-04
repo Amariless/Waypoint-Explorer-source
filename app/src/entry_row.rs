@@ -761,7 +761,7 @@ impl FactoryComponent for EntryRow {
             // "Cortado" — pedido real: antes solo se atenuaba (opacity),
             // sin ningún texto que explique qué significa ese atenuado.
             gtk::Label {
-                set_label: "cortado",
+                set_label: crate::i18n::tr("cortado"),
                 set_visible: self.cut,
                 add_css_class: "cut-chip",
                 set_margin_start: 4,
@@ -890,11 +890,11 @@ pub fn icon_chip_class(entry: &EntryMeta) -> &'static str {
 /// mimetype (eso ya se ve en Propiedades si hace falta).
 pub fn kind_label(entry: &EntryMeta) -> String {
     if entry.is_dir {
-        return "Carpeta".to_string();
+        return crate::i18n::tr("Carpeta").to_string();
     }
     match &entry.extension {
-        Some(ext) if !ext.is_empty() => format!("Archivo {}", ext.to_uppercase()),
-        _ => "Archivo".to_string(),
+        Some(ext) if !ext.is_empty() => crate::i18n::trf("Archivo {}", &[&ext.to_uppercase()]),
+        _ => crate::i18n::tr("Archivo").to_string(),
     }
 }
 

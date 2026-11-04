@@ -28,7 +28,7 @@ pub fn show_disk_usage(parent: &gtk::Window, start_path: String) {
     let win = gtk::Window::builder()
         .transient_for(parent)
         .modal(true).icon_name("waypoint-explorer")
-        .title("Espacio en disco")
+        .title(crate::i18n::tr("Espacio en disco"))
         .default_width(480)
         .default_height(420)
         .build();
@@ -61,7 +61,7 @@ pub fn show_disk_usage(parent: &gtk::Window, start_path: String) {
     list.add_css_class("boxed-list");
     scroll.set_child(Some(&list));
     root.append(&scroll);
-    let close_btn = gtk::Button::with_label("Cerrar");
+    let close_btn = gtk::Button::with_label(crate::i18n::tr("Cerrar"));
     close_btn.set_halign(gtk::Align::End);
     root.append(&close_btn);
     win.set_child(Some(&root));
@@ -142,7 +142,7 @@ pub fn show_disk_usage(parent: &gtk::Window, start_path: String) {
                                     // no borrado definitivo).
                                     let del_btn = gtk::Button::from_icon_name("user-trash-symbolic");
                                     del_btn.add_css_class("flat");
-                                    del_btn.set_tooltip_text(Some("Eliminar (a la papelera)"));
+                                    del_btn.set_tooltip_text(Some(crate::i18n::tr("Eliminar (a la papelera)")));
                                     row_box.append(&del_btn);
                                     {
                                         let win = win.clone();
@@ -214,7 +214,7 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_changed: impl
     let win = gtk::Window::builder()
         .transient_for(parent)
         .modal(true).icon_name("waypoint-explorer")
-        .title("Archivos duplicados")
+        .title(crate::i18n::tr("Archivos duplicados"))
         .default_width(560)
         .default_height(440)
         .build();
@@ -222,7 +222,7 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_changed: impl
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 6);
     root.set_margin_all(12);
-    let status = gtk::Label::new(Some("Buscando…"));
+    let status = gtk::Label::new(Some(crate::i18n::tr("Buscando…")));
     status.set_halign(gtk::Align::Start);
     root.append(&status);
     let scroll = gtk::ScrolledWindow::new();
@@ -230,7 +230,7 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_changed: impl
     let list = gtk::Box::new(gtk::Orientation::Vertical, 10);
     scroll.set_child(Some(&list));
     root.append(&scroll);
-    let close_btn = gtk::Button::with_label("Cerrar");
+    let close_btn = gtk::Button::with_label(crate::i18n::tr("Cerrar"));
     close_btn.set_halign(gtk::Align::End);
     root.append(&close_btn);
     win.set_child(Some(&root));
@@ -269,7 +269,7 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_changed: impl
             Ok(result) => {
                 match result {
                     Ok(groups) if groups.is_empty() => {
-                        status.set_label("No se encontraron duplicados.");
+                        status.set_label(crate::i18n::tr("No se encontraron duplicados."));
                     }
                     Ok(groups) => {
                         status.set_label(&format!("{} grupo(s) de duplicados encontrados:", groups.len()));
@@ -279,7 +279,7 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_changed: impl
                             group_box.set_margin_all(8);
                             let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
                             header.append(&gtk::Label::new(Some(&format!("{}, {} copias", human_size(g.size), g.paths.len()))));
-                            let keep_btn = gtk::Button::with_label("Mantener 1ra copia, borrar el resto");
+                            let keep_btn = gtk::Button::with_label(crate::i18n::tr("Mantener 1ra copia, borrar el resto"));
                             keep_btn.add_css_class("destructive-action");
                             header.append(&keep_btn);
                             group_box.append(&header);
@@ -301,7 +301,7 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_changed: impl
                                 path_row.append(&lbl);
                                 let del_btn = gtk::Button::from_icon_name("user-trash-symbolic");
                                 del_btn.add_css_class("flat");
-                                del_btn.set_tooltip_text(Some("Mandar esta copia a la papelera"));
+                                del_btn.set_tooltip_text(Some(crate::i18n::tr("Mandar esta copia a la papelera")));
                                 {
                                     let path = p.clone();
                                     let on_changed = on_changed.clone();
@@ -336,7 +336,7 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_changed: impl
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                status.set_label("Algo falló buscando duplicados.");
+                status.set_label(crate::i18n::tr("Algo falló buscando duplicados."));
                 gtk::glib::ControlFlow::Break
             }
         }

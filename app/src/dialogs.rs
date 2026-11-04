@@ -88,6 +88,8 @@ pub fn bind_escape_to_close(win: &gtk::Window) {
 /// Pide un texto (nombre nuevo, nombre de carpeta/archivo...) — Enter en
 /// el campo equivale a apretar "Aceptar".
 pub fn prompt_text(parent: &gtk::Window, title: &str, label: &str, initial: &str, on_confirm: impl Fn(String) + 'static) {
+    let (title, label) = (crate::i18n::tr_dyn(title), crate::i18n::tr_dyn(label));
+    let (title, label) = (title.as_str(), label.as_str());
     let win = modal_window(parent, title);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
     body.set_margin_all(12);
@@ -103,8 +105,8 @@ pub fn prompt_text(parent: &gtk::Window, title: &str, label: &str, initial: &str
 
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     buttons.set_halign(gtk::Align::End);
-    let cancel = gtk::Button::with_label("Cancelar");
-    let accept = gtk::Button::with_label("Aceptar");
+    let cancel = gtk::Button::with_label(crate::i18n::tr("Cancelar"));
+    let accept = gtk::Button::with_label(crate::i18n::tr("Aceptar"));
     accept.add_css_class("suggested-action");
     buttons.append(&cancel);
     buttons.append(&accept);
@@ -160,7 +162,7 @@ pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl F
         .transient_for(parent)
         .modal(true)
         .icon_name("waypoint-explorer")
-        .title("Renombrar en lote")
+        .title(crate::i18n::tr("Renombrar en lote"))
         .default_width(420)
         .default_height(420)
         .build();
@@ -179,7 +181,7 @@ pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl F
     entry.set_activates_default(true);
     body.append(&entry);
 
-    let preview_lbl = gtk::Label::new(Some("Vista previa:"));
+    let preview_lbl = gtk::Label::new(Some(crate::i18n::tr("Vista previa:")));
     preview_lbl.set_halign(gtk::Align::Start);
     preview_lbl.add_css_class("dim-label");
     preview_lbl.add_css_class("caption");
@@ -226,8 +228,8 @@ pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl F
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     buttons.set_halign(gtk::Align::End);
     buttons.set_margin_top(8);
-    let cancel = gtk::Button::with_label("Cancelar");
-    let accept = gtk::Button::with_label("Renombrar");
+    let cancel = gtk::Button::with_label(crate::i18n::tr("Cancelar"));
+    let accept = gtk::Button::with_label(crate::i18n::tr("Renombrar"));
     accept.add_css_class("suggested-action");
     buttons.append(&cancel);
     buttons.append(&accept);
@@ -261,6 +263,8 @@ pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl F
 /// `danger` (mismo criterio que `confirmDialog` de la versión web: borrar
 /// sí, restaurar no).
 pub fn confirm(parent: &gtk::Window, title: &str, message: &str, confirm_label: &str, danger: bool, on_confirm: impl Fn() + 'static) {
+    let (title, message, confirm_label) = (crate::i18n::tr_dyn(title), crate::i18n::tr_dyn(message), crate::i18n::tr_dyn(confirm_label));
+    let (title, message, confirm_label) = (title.as_str(), message.as_str(), confirm_label.as_str());
     let win = modal_window(parent, title);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
     body.set_margin_all(12);
@@ -272,7 +276,7 @@ pub fn confirm(parent: &gtk::Window, title: &str, message: &str, confirm_label: 
 
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     buttons.set_halign(gtk::Align::End);
-    let cancel = gtk::Button::with_label("Cancelar");
+    let cancel = gtk::Button::with_label(crate::i18n::tr("Cancelar"));
     let accept = gtk::Button::with_label(confirm_label);
     accept.add_css_class(if danger { "destructive-action" } else { "suggested-action" });
     buttons.append(&cancel);
@@ -328,7 +332,7 @@ pub fn confirm_two_choices(
 
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     buttons.set_halign(gtk::Align::End);
-    let cancel = gtk::Button::with_label("Cancelar");
+    let cancel = gtk::Button::with_label(crate::i18n::tr("Cancelar"));
     let choice_a = gtk::Button::with_label(choice_a_label);
     choice_a.add_css_class("destructive-action");
     let choice_b = gtk::Button::with_label(choice_b_label);
@@ -378,7 +382,7 @@ pub fn alert(parent: &gtk::Window, title: &str, message: &str) {
 
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     buttons.set_halign(gtk::Align::End);
-    let close = gtk::Button::with_label("Cerrar");
+    let close = gtk::Button::with_label(crate::i18n::tr("Cerrar"));
     buttons.append(&close);
     body.append(&buttons);
 
@@ -403,7 +407,7 @@ pub fn alert(parent: &gtk::Window, title: &str, message: &str) {
 /// agrupada por tema, mismo estilo visual (boxed-list) que el resto de
 /// diálogos de esta app.
 pub fn show_shortcuts(parent: &gtk::Window) {
-    let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").title("Atajos de teclado").default_width(420).default_height(520).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").title(crate::i18n::tr("Atajos de teclado")).default_width(420).default_height(520).build();
     // Bug real reportado: "la ventana se puede aplastar mucho, haciendo
     // que desaparezca la columna que dice qué hace el atajo" — cada fila
     // es [combo de teclas | descripción hexpand], y sin un piso de
@@ -432,7 +436,7 @@ pub fn show_shortcuts(parent: &gtk::Window) {
     let list = gtk::Box::new(gtk::Orientation::Vertical, 12);
     scroll.set_child(Some(&list));
     root.append(&scroll);
-    let close_btn = gtk::Button::with_label("Cerrar");
+    let close_btn = gtk::Button::with_label(crate::i18n::tr("Cerrar"));
     close_btn.set_halign(gtk::Align::End);
     root.append(&close_btn);
     win.set_child(Some(&root));
@@ -598,7 +602,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        size_label.set_label("No se pudo calcular");
+                        size_label.set_label(crate::i18n::tr("No se pudo calcular"));
                         gtk::glib::ControlFlow::Break
                     }
                 });
@@ -640,7 +644,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
                 prompt_text(&win, "Nota", "Texto (vacío = borrar la nota):", &current, move |text| {
                     if text.trim().is_empty() {
                         let _ = waypoint_core::notes::delete_note(path2.clone());
-                        note_lbl.set_label("Sin nota");
+                        note_lbl.set_label(crate::i18n::tr("Sin nota"));
                         note_lbl.add_css_class("dim-label");
                     } else {
                         let _ = waypoint_core::notes::set_note(path2.clone(), text.clone());
@@ -652,7 +656,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
             });
         }
         let note_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        let nl = gtk::Label::new(Some("Nota"));
+        let nl = gtk::Label::new(Some(crate::i18n::tr("Nota")));
         nl.set_width_chars(12);
         nl.set_xalign(0.0);
         nl.set_valign(gtk::Align::Start);
@@ -664,7 +668,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
         // Acciones sobre el archivo.
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         actions.set_margin_top(6);
-        let icon_btn = gtk::Button::with_label("Cambiar ícono…");
+        let icon_btn = gtk::Button::with_label(crate::i18n::tr("Cambiar ícono…"));
         {
             let win = win.clone();
             let path = props.path.clone();
@@ -685,7 +689,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
             });
         }
         actions.append(&icon_btn);
-        let template_btn = gtk::Button::with_label("Agregar como plantilla…");
+        let template_btn = gtk::Button::with_label(crate::i18n::tr("Agregar como plantilla…"));
         {
             let win = win.clone();
             let path = props.path.clone();
@@ -730,7 +734,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
             }
         }
         body.append(&perms_grid);
-        let save_perms_btn = gtk::Button::with_label("Guardar permisos");
+        let save_perms_btn = gtk::Button::with_label(crate::i18n::tr("Guardar permisos"));
         save_perms_btn.set_halign(gtk::Align::Start);
         save_perms_btn.set_margin_top(8);
         {
@@ -744,7 +748,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
                     }
                 }
                 match fs_ops::set_permissions(path.clone(), format!("{new_mode:o}")) {
-                    Ok(()) => btn.set_label("Guardado ✓"),
+                    Ok(()) => btn.set_label(crate::i18n::tr("Guardado ✓")),
                     Err(e) => btn.set_label(&format!("Error: {e}")),
                 }
             });
@@ -762,7 +766,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
         hint.add_css_class("dim-label");
         body.append(&hint);
         let checksum_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        let checksum_btn = gtk::Button::with_label("Calcular");
+        let checksum_btn = gtk::Button::with_label(crate::i18n::tr("Calcular"));
         checksum_btn.set_halign(gtk::Align::Start);
         checksum_btn.set_sensitive(!props.is_dir);
         {
@@ -770,7 +774,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
             let checksum_box = checksum_box.clone();
             checksum_btn.connect_clicked(move |btn| {
                 btn.set_sensitive(false);
-                btn.set_label("Calculando…");
+                btn.set_label(crate::i18n::tr("Calculando…"));
                 let (tx, rx) = std::sync::mpsc::channel::<Result<file_details::Checksums, String>>();
                 let path = path.clone();
                 std::thread::spawn(move || {
@@ -791,7 +795,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
                             lbl.add_css_class("tabular-data");
                             let copy = gtk::Button::from_icon_name("edit-copy-symbolic");
                             copy.add_css_class("flat");
-                            copy.set_tooltip_text(Some("Copiar"));
+                            copy.set_tooltip_text(Some(crate::i18n::tr("Copiar")));
                             let value2 = value.clone();
                             copy.connect_clicked(move |b| b.clipboard().set_text(&value2));
                             line.append(&lbl);
@@ -808,7 +812,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        btn2.set_label("No se pudo calcular");
+                        btn2.set_label(crate::i18n::tr("No se pudo calcular"));
                         btn2.set_sensitive(true);
                         gtk::glib::ControlFlow::Break
                     }
@@ -825,7 +829,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
         let body = page();
         let mime = props.mime.clone().unwrap_or_default();
         if props.is_dir {
-            body.append(&gtk::Label::builder().label("Las carpetas no tienen detalles propios.").css_classes(["dim-label"]).halign(gtk::Align::Start).build());
+            body.append(&gtk::Label::builder().label(crate::i18n::tr("Las carpetas no tienen detalles propios.")).css_classes(["dim-label"]).halign(gtk::Align::Start).build());
         } else {
             if mime.starts_with("image/") {
                 if let Some(i) = file_details::get_image_details(props.path.clone()) {
@@ -856,7 +860,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
             // El resto (video, EXIF de fotos, PDF) viene de herramientas externas:
             // en un hilo, con un aviso mientras tanto.
             let extra_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
-            let loading = gtk::Label::new(Some("Leyendo detalles…"));
+            let loading = gtk::Label::new(Some(crate::i18n::tr("Leyendo detalles…")));
             loading.set_xalign(0.0);
             loading.add_css_class("dim-label");
             extra_box.append(&loading);
@@ -958,7 +962,7 @@ pub fn show_conflicts(
     all_dd.set_selected(KEEP_BOTH);
     if conflicts.len() > 1 {
         let all_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let lbl = gtk::Label::new(Some("Para todos:"));
+        let lbl = gtk::Label::new(Some(crate::i18n::tr("Para todos:")));
         lbl.set_hexpand(true);
         lbl.set_halign(gtk::Align::End);
         all_row.append(&lbl);
@@ -1028,8 +1032,8 @@ pub fn show_conflicts(
 
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     buttons.set_halign(gtk::Align::End);
-    let cancel = gtk::Button::with_label("Cancelar");
-    let go = gtk::Button::with_label("Continuar");
+    let cancel = gtk::Button::with_label(crate::i18n::tr("Cancelar"));
+    let go = gtk::Button::with_label(crate::i18n::tr("Continuar"));
     go.add_css_class("suggested-action");
     buttons.append(&cancel);
     buttons.append(&go);
