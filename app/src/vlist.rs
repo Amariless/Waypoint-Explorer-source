@@ -352,6 +352,17 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
 
     let current: Rc<RefCell<Option<Rc<RowData>>>> = Rc::new(RefCell::new(None));
 
+    // Tooltip con datos del archivo, armado recién al pasar el mouse.
+    root.set_has_tooltip(true);
+    {
+        let current = current.clone();
+        root.connect_query_tooltip(move |_, _, _, _, tip| {
+            let Some(d) = current.borrow().clone() else { return false };
+            tip.set_markup(Some(&tooltip_markup(&d)));
+            true
+        });
+    }
+
     // --- Arrastrar (esta fila, o toda la selección si esta fila es parte de
     // una multi-selección). GTK no toca la selección al apretar (recién al
     // soltar), así que acá todavía está intacta.
@@ -610,6 +621,59 @@ fn set_footer_class(root: &gtk::Box, on: bool) {
     });
 }
 
+/// Texto del tooltip de una fila: nombre, tipo, tamaño o cantidad de elementos,
+/// fechas y, según el tipo, algún dato propio (dimensiones de una imagen, a
+/// dónde apunta un enlace, descripción de un .desktop, la nota).
+fn tooltip_markup(d: &RowData) -> String {
+    use gtk::glib::markup_escape_text as esc;
+    let e = &d.entry;
+    let mut lines = vec![format!("<b>{}</b>", esc(&e.name))];
+    if d.subpath.is_some() {
+        lines.push(format!("<span alpha='70%'>{}</span>", esc(&e.path)));
+    }
+    let meta = std::fs::symlink_metadata(&e.path).ok();
+    lines.push(format!("Tipo: {}", esc(&entry_row::kind_label(e))));
+    if e.is_dir {
+        if e.accessible {
+            let mut n = 0usize;
+            if let Ok(rd) = std::fs::read_dir(&e.path) {
+                n = rd.take(5001).count();
+            }
+            lines.push(if n > 5000 { "Contenido: más de 5000 elementos".to_string() } else { format!("Contenido: {n} elemento{}", if n == 1 { "" } else { "s" }) });
+        }
+    } else {
+        lines.push(format!("Tamaño: {}", crate::format::human_size(e.size)));
+    }
+    if let Some(created) = meta.as_ref().and_then(|m| m.created().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
+        lines.push(format!("Creado: {}", crate::format::format_modified(created.as_millis() as i64)));
+    }
+    if e.modified > 0 {
+        lines.push(format!("Modificado: {}", crate::format::format_modified(e.modified)));
+    }
+    if let Some(t) = &e.symlink_target {
+        lines.push(format!("Enlace a: {}", esc(t)));
+    }
+    if !e.is_dir && e.mime.as_deref().is_some_and(|m| m.starts_with("image/")) {
+        if let Some((_, w, h)) = gtk::gdk_pixbuf::Pixbuf::file_info(&e.path) {
+            lines.push(format!("Dimensiones: {w} × {h} px"));
+        }
+    }
+    if e.extension.as_deref() == Some("desktop") {
+        if let Ok(text) = std::fs::read_to_string(&e.path) {
+            for key in ["Comment=", "Version=", "Categories="] {
+                if let Some(v) = text.lines().find_map(|l| l.strip_prefix(key)) {
+                    let label = match key { "Comment=" => "Descripción", "Version=" => "Versión", _ => "Categorías" };
+                    lines.push(format!("{label}: {}", esc(v.trim())));
+                }
+            }
+        }
+    }
+    if let Some(note) = &e.note {
+        lines.push(format!("Nota: {}", esc(note)));
+    }
+    lines.join("\n")
+}
+
 /// Pinta `data` en la fila (o la prepara como pie si `data` es None y hay
 /// un widget de pie).
 fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
@@ -623,7 +687,6 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
         state.footer_slot.set_visible(true);
         state.item.set_selectable(false);
         state.item.set_activatable(false);
-        state.root.set_tooltip_text(None);
         state.drop.set_types(&[]);
         if let Some(footer) = inner.footer.borrow().as_ref() {
             if footer.parent().as_ref() != Some(state.footer_slot.upcast_ref::<gtk::Widget>()) {
@@ -652,7 +715,6 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
     } else {
         1.0
     });
-    state.root.set_tooltip_text(e.note.as_deref());
     state.drop.set_types(if e.is_dir { crate::dnd::drop_types() } else { &[] });
 
     // Chip de color + tamaños dependientes del zoom.
@@ -698,15 +760,10 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
     match (&d.subpath, grid) {
         (Some(sub), false) => {
             state.name_label.set_markup(&format!("{}  <span alpha='55%' size='small'>{}</span>", gtk::glib::markup_escape_text(shown_name), gtk::glib::markup_escape_text(sub)));
-            state.name_label.set_tooltip_text(Some(&e.path));
         }
         _ => {
             state.name_label.set_use_markup(false);
             state.name_label.set_label(shown_name);
-            state.name_label.set_tooltip_text(Some(&match &d.subpath {
-                Some(_) => e.path.clone(),
-                None => e.name.clone(),
-            }));
         }
     }
     if e.is_dir {
