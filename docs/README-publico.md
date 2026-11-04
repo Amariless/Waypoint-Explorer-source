@@ -7,18 +7,21 @@ Este repositorio solo contiene los ejecutables. En la pestaña **Releases** est�
 ## Qué hace
 
 **Navegación**
-- Pestañas, que se pueden arrastrar a una ventana propia y volver a unir.
-- Vista de lista y de grilla, con zoom usando Ctrl y la rueda del mouse.
+- Pestañas de ancho parejo, con ícono de carpeta, que se pueden arrastrar a una ventana propia y volver a unir.
+- Dos filas de herramientas: arriba atrás, adelante, subir, actualizar, la ruta y el buscador; debajo una barra de comandos con Nuevo, cortar, copiar, pegar, renombrar, enviar, eliminar, extraer, Ordenar, Ver y un menú con más opciones. La barra se puede personalizar o reemplazar por el diseño de una sola fila.
+- Vista de lista y de grilla, con zoom usando Ctrl y la rueda del mouse. Cada carpeta puede recordar su propia vista, orden y zoom.
 - Pantalla dividida con dos paneles independientes.
 - Barra de ruta con migas de pan que se puede editar escribiendo o pegando una ruta.
 - Barra lateral con carpetas del usuario, marcadores y unidades montadas.
-- Búsqueda por nombre y por contenido, en la carpeta actual o en subcarpetas. Ignora mayúsculas y acentos, acepta varias palabras y comodines como `*.png`.
+- Búsqueda por nombre y por contenido, en la carpeta actual o en subcarpetas, con filtros de tipo, tamaño y fecha. Ignora mayúsculas y acentos, acepta varias palabras y comodines como `*.png`.
 
 **Archivos**
-- Copiar, cortar, pegar y arrastrar y soltar, con barra de progreso y botón para cancelar.
-- Papelera real, con restaurar y vaciar.
+- Copiar, cortar, pegar y arrastrar y soltar, con barra de progreso y botón para cancelar. Al comprimir y extraer también se ve el avance.
+- Papelera real, con restaurar (recrea la carpeta original si ya no existe) y vaciado automático por antigüedad.
+- Confirmación de borrado según el caso: solo pregunta cuando son muchos archivos, una carpeta grande o algo que no pasa por la papelera.
+- Al dejar el mouse sobre un archivo se ve un resumen: tipo, tamaño o cantidad de elementos, fechas de creación y modificación y datos propios del tipo.
 - Renombrado en el mismo lugar, renombrado en lote y deshacer de la última acción.
-- Selección múltiple con Ctrl, Shift y arrastrando sobre el espacio vacío.
+- Selección múltiple con Ctrl, Shift y arrastrando sobre el espacio vacío, también mientras se desplaza la lista.
 - Comprimidos (zip, 7z, tar y otros) que se recorren como carpetas.
 - Detección de carpetas sin permiso, marcadas con un candado.
 
@@ -26,12 +29,12 @@ Este repositorio solo contiene los ejecutables. En la pestaña **Releases** est�
 - Notas en cualquier archivo o carpeta.
 - Archivos relacionados agrupados bajo uno principal, por ejemplo un `.blend` con sus copias de seguridad o un mapa de texturas con su base. Las reglas se pueden editar.
 - Ocultar archivos y carpetas sin cambiar su nombre.
-- Vista simple, que esconde lo que no hace falta ver en Descargas y muestra debajo las aplicaciones y juegos instalados de Steam, Heroic, Flatpak y AppImage.
+- Vista simple, que esconde lo que no hace falta ver en Descargas. Aparte se puede activar la sección de aplicaciones y juegos instalados de Steam, Heroic, Flatpak y AppImage que se muestra debajo de Descargas.
 - Renombrar los accesos de aplicaciones instaladas sin tocar el paquete original.
-- Iconos propios por carpeta o archivo, y temas de iconos editables.
+- Iconos propios por carpeta o archivo, y temas de iconos editables. Vienen varios temas incluidos: carpetas de colores e iconos de Breeze y Adwaita.
 
 **Vista previa y detalles**
-- Miniaturas de imágenes, videos, portadas de audio y archivos de Blender.
+- Miniaturas de imágenes, videos, documentos (PDF y similares), portadas de audio y archivos de Blender.
 - Imágenes AVIF, WebP, HEIC, SVG, RAW de cámara y muchos otros formatos, si están instaladas las herramientas opcionales.
 - Vista previa rápida con la barra espaciadora.
 - Propiedades en pestañas: general, permisos, sumas de verificación y detalles propios de cada tipo de archivo.
@@ -41,7 +44,7 @@ Este repositorio solo contiene los ejecutables. En la pestaña **Releases** est�
 - Analizador de espacio en disco.
 - Abrir una terminal en la carpeta actual.
 - Si es tu explorador predeterminado, la opción "Mostrar en la carpeta" de otras aplicaciones (navegadores, Discord, Steam y similares) abre una pestaña en Explorador.
-- Preferencias para el tema, la carpeta de inicio, las confirmaciones de borrado y la búsqueda.
+- Preferencias para el idioma (español e inglés), el tema claro u oscuro, el diseño de las barras, la carpeta de inicio, las confirmaciones de borrado y la búsqueda.
 
 ## Requisitos
 
@@ -79,11 +82,11 @@ cd waypoint-explorer
 
 El instalador no pide permisos de administrador. Copia el programa a `~/.local/bin`, registra el ícono y agrega "Waypoint Explorer" al menú de aplicaciones.
 
-Para usarlo como explorador predeterminado y con el atajo Meta+E (solo KDE Plasma), abrí **Preferencias, Sistema, Waypoint Explorer predeterminado y Meta+E**.
+Para usarlo como explorador predeterminado y con el atajo Meta+E (solo KDE Plasma), abrí el menú de tres puntos de la barra de comandos, **Preferencias, Sistema, Waypoint Explorer predeterminado y Meta+E**.
 
 ## Actualizar
 
-Dentro de la app: **Preferencias, Sistema, Buscar actualizaciones**. Compara tu versión con la última publicada, la descarga y se reinicia sola.
+Dentro de la app: menú de tres puntos, **Preferencias, Sistema, Buscar actualizaciones**. Compara tu versión con la última publicada, la descarga y se reinicia sola.
 
 ## Desinstalar
 

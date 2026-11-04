@@ -1,9 +1,9 @@
 # Waypoint Explorer
 
 Explorador de archivos de escritorio para Linux (KDE Plasma / Cachy OS,
-Wayland), hecho con Tauri 2 + TypeScript en su origen, reescrito por
-completo en GTK4 + relm4 (Rust) — la versión Tauri se retiró del
-repositorio (recuperable del historial de git si hiciera falta).
+Wayland), hecho con GTK4 + relm4 (Rust). Nació como una app Tauri 2 +
+TypeScript que se retiró del repositorio (recuperable del historial de git).
+La interfaz está en español e inglés (Preferencias, General, Idioma).
 
 ## Por qué existe
 
@@ -62,7 +62,8 @@ La app tiene dos formas de actualizarse desde adentro:
   binario (`app/src/preferences.rs::show_dev_updater`).
 
 Para ponerla como explorador predeterminado (incluye el atajo Meta+E bajo
-KDE/KWin): dentro de la app, botón ⚙ → "Waypoint Explorer predeterminado / Meta+E…".
+KDE/KWin): dentro de la app, menú "…" de la barra de comandos → Preferencias →
+Sistema → "Waypoint Explorer predeterminado y Meta+E".
 
 ## Estructura
 
@@ -78,9 +79,22 @@ KDE/KWin): dentro de la app, botón ⚙ → "Waypoint Explorer predeterminado / 
   grande ahí sobre la limitación de mover/renombrar desde AFUERA de esta
   app.
 - `app/` — interfaz GTK4 + relm4 sobre `core/`. `app/src/main.rs` es el
-  componente principal (ventana, pestañas, listado, menús); el resto son
-  diálogos/paneles propios (`preferences.rs`, `icon_theme_dialog.rs`,
-  `rules_dialog.rs`, `sidebar.rs`, `split_pane.rs`...).
+  componente principal (ventana, barra de título con pestañas, listado,
+  menús); el resto son módulos propios: `commandbar.rs` (segunda fila de
+  herramientas), `vlist.rs` (listas virtualizadas de lista/grilla),
+  `preferences_window.rs`, `i18n.rs` (traducciones, archivos en
+  `app/i18n/`), `icon_theme_dialog.rs`, `rules_dialog.rs`, `sidebar.rs`,
+  `split_pane.rs`...
+- `docs/banco-de-pruebas/` — banco aislado (KWin virtual + inyector de
+  mouse/teclado) para probar la interfaz sin tocar el escritorio real.
+
+## Idiomas
+
+El texto original está en español. `tr("...")` (en `app/src/i18n.rs`)
+devuelve la traducción, y los textos armados con `format!` se traducen al
+mostrarse con `tr_dyn`, usando plantillas con `{}` en el archivo del idioma.
+Cada idioma es `app/i18n/<código>.txt`, una línea `español<TAB>traducción`.
+Para sumar uno: crear el archivo y registrarlo en `LANGUAGES` y `table_for`.
 
 ## Repositorios y publicación
 
