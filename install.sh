@@ -114,6 +114,6 @@ echo "  Binario:   $BIN_DEST"
 echo "  Launcher:  $DESKTOP_DEST"
 echo
 echo "Para ponerlo como explorador predeterminado (Meta+E incluido): abrí la app,"
-echo "botón ⚙ de la barra de título > Waypoint Explorer predeterminado."
+echo "menú \"...\" de la barra de comandos > Preferencias > Sistema."
 echo
 echo "Para desinstalar: ./uninstall.sh"
