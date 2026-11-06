@@ -81,13 +81,40 @@ fn menu_item(label: &str, icon: &str) -> gtk::Button {
     b
 }
 
-fn section_label(text: &str) -> gtk::Label {
-    let l = gtk::Label::new(Some(text));
-    l.set_halign(gtk::Align::Start);
-    l.add_css_class("dim-label");
-    l.add_css_class("caption");
-    l.set_margin_top(4);
-    l
+/// Fila de la página principal que abre un submenú (con una flechita a la derecha).
+fn submenu_row(stack: &gtk::Stack, title: &str, icon: &str, page: &'static str) -> gtk::Button {
+    let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    content.append(&gtk::Image::from_icon_name(icon));
+    let lbl = gtk::Label::new(Some(title));
+    lbl.set_halign(gtk::Align::Start);
+    lbl.set_hexpand(true);
+    content.append(&lbl);
+    content.append(&gtk::Image::from_icon_name("pan-end-symbolic"));
+    let b = gtk::Button::new();
+    b.set_child(Some(&content));
+    b.add_css_class("flat");
+    let stack = stack.clone();
+    b.connect_clicked(move |_| stack.set_visible_child_name(page));
+    b
+}
+
+/// Página de un submenú: arranca con un botón "‹ Título" que vuelve a la principal.
+fn submenu_page(stack: &gtk::Stack, title: &str) -> gtk::Box {
+    let page = popover_box();
+    page.set_width_request(250);
+    let back = gtk::Button::new();
+    let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    content.append(&gtk::Image::from_icon_name("pan-start-symbolic"));
+    let lbl = gtk::Label::new(Some(title));
+    lbl.add_css_class("heading");
+    content.append(&lbl);
+    back.set_child(Some(&content));
+    back.add_css_class("flat");
+    let stack = stack.clone();
+    back.connect_clicked(move |_| stack.set_visible_child_name("main"));
+    page.append(&back);
+    page.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    page
 }
 
 fn popover_box() -> gtk::Box {
@@ -133,6 +160,16 @@ fn radio(into: &gtk::Box, group: Option<&gtk::CheckButton>, syncing: &Rc<Cell<bo
     });
     into.append(&c);
     c
+}
+
+/// Cierra el menú al elegir una opción (solo cuando la elige el usuario, no al sincronizar).
+fn close_on_pick(r: &gtk::CheckButton, pop: &gtk::Popover, syncing: &Rc<Cell<bool>>) {
+    let (pop, sy) = (pop.clone(), syncing.clone());
+    r.connect_toggled(move |btn| {
+        if btn.is_active() && !sy.get() {
+            pop.popdown();
+        }
+    });
 }
 
 fn icon_button(icon: &str, tip: &str, msg: impl Fn() -> AppMsg + 'static, sender: &ComponentSender<AppModel>) -> gtk::Button {
@@ -251,6 +288,11 @@ impl CommandBar {
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         let asc = radio(&b, None, &syncing, sender, "Ascendente", || AppMsg::SetSortAscending(true));
         let desc = radio(&b, Some(&asc), &syncing, sender, "Descendente", || AppMsg::SetSortAscending(false));
+        for (_, r) in &sort_radios {
+            close_on_pick(r, &pop, &syncing);
+        }
+        close_on_pick(&asc, &pop, &syncing);
+        close_on_pick(&desc, &pop, &syncing);
         pop.set_child(Some(&b));
         sort_btn.set_popover(Some(&pop));
         root.append(&sort_btn);
@@ -269,76 +311,103 @@ impl CommandBar {
             }
             view_radios.push((size, r));
         }
+        for (_, r) in &view_radios {
+            close_on_pick(r, &pop, &syncing);
+        }
         pop.set_child(Some(&b));
         view_btn.set_popover(Some(&pop));
         root.append(&view_btn);
         widgets.push(("view", view_btn.clone().upcast()));
 
-        let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        spacer.set_hexpand(true);
-        root.append(&spacer);
-
-        // ---- "…"
+        // ---- "…" (pegado a Ver, separado con una raya)
+        let sep3 = gtk::Separator::new(gtk::Orientation::Vertical);
+        sep3.add_css_class("cmd-sep");
+        root.append(&sep3);
         let more = gtk::MenuButton::new();
         more.set_icon_name("view-more-symbolic");
         more.set_tooltip_text(Some(crate::i18n::tr("Más opciones y ajustes")));
         more.add_css_class("flat");
         more.add_css_class("cmd-btn");
         let pop = gtk::Popover::new();
+        let stack = gtk::Stack::new();
+        stack.set_transition_type(gtk::StackTransitionType::SlideLeftRight);
+        stack.set_transition_duration(150);
+        stack.set_hhomogeneous(false);
+        stack.set_vhomogeneous(false);
+        stack.set_interpolate_size(true);
+        {
+            let stack = stack.clone();
+            pop.connect_closed(move |_| {
+                stack.set_transition_type(gtk::StackTransitionType::None);
+                stack.set_visible_child_name("main");
+                stack.set_transition_type(gtk::StackTransitionType::SlideLeftRight);
+            });
+        }
+
+        // Página principal: lo más usado y las entradas a los submenús.
         let b = popover_box();
         b.set_width_request(250);
         let hidden = check(&b, &syncing, sender, "Mostrar ocultos", || AppMsg::ToggleHidden);
-        let simple = check(&b, &syncing, sender, "Vista simple", || AppMsg::ToggleSimpleMode);
-        simple.set_tooltip_text(Some(crate::i18n::tr("Esconde ruido en Descargas")));
-        let installed = check(&b, &syncing, sender, "Apps y juegos instalados", || AppMsg::ToggleInstalledApps);
-        installed.set_tooltip_text(Some(crate::i18n::tr("Muestra las apps y juegos instalados debajo de Descargas")));
         let split = check(&b, &syncing, sender, "Pantalla dividida", || AppMsg::ToggleSplitView);
-        b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        action(&pop, &b, sender, crate::i18n::tr("Seleccionar por patrón…"), "edit-select-all-symbolic", || AppMsg::SelectByPatternPrompt);
-        action(&pop, &b, sender, crate::i18n::tr("Invertir selección"), "edit-select-all-symbolic", || AppMsg::InvertSelection);
         action(&pop, &b, sender, crate::i18n::tr("Vista previa"), "view-reveal-symbolic", || AppMsg::TogglePreview);
         action(&pop, &b, sender, crate::i18n::tr("Abrir terminal aquí"), "utilities-terminal-symbolic", || AppMsg::BackgroundOpenTerminal);
         action(&pop, &b, sender, crate::i18n::tr("Propiedades"), "document-properties-symbolic", || AppMsg::PropertiesSelected);
-        b.append(&section_label(crate::i18n::tr("Buscar")));
-        let recursive = check(&b, &syncing, sender, "En subcarpetas", || AppMsg::ToggleSearchRecursive);
-        let content = check(&b, &syncing, sender, "También en el contenido", || AppMsg::ToggleSearchContent);
-        b.append(&section_label(crate::i18n::tr("Columnas (vista de lista)")));
-        let c0 = check(&b, &syncing, sender, "Modificado", || AppMsg::ToggleColModified);
-        let c1 = check(&b, &syncing, sender, "Tipo", || AppMsg::ToggleColKind);
-        let c2 = check(&b, &syncing, sender, "Tamaño", || AppMsg::ToggleColSize);
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        action(&pop, &b, sender, crate::i18n::tr("Temas de íconos…"), "applications-graphics-symbolic", || AppMsg::OpenIconThemes);
-        action(&pop, &b, sender, crate::i18n::tr("Uso de disco…"), "drive-harddisk-symbolic", || AppMsg::OpenDiskUsage);
-        action(&pop, &b, sender, crate::i18n::tr("Archivos duplicados…"), "edit-copy-symbolic", || AppMsg::OpenDuplicates);
-        action(&pop, &b, sender, crate::i18n::tr("Reglas de agrupamiento…"), "view-list-symbolic", || AppMsg::OpenRulesManager);
-        action(&pop, &b, sender, crate::i18n::tr("Atajos de teclado…"), "help-about-symbolic", || AppMsg::OpenShortcuts);
-        b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        let expander = gtk::Expander::new(Some(crate::i18n::tr("Personalizar esta barra")));
-        let eb = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        eb.set_margin_start(6);
+
+        let sub = |title: &str, icon: &str, page: &'static str, b: &gtk::Box| -> gtk::Box {
+            let content = submenu_page(&stack, title);
+            stack.add_named(&content, Some(page));
+            b.append(&submenu_row(&stack, title, icon, page));
+            content
+        };
+
+        let p_sel = sub(crate::i18n::tr("Selección"), "edit-select-all-symbolic", "sel", &b);
+        action(&pop, &p_sel, sender, crate::i18n::tr("Seleccionar por patrón…"), "edit-select-all-symbolic", || AppMsg::SelectByPatternPrompt);
+        action(&pop, &p_sel, sender, crate::i18n::tr("Invertir selección"), "edit-select-all-symbolic", || AppMsg::InvertSelection);
+
+        let p_search = sub(crate::i18n::tr("Buscar"), "system-search-symbolic", "search", &b);
+        let recursive = check(&p_search, &syncing, sender, "En subcarpetas", || AppMsg::ToggleSearchRecursive);
+        let content = check(&p_search, &syncing, sender, "También en el contenido", || AppMsg::ToggleSearchContent);
+
+        let p_cols = sub(crate::i18n::tr("Columnas (vista de lista)"), "view-list-symbolic", "cols", &b);
+        let c0 = check(&p_cols, &syncing, sender, "Modificado", || AppMsg::ToggleColModified);
+        let c1 = check(&p_cols, &syncing, sender, "Tipo", || AppMsg::ToggleColKind);
+        let c2 = check(&p_cols, &syncing, sender, "Tamaño", || AppMsg::ToggleColSize);
+
+        let p_apps = sub(crate::i18n::tr("Descargas y aplicaciones"), "folder-download-symbolic", "apps", &b);
+        let simple = check(&p_apps, &syncing, sender, "Vista simple", || AppMsg::ToggleSimpleMode);
+        simple.set_tooltip_text(Some(crate::i18n::tr("Esconde ruido en Descargas")));
+        let installed = check(&p_apps, &syncing, sender, "Apps y juegos instalados", || AppMsg::ToggleInstalledApps);
+        installed.set_tooltip_text(Some(crate::i18n::tr("Muestra las apps y juegos instalados debajo de Descargas")));
+
+        let p_tools = sub(crate::i18n::tr("Herramientas"), "applications-utilities-symbolic", "tools", &b);
+        action(&pop, &p_tools, sender, crate::i18n::tr("Uso de disco…"), "drive-harddisk-symbolic", || AppMsg::OpenDiskUsage);
+        action(&pop, &p_tools, sender, crate::i18n::tr("Archivos duplicados…"), "edit-copy-symbolic", || AppMsg::OpenDuplicates);
+        action(&pop, &p_tools, sender, crate::i18n::tr("Reglas de agrupamiento…"), "view-list-symbolic", || AppMsg::OpenRulesManager);
+        action(&pop, &p_tools, sender, crate::i18n::tr("Temas de íconos…"), "applications-graphics-symbolic", || AppMsg::OpenIconThemes);
+
+        let p_bar = sub(crate::i18n::tr("Personalizar esta barra"), "preferences-other-symbolic", "bar", &b);
         let mut customize = Vec::new();
         for (id, label) in ITEMS {
             let id = id.to_string();
-            let c = gtk::CheckButton::with_label(label);
+            let c = gtk::CheckButton::with_label(crate::i18n::tr(label));
             let (s, sy, idc) = (sender.clone(), syncing.clone(), id.clone());
             c.connect_toggled(move |_| {
                 if !sy.get() {
                     s.input(AppMsg::ToggleCommandBarItem(idc.clone()));
                 }
             });
-            eb.append(&c);
+            p_bar.append(&c);
             customize.push((id, c));
         }
-        expander.set_child(Some(&eb));
-        b.append(&expander);
-        action(&pop, &b, sender, crate::i18n::tr("Volver a una sola barra"), "view-restore-symbolic", || AppMsg::ToggleTwoRowLayout);
+        action(&pop, &p_bar, sender, crate::i18n::tr("Volver a una sola barra"), "view-restore-symbolic", || AppMsg::ToggleTwoRowLayout);
+
+        b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        action(&pop, &b, sender, crate::i18n::tr("Atajos de teclado…"), "help-about-symbolic", || AppMsg::OpenShortcuts);
         action(&pop, &b, sender, crate::i18n::tr("Preferencias…"), "preferences-system-symbolic", || AppMsg::OpenPreferencesWindow);
-        let scroller = gtk::ScrolledWindow::new();
-        scroller.set_hscrollbar_policy(gtk::PolicyType::Never);
-        scroller.set_propagate_natural_height(true);
-        scroller.set_max_content_height(520);
-        scroller.set_child(Some(&b));
-        pop.set_child(Some(&scroller));
+        stack.add_named(&b, Some("main"));
+        stack.set_visible_child_name("main");
+        pop.set_child(Some(&stack));
         more.set_popover(Some(&pop));
         root.append(&more);
 

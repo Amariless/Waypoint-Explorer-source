@@ -8,6 +8,7 @@ Este repositorio solo contiene los ejecutables. En la pestaña **Releases** est�
 
 **Navegación**
 - Pestañas de ancho parejo, con ícono de carpeta, que se pueden arrastrar a una ventana propia y volver a unir.
+- Las pestañas se animan al abrirse y cerrarse, y se reparten el ancho disponible.
 - Dos filas de herramientas: arriba atrás, adelante, subir, actualizar, la ruta y el buscador; debajo una barra de comandos con Nuevo, cortar, copiar, pegar, renombrar, enviar, eliminar, extraer, Ordenar, Ver y un menú con más opciones. La barra se puede personalizar o reemplazar por el diseño de una sola fila.
 - Vista de lista y de grilla, con zoom usando Ctrl y la rueda del mouse. Cada carpeta puede recordar su propia vista, orden y zoom.
 - Pantalla dividida con dos paneles independientes.
@@ -44,7 +45,7 @@ Este repositorio solo contiene los ejecutables. En la pestaña **Releases** est�
 - Analizador de espacio en disco.
 - Abrir una terminal en la carpeta actual.
 - Si es tu explorador predeterminado, la opción "Mostrar en la carpeta" de otras aplicaciones (navegadores, Discord, Steam y similares) abre una pestaña en Explorador.
-- Preferencias para el idioma (español e inglés), el tema claro u oscuro, el diseño de las barras, la carpeta de inicio, las confirmaciones de borrado y la búsqueda.
+- Preferencias para el idioma (español e inglés), el tema claro u oscuro, el estilo del resaltado de lo seleccionado (neutro, suave, contorno o acento), el diseño de las barras, la carpeta de inicio, las confirmaciones de borrado y la búsqueda.
 
 ## Requisitos
 

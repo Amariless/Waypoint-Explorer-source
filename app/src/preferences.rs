@@ -142,6 +142,10 @@ pub struct AppPrefs {
     /// Elementos de la barra de comandos que el usuario escondió.
     #[serde(default)]
     pub command_bar_hidden: Vec<String>,
+    /// Cómo se marca lo seleccionado y el botón Nuevo: "neutral" (vacío = igual), "soft",
+    /// "outline" o "accent". Ver `apply_highlight_style`.
+    #[serde(default)]
+    pub highlight_style: String,
 }
 
 fn default_true() -> bool {
@@ -275,6 +279,63 @@ pub fn apply_theme(theme: &str) {
             set_icon_variant(&settings, original_icons.as_deref(), None);
         }
     }
+}
+
+/// Estilo del resaltado (archivo seleccionado, carpeta activa de la barra lateral, botón
+/// Nuevo). Se carga como un proveedor de CSS aparte, después del CSS principal, así que solo
+/// pisa lo necesario; "accent" no pisa nada (el azul de siempre).
+pub fn apply_highlight_style(style: &str) {
+    thread_local! {
+        static PROVIDER: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
+    }
+    let Some(display) = gtk::gdk::Display::default() else { return };
+    let files = "row:selected, flowboxchild:selected, gridview > child:selected";
+    let files_hover = "row:selected:hover, flowboxchild:selected:hover, gridview > child:selected:hover";
+    let hover = "row:hover:not(:selected), flowboxchild:hover:not(:selected), gridview > child:hover:not(:selected)";
+    let nuevo = ".command-bar > menubutton.cmd-primary > button";
+    let css = match style {
+        "accent" => String::new(),
+        "soft" => format!(
+            "{files} {{ background-color: alpha(@waypoint_accent, 0.14); }}
+             {files_hover} {{ background-color: alpha(@waypoint_accent, 0.2); }}
+             {hover} {{ background-color: alpha(@waypoint_accent, 0.07); }}
+             .sidebar-row-active {{ background-color: alpha(@waypoint_accent, 0.14); }}
+             .sidebar-row-active:hover {{ background-color: alpha(@waypoint_accent, 0.2); }}
+             .sidebar-row:hover:not(.sidebar-row-active) {{ background-color: alpha(@waypoint_accent, 0.07); }}
+             {nuevo} {{ background-color: alpha(@waypoint_accent, 0.14); }}
+             {nuevo}:hover {{ background-color: alpha(@waypoint_accent, 0.22); }}"
+        ),
+        "outline" => format!(
+            "{files} {{ background-color: transparent; border-color: alpha(@waypoint_accent, 0.85); }}
+             {files_hover} {{ background-color: alpha(@waypoint_accent, 0.08); }}
+             {hover} {{ background-color: alpha(currentColor, 0.06); }}
+             .sidebar-row-active {{ background-color: transparent; box-shadow: inset 0 0 0 1px alpha(@waypoint_accent, 0.85); }}
+             .sidebar-row-active:hover {{ background-color: alpha(@waypoint_accent, 0.08); }}
+             .sidebar-row:hover:not(.sidebar-row-active) {{ background-color: alpha(currentColor, 0.07); }}
+             {nuevo} {{ background-color: transparent; box-shadow: inset 0 0 0 1px alpha(@waypoint_accent, 0.7); }}
+             {nuevo}:hover {{ background-color: alpha(@waypoint_accent, 0.12); }}"
+        ),
+        _ => format!(
+            "{files} {{ background-color: alpha(currentColor, 0.13); }}
+             {files_hover} {{ background-color: alpha(currentColor, 0.18); }}
+             {hover} {{ background-color: alpha(currentColor, 0.07); }}
+             .sidebar-row-active {{ background-color: alpha(currentColor, 0.12); }}
+             .sidebar-row-active:hover {{ background-color: alpha(currentColor, 0.16); }}
+             .sidebar-row:hover:not(.sidebar-row-active) {{ background-color: alpha(currentColor, 0.07); }}
+             {nuevo} {{ background-color: alpha(currentColor, 0.1); }}
+             {nuevo}:hover {{ background-color: alpha(currentColor, 0.18); }}
+             {nuevo} image {{ color: @waypoint_accent; }}"
+        ),
+    };
+    PROVIDER.with(|p| {
+        let mut p = p.borrow_mut();
+        let provider = p.get_or_insert_with(|| {
+            let provider = gtk::CssProvider::new();
+            gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+            provider
+        });
+        provider.load_from_data(&css);
+    });
 }
 
 /// kde-gtk-config guarda los colores del esquema de KDE en ~/.config/gtk-4.0/colors.css

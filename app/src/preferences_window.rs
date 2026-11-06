@@ -384,6 +384,30 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             crate::i18n::tr("Barras"),
             &[setting_row(crate::i18n::tr("Diseño de la barra superior"), "\"Dos filas\" agrega una barra de comandos (Nuevo, copiar, ordenar, ver\u{2026}) bajo la barra de dirección. \"Una sola\" junta todo en una fila.", &layout_seg)],
         ));
+        let highlight_seg = segmented(
+            match prefs.highlight_style.as_str() {
+                "soft" => "soft",
+                "outline" => "outline",
+                "accent" => "accent",
+                _ => "neutral",
+            },
+            &[("Neutro", "neutral"), ("Suave", "soft"), ("Contorno", "outline"), ("Acento", "accent")],
+            {
+                let notify = notify.clone();
+                Rc::new(move |v| {
+                    preferences::apply_highlight_style(&v);
+                    update_prefs(&notify, |p| p.highlight_style = v)
+                })
+            },
+        );
+        page.append(&group(
+            crate::i18n::tr("Resaltado"),
+            &[setting_row(
+                crate::i18n::tr("Selección y botón Nuevo"),
+                crate::i18n::tr("Cómo se marca lo seleccionado: gris neutro, un toque de color, solo un contorno, o el color de acento sólido."),
+                &highlight_seg,
+            )],
+        ));
         let icons_btn = tool_button("Temas de íconos\u{2026}", "preferences-desktop-theme-symbolic", {
             let f = cb.on_open_icon_themes.clone();
             move || f()

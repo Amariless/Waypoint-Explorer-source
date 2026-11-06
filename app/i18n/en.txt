@@ -441,3 +441,12 @@ Abrir también	Also open
 Automático	Automatic
 Idioma	Language
 Se aplica al volver a abrir la app. Automático usa el idioma del sistema.	Applied the next time the app is opened. Automatic uses the system language.
+Selección	Selection
+Descargas y aplicaciones	Downloads and apps
+Neutro	Neutral
+Suave	Soft
+Contorno	Outline
+Acento	Accent
+Resaltado	Highlight
+Selección y botón Nuevo	Selection and New button
+Cómo se marca lo seleccionado: gris neutro, un toque de color, solo un contorno, o el color de acento sólido.	How selected items are marked: neutral gray, a hint of color, just an outline, or the solid accent color.

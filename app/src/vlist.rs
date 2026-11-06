@@ -998,6 +998,34 @@ impl FileList {
         Some(i.clamp(0.0, (n - 1) as f64) as usize)
     }
 
+    /// Lo que se VE de una celda de la grilla (ícono + nombre) respecto de la celda entera:
+    /// (margen izquierdo, arriba, derecho, abajo), tomando el nombre más ancho de las celdas
+    /// armadas. La goma elástica solo selecciona lo que toca este recuadro, no el aire de la celda.
+    fn grid_content_insets(&self) -> Option<(f64, f64, f64, f64)> {
+        let mut acc: Option<(f64, f64, f64, f64)> = None;
+        for (_, s) in self.realized_positions() {
+            let Some(parent) = s.root.parent() else { continue };
+            if parent.height() <= 0 {
+                continue;
+            }
+            let (pw, ph) = (parent.width() as f64, parent.height() as f64);
+            let (Some(ib), Some(lb)) = (s.icon.compute_bounds(&parent), s.name_label.compute_bounds(&parent)) else { continue };
+            let (tw, th) = s.name_label.layout().pixel_size();
+            let (tw, th) = (tw as f64, th as f64);
+            let tx0 = lb.x() as f64 + (lb.width() as f64 - tw) / 2.0;
+            let x0 = (ib.x() as f64).min(tx0);
+            let x1 = ((ib.x() + ib.width()) as f64).max(tx0 + tw);
+            let y0 = ib.y() as f64;
+            let y1 = (lb.y() as f64 + th).max((ib.y() + ib.height()) as f64);
+            let cur = (x0.max(0.0), y0.max(0.0), (pw - x1).max(0.0), (ph - y1).max(0.0));
+            acc = Some(match acc {
+                None => cur,
+                Some(a) => (a.0.min(cur.0), a.1.min(cur.1), a.2.min(cur.2), a.3.min(cur.3)),
+            });
+        }
+        acc
+    }
+
     /// Posiciones de las celdas (grilla) que toca el área X en coordenadas de la vista, Y en
     /// coordenadas de CONTENIDO (de `yc0` a `yc1`), incluidas las que no están armadas.
     pub fn indices_in_content_rect(&self, x0: f64, x1: f64, yc0: f64, yc1: f64) -> Vec<i32> {
@@ -1013,13 +1041,25 @@ impl FileList {
         let (xa, xb) = (x0.min(x1), x0.max(x1));
         let first_col = ((xa / cell_w).floor().max(0.0) as u32).min(cols - 1);
         let last_col = ((xb / cell_w).floor().max(0.0) as u32).min(cols - 1);
+        let insets = self.grid_content_insets();
         let mut out = Vec::new();
         for r in first_row..=last_row {
             for c in first_col..=last_col {
                 let i = r * cols + c;
-                if i < n {
-                    out.push(i as i32);
+                if i >= n {
+                    continue;
                 }
+                if let Some((il, it, ir, ib)) = insets {
+                    // Recuadro visible de la celda (ícono + nombre), no la celda entera.
+                    let cx0 = c as f64 * cell_w + il;
+                    let cx1 = (c + 1) as f64 * cell_w - ir;
+                    let cy0 = origin + r as f64 * pitch + it;
+                    let cy1 = origin + (r + 1) as f64 * pitch - ib;
+                    if xb < cx0 || xa > cx1 || yb < cy0 || ya > cy1 {
+                        continue;
+                    }
+                }
+                out.push(i as i32);
             }
         }
         out

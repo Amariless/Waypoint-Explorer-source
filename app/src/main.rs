@@ -197,7 +197,7 @@ const APP_CSS: &str = "
                 al borde de la ventana; subido a 14px y compensado
                 achicando la pestaña misma (ver select_lbl/close_btn más
                 abajo) para no engordar el headerbar entero. */
-                padding: 5px 8px 0; box-shadow: none; min-height: 0;
+                padding: 6px 8px 0; box-shadow: none; min-height: 0;
                 background-color: @waypoint_paper;
                 background-image: none;
                 border-bottom: 1px solid @waypoint_hair;
@@ -227,7 +227,7 @@ const APP_CSS: &str = "
             popover > contents {
                 background-color: @waypoint_paper;
                 border: 1px solid @waypoint_hair;
-                border-radius: 10px;
+                border-radius: 8px;
                 box-shadow: 0 2px 10px alpha(black, 0.35);
                 padding: 0;
             }
@@ -254,7 +254,7 @@ const APP_CSS: &str = "
                 background-image: none;
                 border: none;
                 box-shadow: none;
-                border-radius: 8px;
+                border-radius: 6px;
                 min-width: 30px; min-height: 30px;
                 padding: 0;
             }
@@ -302,17 +302,17 @@ const APP_CSS: &str = "
             check:checked, radio:checked, check:indeterminate { background-color: @waypoint_accent; border-color: @waypoint_accent; }
             entry, spinbutton {
                 background-image: none; background-color: alpha(currentColor, 0.06); border: 1px solid @waypoint_hair;
-                border-radius: 8px; box-shadow: none; padding: 5px 10px; min-height: 22px;
+                border-radius: 6px; box-shadow: none; padding: 5px 10px; min-height: 22px;
             }
             entry:focus-within, spinbutton:focus-within { border-color: @waypoint_accent; background-color: alpha(currentColor, 0.09); }
             .prefs-window button:not(.flat):not(.pill):not(.titlebutton) {
                 background-image: none; background-color: alpha(currentColor, 0.09); border: none; box-shadow: none;
-                border-radius: 8px; padding: 6px 12px; min-height: 0;
+                border-radius: 6px; padding: 6px 12px; min-height: 0;
             }
             .prefs-window button:not(.flat):not(.pill):hover { background-color: alpha(currentColor, 0.16); }
             .prefs-group {
                 background-color: alpha(currentColor, 0.045);
-                border: 1px solid @waypoint_hair; border-radius: 10px;
+                border: 1px solid @waypoint_hair; border-radius: 8px;
             }
             .prefs-row { padding: 11px 14px; }
             .prefs-seg-label {
@@ -321,14 +321,14 @@ const APP_CSS: &str = "
             }
             .prefs-seg {
                 background-color: alpha(currentColor, 0.07);
-                border-radius: 8px; padding: 2px;
+                border-radius: 6px; padding: 2px;
             }
             .prefs-seg button {
                 border: none; background: none; box-shadow: none; font-size: 12px;
                 padding: 5px 8px; border-radius: 6px; transition: background-color .15s;
             }
             .prefs-seg button:checked {
-                background-color: @waypoint_paper;
+                background-color: alpha(currentColor, 0.2); font-weight: 700;
                 box-shadow: 0 1px 2px alpha(#000000, 0.18);
             }
             /* Pestañas más redondeadas arriba (como una lengüeta de
@@ -336,10 +336,11 @@ const APP_CSS: &str = "
             arriba, las de abajo quedan rectas contra la línea del
             acento de la pestaña activa. */
             .tab-pill {
-                border-radius: 8px 8px 0 0; padding: 0; margin: 0; border-bottom: 2px solid transparent;
+                border-radius: 6px 6px 0 0; padding: 0; margin: 0; border-bottom: 2px solid transparent; min-height: 32px;
                 background-color: mix(@waypoint_paper, currentColor, 0.05);
             }
             .tab-pill button { border-radius: 6px; padding: 1px; min-height: 0; min-width: 0; margin: 0; }
+            .tab-pill button.tab-close { min-width: 20px; min-height: 20px; padding: 0; border-radius: 5px; }
             .tab-pill:hover { background-color: mix(@waypoint_paper, currentColor, 0.10); }
             .tab-pill.active-tab { background-color: mix(@waypoint_paper, currentColor, 0.14); }
             /* Difuminado del final de un nombre largo (en vez de '...'): un
@@ -385,7 +386,7 @@ const APP_CSS: &str = "
             .error-banner {
                 background-color: alpha(#e01b24, 0.15);
                 border: 1px solid alpha(#e01b24, 0.4);
-                border-radius: 8px;
+                border-radius: 6px;
             }
             .error-banner label { color: #e01b24; }
             /* Aviso positivo (ver notice_revealer) — verde fijo, mismo
@@ -393,7 +394,7 @@ const APP_CSS: &str = "
             .notice-banner {
                 background-color: alpha(#26a269, 0.15);
                 border: 1px solid alpha(#26a269, 0.4);
-                border-radius: 8px;
+                border-radius: 6px;
             }
             .notice-banner label { color: #26a269; }
             /* Manijas de resize de columna: sin resaltado al pasar el
@@ -446,7 +447,7 @@ const APP_CSS: &str = "
                 background: none; border-color: transparent; padding: 0; margin: 0; box-shadow: none;
             }
             row:hover:not(:selected), flowboxchild:hover:not(:selected), gridview > child:hover:not(:selected) {
-                background-color: alpha(@waypoint_accent, 0.14); border-radius: 8px;
+                background-color: alpha(@waypoint_accent, 0.14); border-radius: 6px;
                 transition: background-color 120ms ease;
             }
             /* Un poco más de aire vertical en cada fila — antes quedaba
@@ -531,7 +532,7 @@ const APP_CSS: &str = "
                 background-color: alpha(@waypoint_accent, 0.28);
                 background-image: none;
                 border: 1px solid transparent;
-                border-radius: 8px;
+                border-radius: 6px;
                 box-shadow: none;
                 color: inherit;
                 transition: background-color 120ms ease;
@@ -645,7 +646,7 @@ const APP_CSS: &str = "
             apagar el resaltado animen igual. */
             .sidebar-row {
                 transition: background-color 200ms ease, font-weight 200ms ease, border-color 200ms ease;
-                border-radius: 8px;
+                border-radius: 6px;
                 padding: 4px 8px;
                 /* min-height: 0 — auditoría 2ª vuelta: el tema (Breeze)
                    impone un min-height a TODOS los botones; con contenido
@@ -756,7 +757,7 @@ const APP_CSS: &str = "
             no uno solo), monoespaciada como el resto de los datos. */
             .crumb-bar {
                 background-color: @waypoint_surface2;
-                border-radius: 8px; padding: 3px 4px;
+                border-radius: 6px; padding: 3px 4px;
             }
             .crumb-btn {
                 padding: 2px 6px; min-height: 0;
@@ -812,7 +813,7 @@ const APP_CSS: &str = "
             al pasar el mouse, TODOS iguales entre sí. */
             .toolbar-bar button, .toolbar-bar > menubutton > button {
                 min-width: 26px; min-height: 26px;
-                border-radius: 8px;
+                border-radius: 6px;
                 /* Pedido real (repetido): 'los botones aun tienen la
                 outline del botón individual' — la regla de acá arriba
                 nunca apagó el FONDO ni el BORDE que el tema (Breeze) le
@@ -847,7 +848,7 @@ const APP_CSS: &str = "
             se levanta con su propia caja @waypoint_paper encima. */
             .view-seg, .nav-group {
                 background-color: @waypoint_surface2;
-                border-radius: 8px;
+                border-radius: 6px;
                 padding: 2px;
             }
             .view-seg button {
@@ -871,7 +872,7 @@ const APP_CSS: &str = "
                 background-color: @waypoint_surface2;
                 background-image: none;
                 border: none;
-                border-radius: 8px;
+                border-radius: 6px;
                 box-shadow: none;
                 color: inherit;
             }
@@ -900,6 +901,15 @@ const APP_CSS: &str = "
                único efecto de redimensionar la ventana es cuántas entran por
                fila. */
             .grid-name-label { min-height: 52px; }
+
+            /* Sin el cuadrado de foco que Breeze dibuja alrededor de un botón después de
+            hacer clic (o al pasar con Tab): pedido real, 'botones que quedan con un resaltado
+            de la caja feo'. Solo se apaga el contorno; los estados hover/checked siguen. */
+            button:focus, button:focus-visible, menubutton:focus, menubutton > button:focus,
+            menubutton > button:focus-visible, togglebutton:focus, togglebutton:focus-visible,
+            .flat:focus, .flat:focus-visible {
+                outline: none; outline-width: 0; outline-color: transparent;
+            }
             ";
 
 /// CSS completo — prefijo de tema (claro/oscuro) + el resto, estático.
@@ -1503,6 +1513,8 @@ struct AppModel {
     closed_tabs: Vec<String>,
     active_tab: usize,
     tab_bar_host: gtk::Box,
+    /// Índice de la pestaña que se está cerrando (para animar su salida).
+    tab_close_hint: Cell<Option<usize>>,
     tab_indicator: gtk::Box,
     /// (x, ancho) actuales de la línea de pestaña activa; NAN = sin posicionar.
     tab_ind_pos: Rc<Cell<(f64, f64)>>,
@@ -2301,7 +2313,6 @@ impl SimpleComponent for AppModel {
                             set_child = &gtk::Box {
                                 set_orientation: gtk::Orientation::Horizontal,
                                 set_spacing: 2,
-                                set_homogeneous: true,
                             },
                             // Línea de la pestaña activa: una sola barra que se desliza y
                             // cambia de ancho hasta la pestaña nueva (ver update_tab_indicator).
@@ -4070,6 +4081,7 @@ impl SimpleComponent for AppModel {
         if let Some(display) = gtk::gdk::Display::default() {
             gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         }
+        preferences::apply_highlight_style(&preferences::load().highlight_style);
         // Recargar la paleta propia (@waypoint_bg/paper/hair, ver
         // theme_prefix) cada vez que cambia claro/oscuro EN VIVO — tanto
         // por el selector de Apariencia de la app (preferences::apply_theme
@@ -4307,6 +4319,7 @@ impl SimpleComponent for AppModel {
             closed_tabs: Vec::new(),
             active_tab: initial_active_tab,
             tab_bar_host: gtk::Box::new(gtk::Orientation::Horizontal, 2),
+            tab_close_hint: Cell::new(None),
             tab_indicator: gtk::Box::new(gtk::Orientation::Horizontal, 0), // placeholder, se reemplaza tras view_output!()
             tab_ind_pos: Rc::new(Cell::new((f64::NAN, 0.0))),
             tab_ind_gen: Rc::new(Cell::new(0)),
@@ -4614,6 +4627,32 @@ impl SimpleComponent for AppModel {
                     // Reserva: ícono, "+", botones de ventana y ~50 px libres para arrastrar
                     // (y las dos flechas cuando aparecen).
                     scroller.set_max_content_width((w - 235 - if overflow { 56 } else { 0 }).max(200));
+                }
+                gtk::glib::ControlFlow::Continue
+            });
+        }
+        // La línea de la pestaña activa sigue a su pastilla cuando cambia el ancho (ventana
+        // redimensionada, pestañas que se abren/cierran): los cambios chicos se copian al
+        // instante, los saltos grandes (cambiar de pestaña) se deslizan.
+        {
+            let (ind, pos, gen) = (model.tab_indicator.clone(), model.tab_ind_pos.clone(), model.tab_ind_gen.clone());
+            let last_target = Cell::new((f64::NAN, 0.0));
+            widgets.tab_bar_host.add_tick_callback(move |host, _| {
+                let Some(overlay) = ind.parent() else { return gtk::glib::ControlFlow::Continue };
+                let active = Self::tab_slots(host).into_iter().find(|w| Self::pill_of(w).has_css_class("active-tab"));
+                let Some(b) = active.and_then(|w| w.compute_bounds(&overlay)).filter(|b| b.width() > 1.0) else { return gtk::glib::ControlFlow::Continue };
+                let (tx, tw) = (b.x() as f64, b.width() as f64);
+                let (lx, lw) = last_target.get();
+                if lx.is_nan() || (lx - tx).abs() > 0.5 || (lw - tw).abs() > 0.5 {
+                    last_target.set((tx, tw));
+                    let (fx, fw) = pos.get();
+                    if !fx.is_nan() && (fx - tx).abs() + (fw - tw).abs() < 40.0 {
+                        gen.set(gen.get().wrapping_add(1));
+                        ind.set_visible(true);
+                        ind.set_margin_start(tx.round() as i32);
+                        ind.set_width_request(tw.round() as i32);
+                        pos.set((tx, tw));
+                    }
                 }
                 gtk::glib::ControlFlow::Continue
             });
@@ -6933,6 +6972,7 @@ impl SimpleComponent for AppModel {
                 if self.tabs.len() > 1 && idx < self.tabs.len() {
                     self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
                     self.closed_tabs.push(self.tabs[idx].path.clone());
+                    self.tab_close_hint.set(Some(idx));
                     self.tabs.remove(idx);
                     if idx == self.active_tab {
                         self.active_tab = idx.min(self.tabs.len() - 1);
@@ -9248,8 +9288,28 @@ impl AppModel {
     /// más el "+" que ya vive fijo en el view!. Se llama al final de
     /// cualquier `load()` (para que el nombre se actualice solo al
     /// navegar) y al crear/cerrar/cambiar de pestaña.
+    /// Cada pastilla vive dentro de un Revealer (anima la apertura/cierre): este devuelve
+    /// la pastilla de verdad.
+    fn pill_of(w: &gtk::Widget) -> gtk::Widget {
+        w.downcast_ref::<gtk::Revealer>().and_then(|r| r.child()).unwrap_or_else(|| w.clone())
+    }
+
+    /// Los hijos reales de la barra de pestañas (sin las pestañas "fantasma" que se están cerrando).
+    fn tab_slots(host: &gtk::Box) -> Vec<gtk::Widget> {
+        let mut v = Vec::new();
+        let mut child = host.first_child();
+        while let Some(c) = child {
+            child = c.next_sibling();
+            if !c.has_css_class("tab-ghost") {
+                v.push(c);
+            }
+        }
+        v
+    }
+
     /// Etiqueta con el nombre dentro de una pastilla de pestaña.
     fn tab_label(pill: &gtk::Widget) -> Option<gtk::Label> {
+        let pill = &Self::pill_of(pill);
         fn find(w: &gtk::Widget) -> Option<gtk::Label> {
             if let Some(l) = w.downcast_ref::<gtk::Label>() {
                 return Some(l.clone());
@@ -9275,9 +9335,7 @@ impl AppModel {
 
     /// Muestra el degradé del final solo en las pestañas cuyo nombre no entra.
     fn update_tab_fades(host: &gtk::Box) {
-        let mut child = host.first_child();
-        while let Some(pill) = child {
-            child = pill.next_sibling();
+        for pill in Self::tab_slots(host) {
             let Some(label) = Self::tab_label(&pill) else { continue };
             let Some(overlay) = label.ancestor(gtk::Overlay::static_type()) else { continue };
             let mut fade = None;
@@ -9298,6 +9356,7 @@ impl AppModel {
         let home = waypoint_core::user_dirs::get_user_dirs().home;
         *self.tab_paths.borrow_mut() = (0..self.tabs.len()).map(|i| if i == self.active_tab { self.current_path.clone() } else { self.tabs[i].path.clone() }).collect();
         let force_rebuild = self.force_tab_rebuild.replace(false);
+        let closed_hint = self.tab_close_hint.take();
         // Actualización en el lugar cuando la CANTIDAD de pestañas no
         // cambió (el caso de lejos más común: cada navegación normal
         // dispara esto para refrescar el nombre de la pestaña activa) —
@@ -9308,24 +9367,17 @@ impl AppModel {
         // reemplazada por un botón nuevo a mitad del clic y GTK exige
         // que press y release caigan en el MISMO widget — el clic se
         // perdía en silencio (bug real reportado: "a veces ni con la X").
-        let existing: Vec<gtk::Widget> = {
-            let mut v = Vec::new();
-            let mut child = self.tab_bar_host.first_child();
-            while let Some(c) = child {
-                child = c.next_sibling();
-                v.push(c);
-            }
-            v
-        };
+        let existing: Vec<gtk::Widget> = Self::tab_slots(&self.tab_bar_host);
         if existing.len() == self.tabs.len() && !force_rebuild {
-            for (i, pill) in existing.iter().enumerate() {
+            for (i, slot) in existing.iter().enumerate() {
+                let pill = Self::pill_of(slot);
                 let path = if i == self.active_tab { &self.current_path } else { &self.tabs[i].path };
                 let label_text = if path == &home {
                     crate::i18n::tr("Inicio").to_string()
                 } else {
                     std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone())
                 };
-                if let Some(select_lbl) = Self::tab_label(pill) {
+                if let Some(select_lbl) = Self::tab_label(&pill) {
                     select_lbl.set_label(&label_text);
                 }
                 if i == self.active_tab {
@@ -9338,6 +9390,15 @@ impl AppModel {
             self.schedule_tab_fades();
             return;
         }
+        // Animación al abrir/cerrar: la pestaña nueva se despliega y la cerrada queda como
+        // "fantasma" que se encoge (las demás se reparten el ancho solas).
+        let old_n = existing.len();
+        let opened = if old_n > 0 && self.tabs.len() == old_n + 1 { Some(self.active_tab) } else { None };
+        let ghost = if old_n > 1 && self.tabs.len() + 1 == old_n { closed_hint.filter(|k| *k < old_n).map(|k| {
+            let slot = &existing[k];
+            let text = Self::tab_label(slot).map(|l| l.label().to_string()).unwrap_or_default();
+            (k, slot.width(), text)
+        }) } else { None };
         while let Some(c) = self.tab_bar_host.first_child() {
             self.tab_bar_host.remove(&c);
         }
@@ -9678,19 +9739,75 @@ impl AppModel {
             btn.add_controller(middle_gesture);
 
 
-            if self.tabs.len() > 1 {
-                let close_btn = gtk::Button::from_icon_name("window-close-symbolic");
-                close_btn.add_css_class("flat");
-                close_btn.set_margin_top(2);
-                close_btn.set_margin_bottom(2);
-                close_btn.set_margin_end(4);
-                close_btn.set_tooltip_text(Some(crate::i18n::tr("Cerrar pestaña")));
-                let s = sender.clone();
-                close_btn.connect_clicked(move |_| s.input(AppMsg::CloseTab(i)));
-                btn.append(&close_btn);
+            // El botón de cerrar existe siempre (con una sola pestaña queda invisible) para que el
+            // ancho y el alto de la pastilla no cambien al abrir la segunda.
+            let close_btn = gtk::Button::from_icon_name("window-close-symbolic");
+            close_btn.add_css_class("flat");
+            close_btn.add_css_class("tab-close");
+            close_btn.set_valign(gtk::Align::Center);
+            close_btn.set_margin_end(5);
+            close_btn.set_focus_on_click(false);
+            close_btn.set_tooltip_text(Some(crate::i18n::tr("Cerrar pestaña")));
+            let s = sender.clone();
+            close_btn.connect_clicked(move |_| s.input(AppMsg::CloseTab(i)));
+            if self.tabs.len() <= 1 {
+                close_btn.set_opacity(0.0);
+                close_btn.set_can_target(false);
+                close_btn.set_can_focus(false);
             }
+            btn.append(&close_btn);
 
-            self.tab_bar_host.append(&btn);
+            let slot = gtk::Revealer::new();
+            slot.set_transition_type(gtk::RevealerTransitionType::SlideRight);
+            slot.set_transition_duration(0);
+            slot.set_child(Some(&btn));
+            if opened == Some(i) {
+                slot.set_reveal_child(false);
+                self.tab_bar_host.append(&slot);
+                let slot2 = slot.clone();
+                gtk::glib::idle_add_local_once(move || {
+                    slot2.set_transition_duration(190);
+                    slot2.set_reveal_child(true);
+                });
+            } else {
+                slot.set_reveal_child(true);
+                slot.set_transition_duration(190);
+                self.tab_bar_host.append(&slot);
+            }
+        }
+        if let Some((k, width, text)) = ghost {
+            let pill = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            pill.add_css_class("tab-pill");
+            pill.set_width_request(width);
+            pill.set_overflow(gtk::Overflow::Hidden);
+            let icon = gtk::Image::from_icon_name("folder");
+            icon.set_pixel_size(14);
+            icon.set_margin_start(8);
+            icon.set_margin_end(5);
+            pill.append(&icon);
+            let lbl = gtk::Label::new(Some(&text));
+            lbl.set_xalign(0.0);
+            pill.append(&lbl);
+            let slot = gtk::Revealer::new();
+            slot.add_css_class("tab-ghost");
+            slot.set_can_target(false);
+            slot.set_transition_type(gtk::RevealerTransitionType::SlideRight);
+            slot.set_transition_duration(0);
+            slot.set_child(Some(&pill));
+            slot.set_reveal_child(true);
+            let prev = if k == 0 { None } else { Self::tab_slots(&self.tab_bar_host).get(k - 1).cloned() };
+            self.tab_bar_host.insert_child_after(&slot, prev.as_ref());
+            let slot2 = slot.clone();
+            let host = self.tab_bar_host.clone();
+            gtk::glib::idle_add_local_once(move || {
+                slot2.set_transition_duration(190);
+                slot2.set_reveal_child(false);
+                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(260), move || {
+                    if slot2.parent().is_some_and(|p| p == host.clone().upcast::<gtk::Widget>()) {
+                        host.remove(&slot2);
+                    }
+                });
+            });
         }
         self.update_tab_indicator();
         self.schedule_tab_fades();
@@ -9707,18 +9824,7 @@ impl AppModel {
     /// pastillas nuevas todavía no tienen tamaño: se reintenta y se vuelve a comprobar cuando
     /// el layout ya se asentó (si coincide, no se mueve nada).
     fn update_tab_indicator(&self) {
-        let pill = {
-            let mut child = self.tab_bar_host.first_child();
-            let mut found = None;
-            for i in 0..=self.active_tab {
-                let Some(c) = child else { break };
-                if i == self.active_tab {
-                    found = Some(c.clone());
-                }
-                child = c.next_sibling();
-            }
-            found
-        };
+        let pill = Self::tab_slots(&self.tab_bar_host).get(self.active_tab).cloned();
         Self::move_tab_indicator(self.tab_indicator.clone(), self.tab_ind_pos.clone(), self.tab_ind_gen.clone(), pill.clone(), 0);
         // Con scroll horizontal, la pestaña activa tiene que quedar a la vista.
         if let Some(pill) = pill.clone() {
