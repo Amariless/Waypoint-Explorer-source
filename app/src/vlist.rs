@@ -218,6 +218,15 @@ fn spacer(w: i32) -> gtk::Box {
 
 /// Una fila reciclable nueva: toda la estructura (no depende del archivo,
 /// eso lo pone `apply`).
+thread_local! {
+    /// Apagado mientras se renombra (el tooltip tapaba la caja de edición).
+    static TOOLTIPS_OFF: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn set_tooltips_enabled(on: bool) {
+    TOOLTIPS_OFF.with(|t| t.set(!on));
+}
+
 fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<RowState> {
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let entry_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -357,6 +366,9 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
     {
         let current = current.clone();
         root.connect_query_tooltip(move |_, _, _, _, tip| {
+            if TOOLTIPS_OFF.with(|t| t.get()) {
+                return false;
+            }
             let Some(d) = current.borrow().clone() else { return false };
             tip.set_markup(Some(&tooltip_markup(&d)));
             true

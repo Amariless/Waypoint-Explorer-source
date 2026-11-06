@@ -5996,6 +5996,7 @@ impl SimpleComponent for AppModel {
                 self.load(&cur, &sender);
             }
             AppMsg::CancelRename => {
+                vlist::set_tooltips_enabled(true);
                 self.rename_entry.set_visible(false);
                 self.rename_scroller.set_visible(false);
                 if let Some(lbl) = self.rename_hidden_label.borrow_mut().take() {
@@ -6004,6 +6005,7 @@ impl SimpleComponent for AppModel {
                 self.renaming_path = None;
             }
             AppMsg::PerformRenamePopover(new_name) => {
+                vlist::set_tooltips_enabled(true);
                 self.rename_entry.set_visible(false);
                 self.rename_scroller.set_visible(false);
                 if let Some(lbl) = self.rename_hidden_label.borrow_mut().take() {
@@ -7757,6 +7759,7 @@ impl AppModel {
     }
 
     fn start_rename(&mut self, entry: EntryMeta) {
+        vlist::set_tooltips_enabled(false);
         self.renaming_path = Some(entry.path.clone());
         self.renaming_is_dir = entry.is_dir;
         // Buffer NUEVO en cada renombrado: GtkTextView valida las alturas de
@@ -7906,7 +7909,45 @@ impl AppModel {
             // 1 + relleno 4 + margen de texto 2 por lado, y borde 1 + relleno 1 arriba/abajo.
             const CHROME_W: i32 = 14;
             const CHROME_H: i32 = 4;
-            let wrap_w = label.width() + 4;
+            // Geometría de la caja. Lista: una sola línea del ancho de la columna Nombre (sin
+            // envolver: si el nombre es más largo, se desplaza). Grilla: del ancho de la celda
+            // (un poco más) centrada sobre ella, así un nombre largo ocupa pocos renglones
+            // en vez de una columnita angosta; el alto sale de medir el texto con Pango y
+            // la caja nunca se sale de la vista.
+            let is_grid = view_mode == ViewMode::Grid;
+            let (ov_w, ov_h) = (overlay.width(), overlay.height());
+            let (cell_x, cell_w) = if is_grid {
+                let mut w: gtk::Widget = label.clone().upcast();
+                while let Some(p) = w.parent() {
+                    if p.is::<gtk::GridView>() {
+                        break;
+                    }
+                    w = p;
+                }
+                if w.parent().is_some_and(|p| p.is::<gtk::GridView>()) {
+                    let (cx, _) = w.translate_coordinates(&overlay, 0.0, 0.0).unwrap_or((x, 0.0));
+                    (cx as i32, w.width())
+                } else {
+                    (x as i32, label.width())
+                }
+            } else {
+                (x as i32, label.width())
+            };
+            let box_w = if is_grid {
+                (cell_w + 16).max(label.width() + 4 + CHROME_W).min((ov_w - 8).max(60))
+            } else {
+                // Lista: si el nombre es más largo que la columna, la caja se estira hacia la
+                // derecha (tapa las otras columnas mientras se edita) hasta que entre entero.
+                let buf = rename_entry.buffer();
+                let text = buf.text(&buf.start_iter(), &buf.end_iter(), false);
+                let probe = gtk::pango::Layout::new(&rename_entry.pango_context());
+                probe.set_text(&text);
+                let want = probe.pixel_size().0 + CHROME_W + 24;
+                want.clamp(label.width() + 4 + CHROME_W, ((ov_w as f64 - x) as i32 - 12).max(label.width() + 4 + CHROME_W))
+            };
+            let wrap_w = box_w - CHROME_W;
+            rename_entry.set_wrap_mode(if is_grid { gtk::WrapMode::WordChar } else { gtk::WrapMode::None });
+            rename_scroller.set_policy(if is_grid { gtk::PolicyType::Never } else { gtk::PolicyType::External }, gtk::PolicyType::External);
             let fit_height = {
                 let rename_entry = rename_entry.clone();
                 let rename_scroller = rename_scroller.clone();
@@ -7915,7 +7956,9 @@ impl AppModel {
                     let text = buf.text(&buf.start_iter(), &buf.end_iter(), false);
                     let ctx = rename_entry.pango_context();
                     let layout = gtk::pango::Layout::new(&ctx);
-                    layout.set_width(wrap_w * gtk::pango::SCALE);
+                    // 2 px de margen: el TextView envuelve un poco antes que Pango a secas, y
+                    // una línea de más cortada es peor que un renglón de aire.
+                    layout.set_width(if is_grid { (wrap_w - 2) * gtk::pango::SCALE } else { -1 });
                     layout.set_wrap(gtk::pango::WrapMode::WordChar);
                     layout.set_text(&text);
                     let h = layout.pixel_size().1 + CHROME_H;
@@ -7929,9 +7972,9 @@ impl AppModel {
             let box_h = fit_height();
             let text_h = box_h - CHROME_H;
             let center_off = ((label.height() - text_h) / 2).max(0);
-            let want_x = x as i32 - (CHROME_W / 2);
-            let want_y = y as i32 + center_off - CHROME_H / 2;
-            rename_scroller.set_size_request(wrap_w + CHROME_W, -1);
+            let want_x = if is_grid { (cell_x + cell_w / 2 - box_w / 2).clamp(4, (ov_w - box_w - 4).max(4)) } else { x as i32 - (CHROME_W / 2) };
+            let want_y = (y as i32 + center_off - CHROME_H / 2).min(ov_h - box_h - 4).max(0);
+            rename_scroller.set_size_request(box_w, -1);
             rename_scroller.set_margin_start(want_x);
             rename_scroller.set_margin_top(want_y);
             rename_entry.buffer().connect_changed({
@@ -7945,10 +7988,22 @@ impl AppModel {
             // Si el cromo real difiere de lo calculado, se corrige en el cuadro siguiente
             // (el margen no es siempre igual a donde cae el widget).
             {
-                let (sc, ov) = (rename_scroller.clone(), overlay.clone());
+                let (sc, ov, re) = (rename_scroller.clone(), overlay.clone(), rename_entry.clone());
                 let once = std::cell::Cell::new(false);
                 sc.add_tick_callback(move |w, _| {
                     if once.replace(true) {
+                        // Con el ancho ya asignado, el TextView sabe cuántos renglones ocupa de
+                        // verdad: si son más que los medidos, se agranda la caja (nunca se corta).
+                        if is_grid {
+                            let buf = re.buffer();
+                            let r = re.iter_location(&buf.end_iter());
+                            let actual = r.y() + r.height() + CHROME_H;
+                            if actual > w.min_content_height() {
+                                w.set_max_content_height(-1);
+                                w.set_min_content_height(actual);
+                                w.set_max_content_height(actual);
+                            }
+                        }
                         if let Some((ax, ay)) = w.translate_coordinates(&ov, 0.0, 0.0) {
                             let (dx, dy) = (want_x + 0 - ax as i32, want_y - ay as i32);
                             if dx != 0 || dy != 0 {
