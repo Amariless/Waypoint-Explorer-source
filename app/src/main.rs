@@ -1532,6 +1532,9 @@ struct AppModel {
     // reposiciona/rellena cada vez — `context_idx` es sobre qué fila del
     // listado actual se hizo clic derecho la última vez.
     context_popover: gtk::Popover,
+    /// Menús del historial (clic derecho en Atrás / Adelante).
+    back_menu: gtk::Popover,
+    fwd_menu: gtk::Popover,
     context_idx: Option<i32>,
     secondary_menu_host: gtk::Box,
     // "Abrir en pestaña nueva" solo tiene sentido para carpetas — se
@@ -2062,6 +2065,12 @@ enum AppMsg {
     ToggleSplitView,
     DroppedFromSplit(String),
     DroppedOnTab(usize, String),
+    /// Clic derecho en Atrás (false) o Adelante (true): muestra el historial.
+    HistoryMenu(bool),
+    /// Saltar N pasos hacia atrás (false) o adelante (true) de una vez.
+    GoHistory(bool, usize),
+    /// Archivos soltados sobre una miga de la barra de dirección (carpeta destino, carga).
+    DroppedOnPath(String, String),
     CopySelected,
     CutSelected,
     Paste,
@@ -2593,6 +2602,7 @@ impl SimpleComponent for AppModel {
                         gtk::Box {
                             add_css_class: "nav-group",
 
+                            #[name(back_btn)]
                             gtk::Button {
                                 set_icon_name: "go-previous-symbolic",
                                 set_tooltip_text: Some(crate::i18n::tr("Atrás")),
@@ -2600,6 +2610,7 @@ impl SimpleComponent for AppModel {
                                 set_sensitive: !model.back.is_empty(),
                                 connect_clicked[sender] => move |_| sender.input(AppMsg::GoBack),
                             },
+                            #[name(fwd_btn)]
                             gtk::Button {
                                 set_icon_name: "go-next-symbolic",
                                 set_tooltip_text: Some(crate::i18n::tr("Adelante")),
@@ -4251,6 +4262,7 @@ impl SimpleComponent for AppModel {
                     on_output: std::sync::Arc::new(move |out| {
                         let _ = s_out.send(match out {
                             vlist::RowOutput::Refresh => AppMsg::Refresh,
+                            vlist::RowOutput::OpenFolder(p) => AppMsg::Navigate(p),
                             vlist::RowOutput::Error(e) => AppMsg::DropMoveDone(Err(e)),
                         });
                     }),
@@ -4273,6 +4285,7 @@ impl SimpleComponent for AppModel {
                     on_output: std::sync::Arc::new(move |out| {
                         let _ = s_out.send(match out {
                             vlist::RowOutput::Refresh => AppMsg::Refresh,
+                            vlist::RowOutput::OpenFolder(p) => AppMsg::Navigate(p),
                             vlist::RowOutput::Error(e) => AppMsg::DropMoveDone(Err(e)),
                         });
                     }),
@@ -4328,6 +4341,8 @@ impl SimpleComponent for AppModel {
             search_entry_widget: gtk::SearchEntry::new(), // ídem
             path_edit_mode: false,
             context_popover,
+            back_menu: gtk::Popover::new(),
+            fwd_menu: gtk::Popover::new(),
             context_idx: None,
             secondary_menu_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             context_new_tab_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver comentario cerca de new_tab_btn
@@ -4882,6 +4897,19 @@ impl SimpleComponent for AppModel {
         // ListBox puede colgar los recorridos while-first_child-remove de
         // GTK (bind_model/dispose) en un bucle infinito — ver el comentario
         // en reparent_popover_to_active_view.
+        // Historial: clic derecho en Atrás/Adelante lista las carpetas anteriores/siguientes.
+        for (btn, menu, forward) in [(&widgets.back_btn, &model.back_menu, false), (&widgets.fwd_btn, &model.fwd_menu, true)] {
+            menu.set_parent(btn);
+            menu.set_has_arrow(true);
+            let gesture = gtk::GestureClick::new();
+            gesture.set_button(3);
+            let s = sender.clone();
+            gesture.connect_pressed(move |g, _, _, _| {
+                g.set_state(gtk::EventSequenceState::Claimed);
+                s.input(AppMsg::HistoryMenu(forward));
+            });
+            btn.add_controller(gesture);
+        }
         model.context_popover.set_parent(&widgets.list_wrap_box);
         model.open_with_popover.set_parent(&widgets.list_wrap_box);
         model.background_popover.set_parent(&widgets.list_wrap_box);
@@ -5652,6 +5680,58 @@ impl SimpleComponent for AppModel {
                     self.forward.push(self.current_path.clone());
                     self.load(&prev, &sender);
                 }
+            }
+            AppMsg::HistoryMenu(forward) => {
+                let (menu, list) = if forward { (&self.fwd_menu, &self.forward) } else { (&self.back_menu, &self.back) };
+                let list: Vec<String> = list.iter().rev().take(12).cloned().collect();
+                if list.is_empty() {
+                    return;
+                }
+                let home = waypoint_core::user_dirs::get_user_dirs().home;
+                let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
+                b.set_margin_all(4);
+                b.set_width_request(170);
+                for (i, path) in list.iter().enumerate() {
+                    let name = if path == &home {
+                        crate::i18n::tr("Inicio").to_string()
+                    } else if path.trim_start_matches('/') == "Papelera" {
+                        crate::i18n::tr("Papelera").to_string()
+                    } else {
+                        std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone())
+                    };
+                    let btn = gtk::Button::with_label(&name);
+                    btn.add_css_class("flat");
+                    btn.set_tooltip_text(Some(path));
+                    if let Some(l) = btn.child().and_then(|c| c.downcast::<gtk::Label>().ok()) {
+                        l.set_xalign(0.0);
+                        l.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+                        l.set_max_width_chars(32);
+                    }
+                    let (s, menu) = (sender.clone(), menu.clone());
+                    btn.connect_clicked(move |_| {
+                        menu.popdown();
+                        s.input(AppMsg::GoHistory(forward, i + 1));
+                    });
+                    b.append(&btn);
+                }
+                menu.set_child(Some(&b));
+                menu.popup();
+            }
+            AppMsg::GoHistory(forward, n) => {
+                // Los pasos intermedios se apilan en el historial opuesto, como si se hubieran
+                // recorrido de a uno; el último lo hace GoBack/GoForward.
+                for _ in 1..n {
+                    if forward {
+                        if let Some(p) = self.forward.pop() {
+                            self.back.push(self.current_path.clone());
+                            self.current_path = p;
+                        }
+                    } else if let Some(p) = self.back.pop() {
+                        self.forward.push(self.current_path.clone());
+                        self.current_path = p;
+                    }
+                }
+                sender.input(if forward { AppMsg::GoForward } else { AppMsg::GoBack });
             }
             AppMsg::GoForward => {
                 if let Some(next) = self.forward.pop() {
@@ -6625,12 +6705,15 @@ impl SimpleComponent for AppModel {
                 // ruta vieja si esa pestaña navegó a otro lado desde que
                 // se armó el botón.
                 let dest = if idx == self.active_tab { self.current_path.clone() } else { self.tabs.get(idx).map(|t| t.path.clone()).unwrap_or_default() };
+                sender.input(AppMsg::DroppedOnPath(dest, dragged));
+            }
+            AppMsg::DroppedOnPath(dest, dragged) => {
                 if dest.is_empty() {
                     return;
                 }
                 let (paths, copy) = dnd::parse(&dragged);
                 if paths.iter().any(|p| p == &dest) {
-                    return; // soltar en la pestaña que ya tiene ESTA carpeta — no-op
+                    return; // soltar en la carpeta que ya es ESTA — no-op
                 }
                 // Mismo motivo que DroppedFromSplit — soltar sobre la
                 // pestaña de la carpeta donde YA está el archivo no
@@ -7416,9 +7499,33 @@ impl AppModel {
             // abre una app externa (Ark/File Roller), entra
             // a navegarlo acá mismo, como una carpeta más.
             self.navigate(waypoint_core::archive::make_virtual_root(&entry.path), sender);
+        } else if Self::is_executable_script(&entry.path) {
+            // Script con el permiso de ejecución puesto: preguntar si se corre o se abre como texto.
+            let (run_path, open_path) = (entry.path.clone(), entry.path.clone());
+            dialogs::confirm_two_choices(
+                &self.window,
+                crate::i18n::tr("Archivo ejecutable"),
+                &crate::i18n::tr_dyn(&format!("«{}» es un script ejecutable. ¿Qué querés hacer?", entry.name)),
+                crate::i18n::tr("Ejecutar en terminal"),
+                move || {
+                    let _ = waypoint_core::terminal::run_in_terminal(run_path.clone());
+                },
+                crate::i18n::tr("Abrir como texto"),
+                move || {
+                    let _ = fs_ops::open_path(open_path.clone());
+                },
+            );
         } else {
             let _ = fs_ops::open_path(entry.path);
         }
+    }
+
+    /// `.sh`/`.py`/`.pl`... con el bit de ejecución (los que ya traen el permiso).
+    fn is_executable_script(path: &str) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        let p = std::path::Path::new(path);
+        let script = p.extension().and_then(|e| e.to_str()).map(|e| matches!(e.to_lowercase().as_str(), "sh" | "bash" | "py" | "pl" | "rb")).unwrap_or(false);
+        script && std::fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
     }
 
     /// Navegación "de verdad" — a diferencia de `load` (que solo relee y
@@ -9435,6 +9542,9 @@ impl AppModel {
                 if let Some(select_lbl) = Self::tab_label(&pill) {
                     select_lbl.set_label(&label_text);
                 }
+                if let Some(img) = pill.first_child().and_then(|c| c.downcast::<gtk::Image>().ok()) {
+                    img.set_icon_name(Some(if path == &home { "user-home" } else if path.starts_with("trash:") { "user-trash" } else { "folder" }));
+                }
                 if i == self.active_tab {
                     pill.add_css_class("active-tab");
                 } else {
@@ -10104,13 +10214,59 @@ impl AppModel {
                 btn.add_css_class("crumb-btn-last");
             }
             let s = sender.clone();
-            btn.connect_clicked(move |_| s.input(AppMsg::Navigate(path.clone())));
+            let nav_path = path.clone();
+            btn.connect_clicked(move |_| s.input(AppMsg::Navigate(nav_path.clone())));
+            Self::attach_path_drop(&btn, path.clone(), sender);
             self.breadcrumb_host.append(&btn);
         }
         // Un "/" final: las subcarpetas de la carpeta donde estás (para entrar sin soltar el teclado/ratón).
         if self.mode == Mode::Folder && std::path::Path::new(&last_path).is_dir() {
             self.breadcrumb_host.append(&pathbar::crumb_separator(last_path, None, self.show_hidden, nav));
         }
+    }
+
+    /// Una miga acepta archivos soltados encima (los mueve a esa carpeta; con Ctrl los copia) y
+    /// se abre sola si se espera encima un instante mientras se arrastra.
+    fn attach_path_drop(btn: &gtk::Button, path: String, sender: &ComponentSender<Self>) {
+        let drop = gtk::DropTarget::new(gtk::glib::types::Type::STRING, gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY);
+        drop.set_types(crate::dnd::drop_types());
+        let hover_gen: Rc<Cell<u32>> = Rc::new(Cell::new(0));
+        {
+            let (s, path) = (sender.clone(), path.clone());
+            let btn = btn.clone();
+            drop.connect_drop(move |_, value, _, _| {
+                btn.remove_css_class("drop-ok");
+                let Some(dragged) = crate::dnd::payload_from_value(value) else { return false };
+                if dnd::is_tab_payload(&dragged) {
+                    return false;
+                }
+                s.input(AppMsg::DroppedOnPath(path.clone(), dragged));
+                true
+            });
+        }
+        {
+            let (hover_gen, s, path, btn) = (hover_gen.clone(), sender.clone(), path, btn.clone());
+            drop.connect_enter(move |_, _, _| {
+                btn.add_css_class("drop-ok");
+                let my_gen = hover_gen.get().wrapping_add(1);
+                hover_gen.set(my_gen);
+                let (hover_gen, s, path) = (hover_gen.clone(), s.clone(), path.clone());
+                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(700), move || {
+                    if hover_gen.get() == my_gen {
+                        s.input(AppMsg::Navigate(path));
+                    }
+                });
+                gtk::gdk::DragAction::MOVE
+            });
+        }
+        {
+            let btn = btn.clone();
+            drop.connect_leave(move |_| {
+                hover_gen.set(hover_gen.get().wrapping_add(1));
+                btn.remove_css_class("drop-ok");
+            });
+        }
+        btn.add_controller(drop);
     }
 
     fn refresh_installed_apps(&mut self, sender: &ComponentSender<Self>) {

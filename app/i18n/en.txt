@@ -469,3 +469,7 @@ Con estas opciones ningún nombre cambia.	With these options no name changes.
 {} archivos seleccionados. Elegí cómo cambiar sus nombres:	{} files selected. Choose how to change their names:
 {} nombre(s) chocan con otro archivo o quedan vacíos.	{} name(s) clash with another file or end up empty.
 Se van a renombrar {} archivo(s).	{} file(s) will be renamed.
+Archivo ejecutable	Executable file
+Ejecutar en terminal	Run in terminal
+Abrir como texto	Open as text
+«{}» es un script ejecutable. ¿Qué querés hacer?	«{}» is an executable script. What do you want to do?

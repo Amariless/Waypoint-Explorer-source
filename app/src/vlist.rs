@@ -102,6 +102,8 @@ pub enum Kind {
 /// EntryRowOutput de la lista vieja).
 pub enum RowOutput {
     Refresh,
+    /// Se esperó arrastrando encima de una carpeta: abrirla.
+    OpenFolder(String),
     Error(String),
 }
 
@@ -448,21 +450,42 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
     // copia con Ctrl) adentro.
     let drop = gtk::DropTarget::new(glib::Type::INVALID, gdk::DragAction::MOVE | gdk::DragAction::COPY);
     drop.set_types(&[]);
-    drop.connect_enter(|target, _, _| {
-        if let Some(row) = target.widget().and_then(|w| w.parent()) {
-            row.add_css_class("drop-ok");
-        }
-        gdk::DragAction::MOVE
-    });
-    drop.connect_leave(|target| {
-        if let Some(row) = target.widget().and_then(|w| w.parent()) {
-            row.remove_css_class("drop-ok");
-        }
-    });
+    let hover_gen: Rc<Cell<u32>> = Rc::new(Cell::new(0));
+    {
+        let (current, on_output, hover_gen) = (current.clone(), ctx.on_output.clone(), hover_gen.clone());
+        drop.connect_enter(move |target, _, _| {
+            if let Some(row) = target.widget().and_then(|w| w.parent()) {
+                row.add_css_class("drop-ok");
+            }
+            // Esperar encima de una carpeta mientras se arrastra la abre.
+            if let Some(cur) = current.borrow().clone().filter(|c| c.entry.is_dir) {
+                let my_gen = hover_gen.get().wrapping_add(1);
+                hover_gen.set(my_gen);
+                let (hover_gen, on_output, path) = (hover_gen.clone(), on_output.clone(), cur.entry.path.clone());
+                glib::timeout_add_local_once(std::time::Duration::from_millis(900), move || {
+                    if hover_gen.get() == my_gen {
+                        on_output(RowOutput::OpenFolder(path));
+                    }
+                });
+            }
+            gdk::DragAction::MOVE
+        });
+    }
+    {
+        let hover_gen = hover_gen.clone();
+        drop.connect_leave(move |target| {
+            hover_gen.set(hover_gen.get().wrapping_add(1));
+            if let Some(row) = target.widget().and_then(|w| w.parent()) {
+                row.remove_css_class("drop-ok");
+            }
+        });
+    }
     {
         let current = current.clone();
         let on_output = ctx.on_output.clone();
+        let hover_gen = hover_gen.clone();
         drop.connect_drop(move |target, value, _, _| {
+            hover_gen.set(hover_gen.get().wrapping_add(1));
             if let Some(row) = target.widget().and_then(|w| w.parent()) {
                 row.remove_css_class("drop-ok");
             }
