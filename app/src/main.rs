@@ -1998,7 +1998,7 @@ enum AppMsg {
     TogglePreview,
     TypeAhead(char),
     RenameSelected,
-    PerformBatchRename(Vec<String>, String),
+    PerformBatchRename(Vec<String>, fs_ops::BatchRule),
     NewFolder,
     NewFile,
     // Pedido real: "faltan las opciones de crear nuevo... cosas como
@@ -5976,14 +5976,14 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ContextRename => self.start_rename_or_batch(&sender),
             AppMsg::RenameSelected => self.start_rename_or_batch(&sender),
-            AppMsg::PerformBatchRename(paths, base_name) => {
+            AppMsg::PerformBatchRename(paths, rule) => {
                 // Para deshacer — batch_rename es determinístico dado
                 // (paths, base_name), así que se puede reconstruir el par
                 // (ruta vieja, ruta nueva) de acá mismo sin que fs_ops
                 // tenga que devolver nada extra.
                 let dir = paths.first().and_then(|p| std::path::Path::new(p).parent()).map(|p| p.to_path_buf());
-                let new_names = fs_ops::batch_rename_preview(&paths, &base_name);
-                match fs_ops::batch_rename(paths.clone(), base_name) {
+                let new_names = fs_ops::batch_names(&paths, &rule);
+                match fs_ops::batch_rename_rule(paths.clone(), &rule) {
                     Err(e) => self.error = Some(format!("No se pudo renombrar en lote: {e}")),
                     Ok(()) => {
                         if let Some(dir) = dir {
@@ -7751,8 +7751,8 @@ impl AppModel {
                     return;
                 }
                 let s = sender.clone();
-                dialogs::batch_rename(&self.window, paths.clone(), move |base_name| {
-                    s.input(AppMsg::PerformBatchRename(paths.clone(), base_name));
+                dialogs::batch_rename(&self.window, paths.clone(), move |rule| {
+                    s.input(AppMsg::PerformBatchRename(paths.clone(), rule));
                 });
             }
         }

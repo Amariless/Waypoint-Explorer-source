@@ -450,3 +450,22 @@ Acento	Accent
 Resaltado	Highlight
 Selección y botón Nuevo	Selection and New button
 Cómo se marca lo seleccionado: gris neutro, un toque de color, solo un contorno, o el color de acento sólido.	How selected items are marked: neutral gray, a hint of color, just an outline, or the solid accent color.
+Numerar	Number
+Buscar y reemplazar	Find and replace
+Mayúsculas	Case
+Prefijo y sufijo	Prefix and suffix
+Nombre base	Base name
+Empezar en	Start at
+Dígitos (ceros)	Digits (zeros)
+Reemplazar por	Replace with
+Ignorar mayúsculas y minúsculas	Ignore case
+todo en minúsculas	all lowercase
+TODO EN MAYÚSCULAS	ALL UPPERCASE
+Cada Palabra Con Mayúscula	Each Word Capitalized
+Solo la primera letra	Only the first letter
+Antes del nombre	Before the name
+Después del nombre	After the name
+Con estas opciones ningún nombre cambia.	With these options no name changes.
+{} archivos seleccionados. Elegí cómo cambiar sus nombres:	{} files selected. Choose how to change their names:
+{} nombre(s) chocan con otro archivo o quedan vacíos.	{} name(s) clash with another file or end up empty.
+Se van a renombrar {} archivo(s).	{} file(s) will be renamed.

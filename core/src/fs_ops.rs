@@ -772,14 +772,113 @@ pub fn rename_path(path: String, new_name: String) -> Result<String, String> {
 /// para colisiones). No toca nada en disco — solo calcula los nombres
 /// nuevos para mostrarlos en el diálogo antes de confirmar.
 pub fn batch_rename_preview(paths: &[String], base_name: &str) -> Vec<String> {
+    batch_names(paths, &BatchRule::Numbered { base: base_name.to_string(), start: 1, pad: 0 })
+}
+
+/// Cómo se arma el nombre nuevo de cada archivo en un renombrado en lote. Todas las reglas
+/// conservan la extensión de cada archivo (salvo `ReplaceAll`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum BatchRule {
+    /// "base 001.ext": numeración desde `start`, con ceros hasta `pad` dígitos.
+    Numbered { base: String, start: u32, pad: usize },
+    /// Cambia `find` por `with` en el nombre (sin la extensión).
+    Replace { find: String, with: String, ignore_case: bool },
+    /// Mayúsculas/minúsculas del nombre (sin la extensión).
+    Case(CaseMode),
+    /// Agrega texto antes y/o después del nombre (el sufijo va antes de la extensión).
+    Affix { prefix: String, suffix: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CaseMode {
+    Lower,
+    Upper,
+    /// Cada Palabra Con Mayúscula Inicial.
+    Title,
+    /// Solo la primera letra del nombre.
+    Sentence,
+}
+
+fn apply_case(stem: &str, mode: CaseMode) -> String {
+    match mode {
+        CaseMode::Lower => stem.to_lowercase(),
+        CaseMode::Upper => stem.to_uppercase(),
+        CaseMode::Title => {
+            let mut out = String::with_capacity(stem.len());
+            let mut start = true;
+            for c in stem.chars() {
+                if c.is_alphanumeric() {
+                    if start {
+                        out.extend(c.to_uppercase());
+                    } else {
+                        out.extend(c.to_lowercase());
+                    }
+                    start = false;
+                } else {
+                    out.push(c);
+                    start = true;
+                }
+            }
+            out
+        }
+        CaseMode::Sentence => {
+            let lower = stem.to_lowercase();
+            let mut chars = lower.chars();
+            match chars.next() {
+                Some(f) => f.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        }
+    }
+}
+
+fn replace_ci(text: &str, find: &str, with: &str) -> String {
+    if find.is_empty() {
+        return text.to_string();
+    }
+    let (lt, lf) = (text.to_lowercase(), find.to_lowercase());
+    // Los índices solo valen si pasar a minúsculas no cambió la longitud en bytes.
+    if lt.len() != text.len() || lf.len() != find.len() {
+        return text.replace(find, with);
+    }
+    let mut out = String::new();
+    let mut last = 0;
+    while let Some(i) = lt[last..].find(&lf) {
+        let at = last + i;
+        out.push_str(&text[last..at]);
+        out.push_str(with);
+        last = at + find.len();
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+/// Nombres nuevos (en el mismo orden que `paths`) según la regla.
+pub fn batch_names(paths: &[String], rule: &BatchRule) -> Vec<String> {
     paths
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            let ext = Path::new(p).extension().map(|e| e.to_string_lossy().to_string());
+            let path = Path::new(p);
+            let ext = path.extension().map(|e| e.to_string_lossy().to_string());
+            let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            let new_stem = match rule {
+                BatchRule::Numbered { base, start, pad } => format!("{base} {:0>pad$}", *start as usize + i, pad = *pad),
+                BatchRule::Replace { find, with, ignore_case } => {
+                    if *ignore_case {
+                        replace_ci(&stem, find, with)
+                    } else if find.is_empty() {
+                        stem.clone()
+                    } else {
+                        stem.replace(find.as_str(), with)
+                    }
+                }
+                BatchRule::Case(mode) => apply_case(&stem, *mode),
+                BatchRule::Affix { prefix, suffix } => format!("{prefix}{stem}{suffix}"),
+            };
             match &ext {
-                Some(e) => format!("{base_name} {}.{e}", i + 1),
-                None => format!("{base_name} {}", i + 1),
+                Some(e) => format!("{new_stem}.{e}"),
+                None => new_stem,
             }
         })
         .collect()
@@ -797,12 +896,27 @@ pub fn batch_rename_preview(paths: &[String], base_name: &str) -> Vec<String> {
 /// va a tocar al #4, renombrar en un solo paso pisaría al #3 antes de
 /// que le llegue su turno.
 pub fn batch_rename(paths: Vec<String>, base_name: String) -> Result<(), String> {
+    batch_rename_rule(paths, &BatchRule::Numbered { base: base_name, start: 1, pad: 0 })
+}
+
+/// Igual que `batch_rename`, con cualquier regla.
+pub fn batch_rename_rule(paths: Vec<String>, rule: &BatchRule) -> Result<(), String> {
     if paths.is_empty() {
         return Ok(());
     }
     let sources: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
     let dir = sources[0].parent().ok_or("Ruta inválida")?.to_path_buf();
-    let finals: Vec<PathBuf> = batch_rename_preview(&paths, &base_name).into_iter().map(|name| dir.join(name)).collect();
+    let finals: Vec<PathBuf> = batch_names(&paths, rule).into_iter().map(|name| dir.join(name)).collect();
+    // Dos archivos del lote con el mismo nombre final: se rechaza antes de tocar nada.
+    {
+        let mut seen = std::collections::HashSet::new();
+        for f in &finals {
+            if !seen.insert(f.clone()) {
+                let name = f.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                return Err(format!("Dos archivos quedarían con el nombre '{name}'"));
+            }
+        }
+    }
 
     let source_set: std::collections::HashSet<&PathBuf> = sources.iter().collect();
     for target in &finals {
@@ -2212,6 +2326,18 @@ mod tests {
         assert_eq!(fs::read_to_string(dest_dir.join("k.txt")).unwrap(), "viejo");
         assert_eq!(fs::read_to_string(dest_dir.join("k 1.txt")).unwrap(), "NUEVO");
         assert_eq!(fs::read_to_string(dest_dir.join("nuevo.txt")).unwrap(), "NUEVO");
+    }
+
+    #[test]
+    fn batch_names_cubre_cada_regla() {
+        let paths = vec!["/x/foto VIAJE 1.JPG".to_string(), "/x/notas".to_string()];
+        let n = |r: BatchRule| batch_names(&paths, &r);
+        assert_eq!(n(BatchRule::Numbered { base: "Foto".into(), start: 8, pad: 3 }), vec!["Foto 008.JPG", "Foto 009"]);
+        assert_eq!(n(BatchRule::Replace { find: "viaje".into(), with: "Playa".into(), ignore_case: true }), vec!["foto Playa 1.JPG", "notas"]);
+        assert_eq!(n(BatchRule::Replace { find: "viaje".into(), with: "Playa".into(), ignore_case: false })[0], "foto VIAJE 1.JPG");
+        assert_eq!(n(BatchRule::Case(CaseMode::Title)), vec!["Foto Viaje 1.JPG", "Notas"]);
+        assert_eq!(n(BatchRule::Case(CaseMode::Lower))[0], "foto viaje 1.JPG");
+        assert_eq!(n(BatchRule::Affix { prefix: "a_".into(), suffix: "_z".into() }), vec!["a_foto VIAJE 1_z.JPG", "a_notas_z"]);
     }
 
     #[test]

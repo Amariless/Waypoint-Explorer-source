@@ -157,29 +157,128 @@ pub fn prompt_text(parent: &gtk::Window, title: &str, label: &str, initial: &str
 /// nuevo) que se recalcula en cada tecla, vía fs_ops::batch_rename_preview
 /// — el renombrado de VERDAD lo hace `on_confirm` (main.rs, con el nombre
 /// base ya elegido), acá solo se arma la UI.
-pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl Fn(String) + 'static) {
+pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl Fn(fs_ops::BatchRule) + 'static) {
+    use fs_ops::{BatchRule, CaseMode};
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+
     let win = gtk::Window::builder()
         .transient_for(parent)
         .modal(true)
         .icon_name("waypoint-explorer")
         .title(crate::i18n::tr("Renombrar en lote"))
-        .default_width(420)
-        .default_height(420)
+        .default_width(520)
+        .default_height(560)
         .build();
     bind_escape_to_close(&win);
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
     body.set_margin_all(12);
 
-    let lbl = gtk::Label::new(Some(&format!("Nombre base para los {} archivos seleccionados:", paths.len())));
+    let lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(&format!("{} archivos seleccionados. Elegí cómo cambiar sus nombres:", paths.len()))));
     lbl.set_halign(gtk::Align::Start);
     lbl.set_wrap(true);
     body.append(&lbl);
 
-    let entry = gtk::Entry::new();
-    entry.set_text("Nuevo nombre");
-    entry.set_activates_default(true);
-    body.append(&entry);
+    // Selector de modo (botones en línea) y una página de opciones por modo.
+    let modes = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    modes.add_css_class("prefs-seg");
+    modes.set_halign(gtk::Align::Start);
+    let stack = gtk::Stack::new();
+    stack.set_hhomogeneous(false);
+    let mode_ids = ["num", "replace", "case", "affix"];
+    let mut first: Option<gtk::ToggleButton> = None;
+    for (id, label) in mode_ids.iter().zip(["Numerar", "Buscar y reemplazar", "Mayúsculas", "Prefijo y sufijo"]) {
+        let b = gtk::ToggleButton::with_label(crate::i18n::tr(label));
+        b.set_focus_on_click(false);
+        if let Some(f) = &first {
+            b.set_group(Some(f));
+        } else {
+            b.set_active(true);
+            first = Some(b.clone());
+        }
+        let stack = stack.clone();
+        let id = id.to_string();
+        b.connect_toggled(move |b| {
+            if b.is_active() {
+                stack.set_visible_child_name(&id);
+            }
+        });
+        modes.append(&b);
+    }
+    body.append(&modes);
+
+    let field = |label: &str, w: &gtk::Widget| -> gtk::Box {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let l = gtk::Label::new(Some(&crate::i18n::tr_dyn(label)));
+        l.set_xalign(0.0);
+        l.set_width_chars(14);
+        row.append(&l);
+        w.set_hexpand(true);
+        row.append(w);
+        row
+    };
+
+    // Numerar
+    let num_page = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let num_base = gtk::Entry::new();
+    num_base.set_text(crate::i18n::tr("Nuevo nombre"));
+    let num_start = gtk::SpinButton::with_range(0.0, 99999.0, 1.0);
+    num_start.set_value(1.0);
+    let num_pad = gtk::SpinButton::with_range(0.0, 6.0, 1.0);
+    num_pad.set_value(0.0);
+    num_page.append(&field("Nombre base", num_base.upcast_ref()));
+    num_page.append(&field("Empezar en", num_start.upcast_ref()));
+    num_page.append(&field("Dígitos (ceros)", num_pad.upcast_ref()));
+    stack.add_named(&num_page, Some("num"));
+
+    // Buscar y reemplazar
+    let rep_page = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let rep_find = gtk::Entry::new();
+    let rep_with = gtk::Entry::new();
+    let rep_ci = gtk::CheckButton::with_label(crate::i18n::tr("Ignorar mayúsculas y minúsculas"));
+    rep_ci.set_active(true);
+    rep_page.append(&field("Buscar", rep_find.upcast_ref()));
+    rep_page.append(&field("Reemplazar por", rep_with.upcast_ref()));
+    rep_page.append(&rep_ci);
+    stack.add_named(&rep_page, Some("replace"));
+
+    // Mayúsculas
+    let case_page = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let case_group: Rc<RefCell<Vec<(CaseMode, gtk::CheckButton)>>> = Rc::new(RefCell::new(Vec::new()));
+    for (mode, label) in [(CaseMode::Lower, "todo en minúsculas"), (CaseMode::Upper, "TODO EN MAYÚSCULAS"), (CaseMode::Title, "Cada Palabra Con Mayúscula"), (CaseMode::Sentence, "Solo la primera letra")] {
+        let c = gtk::CheckButton::with_label(crate::i18n::tr(label));
+        if let Some((_, g)) = case_group.borrow().first() {
+            c.set_group(Some(g));
+        } else {
+            c.set_active(true);
+        }
+        case_page.append(&c);
+        case_group.borrow_mut().push((mode, c));
+    }
+    stack.add_named(&case_page, Some("case"));
+
+    // Prefijo y sufijo
+    let aff_page = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let aff_pre = gtk::Entry::new();
+    let aff_suf = gtk::Entry::new();
+    aff_page.append(&field("Antes del nombre", aff_pre.upcast_ref()));
+    aff_page.append(&field("Después del nombre", aff_suf.upcast_ref()));
+    stack.add_named(&aff_page, Some("affix"));
+    body.append(&stack);
+
+    let rule: Rc<dyn Fn() -> BatchRule> = {
+        let (stack, num_base, num_start, num_pad) = (stack.clone(), num_base.clone(), num_start.clone(), num_pad.clone());
+        let (rep_find, rep_with, rep_ci) = (rep_find.clone(), rep_with.clone(), rep_ci.clone());
+        let (aff_pre, aff_suf) = (aff_pre.clone(), aff_suf.clone());
+        let case_group = case_group.clone();
+        Rc::new(move || match stack.visible_child_name().as_deref() {
+            Some("replace") => BatchRule::Replace { find: rep_find.text().to_string(), with: rep_with.text().to_string(), ignore_case: rep_ci.is_active() },
+            Some("case") => BatchRule::Case(case_group.borrow().iter().find(|(_, c)| c.is_active()).map(|(m, _)| *m).unwrap_or(CaseMode::Lower)),
+            Some("affix") => BatchRule::Affix { prefix: aff_pre.text().to_string(), suffix: aff_suf.text().to_string() },
+            _ => BatchRule::Numbered { base: num_base.text().to_string(), start: num_start.value() as u32, pad: num_pad.value() as usize },
+        })
+    };
 
     let preview_lbl = gtk::Label::new(Some(crate::i18n::tr("Vista previa:")));
     preview_lbl.set_halign(gtk::Align::Start);
@@ -190,40 +289,15 @@ pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl F
 
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_vexpand(true);
+    scroll.set_min_content_height(160);
     let preview_list = gtk::Box::new(gtk::Orientation::Vertical, 2);
     scroll.set_child(Some(&preview_list));
     body.append(&scroll);
 
-    let update_preview = {
-        let preview_list = preview_list.clone();
-        let paths = paths.clone();
-        move |base: &str| {
-            while let Some(c) = preview_list.first_child() {
-                preview_list.remove(&c);
-            }
-            let new_names = fs_ops::batch_rename_preview(&paths, base);
-            for (old_path, new_name) in paths.iter().zip(new_names.iter()) {
-                let old_name = std::path::Path::new(old_path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-                let old_lbl = gtk::Label::new(Some(&old_name));
-                old_lbl.set_halign(gtk::Align::Start);
-                old_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                old_lbl.add_css_class("dim-label");
-                row.append(&old_lbl);
-                row.append(&gtk::Image::from_icon_name("pan-end-symbolic"));
-                let new_lbl = gtk::Label::new(Some(new_name));
-                new_lbl.set_halign(gtk::Align::Start);
-                new_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                row.append(&new_lbl);
-                preview_list.append(&row);
-            }
-        }
-    };
-    update_preview(&entry.text());
-    {
-        let update_preview = update_preview.clone();
-        entry.connect_changed(move |e| update_preview(&e.text()));
-    }
+    let status = gtk::Label::new(None);
+    status.set_halign(gtk::Align::Start);
+    status.set_wrap(true);
+    body.append(&status);
 
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     buttons.set_halign(gtk::Align::End);
@@ -235,6 +309,85 @@ pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl F
     buttons.append(&accept);
     body.append(&buttons);
 
+    // Vista previa en vivo; marca en rojo lo que choca (con otro del lote o con un archivo
+    // que ya existe) y no deja aceptar mientras haya choques o no cambie nada.
+    let refresh: Rc<dyn Fn()> = {
+        let (preview_list, status, accept, paths, rule) = (preview_list.clone(), status.clone(), accept.clone(), paths.clone(), rule.clone());
+        Rc::new(move || {
+            while let Some(c) = preview_list.first_child() {
+                preview_list.remove(&c);
+            }
+            let new_names = fs_ops::batch_names(&paths, &rule());
+            let dir = std::path::Path::new(&paths[0]).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+            let own: std::collections::HashSet<String> = paths.iter().filter_map(|p| std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().to_string())).collect();
+            let mut counts = std::collections::HashMap::new();
+            for n in &new_names {
+                *counts.entry(n.clone()).or_insert(0usize) += 1;
+            }
+            let (mut clashes, mut changed) = (0usize, 0usize);
+            for (old_path, new_name) in paths.iter().zip(new_names.iter()) {
+                let old_name = std::path::Path::new(old_path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let clash = new_name.is_empty() || new_name.contains('/') || counts[new_name] > 1 || (!own.contains(new_name) && dir.join(new_name).exists());
+                if clash {
+                    clashes += 1;
+                }
+                if *new_name != old_name {
+                    changed += 1;
+                }
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                let old_lbl = gtk::Label::new(Some(&old_name));
+                old_lbl.set_halign(gtk::Align::Start);
+                old_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                old_lbl.set_max_width_chars(28);
+                old_lbl.set_width_chars(28);
+                old_lbl.set_xalign(0.0);
+                old_lbl.add_css_class("dim-label");
+                row.append(&old_lbl);
+                row.append(&gtk::Image::from_icon_name("pan-end-symbolic"));
+                let new_lbl = gtk::Label::new(Some(new_name));
+                new_lbl.set_halign(gtk::Align::Start);
+                new_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                if clash {
+                    new_lbl.add_css_class("error");
+                }
+                row.append(&new_lbl);
+                preview_list.append(&row);
+            }
+            if clashes > 0 {
+                status.set_text(&crate::i18n::tr_dyn(&format!("{clashes} nombre(s) chocan con otro archivo o quedan vacíos.")));
+                status.add_css_class("error");
+            } else if changed == 0 {
+                status.set_text(crate::i18n::tr("Con estas opciones ningún nombre cambia."));
+                status.remove_css_class("error");
+            } else {
+                status.set_text(&crate::i18n::tr_dyn(&format!("Se van a renombrar {changed} archivo(s).")));
+                status.remove_css_class("error");
+            }
+            accept.set_sensitive(clashes == 0 && changed > 0);
+        })
+    };
+    refresh();
+    {
+        let r = refresh.clone();
+        stack.connect_visible_child_name_notify(move |_| r());
+    }
+    for e in [&num_base, &rep_find, &rep_with, &aff_pre, &aff_suf] {
+        let r = refresh.clone();
+        e.connect_changed(move |_| r());
+    }
+    for sp in [&num_start, &num_pad] {
+        let r = refresh.clone();
+        sp.connect_value_changed(move |_| r());
+    }
+    {
+        let r = refresh.clone();
+        rep_ci.connect_toggled(move |_| r());
+    }
+    for (_, c) in case_group.borrow().iter() {
+        let r = refresh.clone();
+        c.connect_toggled(move |_| r());
+    }
+
     win.set_child(Some(&body));
     win.set_default_widget(Some(&accept));
 
@@ -244,19 +397,18 @@ pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl F
     }
     {
         let win = win.clone();
-        let entry = entry.clone();
+        let done = Cell::new(false);
         accept.connect_clicked(move |_| {
-            let text = entry.text().to_string();
-            if !text.trim().is_empty() {
-                on_confirm(text);
+            if !done.replace(true) {
+                on_confirm(rule());
             }
             win.close();
         });
     }
 
     win.present();
-    entry.grab_focus();
-    entry.select_region(0, -1);
+    num_base.grab_focus();
+    num_base.select_region(0, -1);
 }
 
 /// Confirmación simple sí/no, con el botón de confirmar en rojo cuando
