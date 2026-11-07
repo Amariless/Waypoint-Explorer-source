@@ -288,6 +288,9 @@ fn percent_encode_path(path: &str) -> String {
 /// tiene que hacerlo en un hilo de fondo, nunca en el de GTK: decodificar
 /// un frame de video real tarda.
 pub fn generate_video_thumbnail(path: &str) -> Result<String, String> {
+    if !thumbnail_allowed(path) {
+        return Err("miniaturas desactivadas".to_string());
+    }
     let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
     let thumb_dir = format!("{home}/.cache/thumbnails/normal");
     std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
@@ -388,6 +391,9 @@ pub fn audio_cover_needs_generation(path: &str) -> bool {
 /// una vez por canción (en el hilo de listado, en tandas); de ahí en más es
 /// solo leer un PNG chico.
 pub fn generate_audio_cover_thumbnail(path: &str) -> Result<String, String> {
+    if !thumbnail_allowed(path) {
+        return Err("miniaturas desactivadas".to_string());
+    }
     let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
     let thumb_dir = format!("{home}/.cache/thumbnails/waypoint-cover");
     std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
@@ -605,6 +611,9 @@ fn extract_blend_thumbnail_rgba(path: &str) -> Result<(u32, u32, Vec<u8>), Strin
 /// mano — estamos armando el PNG nosotros, no pasándoselo a otra
 /// herramienta.
 pub fn generate_blend_thumbnail(path: &str) -> Result<String, String> {
+    if !thumbnail_allowed(path) {
+        return Err("miniaturas desactivadas".to_string());
+    }
     let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
     let thumb_dir = format!("{home}/.cache/thumbnails/normal");
     std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
@@ -788,6 +797,9 @@ fn extract_ico_best_entry(data: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
 /// la spec de miniaturas al pie de la letra como si otro explorador
 /// fuera a leerla).
 pub fn generate_ico_thumbnail(path: &str) -> Result<String, String> {
+    if !thumbnail_allowed(path) {
+        return Err("miniaturas desactivadas".to_string());
+    }
     let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
     let thumb_dir = format!("{home}/.cache/thumbnails/waypoint-ico");
     std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
@@ -823,6 +835,9 @@ pub fn generate_ico_thumbnail(path: &str) -> Result<String, String> {
 /// que solo hace falta reencodear ese primer frame como PNG con el
 /// mismo encoder que ya usa `generate_ico_thumbnail`.
 pub fn generate_gif_thumbnail(path: &str) -> Result<String, String> {
+    if !thumbnail_allowed(path) {
+        return Err("miniaturas desactivadas".to_string());
+    }
     let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
     let thumb_dir = format!("{home}/.cache/thumbnails/waypoint-gif");
     std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
@@ -963,6 +978,9 @@ fn decode_jpeg_rgba_bytes(data: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
 }
 
 pub fn generate_cover_thumbnail(path: &str) -> Result<String, String> {
+    if !thumbnail_allowed(path) {
+        return Err("miniaturas desactivadas".to_string());
+    }
     let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
     let thumb_dir = format!("{home}/.cache/thumbnails/waypoint-cover");
     std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
@@ -1091,6 +1109,9 @@ fn run_tool_with_timeout(mut cmd: std::process::Command, secs: u64) -> bool {
 /// decodifica. Prueba, en orden, las herramientas que sirven para ese
 /// formato. Devuelve la ruta del PNG.
 pub fn generate_tool_thumbnail(path: &str) -> Result<String, String> {
+    if !thumbnail_allowed(path) {
+        return Err("miniaturas desactivadas".to_string());
+    }
     generate_tool_image(path, 256, "waypoint-img")
 }
 
@@ -1255,6 +1276,9 @@ pub fn cached_document_thumbnail(path: &str) -> Option<String> {
 /// `pdftoppm`, o lo que sepa hacer el miniaturador del sistema para ese tipo. Si ninguno
 /// puede, deja una marca para no reintentar en cada listado.
 pub fn generate_document_thumbnail(path: &str, mime: Option<&str>) -> Result<String, String> {
+    if !thumbnail_allowed(path) {
+        return Err("miniaturas desactivadas".to_string());
+    }
     let (dir, final_path) = tool_thumb_paths(path, "waypoint-doc").ok_or("sin $HOME o archivo ilegible")?;
     if std::path::Path::new(&final_path).is_file() {
         return Ok(final_path);
@@ -1363,4 +1387,34 @@ pub fn migrate_legacy_cache_dirs() {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Política de miniaturas (Preferencias > General > Listado): se pueden apagar del todo
+// o limitar a archivos que no pesen más de cierto tamaño (útil con discos lentos o de red).
+
+static THUMBS_ENABLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static THUMBS_MAX_BYTES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// `max_mb` 0 = sin límite.
+pub fn set_thumbnail_policy(enabled: bool, max_mb: u64) {
+    THUMBS_ENABLED.store(enabled, std::sync::atomic::Ordering::Relaxed);
+    THUMBS_MAX_BYTES.store(max_mb.saturating_mul(1024 * 1024), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// ¿Se puede mostrar o generar una miniatura de un archivo de `size` bytes?
+pub fn thumbnail_size_ok(size: u64) -> bool {
+    if !THUMBS_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+        return false;
+    }
+    let max = THUMBS_MAX_BYTES.load(std::sync::atomic::Ordering::Relaxed);
+    max == 0 || size <= max
+}
+
+/// Igual, mirando el tamaño del archivo en disco (si no se puede leer, se permite).
+pub fn thumbnail_allowed(path: &str) -> bool {
+    if !THUMBS_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+        return false;
+    }
+    std::fs::metadata(path).map(|m| thumbnail_size_ok(m.len())).unwrap_or(true)
 }

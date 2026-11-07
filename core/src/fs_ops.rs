@@ -298,8 +298,12 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
     // slot/extensión) > ícono real del tema del sistema resuelto por tipo
     // (carpeta especial > mimetype) — nunca un archivo de 0 ni un glifo
     // inventado por esta app.
+    let thumbs_ok = crate::icon_resolve::thumbnail_size_ok(real_meta.len());
     let icon_path = custom_icon.clone()
         .or_else(|| {
+            if !thumbs_ok {
+                return None;
+            }
             // Miniatura REAL del contenido para imágenes — pedido real:
             // "los pngs, icos, pdfs, etc. tienen un ícono por defecto en
             // vez de mostrar el contenido real". Con imágenes alcanza con
@@ -338,6 +342,9 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
             }
         })
         .or_else(|| {
+            if !thumbs_ok {
+                return None;
+            }
             if is_dir || extension.as_deref() != Some("ico") {
                 None
             } else {
@@ -345,6 +352,9 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
             }
         })
         .or_else(|| {
+            if !thumbs_ok {
+                return None;
+            }
             if is_dir || extension.as_deref() != Some("gif") {
                 None
             } else {
@@ -352,6 +362,9 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
             }
         })
         .or_else(|| {
+            if !thumbs_ok {
+                return None;
+            }
             // AVIF/WebP/HEIC/SVG/RAW/etc.: acá SOLO se mira la caché; si no
             // está, la app la genera después en segundo plano (ver
             // handle_dir_load_done) para no frenar el listado.
@@ -362,6 +375,9 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
             }
         })
         .or_else(|| {
+            if !thumbs_ok {
+                return None;
+            }
             // PDF / Office: solo la caché; la app genera el resto en segundo plano.
             if is_dir {
                 None
@@ -370,6 +386,9 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
             }
         })
         .or_else(|| {
+            if !thumbs_ok {
+                return None;
+            }
             // Miniatura real CACHEADA — pedido real: "hay algunos archivos
             // como el de blender que tienen un tipo de preview especial
             // (mostrando mi escena 3D), pero esta app no lo muestra" y
@@ -389,6 +408,9 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
             }
         })
         .or_else(|| {
+            if !thumbs_ok {
+                return None;
+            }
             // Portada EMBEBIDA de audio — pedido real: "en mi carpeta de
             // música solo carga alrededor de 1/4 de las portadas de las
             // canciones". Las que se veían salían de la caché de Dolphin

@@ -629,3 +629,8 @@ En cola:	Queued:
 en pausa	paused
 faltan	remaining
 de	of
+Miniaturas	Thumbnails
+Mostrar el contenido de imágenes, videos, PDF y portadas en vez del ícono del tipo.	Show the content of images, videos, PDFs and covers instead of the type icon.
+Tamaño máximo para miniaturas	Maximum size for thumbnails
+No hacer miniaturas de archivos más pesados que esto (acelera carpetas con archivos enormes o discos lentos).	Do not make thumbnails of files heavier than this (speeds up folders with huge files or slow disks).
+Sin límite	No limit

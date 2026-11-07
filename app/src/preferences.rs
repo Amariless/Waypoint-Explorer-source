@@ -120,6 +120,12 @@ pub struct AppPrefs {
     /// Opciones del menú contextual de archivos que el usuario escondió (ids: openwith, bookmark, shortcut, compress, compressopts, tags, share).
     #[serde(default)]
     pub context_hidden: Vec<String>,
+    /// Miniaturas apagadas (se ven solo los íconos por tipo).
+    #[serde(default)]
+    pub thumbnails_off: bool,
+    /// No generar miniaturas de archivos que pesen más que esto (MB); 0 = sin límite.
+    #[serde(default)]
+    pub thumb_max_mb: u32,
     /// Alto de las filas de la lista: "" (normal), compact o roomy.
     #[serde(default)]
     pub density: String,

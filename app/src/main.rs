@@ -522,6 +522,8 @@ struct AppModel {
     /// Lista visible de operaciones en espera (cada una con su botón para sacarla de la cola).
     queue_box: gtk::Box,
     queue_seq: u64,
+    /// (miniaturas apagadas, límite en MB) vigentes, para saber cuándo recargar.
+    thumb_policy: (bool, u32),
     op_sender: ComponentSender<AppModel>,
     thumb_flush_pending: Rc<Cell<bool>>,
     /// Generación de carga vigente, visible desde los hilos de búsqueda para cancelarse solos.
@@ -2991,6 +2993,7 @@ impl SimpleComponent for AppModel {
         let home = dirs.home.clone();
         let startup_prefs = preferences::load();
         format::set_date_format(&startup_prefs.date_format);
+        waypoint_core::icon_resolve::set_thumbnail_policy(!startup_prefs.thumbnails_off, startup_prefs.thumb_max_mb as u64);
         vlist::set_compact(startup_prefs.compact_grid);
         vlist::set_extra(&startup_prefs.extra_column, !startup_prefs.extra_column.is_empty());
         // Vaciado automático de la papelera por antigüedad (en segundo plano).
@@ -3333,6 +3336,7 @@ impl SimpleComponent for AppModel {
             op_queue: std::collections::VecDeque::new(),
             queue_box: gtk::Box::new(gtk::Orientation::Vertical, 2),
             queue_seq: 0,
+            thumb_policy: (startup_prefs.thumbnails_off, startup_prefs.thumb_max_mb),
             op_sender: sender.clone(),
             thumb_flush_pending: Rc::new(Cell::new(false)),
             search_cancel_gen: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -6700,6 +6704,12 @@ impl SimpleComponent for AppModel {
                 self.grid_list.set_single_click(p.single_click_open);
                 Self::apply_density(self.window.upcast_ref(), &p.density);
                 self.apply_context_hidden(&p.context_hidden);
+                let thumbs_changed = self.thumb_policy != (p.thumbnails_off, p.thumb_max_mb);
+                if thumbs_changed {
+                    self.thumb_policy = (p.thumbnails_off, p.thumb_max_mb);
+                    waypoint_core::icon_resolve::set_thumbnail_policy(!p.thumbnails_off, p.thumb_max_mb as u64);
+                    sender.input(AppMsg::Refresh);
+                }
                 let old_date = format::date_format_id();
                 format::set_date_format(&p.date_format);
                 if format::date_format_id() != old_date {
