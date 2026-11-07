@@ -554,7 +554,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                             Ok((None, None)) => upd_status.set_label(crate::i18n::tr("Ya tenés la última versión")),
                             Ok((_, Some(bin))) => {
                                 upd_status.set_label(crate::i18n::tr("Instalada, reiniciando…"));
-                                if std::process::Command::new(&bin).spawn().is_ok() {
+                                if crate::preferences::relaunch_after_exit(&bin) {
                                     gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(500), || std::process::exit(0));
                                 } else {
                                     upd_status.set_label(crate::i18n::tr("Instalada. Cerrá y volvé a abrir Waypoint Explorer."));

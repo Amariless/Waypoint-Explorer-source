@@ -679,7 +679,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
                     Ok(Ok(binary)) => {
                         spinner2.set_spinning(false);
                         status2.set_label(crate::i18n::tr("Listo, reiniciando…"));
-                        if std::process::Command::new(&binary).spawn().is_ok() {
+                        if crate::preferences::relaunch_after_exit(&binary) {
                             gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(400), || {
                                 std::process::exit(0);
                             });
@@ -722,4 +722,10 @@ pub fn show_dev_updater(parent: &gtk::Window) {
     });
 
     win.present();
+}
+
+/// Relanza la app DESPUÉS de que este proceso termine: con una sola instancia, un lanzamiento
+/// mientras el viejo sigue vivo se le entregaría al viejo (con el programa viejo) y no abriría nada.
+pub fn relaunch_after_exit(binary: &impl AsRef<std::ffi::OsStr>) -> bool {
+    std::process::Command::new("sh").arg("-c").arg("sleep 1.2; exec \"$0\"").arg(binary).spawn().is_ok()
 }

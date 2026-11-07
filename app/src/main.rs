@@ -4102,12 +4102,17 @@ impl SimpleComponent for AppModel {
         // izquierda"). Todo con colores con nombre que ya trae GTK4
         // (@waypoint_accent, etc) — se adapta solo a cualquier tema/paleta
         // activa, no son colores fijos a mano.
+        // El CSS es de toda la app: con varias ventanas en el proceso se instala una sola vez.
+        thread_local! { static CSS_INSTALLED: Cell<bool> = const { Cell::new(false) }; }
+        let css_first = !CSS_INSTALLED.with(|c| c.replace(true));
         let css = gtk::CssProvider::new();
         let gtk_settings = gtk::Settings::default();
         let is_dark_now = gtk_settings.as_ref().is_some_and(|s| s.is_gtk_application_prefer_dark_theme());
-        css.load_from_data(&full_css(is_dark_now));
-        if let Some(display) = gtk::gdk::Display::default() {
-            gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        if css_first {
+            css.load_from_data(&full_css(is_dark_now));
+            if let Some(display) = gtk::gdk::Display::default() {
+                gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+            }
         }
         preferences::apply_highlight_style(&preferences::load().highlight_style);
         // Recargar la paleta propia (@waypoint_bg/paper/hair, ver
@@ -4120,7 +4125,7 @@ impl SimpleComponent for AppModel {
         // superficies propias (headerbar/sidebar/toolbar) con la paleta
         // vieja, mientras el resto de la ventana (chrome nativo, texto) sí
         // saltaba al nuevo esquema — dos paletas mezcladas a la vez.
-        if let Some(settings) = gtk_settings {
+        if let (Some(settings), true) = (gtk_settings, css_first) {
             let css_live = css.clone();
             settings.connect_notify_local(Some("gtk-application-prefer-dark-theme"), move |s, _| {
                 css_live.load_from_data(&full_css(s.is_gtk_application_prefer_dark_theme()));
@@ -4751,8 +4756,25 @@ impl SimpleComponent for AppModel {
 
         // Servicio D-Bus FileManager1 ("Mostrar en la carpeta" de otras apps).
         {
-            let s = sender.clone();
-            dbus_filemanager::start(move |paths, select| s.input(AppMsg::ExternalShow(paths, select)));
+            // Con una sola instancia puede haber varias ventanas: el servicio D-Bus se pide una
+            // vez y reparte el pedido a la ventana activa (o a la última abierta).
+            let win = model.window.clone();
+            WINDOW_SENDERS.with(|w| w.borrow_mut().push((win.clone(), sender.clone())));
+            win.connect_destroy(|w| {
+                WINDOW_SENDERS.with(|list| list.borrow_mut().retain(|(win, _)| win != w));
+            });
+            static DBUS_STARTED: std::sync::Once = std::sync::Once::new();
+            DBUS_STARTED.call_once(|| {
+                dbus_filemanager::start(move |paths, select| {
+                    WINDOW_SENDERS.with(|list| {
+                        let list = list.borrow();
+                        let target = list.iter().find(|(w, _)| w.is_active()).or_else(|| list.last());
+                        if let Some((_, s)) = target {
+                            s.input(AppMsg::ExternalShow(paths, select));
+                        }
+                    });
+                });
+            });
         }
 
         // Solo para capturas de prueba: WAYPOINT_DEBUG_SPLIT=1 abre la pantalla
@@ -10539,6 +10561,41 @@ fn startup_mark(label: &str) {
     }
 }
 
+thread_local! {
+    /// Las ventanas abiertas de este proceso (una sola instancia, varias ventanas).
+    static WINDOW_SENDERS: RefCell<Vec<(gtk::Window, ComponentSender<AppModel>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// ¿Hay otra Waypoint Explorer corriendo (dueña del nombre en el bus de sesión)?
+fn app_already_running() -> bool {
+    use gtk::gio;
+    let Ok(conn) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else { return false };
+    conn.call_sync(
+        Some("org.freedesktop.DBus"),
+        "/org/freedesktop/DBus",
+        "org.freedesktop.DBus",
+        "NameHasOwner",
+        Some(&("com.waypoint.explorer",).to_variant()),
+        None,
+        gio::DBusCallFlags::NONE,
+        1500,
+        gio::Cancellable::NONE,
+    )
+    .ok()
+    .and_then(|r| r.child_value(0).get::<bool>())
+    .unwrap_or(false)
+}
+
+/// Abre otra ventana en este mismo proceso (lo que pide un segundo lanzamiento de la app).
+fn open_new_window(app: &gtk::Application, start_path: Option<String>) {
+    let connector = relm4::ComponentBuilder::<AppModel>::default().launch(start_path);
+    let mut controller = connector.detach();
+    let window: gtk::Window = controller.widget().clone().upcast();
+    app.add_window(&window);
+    controller.detach_runtime();
+    window.present();
+}
+
 fn main() {
     startup_mark("main");
     i18n::init(&preferences::load().language);
@@ -10556,94 +10613,43 @@ fn main() {
         println!("Migración de nombres lista.");
         return;
     }
-    let _ = waypoint_core::sidecar::data_dir(); // migra la carpeta de datos antes de que nada la use
-    std::thread::spawn(waypoint_core::icon_resolve::migrate_legacy_cache_dirs);
-    // Reaping automático de procesos hijos — la app lanza procesos TODO el
-    // día (apps del menú, 7z, ffmpegthumbnailer, kbuildsycoca, tear-out de
-    // pestañas, flatpak...) con spawn() sin wait(); sin esto cada uno que
-    // termina queda <defunct> hasta que la app muere (bug real: un
-    // explorador es un proceso longevo). SIG_IGN le dice al kernel que
-    // reapie solo, sin tocar ningún otro manejo de señales.
-        // SIGCHLD/SIG_IGN REMOVIDO: con SIG_IGN el kernel reapeaba los hijos al
-        // instante y TODA espera de proceso (Command::output — 7z, etc.)
-        // fallaba con ECHILD "No hay ningún proceso hijo (os error 10)" —
-        // no se podían extraer .deb ni abrir nada adentro de comprimidos.
-        // Los zombies de los spawns fire-and-forget los resuelve
-        // fs_ops::spawn_detached (un hilo que hace wait() por hijo).
-    // Carpetas temporales viejas de sesiones anteriores (preview de
-    // comprimidos, staging de escritura...) — antes /tmp crecía sin límite
-    // a lo largo de las sesiones.
-    waypoint_core::archive::cleanup_stale_temp();
-    // Renombrados viejos de apps que quedaron con traducciones (Name[es]) tapando el nombre nuevo.
-    std::thread::spawn(waypoint_core::apps::migrate_localized_name_overrides);
-    std::thread::spawn(waypoint_core::default_app::ensure_dbus_activation_if_default);
-    // Válvula de seguridad contra el bucle infinito de "Tried to remove non-child": GTK
-    // reintenta para siempre sacar un hijo que no es fila de un ListBox/FlowBox (a ~500.000
-    // avisos por segundo, con la ventana trabada y el registro del sistema al 100 %). El
-    // primer aviso deja su backtrace en `non-child-backtrace.log` (carpeta de datos de la app)
-    // para encontrar quién lo causa; se tragan los siguientes, y si el bucle sigue la
-    // ventana se cierra sola (mejor eso que horas de CPU quemada; las pestañas se restauran).
-    // Con GTK4 los avisos van por el log estructurado, así que hace falta el "writer"
-    // (un `log_set_handler` común nunca los ve).
-    static NON_CHILD_WARNINGS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    gtk::glib::log_set_writer_func(|level, fields| {
-        let is_loop = fields.iter().any(|f| f.key() == "MESSAGE" && f.value_str().is_some_and(|m| m.contains("Tried to remove non-child")));
-        if is_loop {
-            let n = NON_CHILD_WARNINGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if n == 0 {
-                let bt = std::backtrace::Backtrace::force_capture();
-                let _ = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(waypoint_core::sidecar::data_dir().join("non-child-backtrace.log"))
-                    .and_then(|mut f| std::io::Write::write_all(&mut f, format!("=== Tried to remove non-child ===\n{bt}\n\n").as_bytes()));
-                return gtk::glib::log_writer_default(level, fields);
+    // Si ya hay una instancia corriendo, esta solo le pasa los argumentos y termina enseguida.
+    // (No se puede "registrar" la aplicación antes de tiempo: eso ya dispara el arranque de la
+    // ventana, y relm4 todavía no escucha.)
+    if app_already_running() {
+        let launcher = gtk::gio::Application::builder()
+            .application_id("com.waypoint.explorer")
+            .flags(gtk::gio::ApplicationFlags::IS_LAUNCHER | gtk::gio::ApplicationFlags::HANDLES_COMMAND_LINE)
+            .build();
+        let args: Vec<String> = std::env::args().collect();
+        std::process::exit(launcher.run_with_args(&args).value());
+    }
+    // Una sola instancia: el primer lanzamiento es el dueño; los siguientes (Meta+E, el ícono, una
+    // carpeta pasada por argumento) le mandan su línea de comandos y el dueño abre otra ventana.
+    let gtk_app = gtk::Application::builder().application_id("com.waypoint.explorer").flags(gtk::gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
+    {
+        let first = std::cell::Cell::new(true);
+        gtk_app.connect_command_line(move |app, cmd| {
+            if first.replace(false) {
+                // El primer lanzamiento ya armó su ventana al arrancar (relm4); solo hay que mostrarla.
+                app.activate();
+                return 0.into();
             }
-            if n >= 20_000 {
-                eprintln!("waypoint: bucle de 'Tried to remove non-child' sin fin, se cierra la ventana (backtrace en non-child-backtrace.log)");
-                std::process::exit(86);
-            }
-            return gtk::glib::LogWriterOutput::Handled;
-        }
-        gtk::glib::log_writer_default(level, fields)
-    });
-    if std::env::var_os("WAYPOINT_DEBUG_NONCHILD").is_some() {
-        // Solo para probar la válvula de arriba: simula el bucle de avisos.
-        gtk::glib::timeout_add_local_once(std::time::Duration::from_secs(3), || {
-            for _ in 0..30_000 {
-                gtk::glib::g_warning!("Gtk", "Tried to remove non-child {:p}", std::ptr::null::<u8>());
-            }
+            let cwd = cmd.cwd();
+            let path = cmd.arguments().get(1).map(|a| a.to_string_lossy().to_string()).map(|a| {
+                let p = std::path::Path::new(&a);
+                match (&cwd, p.is_relative() && !a.contains("://")) {
+                    (Some(c), true) => c.join(p).to_string_lossy().to_string(),
+                    _ => a,
+                }
+            });
+            open_new_window(app, path.map(|a| fs_ops::normalize_location(&a)));
+            0.into()
         });
     }
-    // Primer argumento (si vino uno) = carpeta donde arrancar esta
-    // ventana — usado tanto para "abrir con Explorador" desde afuera
-    // (asociación de mimetype) como para "arrancar" una pestaña en una
-    // ventana nueva de verdad (ver ContextTearOutTab, que relanza este
-    // mismo binario con la ruta de esa pestaña).
+    // Primer argumento (si vino uno) = carpeta donde arrancar la primera ventana.
     let start_path = std::env::args().nth(1).map(|a| fs_ops::normalize_location(&a));
-    // `with_args(vec![])`: sin esto, GLib intenta interpretar nuestro
-    // argumento de ruta como un archivo para "abrir" con su propio
-    // mecanismo (GApplication no declara HANDLES_OPEN) y tira
-    // "This application can not open files." — bug real, no cosmético:
-    // el proceso se caía antes de llegar a levantar la ventana siquiera.
-    // Como el argumento ya lo leemos a mano arriba, GTK no necesita verlo.
-    // Pedido real: "no quiero que se vaya al frente, quiero poder tener
-    // varias ventanas a la vez, no estar limitado a una que se abra al
-    // frente". Con las flags por default, GApplication fuerza una sola
-    // instancia por application-id — cualquier lanzamiento siguiente
-    // (Meta+E, ícono del escritorio, buscador) no abre nada nuevo, le
-    // manda "activate" a la ventana YA abierta (primer intento de
-    // arreglo de esto, ver git log — traía esa única ventana al frente,
-    // pero seguía sin dejar tener dos abiertas a la vez, que es lo que
-    // realmente se pidió). NON_UNIQUE apaga esa exclusividad de raíz:
-    // cada lanzamiento arranca su PROPIO proceso independiente con su
-    // propia ventana, mismo criterio que cualquier explorador de
-    // archivos de verdad (Dolphin incluido) — y de paso, ya no hace
-    // falta ningún manejo especial para ContextTearOutTab (arrancar una
-    // pestaña como ventana nueva relanzando este mismo binario): con
-    // NON_UNIQUE eso ya es el comportamiento normal de cualquier
-    // lanzamiento, no algo que dependía de esquivar la instancia única.
-    let gtk_app = gtk::Application::builder().application_id("com.waypoint.explorer").flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
-    let app = RelmApp::from_app(gtk_app).with_args(vec![]);
+    let args: Vec<String> = std::env::args().collect();
+    let app = RelmApp::from_app(gtk_app).with_args(args);
     app.run::<AppModel>(start_path);
 }
