@@ -6,11 +6,6 @@
 // el tema de íconos del usuario, ver install_taskbar_icon_best_effort).
 const ICON_BYTES: &[u8] = include_bytes!("../../icons/128x128.png");
 
-pub fn texture() -> gtk::gdk::Texture {
-    let bytes = gtk::glib::Bytes::from_static(ICON_BYTES);
-    gtk::gdk::Texture::from_bytes(&bytes).expect("el ícono embebido no es un PNG válido")
-}
-
 /// Instala una copia del ícono en ~/.local/share/icons/hicolor/... bajo
 /// el nombre "waypoint-explorer" — sin esto, `Window::set_icon_name` no
 /// tiene nada que resolver y KDE/KWin no puede mostrar nada propio en la

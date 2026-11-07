@@ -253,8 +253,6 @@ fn spacer(w: i32) -> gtk::Box {
     b
 }
 
-/// Una fila reciclable nueva: toda la estructura (no depende del archivo,
-/// eso lo pone `apply`).
 thread_local! {
     /// Apagado mientras se renombra (el tooltip tapaba la caja de edición).
     static TOOLTIPS_OFF: Cell<bool> = const { Cell::new(false) };

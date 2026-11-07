@@ -106,7 +106,6 @@ struct ColumnHandle {
     // entry_row.rs: row-col-date/row-col-kind/row-col-size) — hace falta
     // para actualizarlas TODAS directo, sin pasar por relm4/mensajes (ver
     // el comentario grande en connect_drag_update, mismo motivo).
-    row_css_class: &'static str,
     get: fn((i32, i32, i32)) -> i32,
     set: fn(&mut (i32, i32, i32), i32),
     min: i32,
@@ -954,7 +953,6 @@ enum AppMsg {
     RecursiveSizeComputed(u64, u64),
     SetSort(SortField),
     DeselectAll,
-    SelectRowRange(i32, i32),
     ZoomStep(f64),
     /// Recién cuando Ctrl+rueda se queda quieto un rato (ver ZoomStep) —
     /// el u64 es el mismo criterio "generación" que ya usa load_gen: si
@@ -3746,9 +3744,9 @@ impl SimpleComponent for AppModel {
             // toca a esa manija (así Nombre crece y la manija avanza con
             // el mouse).
             let handles: Rc<Vec<ColumnHandle>> = Rc::new(vec![
-                ColumnHandle { widget: widgets.resize_date.clone(), header_btn: widgets.date_header_btn.clone(), row_css_class: "row-col-date", get: |w| w.0, set: |w, v| w.0 = v, min: 60, max: 400 },
-                ColumnHandle { widget: widgets.resize_kind.clone(), header_btn: widgets.kind_header_btn.clone(), row_css_class: "row-col-kind", get: |w| w.1, set: |w, v| w.1 = v, min: 60, max: 300 },
-                ColumnHandle { widget: widgets.resize_size.clone(), header_btn: widgets.size_header_btn.clone(), row_css_class: "row-col-size", get: |w| w.2, set: |w, v| w.2 = v, min: 50, max: 200 },
+                ColumnHandle { widget: widgets.resize_date.clone(), header_btn: widgets.date_header_btn.clone(), get: |w| w.0, set: |w, v| w.0 = v, min: 60, max: 400 },
+                ColumnHandle { widget: widgets.resize_kind.clone(), header_btn: widgets.kind_header_btn.clone(), get: |w| w.1, set: |w, v| w.1 = v, min: 60, max: 300 },
+                ColumnHandle { widget: widgets.resize_size.clone(), header_btn: widgets.size_header_btn.clone(), get: |w| w.2, set: |w, v| w.2 = v, min: 50, max: 200 },
             ]);
             model.column_handles = handles.clone();
             // Lo guardado al cerrar manda desde el arranque: la cabecera de una columna oculta no se muestra.
@@ -5769,9 +5767,6 @@ impl SimpleComponent for AppModel {
                 // deseleccionar antes.
                 self.list_widget.unselect_all();
                 self.grid_list.unselect_all();
-            }
-            AppMsg::SelectRowRange(lo, hi) => {
-                self.list_widget.select_range(lo, hi);
             }
             AppMsg::ZoomStep(delta) => {
                 // Paso fijo por "muesca" de rueda — pedido real: Ctrl+

@@ -2,7 +2,6 @@
 //! píxeles (columnas, íconos del panel lateral) se multiplican por esto para que no queden
 //! chicos o cortados cuando el usuario agranda la letra en KDE.
 
-use gtk::prelude::*;
 
 /// 1.0 con la letra por defecto (10 pt a 96 DPI); proporcional a partir de ahí.
 pub fn ui_scale() -> f64 {
