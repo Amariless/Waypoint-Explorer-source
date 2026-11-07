@@ -574,6 +574,67 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 });
             });
         }
+        // Copia de seguridad: marcadores, notas, etiquetas, reglas, temas de íconos y preferencias.
+        {
+            let status = gtk::Label::new(None);
+            status.add_css_class("dim-label");
+            status.set_wrap(true);
+            status.set_xalign(1.0);
+            let export_btn = gtk::Button::with_label(crate::i18n::tr("Exportar…"));
+            let import_btn = gtk::Button::with_label(crate::i18n::tr("Importar…"));
+            let ctl = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            ctl.append(&status);
+            ctl.append(&export_btn);
+            ctl.append(&import_btn);
+            {
+                let (win, status) = (win.clone(), status.clone());
+                export_btn.connect_clicked(move |_| {
+                    let dialog = gtk::FileDialog::new();
+                    dialog.set_initial_name(Some("waypoint-explorer-config.tar.gz"));
+                    let status = status.clone();
+                    dialog.save(Some(&win), gtk::gio::Cancellable::NONE, move |res| {
+                        let Ok(file) = res else { return };
+                        let Some(dest) = file.path() else { return };
+                        let dir = waypoint_core::sidecar::data_dir();
+                        let names: Vec<String> = std::fs::read_dir(&dir)
+                            .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.ends_with(".json")).collect())
+                            .unwrap_or_default();
+                        let ok = !names.is_empty()
+                            && std::process::Command::new("tar").arg("-czf").arg(&dest).arg("-C").arg(&dir).args(&names).status().is_ok_and(|s| s.success());
+                        status.set_label(&if ok { crate::i18n::trf("Guardado: {} archivos de configuración", &[&names.len().to_string()]) } else { crate::i18n::tr("No se pudo exportar").to_string() });
+                    });
+                });
+            }
+            {
+                let (win, status) = (win.clone(), status.clone());
+                import_btn.connect_clicked(move |_| {
+                    let dialog = gtk::FileDialog::new();
+                    let status = status.clone();
+                    dialog.open(Some(&win), gtk::gio::Cancellable::NONE, move |res| {
+                        let Ok(file) = res else { return };
+                        let Some(src) = file.path() else { return };
+                        let listing = std::process::Command::new("tar").arg("-tzf").arg(&src).output();
+                        let names: Vec<String> = match listing {
+                            Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim_start_matches("./").to_string()).filter(|l| !l.is_empty()).collect(),
+                            _ => Vec::new(),
+                        };
+                        // Solo se aceptan archivos .json sueltos (nada de rutas ni "..").
+                        let safe = !names.is_empty() && names.iter().all(|n| n.ends_with(".json") && !n.contains('/') && !n.contains(".."));
+                        if !safe {
+                            status.set_label(crate::i18n::tr("Ese archivo no es una copia de configuración válida"));
+                            return;
+                        }
+                        let dir = waypoint_core::sidecar::data_dir();
+                        let ok = std::process::Command::new("tar").arg("-xzf").arg(&src).arg("-C").arg(&dir).status().is_ok_and(|s| s.success());
+                        status.set_label(if ok { crate::i18n::tr("Importado. Cerrá todas las ventanas y volvé a abrir la app para aplicarlo.") } else { crate::i18n::tr("No se pudo importar") });
+                    });
+                });
+            }
+            page.append(&group(
+                crate::i18n::tr("Copia de seguridad"),
+                &[setting_row(crate::i18n::tr("Configuración, notas, etiquetas y marcadores"), crate::i18n::tr("Guarda o restaura todo lo tuyo en un solo archivo."), &ctl)],
+            ));
+        }
         page.append(&group(crate::i18n::tr("Actualizaciones"), &[setting_row(crate::i18n::tr("Buscar actualizaciones"), crate::i18n::tr("Compara tu build con la última publicada en GitHub."), &upd_ctl)]));
         stack.add_titled(&page_scroller(&page), Some("system"), "Sistema");
     }

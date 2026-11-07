@@ -533,3 +533,13 @@ Azul	Blue
 Violeta	Purple
 Gris	Gray
 Etiqueta	Tag
+Exportar…	Export…
+Importar…	Import…
+Guardado: {} archivos de configuración	Saved: {} settings files
+No se pudo exportar	Could not export
+Ese archivo no es una copia de configuración válida	That file is not a valid settings backup
+Importado. Cerrá todas las ventanas y volvé a abrir la app para aplicarlo.	Imported. Close all windows and reopen the app to apply it.
+No se pudo importar	Could not import
+Copia de seguridad	Backup
+Configuración, notas, etiquetas y marcadores	Settings, notes, tags and bookmarks
+Guarda o restaura todo lo tuyo en un solo archivo.	Saves or restores all your data in a single file.

@@ -110,7 +110,8 @@ impl InfoPanel {
         // Vista previa chica (se completa en un hilo cuando hace falta trabajo).
         let preview = gtk::Picture::new();
         preview.set_can_shrink(true);
-        preview.set_content_fit(gtk::ContentFit::Contain);
+        // Un ícono del tema no se agranda (se vería borroso); las vistas previas reales sí.
+        preview.set_content_fit(gtk::ContentFit::ScaleDown);
         preview.set_size_request(-1, 170);
         let icon_fallback = |p: &gtk::Picture, e: &EntryMeta| {
             if let Some(path) = &e.icon_path {
@@ -138,7 +139,7 @@ impl InfoPanel {
                         let preview = preview.clone();
                         move |p| {
                             if gen_cell.get() == gen {
-                                preview.set_filename(Some(&p));
+                                { preview.set_content_fit(gtk::ContentFit::Contain); preview.set_filename(Some(&p)); }
                             }
                         }
                     },
@@ -148,7 +149,7 @@ impl InfoPanel {
                     let preview = preview.clone();
                     move |p| {
                         if let (Some(p), true) = (p, gen_cell.get() == gen) {
-                            preview.set_filename(Some(&p));
+                            { preview.set_content_fit(gtk::ContentFit::Contain); preview.set_filename(Some(&p)); }
                         }
                     }
                 });
@@ -158,7 +159,7 @@ impl InfoPanel {
                     move |bytes| {
                         if let (Some(b), true) = (bytes, gen_cell.get() == gen) {
                             if let Ok(t) = gtk::gdk::Texture::from_bytes(&gtk::glib::Bytes::from_owned(b)) {
-                                preview.set_paintable(Some(&t));
+                                { preview.set_content_fit(gtk::ContentFit::Contain); preview.set_paintable(Some(&t)); }
                             }
                         }
                     }

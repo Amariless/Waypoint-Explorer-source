@@ -802,7 +802,8 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
         state.count_badge.set_size_request(b, b);
     }
     {
-        let sig = e.tags.join(",");
+        let note = e.note.as_deref().filter(|n| !n.trim().is_empty());
+        let sig = format!("{}|{}", e.tags.join(","), note.unwrap_or(""));
         if *state.tag_sig.borrow() != sig {
             while let Some(c) = state.tag_box.first_child() {
                 state.tag_box.remove(&c);
@@ -814,7 +815,15 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
                 dot.set_tooltip_text(Some(crate::i18n::tr_dyn(t).as_str()));
                 state.tag_box.append(&dot);
             }
-            state.tag_box.set_visible(!e.tags.is_empty());
+            if let Some(n) = note {
+                // Marca de que el archivo tiene una nota (el texto sale al pasar el mouse).
+                let mark = gtk::Image::from_icon_name("document-edit-symbolic");
+                mark.set_pixel_size(12);
+                mark.set_opacity(0.7);
+                mark.set_tooltip_text(Some(n));
+                state.tag_box.append(&mark);
+            }
+            state.tag_box.set_visible(!e.tags.is_empty() || note.is_some());
             *state.tag_sig.borrow_mut() = sig;
         }
     }
