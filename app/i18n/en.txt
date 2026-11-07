@@ -611,3 +611,4 @@ Densidad de la lista	List density
 Compacta	Compact
 Amplia	Roomy
 Alto de cada fila en la vista de lista: compacta entran más archivos, amplia es más cómoda para tocar.	Height of each row in list view: compact fits more files, roomy is easier to tap.
+Nombre del marcador (Enter para cambiarlo)	Bookmark name (press Enter to change it)

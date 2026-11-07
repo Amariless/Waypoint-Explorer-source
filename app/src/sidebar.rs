@@ -172,6 +172,7 @@ pub enum SidebarMsg {
     ClickedTrash,
     Refresh,
     RemoveBookmark(String),
+    RenameBookmark(String, String),
     /// Quitar una búsqueda guardada (su id).
     RemoveSavedSearch(String),
     /// (id arrastrado, id del marcador sobre el que se soltó) — ver
@@ -328,6 +329,11 @@ impl SimpleComponent for SidebarModel {
             }
             SidebarMsg::RemoveBookmark(id) => {
                 let _ = waypoint_core::bookmarks::remove_bookmark(id);
+                self.rebuild_in_place(&sender);
+            }
+            SidebarMsg::RenameBookmark(id, name) => {
+                let _ = waypoint_core::bookmarks::rename_bookmark(&id, name);
+                self.refresh_data(&sender);
                 self.rebuild_in_place(&sender);
             }
             SidebarMsg::ReorderBookmark(dragged_id, target_id) => {
@@ -687,11 +693,25 @@ impl SidebarModel {
             // es descubrible" — nada en la fila sugiere que el clic
             // derecho hace algo. El tooltip ya puesto por add_row (arriba)
             // solo mostraba la ruta; acá se le agrega la pista.
-            btn.set_tooltip_text(Some(&format!("{path}\n\nClic derecho para quitar este marcador\nArrastrar para reordenar")));
+            btn.set_tooltip_text(Some(&format!("{path}\n\nClic derecho para renombrar o quitar este marcador\nArrastrar para reordenar")));
             let popover = gtk::Popover::new();
             popover.set_parent(&btn);
             let remove_btn = gtk::Button::builder().label(crate::i18n::tr("Quitar marcador")).css_classes(["flat"]).build();
-            popover.set_child(Some(&remove_btn));
+            let pop_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            let name_entry = gtk::Entry::new();
+            name_entry.set_text(label);
+            name_entry.set_tooltip_text(Some(crate::i18n::tr("Nombre del marcador (Enter para cambiarlo)")));
+            name_entry.set_width_chars(18);
+            {
+                let (s, id, pop) = (sender.clone(), bookmark_id.clone(), popover.clone());
+                name_entry.connect_activate(move |e| {
+                    pop.popdown();
+                    s.input(SidebarMsg::RenameBookmark(id.clone(), e.text().to_string()));
+                });
+            }
+            pop_box.append(&name_entry);
+            pop_box.append(&remove_btn);
+            popover.set_child(Some(&pop_box));
             let s = sender.clone();
             let popover_ref = popover.clone();
             {

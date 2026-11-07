@@ -46,6 +46,21 @@ pub fn remove_bookmark(id: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Cambia el nombre que se ve en la barra lateral (la carpeta a la que apunta no cambia).
+pub fn rename_bookmark(id: &str, name: String) -> Result<(), String> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("El nombre no puede estar vacío".to_string());
+    }
+    let mut list = store().lock().unwrap();
+    let Some(b) = list.iter_mut().find(|b| b.id == id) else {
+        return Err("Marcador no encontrado".to_string());
+    };
+    b.name = name;
+    persist(&list);
+    Ok(())
+}
+
 /// Pedido real (revisión de comodidad): "los marcadores no se pueden
 /// reordenar" — antes el orden era fijo, siempre el de inserción (el
 /// mismo que ya da el Vec de toda la vida, `list_bookmarks` nunca lo
