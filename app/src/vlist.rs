@@ -43,7 +43,7 @@ impl RowData {
     /// nada. La parte antes del \u{1} es la ruta (identidad de la fila).
     fn key(&self, icon_size: i32) -> String {
         let e = &self.entry;
-        format!("{}\u{1}{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}", e.path, e.modified, e.size, self.secondary_count, self.cut, icon_size, e.icon_path, e.inner_icon_path, e.note, self.subpath)
+        format!("{}\u{1}{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}", e.path, e.modified, e.size, self.secondary_count, self.cut, icon_size, e.icon_path, e.inner_icon_path, e.note, self.subpath, e.tags)
     }
 }
 
@@ -134,6 +134,9 @@ struct RowState {
     play_icon: gtk::Image,
     inner_icon: gtk::Picture,
     count_badge: gtk::Label,
+    /// Puntos de color de las etiquetas (a la derecha del nombre en lista, sobre el ícono en grilla).
+    tag_box: gtk::Box,
+    tag_sig: RefCell<String>,
     lock: gtk::Image,
     name_label: gtk::Label,
     cut_chip: Option<gtk::Label>,
@@ -271,6 +274,9 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
     count_badge.set_halign(gtk::Align::End);
     count_badge.set_valign(gtk::Align::End);
     overlay.add_overlay(&count_badge);
+    let tag_box = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    tag_box.set_valign(gtk::Align::Center);
+    tag_box.set_visible(false);
     let lock = gtk::Image::from_icon_name("emblem-locked");
     lock.set_halign(gtk::Align::End);
     lock.set_valign(gtk::Align::End);
@@ -286,6 +292,8 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             nl.set_halign(gtk::Align::Start);
             nl.set_ellipsize(gtk::pango::EllipsizeMode::End);
             entry_row.append(&nl);
+            tag_box.set_margin_start(6);
+            entry_row.append(&tag_box);
             let cc = lbl(&["cut-chip"]);
             cc.set_label(crate::i18n::tr("cortado"));
             cc.set_margin_start(4);
@@ -324,6 +332,9 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             entry_row.remove_css_class("entry-row-cell");
             entry_row.add_css_class("grid-entry-cell");
             entry_row.append(&chip);
+            tag_box.set_halign(gtk::Align::Start);
+            tag_box.set_valign(gtk::Align::End);
+            overlay.add_overlay(&tag_box);
             let nl = lbl(&["grid-name-label"]);
             nl.set_ellipsize(gtk::pango::EllipsizeMode::End);
             nl.set_wrap(true);
@@ -588,6 +599,8 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
         play_icon,
         inner_icon,
         count_badge,
+        tag_box,
+        tag_sig: RefCell::new(String::new()),
         lock,
         name_label,
         cut_chip,
@@ -787,6 +800,23 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
         state.count_badge.set_label(&d.secondary_count.to_string());
         let b = if grid { (icon_size / 3).max(10) } else { (icon_size * 2 / 3).max(10) };
         state.count_badge.set_size_request(b, b);
+    }
+    {
+        let sig = e.tags.join(",");
+        if *state.tag_sig.borrow() != sig {
+            while let Some(c) = state.tag_box.first_child() {
+                state.tag_box.remove(&c);
+            }
+            for t in &e.tags {
+                let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+                dot.add_css_class("tag-dot");
+                dot.add_css_class(&format!("tag-{t}"));
+                dot.set_tooltip_text(Some(crate::i18n::tr_dyn(t).as_str()));
+                state.tag_box.append(&dot);
+            }
+            state.tag_box.set_visible(!e.tags.is_empty());
+            *state.tag_sig.borrow_mut() = sig;
+        }
     }
     let locked = e.is_dir && !e.accessible;
     state.lock.set_visible(locked);

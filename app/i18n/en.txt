@@ -523,3 +523,13 @@ Conectar	Connect
 Conectando a {}…	Connecting to {}…
 No se pudo conectar: {}	Could not connect: {}
 Abrir como administrador	Open as administrator
+Etiquetas	Tags
+Quitar etiquetas	Remove tags
+Rojo	Red
+Naranja	Orange
+Amarillo	Yellow
+Verde	Green
+Azul	Blue
+Violeta	Purple
+Gris	Gray
+Etiqueta	Tag

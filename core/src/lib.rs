@@ -30,6 +30,7 @@ pub mod relations;
 pub mod service_menus;
 pub mod share;
 pub mod sidecar;
+pub mod tags;
 pub mod terminal;
 pub mod user_dirs;
 pub mod watch;

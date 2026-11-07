@@ -388,6 +388,7 @@ pub fn list_archive_dir(archive_path: &str, internal_path: &str) -> Result<Vec<c
                 dotfile_hidden: name.starts_with('.'),
                 app_hidden: false,
                 note: None,
+                tags: Vec::new(),
                 custom_icon: None,
                 icon_path,
                 inner_icon_path: None,

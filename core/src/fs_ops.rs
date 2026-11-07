@@ -23,6 +23,9 @@ pub struct EntryMeta {
     pub dotfile_hidden: bool, // convención unix: empieza con "."
     pub app_hidden: bool,     // ocultado a mano desde esta app
     pub note: Option<String>,
+    /// Etiquetas de color (ver `tags`).
+    #[serde(default)]
+    pub tags: Vec<String>,
     pub custom_icon: Option<String>, // ruta a la imagen elegida a mano
     pub icon_path: Option<String>,   // ícono REAL del tema del sistema ya resuelto (o custom_icon)
     // Pedido real: "cuando una carpeta no tiene un ícono personalizado,
@@ -458,6 +461,7 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
         dotfile_hidden: name.starts_with('.'),
         app_hidden: hidden_set.contains(&key),
         note: crate::notes::get_note_sync(&key),
+        tags: crate::tags::get_tags_sync(&key),
         custom_icon,
         icon_path,
         inner_icon_path,
@@ -2481,4 +2485,11 @@ mod trash_restore_tests {
         assert_eq!(std::fs::read(&file).unwrap(), b"hola");
         let _ = std::fs::remove_dir_all(&base);
     }
+}
+
+/// Arma la entrada de un archivo suelto (para listas que mezclan carpetas, como las etiquetas).
+pub fn entry_for_path(path: &str) -> Option<EntryMeta> {
+    let hidden_set = crate::hidden::hidden_set();
+    let dirs = crate::user_dirs::get_user_dirs();
+    build_entry(Path::new(path), &hidden_set, &dirs)
 }

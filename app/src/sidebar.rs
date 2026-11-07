@@ -898,6 +898,27 @@ impl SidebarModel {
                 }
             }
         }
+        // Etiquetas de color que ya se usaron: clic = todos los archivos con esa etiqueta.
+        let used_tags: Vec<_> = waypoint_core::tags::counts().into_iter().filter(|(_, _, n)| *n > 0).collect();
+        if !used_tags.is_empty() && !add_section_title("Etiquetas") {
+            for (name, color, n) in used_tags {
+                let row = add_row(crate::i18n::tr_dyn(name).as_str(), "emblem-default-symbolic", format!("etiqueta:{name}"), None, None);
+                let _ = (color, n);
+                // El ícono de la fila es un punto del color de la etiqueta.
+                if let Some(inner) = row.child().and_downcast::<gtk::Box>().and_then(|outer| outer.first_child()).and_downcast::<gtk::Box>() {
+                    if let Some(icon) = inner.first_child() {
+                        inner.remove(&icon);
+                    }
+                    let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+                    dot.add_css_class("tag-dot");
+                    dot.add_css_class(&format!("tag-{name}"));
+                    dot.set_valign(gtk::Align::Center);
+                    dot.set_margin_start(4);
+                    dot.set_margin_end(4);
+                    inner.prepend(&dot);
+                }
+            }
+        }
         // Red: servidores ya conectados y la entrada para conectar a uno nuevo.
         if !add_section_title("Red") {
             for (name, path) in network_mounts() {

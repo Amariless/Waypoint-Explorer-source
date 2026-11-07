@@ -335,6 +335,14 @@ const APP_CSS: &str = "
             }
             /* Filas del menu de los tres puntos: interruptores a la derecha y
             filas que despliegan un panel a su lado. */
+            .tag-dot { min-width: 9px; min-height: 9px; border-radius: 5px; border: 1px solid alpha(#000000, 0.35); }
+            .tag-dot.tag-Rojo { background-color: #e5484d; }
+            .tag-dot.tag-Naranja { background-color: #f08c3a; }
+            .tag-dot.tag-Amarillo { background-color: #e8c13a; }
+            .tag-dot.tag-Verde { background-color: #3fb36b; }
+            .tag-dot.tag-Azul { background-color: #3b8eea; }
+            .tag-dot.tag-Violeta { background-color: #9b6bde; }
+            .tag-dot.tag-Gris { background-color: #8a8f98; }
             .info-panel-host { border-left: 1px solid @waypoint_hair; background-color: @waypoint_paper; }
             .menu-switch-row { padding: 5px 8px; border-radius: 6px; min-width: 220px; }
             .menu-switch-row:hover { background-color: alpha(currentColor, 0.08); }
@@ -2101,6 +2109,8 @@ enum AppMsg {
     ToggleInfoPanel,
     /// Diálogo "Conectar a servidor".
     ConnectServer,
+    ContextToggleTag(&'static str),
+    ContextClearTags,
     /// Abre la carpeta actual con permisos de administrador (GVfs `admin://`, pide la contraseña con polkit).
     OpenAsAdmin,
     /// Montar un lugar (smb://, sftp://, admin:///...) y abrirlo.
@@ -5462,6 +5472,8 @@ impl SimpleComponent for AppModel {
         // menú de fondo".
         let compress_btn = mk_item("Comprimir", "package-x-generic-symbolic", &[]);
         let share_btn = mk_item("Compartir", "send-to-symbolic", &[]);
+        let tag_btn = mk_item("Etiquetas", "tag-symbolic", &[]);
+        tag_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
         // Flecha de "esto abre un submenú" — mismo ícono que usan los
         // expansores de GTK.
         share_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
@@ -5480,7 +5492,7 @@ impl SimpleComponent for AppModel {
         menu_box.append(&copy_btn);
         menu_box.append(&rename_btn);
         menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        for b in [&bookmark_btn, &shortcut_btn, &extract_btn, &compress_btn, &share_btn] {
+        for b in [&bookmark_btn, &shortcut_btn, &extract_btn, &compress_btn, &tag_btn, &share_btn] {
             menu_box.append(b);
         }
         menu_box.append(&model.service_host);
@@ -5515,6 +5527,47 @@ impl SimpleComponent for AppModel {
         // (yendo hacia otro ítem del menú, sin intención real de entrar a
         // "Compartir") ya lo disparaba. Ver wire_hover_open_submenu.
         wire_hover_open_submenu(&share_btn, &share_submenu);
+
+        // Etiquetas de color: un submenú con las siete y "Quitar etiquetas".
+        let tag_submenu = gtk::Popover::new();
+        tag_submenu.set_parent(&tag_btn);
+        tag_submenu.set_position(gtk::PositionType::Right);
+        let tag_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        tag_box.set_margin_all(4);
+        for (name, _) in waypoint_core::tags::TAGS {
+            let b = gtk::Button::new();
+            b.add_css_class("flat");
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            dot.add_css_class("tag-dot");
+            dot.add_css_class(&format!("tag-{name}"));
+            dot.set_valign(gtk::Align::Center);
+            row.append(&dot);
+            let l = gtk::Label::new(Some(crate::i18n::tr_dyn(name).as_str()));
+            l.set_halign(gtk::Align::Start);
+            row.append(&l);
+            b.set_child(Some(&row));
+            let (pop, sub, s) = (model.context_popover.clone(), tag_submenu.clone(), sender.clone());
+            b.connect_clicked(move |_| {
+                sub.popdown();
+                pop.popdown();
+                s.input(AppMsg::ContextToggleTag(name));
+            });
+            tag_box.append(&b);
+        }
+        tag_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        {
+            let b = mk_item("Quitar etiquetas", "edit-clear-symbolic", &[]);
+            let (pop, sub, s) = (model.context_popover.clone(), tag_submenu.clone(), sender.clone());
+            b.connect_clicked(move |_| {
+                sub.popdown();
+                pop.popdown();
+                s.input(AppMsg::ContextClearTags);
+            });
+            tag_box.append(&b);
+        }
+        tag_submenu.set_child(Some(&tag_box));
+        wire_hover_open_submenu(&tag_btn, &tag_submenu);
 
         // Cada botón: cerrar el popover y mandar el mensaje que le toca —
         // se repite el mismo par de líneas a propósito (clonar popover+
@@ -5857,7 +5910,7 @@ impl SimpleComponent for AppModel {
                     } else if path.trim_start_matches('/') == "Papelera" {
                         crate::i18n::tr("Papelera").to_string()
                     } else {
-                        std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone())
+                        match path.strip_prefix("etiqueta:") { Some(t) => format!("{}: {}", crate::i18n::tr("Etiqueta"), crate::i18n::tr_dyn(t)), None => std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone()) }
                     };
                     let btn = gtk::Button::with_label(&name);
                     btn.add_css_class("flat");
@@ -5899,6 +5952,10 @@ impl SimpleComponent for AppModel {
                     self.back.push(self.current_path.clone());
                     self.load(&next, &sender);
                 }
+            }
+            AppMsg::GoUp if self.current_path.starts_with("etiqueta:") => {
+                let home = waypoint_core::user_dirs::get_user_dirs().home;
+                self.navigate(home, &sender);
             }
             AppMsg::GoUp => {
                 // Adentro de un comprimido, "subir" tiene DOS casos —
@@ -6615,6 +6672,22 @@ impl SimpleComponent for AppModel {
             AppMsg::OpenAsAdmin => {
                 if self.current_path.starts_with('/') {
                     sender.input(AppMsg::MountAndOpen(format!("admin://{}", self.current_path)));
+                }
+            }
+            AppMsg::ContextToggleTag(tag) => {
+                let paths = self.tag_targets();
+                if !paths.is_empty() {
+                    waypoint_core::tags::toggle_tag(&paths, tag);
+                    sender.input(AppMsg::Refresh);
+                    self.sidebar.emit(sidebar::SidebarMsg::Refresh);
+                }
+            }
+            AppMsg::ContextClearTags => {
+                let paths = self.tag_targets();
+                if !paths.is_empty() {
+                    waypoint_core::tags::clear_tags(&paths);
+                    sender.input(AppMsg::Refresh);
+                    self.sidebar.emit(sidebar::SidebarMsg::Refresh);
                 }
             }
             AppMsg::ConnectServer => {
@@ -7942,6 +8015,18 @@ impl AppModel {
         out
     }
 
+    /// A qué archivos se aplica una etiqueta: toda la selección si el clic derecho cayó sobre algo
+    /// seleccionado, y si no, solo el archivo clicado.
+    fn tag_targets(&self) -> Vec<String> {
+        let Some(ctx) = self.context_entry() else { return Vec::new() };
+        let sel = self.selected_entries();
+        if sel.len() > 1 && sel.iter().any(|e| e.path == ctx.path) {
+            sel.into_iter().map(|e| e.path).collect()
+        } else {
+            vec![ctx.path]
+        }
+    }
+
     fn context_entry(&self) -> Option<EntryMeta> {
         let idx = self.context_idx?;
         // self.groups vale para las dos vistas por igual — self.entries
@@ -8656,6 +8741,19 @@ impl AppModel {
         // (con transición suave) — ver sidebar.rs::SidebarMsg::SetCurrentPath.
         waypoint_core::recents::record_visit(&self.current_path);
         self.sidebar.emit(sidebar::SidebarMsg::SetCurrentPath(self.current_path.clone()));
+
+        // Vista virtual de una etiqueta ("etiqueta:Rojo"): todos los archivos con esa etiqueta.
+        if let Some(tag) = path.strip_prefix("etiqueta:") {
+            self.recursive_total_size = None;
+            let (tag, path_owned, s) = (tag.to_string(), path.to_string(), sender.clone());
+            std::thread::spawn(move || {
+                let list: Vec<EntryMeta> = waypoint_core::tags::paths_with_tag(&tag).iter().filter_map(|p| fs_ops::entry_for_path(p)).collect();
+                s.input(AppMsg::RecursiveSizeComputed(gen, list.iter().filter(|e| !e.is_dir).map(|e| e.size).sum()));
+                s.input(AppMsg::DirLoadBatch(gen, list));
+                s.input(AppMsg::DirLoadDone(gen, path_owned, Ok(None)));
+            });
+            return;
+        }
 
         // Adentro de un comprimido (ver EntryActivatedIndex/GoUp) —
         // "carpeta" virtual, no real. Nada de tamaño recursivo (no tiene
@@ -9871,7 +9969,7 @@ impl AppModel {
                 let label_text = if path == &home {
                     crate::i18n::tr("Inicio").to_string()
                 } else {
-                    std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone())
+                    match path.strip_prefix("etiqueta:") { Some(t) => format!("{}: {}", crate::i18n::tr("Etiqueta"), crate::i18n::tr_dyn(t)), None => std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone()) }
                 };
                 if let Some(select_lbl) = Self::tab_label(&pill) {
                     select_lbl.set_label(&label_text);
@@ -9906,7 +10004,7 @@ impl AppModel {
             let label_text = if path == &home {
                 crate::i18n::tr("Inicio").to_string()
             } else {
-                std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone())
+                match path.strip_prefix("etiqueta:") { Some(t) => format!("{}: {}", crate::i18n::tr("Etiqueta"), crate::i18n::tr_dyn(t)), None => std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone()) }
             };
 
             // "Pastilla" propia (ver el CSS .tab-pill en init()) en vez de
@@ -10523,6 +10621,10 @@ impl AppModel {
         let mut all = Vec::with_capacity(rest.len() + 1);
         all.push((first_label, first_path));
         all.extend(rest);
+        if let Some(tag) = self.current_path.strip_prefix("etiqueta:") {
+            all.clear();
+            all.push((format!("{}: {}", crate::i18n::tr("Etiqueta"), crate::i18n::tr_dyn(tag)), self.current_path.clone()));
+        }
 
         let last_idx = all.len().saturating_sub(1);
         // Al clic en un "/" entre migas se listan las subcarpetas de la miga anterior.

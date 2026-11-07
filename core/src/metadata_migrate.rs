@@ -7,6 +7,7 @@ pub fn on_path_moved(old_key: &str, new_key: &str) {
         return;
     }
     crate::notes::migrate_key(old_key, new_key);
+    crate::tags::migrate_key(old_key, new_key);
     crate::hidden::migrate_key(old_key, new_key);
     crate::bookmarks::migrate_key(old_key, new_key);
     crate::file_icons::migrate_key(old_key, new_key);

@@ -294,6 +294,7 @@ mod tests {
             dotfile_hidden: name.starts_with('.'),
             app_hidden: false,
             note: None,
+            tags: Vec::new(),
             custom_icon: None,
             icon_path: None,
             inner_icon_path: None,
