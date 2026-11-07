@@ -54,18 +54,18 @@ pub struct CommandBar {
     send: gtk::MenuButton,
     delete: gtk::Button,
     extract: gtk::Button,
-    hidden: gtk::CheckButton,
-    simple: gtk::CheckButton,
-    installed: gtk::CheckButton,
-    recursive: gtk::CheckButton,
-    content: gtk::CheckButton,
-    cols: [gtk::CheckButton; 3],
-    split: gtk::CheckButton,
+    hidden: gtk::Switch,
+    simple: gtk::Switch,
+    installed: gtk::Switch,
+    recursive: gtk::Switch,
+    content: gtk::Switch,
+    cols: [gtk::Switch; 3],
+    split: gtk::Switch,
     sort_radios: Vec<(SortField, gtk::CheckButton)>,
     asc: gtk::CheckButton,
     desc: gtk::CheckButton,
     view_radios: Vec<(i32, gtk::CheckButton)>,
-    customize: Vec<(String, gtk::CheckButton)>,
+    customize: Vec<(String, gtk::Switch)>,
     last: RefCell<Option<BarState>>,
 }
 
@@ -81,8 +81,9 @@ fn menu_item(label: &str, icon: &str) -> gtk::Button {
     b
 }
 
-/// Fila de la página principal que abre un submenú (con una flechita a la derecha).
-fn submenu_row(stack: &gtk::Stack, title: &str, icon: &str, page: &'static str) -> gtk::Button {
+/// Fila del menú que despliega un panel nuevo a su derecha (un botón con flechita y su propio popover).
+/// Devuelve la caja donde van las opciones del panel.
+fn flyout(into: &gtk::Box, title: &str, icon: &str) -> gtk::Box {
     let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     content.append(&gtk::Image::from_icon_name(icon));
     let lbl = gtk::Label::new(Some(title));
@@ -90,30 +91,31 @@ fn submenu_row(stack: &gtk::Stack, title: &str, icon: &str, page: &'static str) 
     lbl.set_hexpand(true);
     content.append(&lbl);
     content.append(&gtk::Image::from_icon_name("pan-end-symbolic"));
-    let b = gtk::Button::new();
-    b.set_child(Some(&content));
-    b.add_css_class("flat");
-    let stack = stack.clone();
-    b.connect_clicked(move |_| stack.set_visible_child_name(page));
-    b
-}
-
-/// Página de un submenú: arranca con un botón "‹ Título" que vuelve a la principal.
-fn submenu_page(stack: &gtk::Stack, title: &str) -> gtk::Box {
+    let mb = gtk::Button::new();
+    mb.set_child(Some(&content));
+    mb.add_css_class("flat");
     let page = popover_box();
     page.set_width_request(250);
-    let back = gtk::Button::new();
-    let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    content.append(&gtk::Image::from_icon_name("pan-start-symbolic"));
-    let lbl = gtk::Label::new(Some(title));
-    lbl.add_css_class("heading");
-    content.append(&lbl);
-    back.set_child(Some(&content));
-    back.add_css_class("flat");
-    let stack = stack.clone();
-    back.connect_clicked(move |_| stack.set_visible_child_name("main"));
-    page.append(&back);
-    page.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    let heading = gtk::Label::new(Some(title));
+    heading.set_halign(gtk::Align::Start);
+    heading.add_css_class("heading");
+    heading.set_margin_start(8);
+    heading.set_margin_top(4);
+    heading.set_margin_bottom(2);
+    page.append(&heading);
+    let pop = gtk::Popover::new();
+    pop.set_child(Some(&page));
+    pop.set_position(gtk::PositionType::Right);
+    pop.set_parent(&mb);
+    {
+        let pop = pop.clone();
+        mb.connect_clicked(move |_| pop.popup());
+    }
+    mb.connect_destroy({
+        let pop = pop.clone();
+        move |_| pop.unparent()
+    });
+    into.append(&mb);
     page
 }
 
@@ -135,16 +137,41 @@ fn action(pop: &gtk::Popover, into: &gtk::Box, sender: &ComponentSender<AppModel
     b
 }
 
-fn check(into: &gtk::Box, syncing: &Rc<Cell<bool>>, sender: &ComponentSender<AppModel>, label: &str, msg: impl Fn() -> AppMsg + 'static) -> gtk::CheckButton {
-    let c = gtk::CheckButton::with_label(label);
+/// Fila "texto ........ interruptor" (en vez de una casilla cuadrada): se activa tocando
+/// cualquier parte de la fila.
+fn check(into: &gtk::Box, syncing: &Rc<Cell<bool>>, sender: &ComponentSender<AppModel>, label: &str, msg: impl Fn() -> AppMsg + 'static) -> gtk::Switch {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    row.add_css_class("menu-switch-row");
+    let lbl = gtk::Label::new(Some(label));
+    lbl.set_halign(gtk::Align::Start);
+    lbl.set_hexpand(true);
+    lbl.set_xalign(0.0);
+    row.append(&lbl);
+    let sw = gtk::Switch::new();
+    sw.set_valign(gtk::Align::Center);
+    sw.set_focus_on_click(false);
+    row.append(&sw);
     let (s, sy) = (sender.clone(), syncing.clone());
-    c.connect_toggled(move |_| {
+    sw.connect_active_notify(move |_| {
         if !sy.get() {
             s.input(msg());
         }
     });
-    into.append(&c);
-    c
+    let click = gtk::GestureClick::new();
+    {
+        let sw = sw.clone();
+        click.connect_released(move |g, _, x, y| {
+            // El propio interruptor ya reacciona a su clic.
+            let on_switch = sw.compute_bounds(&sw.parent().unwrap()).is_some_and(|b| b.contains_point(&gtk::graphene::Point::new(x as f32, y as f32)));
+            if !on_switch {
+                sw.set_active(!sw.is_active());
+            }
+            g.set_state(gtk::EventSequenceState::Claimed);
+        });
+    }
+    row.add_controller(click);
+    into.append(&row);
+    sw
 }
 
 fn radio(into: &gtk::Box, group: Option<&gtk::CheckButton>, syncing: &Rc<Cell<bool>>, sender: &ComponentSender<AppModel>, label: &str, msg: impl Fn() -> AppMsg + 'static) -> gtk::CheckButton {
@@ -329,21 +356,6 @@ impl CommandBar {
         more.add_css_class("flat");
         more.add_css_class("cmd-btn");
         let pop = gtk::Popover::new();
-        let stack = gtk::Stack::new();
-        stack.set_transition_type(gtk::StackTransitionType::SlideLeftRight);
-        stack.set_transition_duration(150);
-        stack.set_hhomogeneous(false);
-        stack.set_vhomogeneous(false);
-        stack.set_interpolate_size(true);
-        {
-            let stack = stack.clone();
-            pop.connect_closed(move |_| {
-                stack.set_transition_type(gtk::StackTransitionType::None);
-                stack.set_visible_child_name("main");
-                stack.set_transition_type(gtk::StackTransitionType::SlideLeftRight);
-            });
-        }
-
         // Página principal: lo más usado y las entradas a los submenús.
         let b = popover_box();
         b.set_width_request(250);
@@ -354,12 +366,7 @@ impl CommandBar {
         action(&pop, &b, sender, crate::i18n::tr("Propiedades"), "document-properties-symbolic", || AppMsg::PropertiesSelected);
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
 
-        let sub = |title: &str, icon: &str, page: &'static str, b: &gtk::Box| -> gtk::Box {
-            let content = submenu_page(&stack, title);
-            stack.add_named(&content, Some(page));
-            b.append(&submenu_row(&stack, title, icon, page));
-            content
-        };
+        let sub = |title: &str, icon: &str, _page: &'static str, b: &gtk::Box| -> gtk::Box { flyout(b, title, icon) };
 
         let p_sel = sub(crate::i18n::tr("Selección"), "edit-select-all-symbolic", "sel", &b);
         action(&pop, &p_sel, sender, crate::i18n::tr("Seleccionar por patrón…"), "edit-select-all-symbolic", || AppMsg::SelectByPatternPrompt);
@@ -390,14 +397,8 @@ impl CommandBar {
         let mut customize = Vec::new();
         for (id, label) in ITEMS {
             let id = id.to_string();
-            let c = gtk::CheckButton::with_label(crate::i18n::tr(label));
-            let (s, sy, idc) = (sender.clone(), syncing.clone(), id.clone());
-            c.connect_toggled(move |_| {
-                if !sy.get() {
-                    s.input(AppMsg::ToggleCommandBarItem(idc.clone()));
-                }
-            });
-            p_bar.append(&c);
+            let idc = id.clone();
+            let c = check(&p_bar, &syncing, sender, crate::i18n::tr(label), move || AppMsg::ToggleCommandBarItem(idc.clone()));
             customize.push((id, c));
         }
         action(&pop, &p_bar, sender, crate::i18n::tr("Volver a una sola barra"), "view-restore-symbolic", || AppMsg::ToggleTwoRowLayout);
@@ -405,9 +406,7 @@ impl CommandBar {
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         action(&pop, &b, sender, crate::i18n::tr("Atajos de teclado…"), "help-about-symbolic", || AppMsg::OpenShortcuts);
         action(&pop, &b, sender, crate::i18n::tr("Preferencias…"), "preferences-system-symbolic", || AppMsg::OpenPreferencesWindow);
-        stack.add_named(&b, Some("main"));
-        stack.set_visible_child_name("main");
-        pop.set_child(Some(&stack));
+        pop.set_child(Some(&b));
         more.set_popover(Some(&pop));
         root.append(&more);
 

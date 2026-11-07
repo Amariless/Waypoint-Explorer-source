@@ -392,7 +392,7 @@ impl SimpleComponent for SplitPaneModel {
         });
         let grid_press_backup: std::rc::Rc<std::cell::RefCell<Vec<String>>> = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         grid_entry_row::setup_grid_flowbox(grid_entries.widget(), grid_press_backup.clone(), 6, 8);
-        let column_widths: entry_row::ColumnWidths = std::rc::Rc::new(std::cell::Cell::new((140, 110, 80)));
+        let column_widths: entry_row::ColumnWidths = std::rc::Rc::new(std::cell::Cell::new((crate::uiscale::px(140), crate::uiscale::px(110), crate::uiscale::px(80))));
         // Panel angosto: solo el nombre (las columnas Modificado/Tipo/Tamaño le
         // comían el ancho y dejaban los nombres como "...").
         let column_visible: entry_row::ColumnVisible = std::rc::Rc::new(std::cell::Cell::new((false, false, false)));

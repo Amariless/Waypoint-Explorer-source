@@ -21,7 +21,9 @@ const BOOKMARK_DRAG_PREFIX: &str = "waypoint-bookmark:";
 /// Tamaño fijo de TODOS los íconos del panel lateral — el mismo en cada
 /// fila, sin importar el origen (tema de íconos personalizado o ícono
 /// nombrado de GTK).
-const SIDEBAR_ICON_SIZE: i32 = 18;
+fn sidebar_icon_size() -> i32 {
+    crate::uiscale::px(18)
+}
 
 /// Ícono de fila del panel lateral, SIEMPRE al mismo tamaño y centrado
 /// verticalmente.
@@ -43,13 +45,13 @@ fn sidebar_icon(name: &str) -> gtk::Widget {
         let pic = gtk::Picture::for_filename(std::path::Path::new(&path));
         pic.set_content_fit(gtk::ContentFit::Contain);
         pic.set_can_shrink(true);
-        pic.set_width_request(SIDEBAR_ICON_SIZE);
-        pic.set_height_request(SIDEBAR_ICON_SIZE);
+        pic.set_width_request(sidebar_icon_size());
+        pic.set_height_request(sidebar_icon_size());
         pic.set_valign(gtk::Align::Center);
         pic.upcast()
     } else {
         let img = gtk::Image::from_icon_name(name);
-        img.set_pixel_size(SIDEBAR_ICON_SIZE);
+        img.set_pixel_size(sidebar_icon_size());
         img.set_valign(gtk::Align::Center);
         img.upcast()
     }
@@ -447,7 +449,7 @@ impl SidebarModel {
                 start.set(Some(now));
                 now
             });
-            let p = (((now - t0) as f64) / 220_000.0).clamp(0.0, 1.0);
+            let p = (((now - t0) as f64) / 150_000.0).clamp(0.0, 1.0);
             let eased = 1.0 - (1.0 - p).powi(3);
             let y = from + (target - from) * eased;
             w.set_margin_top(y.round() as i32);

@@ -26,6 +26,7 @@ mod sidebar;
 mod split_pane;
 mod sysclip;
 mod trash_row;
+mod uiscale;
 mod updater;
 mod utility_dialogs;
 mod vlist;
@@ -159,7 +160,7 @@ const APP_CSS: &str = "
             .relation-badge {
                 background: @waypoint_accent; color: @waypoint_accent_fg;
                 border-radius: 999px; min-width: 8px; min-height: 8px;
-                font-size: 9px; padding: 0 3px; margin: 2px;
+                font-size: 0.68em; padding: 0 3px; margin: 2px;
             }
             /* Círculo de fondo del triangulito de 'play' sobre las
             miniaturas de video — pedido real: 'añade algo para poder
@@ -316,7 +317,7 @@ const APP_CSS: &str = "
             }
             .prefs-row { padding: 11px 14px; }
             .prefs-seg-label {
-                font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em;
+                font-size: 0.79em; text-transform: uppercase; letter-spacing: .06em;
                 font-weight: 700; color: alpha(currentColor, 0.55);
             }
             .prefs-seg {
@@ -324,13 +325,20 @@ const APP_CSS: &str = "
                 border-radius: 6px; padding: 2px;
             }
             .prefs-seg button {
-                border: none; background: none; box-shadow: none; font-size: 12px;
+                border: none; background: none; box-shadow: none; font-size: 0.90em;
                 padding: 5px 8px; border-radius: 6px; transition: background-color .15s;
             }
             .prefs-seg button:checked {
                 background-color: alpha(currentColor, 0.2); font-weight: 700;
                 box-shadow: 0 1px 2px alpha(#000000, 0.18);
             }
+            /* Filas del menu de los tres puntos: interruptores a la derecha y
+            filas que despliegan un panel a su lado. */
+            .menu-switch-row { padding: 5px 8px; border-radius: 6px; min-width: 220px; }
+            .menu-switch-row:hover { background-color: alpha(currentColor, 0.08); }
+            .menu-switch-row switch { background-image: none; background-color: mix(@waypoint_paper, #808080, 0.45); min-width: 40px; min-height: 22px; border-radius: 11px; border: none; padding: 0; }
+            .menu-switch-row switch:checked { background-image: none; background-color: @waypoint_accent; }
+            .menu-switch-row switch slider { background-color: #ffffff; background-image: none; min-width: 18px; min-height: 18px; margin: 2px; border-radius: 9px; border: none; }
             /* Pestañas más redondeadas arriba (como una lengüeta de
             carpeta de verdad, no un rectángulo) — solo las esquinas de
             arriba, las de abajo quedan rectas contra la línea del
@@ -340,6 +348,9 @@ const APP_CSS: &str = "
                 background-color: mix(@waypoint_paper, currentColor, 0.05);
             }
             .tab-pill button { border-radius: 6px; padding: 1px; min-height: 0; min-width: 0; margin: 0; }
+            /* Pestaña que aparece/desaparece: el fundido va con el deslizamiento. */
+            .tab-pill { transition: opacity 170ms ease-out; }
+            .tab-pill.tab-entering { opacity: 0; }
             .tab-pill button.tab-close { min-width: 20px; min-height: 20px; padding: 0; border-radius: 5px; }
             .tab-pill:hover { background-color: mix(@waypoint_paper, currentColor, 0.10); }
             .tab-pill.active-tab { background-color: mix(@waypoint_paper, currentColor, 0.14); }
@@ -351,9 +362,12 @@ const APP_CSS: &str = "
             /* Segunda fila: barra de comandos. */
             .command-bar-host { background-color: @waypoint_paper; border-bottom: 1px solid @waypoint_hair; }
             .command-bar { padding: 3px 10px 5px; }
+            .command-bar image { -gtk-icon-size: 1.35em; }
+            image { -gtk-icon-size: 1.2em; }
+            .command-bar > button:not(.has-text), .command-bar > menubutton > button { min-width: 30px; }
             .command-bar > button, .command-bar > menubutton > button {
                 background-image: none; background-color: transparent; border: none; box-shadow: none;
-                padding: 3px 8px; min-height: 26px; min-width: 0; border-radius: 6px;
+                padding: 3px 8px; min-height: 28px; min-width: 0; border-radius: 6px;
             }
             .command-bar > button:hover, .command-bar > menubutton > button:hover { background-color: alpha(currentColor, 0.10); }
             .command-bar > button:disabled, .command-bar > menubutton > button:disabled { opacity: 0.35; }
@@ -369,7 +383,7 @@ const APP_CSS: &str = "
             pestaña activa sin parecerse a 'archivo seleccionado'. */
             /* La línea de la pestaña activa la dibuja .tab-indicator (se desliza). */
             .tab-scroll-btn { min-width: 20px; min-height: 20px; padding: 0 4px; border-radius: 6px; margin: 0 1px; }
-            .tab-hidden-count { font-size: 11px; font-weight: 700; color: @waypoint_accent; }
+            .tab-hidden-count { font-size: 0.83em; font-weight: 700; color: @waypoint_accent; }
             .tab-indicator { background-color: @waypoint_accent; border-radius: 2px 2px 0 0; }
             .tab-pill.active-tab label { font-weight: bold; }
             /* Rectángulo de selección 'por goma elástica' (arrastrar
@@ -719,7 +733,7 @@ const APP_CSS: &str = "
                 border-top: 1px solid @waypoint_hair;
                 padding: 6px 14px;
             }
-            .statusbar label { font-size: 11.5px; }
+            .statusbar label { font-size: 0.86em; }
             /* Fondo de color detrás de cada ícono, según tipo de archivo
             — ver entry_row::icon_chip_class. Se probó y se sacó: pedido
             real, con captura comparando de verdad contra la propuesta:
@@ -746,7 +760,7 @@ const APP_CSS: &str = "
             de texto aparte, con look de 'estado temporal' (borde
             punteado, no sólido). */
             .cut-chip {
-                font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 10px;
+                font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 0.75em;
                 color: alpha(currentColor, 0.7);
                 border: 1px dashed alpha(currentColor, 0.35);
                 border-radius: 999px; padding: 0 6px;
@@ -761,7 +775,7 @@ const APP_CSS: &str = "
             }
             .crumb-btn {
                 padding: 2px 6px; min-height: 0;
-                font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px;
+                font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 0.90em;
             }
             /* Mismo alto en modo migas y modo edición (pedido real: la caja
             saltaba de tamaño al hacer clic) — la Entry se aplana adentro de
@@ -769,12 +783,12 @@ const APP_CSS: &str = "
             .crumb-bar { min-height: 24px; }
             .crumb-btn { min-height: 24px; }
             .crumb-bar entry.path-entry-mono {
-                min-height: 24px; padding: 0 6px; margin: 0; font-size: 12px;
+                min-height: 24px; padding: 0 6px; margin: 0; font-size: 0.90em;
                 background: transparent; border: none; box-shadow: none; outline: none;
             }
             .crumb-btn:hover { background-color: alpha(currentColor, 0.08); }
             .crumb-btn-last { font-weight: 700; }
-            .crumb-sep { color: alpha(currentColor, 0.35); font-size: 11px; padding: 0 1px; }
+            .crumb-sep { color: alpha(currentColor, 0.35); font-size: 0.83em; padding: 0 1px; }
             /* Renombrado/creación in-line — rename_entry vive como hijo
             de gtk::Overlay, posicionado pixel a pixel sobre el Label del
             nombre (ver start_rename en main.rs), no un Popover (que por
@@ -883,7 +897,7 @@ const APP_CSS: &str = "
             uppercase()/labels ya en mayúscula) porque GTK CSS no tiene
             text-transform — acá solo el tracking/tamaño/peso.
             letter-spacing SÍ lo soporta el motor de CSS de GTK. */
-            .col-head-label { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; }
+            .col-head-label { font-size: 0.83em; font-weight: 700; letter-spacing: 0.06em; }
             .sidebar-section-title { letter-spacing: 0.08em; }
             /* Nombres de CARPETA en seminegrita (lista y grilla) —
                auditoría UI/UX (A5): diferenciación sutil entre carpetas y
@@ -3194,6 +3208,7 @@ impl SimpleComponent for AppModel {
                     #[name(error_revealer)]
                     gtk::Revealer {
                         set_transition_type: gtk::RevealerTransitionType::SlideDown,
+                        set_transition_duration: 110,
                         #[watch]
                         set_reveal_child: model.error.is_some(),
                         gtk::Box {
@@ -3230,6 +3245,7 @@ impl SimpleComponent for AppModel {
                     #[name(notice_revealer)]
                     gtk::Revealer {
                         set_transition_type: gtk::RevealerTransitionType::SlideDown,
+                        set_transition_duration: 110,
                         #[watch]
                         set_reveal_child: model.notice.is_some(),
                         gtk::Box {
@@ -3253,6 +3269,7 @@ impl SimpleComponent for AppModel {
                     // Filtros de los resultados de búsqueda (tipo, tamaño, fecha).
                     gtk::Revealer {
                         set_transition_type: gtk::RevealerTransitionType::SlideDown,
+                        set_transition_duration: 110,
                         #[watch]
                         set_reveal_child: model.mode == Mode::Folder && !model.search_query.trim().is_empty(),
                         gtk::Box {
@@ -4008,7 +4025,7 @@ impl SimpleComponent for AppModel {
                     // Entra/sale deslizándose, no de golpe.
                     gtk::Revealer {
                         set_transition_type: gtk::RevealerTransitionType::SlideUp,
-                        set_transition_duration: 180,
+                        set_transition_duration: 110,
                         #[watch]
                         set_reveal_child: model.op_progress.is_some(),
                         #[wrap(Some)]
@@ -4190,6 +4207,7 @@ impl SimpleComponent for AppModel {
             // busy_flag todavía en true y mostraría el mismo diálogo de
             // nuevo en bucle.
             let force_close: Rc<Cell<bool>> = Rc::new(Cell::new(false));
+            let fade_out_started: Rc<Cell<bool>> = Rc::new(Cell::new(false));
             root.connect_close_request(move |_| {
                 // Pedido real (revisión de comodidad): "cerrar la
                 // ventana a mitad de una copia la mata en silencio,
@@ -4224,6 +4242,12 @@ impl SimpleComponent for AppModel {
                 p.open_tabs = tabs;
                 p.active_tab_index = active;
                 preferences::save(&p);
+                // Se desvanece antes de cerrar de verdad (el segundo close() ya pasa de largo).
+                if !fade_out_started.replace(true) {
+                    let root_again = root_for_close.clone();
+                    Self::fade_window(&root_for_close, 1.0, 0.0, 110, move || root_again.close());
+                    return gtk::glib::Propagation::Stop;
+                }
                 gtk::glib::Propagation::Proceed
             });
         }
@@ -4243,7 +4267,7 @@ impl SimpleComponent for AppModel {
         // DropTarget nuevo en entry_row.rs/grid_entry_row.rs) refresque
         // el listado después de moverlo de verdad.
         // Lista principal virtualizada (vlist.rs).
-        let column_widths: ColumnWidths = Rc::new(Cell::new((140, 110, 80)));
+        let column_widths: ColumnWidths = Rc::new(Cell::new((uiscale::px(140), uiscale::px(110), uiscale::px(80))));
         let column_visible: std::rc::Rc<std::cell::Cell<(bool, bool, bool)>> = Rc::new(Cell::new((startup_prefs.col_modified_visible, startup_prefs.col_kind_visible, startup_prefs.col_size_visible)));
         let date_size_group = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
         let kind_size_group = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
@@ -4460,7 +4484,7 @@ impl SimpleComponent for AppModel {
                     || startup_prefs.view_mode == "grid";
                 let saved = startup_prefs.icon_size;
                 if saved <= 0 {
-                    if is_grid { 64 } else { 20 }
+                    if is_grid { uiscale::px(64) } else { uiscale::px(20) }
                 } else if is_grid {
                     saved.max(64)
                 } else {
@@ -4671,6 +4695,37 @@ impl SimpleComponent for AppModel {
                 }
                 gtk::glib::ControlFlow::Continue
             });
+        }
+        // Aparece con un fundido corto al abrirse.
+        Self::fade_window(&root, 0.0, 1.0, 140, || {});
+        // Barra espaciadora = vista previa. Va en fase Capture: si no, la lista se la queda
+        // (Espacio alterna la selección del archivo con foco y lo deselecciona). No se toma
+        // cuando se está escribiendo en un cuadro de texto.
+        {
+            let s = sender.clone();
+            let root_ref = root.clone();
+            let space = gtk::EventControllerKey::new();
+            space.set_propagation_phase(gtk::PropagationPhase::Capture);
+            space.connect_key_pressed(move |_, key, _, state| {
+                use gtk::gdk::ModifierType;
+                if key != gtk::gdk::Key::space || state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SHIFT_MASK) {
+                    return gtk::glib::Propagation::Proceed;
+                }
+                // Solo cuando el foco está en la lista/grilla de archivos (o en ningún lado).
+                let in_files = match gtk::prelude::GtkWindowExt::focus(&root_ref) {
+                    None => true,
+                    Some(w) => {
+                        let is_view = |x: &gtk::Widget| x.is::<gtk::ListView>() || x.is::<gtk::GridView>();
+                        is_view(&w) || w.ancestor(gtk::ListView::static_type()).is_some() || w.ancestor(gtk::GridView::static_type()).is_some()
+                    }
+                };
+                if !in_files {
+                    return gtk::glib::Propagation::Proceed;
+                }
+                s.input(AppMsg::TogglePreview);
+                gtk::glib::Propagation::Stop
+            });
+            root.add_controller(space);
         }
         model.list_overlay = widgets.list_overlay.clone();
         model.grid_overlay = widgets.grid_overlay.clone();
@@ -9456,6 +9511,44 @@ impl AppModel {
         w.downcast_ref::<gtk::Revealer>().and_then(|r| r.child()).unwrap_or_else(|| w.clone())
     }
 
+    /// Anima la opacidad de la ventana (aparecer al abrir, desvanecer al cerrar).
+    fn fade_window(win: &gtk::Window, from: f64, to: f64, ms: i64, done: impl Fn() + 'static) {
+        win.set_opacity(from);
+        let start = Cell::new(None::<i64>);
+        win.add_tick_callback(move |w, clock| {
+            let now = clock.frame_time();
+            let t0 = start.get().unwrap_or_else(|| {
+                start.set(Some(now));
+                now
+            });
+            let p = (((now - t0) as f64) / (ms as f64 * 1000.0)).clamp(0.0, 1.0);
+            let eased = 1.0 - (1.0 - p).powi(2);
+            w.set_opacity(from + (to - from) * eased);
+            if p >= 1.0 {
+                done();
+                gtk::glib::ControlFlow::Break
+            } else {
+                gtk::glib::ControlFlow::Continue
+            }
+        });
+    }
+
+    /// Ícono de la pestaña: el mismo (con color) que se ve en la lista, no el simbólico gris.
+    fn set_tab_icon(img: &gtk::Image, path: &str, home: &str) {
+        let name = if path == home {
+            "user-home"
+        } else if path.starts_with("trash:") || path.trim_start_matches('/') == "Papelera" {
+            "user-trash"
+        } else {
+            "folder"
+        };
+        match waypoint_core::icon_resolve::resolve(name, 32) {
+            Some(file) => img.set_from_file(Some(file)),
+            None => img.set_icon_name(Some(name)),
+        }
+        img.set_pixel_size(16);
+    }
+
     /// Los hijos reales de la barra de pestañas (sin las pestañas "fantasma" que se están cerrando).
     fn tab_slots(host: &gtk::Box) -> Vec<gtk::Widget> {
         let mut v = Vec::new();
@@ -9543,7 +9636,7 @@ impl AppModel {
                     select_lbl.set_label(&label_text);
                 }
                 if let Some(img) = pill.first_child().and_then(|c| c.downcast::<gtk::Image>().ok()) {
-                    img.set_icon_name(Some(if path == &home { "user-home" } else if path.starts_with("trash:") { "user-trash" } else { "folder" }));
+                    Self::set_tab_icon(&img, path, &home);
                 }
                 if i == self.active_tab {
                     pill.add_css_class("active-tab");
@@ -9609,14 +9702,14 @@ impl AppModel {
             label_clip.set_hscrollbar_policy(gtk::PolicyType::External);
             label_clip.set_vscrollbar_policy(gtk::PolicyType::Never);
             label_clip.set_propagate_natural_width(true);
-            label_clip.set_max_content_width(160);
+            label_clip.set_max_content_width(230);
             label_clip.set_min_content_width(50);
             label_clip.set_hexpand(true);
             label_clip.set_can_target(false);
-            select_lbl.set_width_chars(40);
+            select_lbl.set_width_chars(48);
             label_clip.set_child(Some(&select_lbl));
-            let folder_icon = gtk::Image::from_icon_name(if path == &home { "user-home" } else if path.starts_with("trash:") { "user-trash" } else { "folder" });
-            folder_icon.set_pixel_size(14);
+            let folder_icon = gtk::Image::new();
+            Self::set_tab_icon(&folder_icon, path, &home);
             folder_icon.set_margin_start(8);
             folder_icon.set_margin_end(5);
             btn.append(&folder_icon);
@@ -9927,12 +10020,15 @@ impl AppModel {
             slot.set_transition_duration(0);
             slot.set_child(Some(&btn));
             if opened == Some(i) {
+                // Entra deslizándose y apareciendo a la vez (el contenido no se ve cortado a medias).
                 slot.set_reveal_child(false);
+                btn.add_css_class("tab-entering");
                 self.tab_bar_host.append(&slot);
-                let slot2 = slot.clone();
+                let (slot2, btn2) = (slot.clone(), btn.clone());
                 gtk::glib::idle_add_local_once(move || {
-                    slot2.set_transition_duration(190);
+                    slot2.set_transition_duration(170);
                     slot2.set_reveal_child(true);
+                    btn2.remove_css_class("tab-entering");
                 });
             } else {
                 slot.set_reveal_child(true);
@@ -9945,8 +10041,8 @@ impl AppModel {
             pill.add_css_class("tab-pill");
             pill.set_width_request(width);
             pill.set_overflow(gtk::Overflow::Hidden);
-            let icon = gtk::Image::from_icon_name("folder");
-            icon.set_pixel_size(14);
+            let icon = gtk::Image::new();
+            Self::set_tab_icon(&icon, "/", "");
             icon.set_margin_start(8);
             icon.set_margin_end(5);
             pill.append(&icon);
@@ -9964,9 +10060,11 @@ impl AppModel {
             self.tab_bar_host.insert_child_after(&slot, prev.as_ref());
             let slot2 = slot.clone();
             let host = self.tab_bar_host.clone();
+            let pill2 = pill.clone();
             gtk::glib::idle_add_local_once(move || {
-                slot2.set_transition_duration(190);
+                slot2.set_transition_duration(150);
                 slot2.set_reveal_child(false);
+                pill2.add_css_class("tab-entering");
                 gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(260), move || {
                     if slot2.parent().is_some_and(|p| p == host.clone().upcast::<gtk::Widget>()) {
                         host.remove(&slot2);

@@ -69,6 +69,7 @@ pub fn build_section(
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let top_revealer = gtk::Revealer::new();
     top_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+    top_revealer.set_transition_duration(110);
     top_revealer.set_reveal_child(top_open);
     top_revealer.set_child(Some(&body));
     section.append(&top_revealer);
@@ -477,6 +478,7 @@ pub fn build_section(
 
         let revealer = gtk::Revealer::new();
         revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+        revealer.set_transition_duration(110);
         revealer.set_reveal_child(true);
         revealer.set_child(Some(&flow_wrap));
         body.append(&revealer);
