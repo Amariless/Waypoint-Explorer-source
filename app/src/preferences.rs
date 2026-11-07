@@ -117,6 +117,9 @@ pub struct AppPrefs {
     /// Secciones del panel lateral que no se muestran (por su nombre: Unidades, Etiquetas, Búsquedas, Red).
     #[serde(default)]
     pub sidebar_hidden: Vec<String>,
+    /// Opciones del menú contextual de archivos que el usuario escondió (ids: openwith, bookmark, shortcut, compress, compressopts, tags, share).
+    #[serde(default)]
+    pub context_hidden: Vec<String>,
     /// Alto de las filas de la lista: "" (normal), compact o roomy.
     #[serde(default)]
     pub density: String,

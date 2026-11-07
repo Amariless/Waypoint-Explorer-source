@@ -1599,6 +1599,8 @@ struct AppModel {
     // "Extraer" solo se ofrece sobre comprimidos (se decide en ContextMenuAt).
     context_extract_btn: gtk::Button,
     context_compare_btn: gtk::Button,
+    /// Opciones del menú contextual que el usuario puede esconder desde Preferencias (id, botón).
+    context_optional: Vec<(&'static str, gtk::Button)>,
     context_reveal_btn: gtk::Button,
     // Acciones de los menús de servicio de KDE (ver core/service_menus.rs): se
     // rellenan en cada clic derecho según lo seleccionado (o la carpeta actual).
@@ -4531,6 +4533,7 @@ impl SimpleComponent for AppModel {
             context_new_tab_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver comentario cerca de new_tab_btn
             context_reveal_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver reveal_btn
             context_compare_btn: gtk::Button::new(),
+            context_optional: Vec::new(),
             context_extract_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver extract_btn
             service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             bg_service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
@@ -5612,6 +5615,16 @@ impl SimpleComponent for AppModel {
         for b in [&bookmark_btn, &shortcut_btn, &extract_btn, &compress_btn, &compress_opts_btn, &compare_btn, &tag_btn, &share_btn] {
             menu_box.append(b);
         }
+        model.context_optional = vec![
+            ("openwith", open_with_btn.clone()),
+            ("bookmark", bookmark_btn.clone()),
+            ("shortcut", shortcut_btn.clone()),
+            ("compress", compress_btn.clone()),
+            ("compressopts", compress_opts_btn.clone()),
+            ("tags", tag_btn.clone()),
+            ("share", share_btn.clone()),
+        ];
+        model.apply_context_hidden(&startup_prefs.context_hidden);
         menu_box.append(&model.service_host);
         menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         menu_box.append(&props_btn);
@@ -7977,6 +7990,7 @@ impl SimpleComponent for AppModel {
                 self.list_widget.set_single_click(p.single_click_open);
                 self.grid_list.set_single_click(p.single_click_open);
                 Self::apply_density(self.window.upcast_ref(), &p.density);
+                self.apply_context_hidden(&p.context_hidden);
                 let old_date = format::date_format_id();
                 format::set_date_format(&p.date_format);
                 if format::date_format_id() != old_date {
@@ -9302,6 +9316,13 @@ impl AppModel {
                 eprintln!("[timing] tanda: repoblado {:?} (a los {:?})", t_r.elapsed(), self.load_started.elapsed());
             }
             self.last_batch_render = std::time::Instant::now();
+        }
+    }
+
+    /// Esconde o muestra las opciones del menú contextual según lo elegido en Preferencias.
+    fn apply_context_hidden(&self, hidden: &[String]) {
+        for (id, btn) in &self.context_optional {
+            btn.set_visible(!hidden.iter().any(|h| h == id));
         }
     }
 

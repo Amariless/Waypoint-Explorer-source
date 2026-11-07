@@ -612,3 +612,14 @@ Compacta	Compact
 Amplia	Roomy
 Alto de cada fila en la vista de lista: compacta entran más archivos, amplia es más cómoda para tocar.	Height of each row in list view: compact fits more files, roomy is easier to tap.
 Nombre del marcador (Enter para cambiarlo)	Bookmark name (press Enter to change it)
+Menú contextual	Context menu
+Elegir con qué aplicación abrir el archivo.	Choose which application opens the file.
+Poner la carpeta en el panel lateral.	Put the folder in the side panel.
+Crear un enlace al archivo.	Create a link to the file.
+Comprimir la selección en un zip.	Compress the selection into a zip.
+Elegir formato, nivel y contraseña.	Choose format, level and password.
+Submenú de etiquetas de color.	Color tags submenu.
+Submenú para compartir por correo, Bluetooth o KDE Connect.	Submenu to share by email, Bluetooth or KDE Connect.
+Agregar a marcadores	Add to bookmarks
+Crear acceso directo	Create shortcut
+Compartir	Share

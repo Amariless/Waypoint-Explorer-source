@@ -397,6 +397,33 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 setting_row(crate::i18n::tr("Carpetas primero"), crate::i18n::tr("Mostrar las carpetas antes que los archivos al ordenar."), &folders_first_sw),
             ],
         ));
+        let ctx_rows: Vec<gtk::Box> = [
+            ("openwith", "Abrir con…", "Elegir con qué aplicación abrir el archivo."),
+            ("bookmark", "Agregar a marcadores", "Poner la carpeta en el panel lateral."),
+            ("shortcut", "Crear acceso directo", "Crear un enlace al archivo."),
+            ("compress", "Comprimir", "Comprimir la selección en un zip."),
+            ("compressopts", "Comprimir con opciones…", "Elegir formato, nivel y contraseña."),
+            ("tags", "Etiquetas", "Submenú de etiquetas de color."),
+            ("share", "Compartir", "Submenú para compartir por correo, Bluetooth o KDE Connect."),
+        ]
+        .into_iter()
+        .map(|(id, name, desc)| {
+            let on = !prefs.context_hidden.iter().any(|h| h == id);
+            let sw = switch_for(on, {
+                let notify = notify.clone();
+                move |v| {
+                    update_prefs(&notify, |p| {
+                        p.context_hidden.retain(|h| h != id);
+                        if !v {
+                            p.context_hidden.push(id.to_string());
+                        }
+                    })
+                }
+            });
+            setting_row(crate::i18n::tr(name), crate::i18n::tr(desc), &sw)
+        })
+        .collect();
+        page.append(&group(crate::i18n::tr("Menú contextual"), &ctx_rows));
         page.append(&group(
             crate::i18n::tr("Panel lateral"),
             &[
