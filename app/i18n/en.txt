@@ -738,3 +738,38 @@ Descripción	Description
 Versión	Version
 Categorías	Categories
 '{}' se va a borrar para siempre.	'{}' will be deleted for good.
+Subir sección	Move section up
+Bajar sección	Move section down
+Importante	Important
+Programación	Development
+Juegos	Games
+Nube	Cloud
+Usadas hace poco	Recently used
+Todas las aplicaciones…	All applications…
+Copiar o mover a:	Copy or move to:
+Enviar a…	Send to…
+Copiar o mover la selección a un lugar conocido.	Copy or move the selection to a known place.
+Favoritos	Favorites
+Clic derecho para quitar de favoritos	Right-click to remove from favorites
+Quitar de favoritos	Remove from favorites
+Agregar a favoritos	Add to favorites
+Agregado a favoritos	Added to favorites
+Quitado de favoritos	Removed from favorites
+Destacar el archivo o carpeta en el panel lateral.	Highlight the file or folder in the side panel.
+Se abre con	Opens with
+Mover	Move
+Desconocido	Unknown
+Contiene	Contains
+Accedido	Accessed
+Agregar como plantilla	Add as template
+Modo	Mode
+Leer	Read
+Escribir	Write
+Ejecutar	Execute
+Grupo	Group
+Otros	Others
+Sumas	Checksums
+Detalles	Details
+Frecuencia	Sample rate
+Canales	Channels
+Enlace	Link

@@ -12,6 +12,9 @@ pub struct Bookmark {
     pub id: String,
     pub name: String,
     pub path: String,
+    /// Nombre del ícono elegido (vacío = carpeta normal).
+    #[serde(default)]
+    pub icon: String,
 }
 
 fn store() -> &'static Mutex<Vec<Bookmark>> {
@@ -32,6 +35,7 @@ pub fn add_bookmark(name: String, path: String) -> Result<Bookmark, String> {
         id: uuid::Uuid::new_v4().to_string(),
         name,
         path,
+        icon: String::new(),
     };
     let mut list = store().lock().unwrap();
     list.push(bm.clone());
@@ -57,6 +61,17 @@ pub fn rename_bookmark(id: &str, name: String) -> Result<(), String> {
         return Err("Marcador no encontrado".to_string());
     };
     b.name = name;
+    persist(&list);
+    Ok(())
+}
+
+/// Elige el ícono del marcador (vacío = el de carpeta de siempre).
+pub fn set_bookmark_icon(id: &str, icon: &str) -> Result<(), String> {
+    let mut list = store().lock().unwrap();
+    let Some(b) = list.iter_mut().find(|b| b.id == id) else {
+        return Err("Marcador no encontrado".to_string());
+    };
+    b.icon = icon.to_string();
     persist(&list);
     Ok(())
 }

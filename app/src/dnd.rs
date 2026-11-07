@@ -14,6 +14,13 @@ use gtk::prelude::*;
 use gtk::{gdk, glib};
 
 pub const COPY_PREFIX: &str = "waypoint-copy:";
+/// Marca al principio de CADA ruta cuando se arrastra con Ctrl+Mayús: soltar crea enlaces simbólicos en vez de copiar o mover.
+pub const LINK_MARK: &str = "\u{1}link:";
+
+/// Marca las rutas para que el soltar cree enlaces simbólicos.
+pub fn mark_links(paths: &[String]) -> Vec<String> {
+    paths.iter().map(|p| format!("{LINK_MARK}{p}")).collect()
+}
 
 /// Payload de arrastre de una PESTAÑA: `waypoint-tab:<pid>:<índice>:<nonce>:<ruta>`.
 pub const TAB_PREFIX: &str = "waypoint-tab:";
@@ -242,6 +249,21 @@ pub fn transfer(paths: Vec<String>, dest: String, copy: bool) -> Result<(), Stri
 
 /// Igual que `transfer`, pero devuelve lo que hizo (para Ctrl+Z).
 pub fn transfer_undoable(paths: Vec<String>, dest: String, copy: bool) -> Result<Done, String> {
+    // Arrastre con Ctrl+Mayús: enlaces simbólicos (el deshacer los quita como a una copia).
+    if !paths.is_empty() && paths.iter().all(|p| p.starts_with(LINK_MARK)) {
+        let mut made = Vec::new();
+        for p in &paths {
+            let src = p.trim_start_matches(LINK_MARK);
+            let name = std::path::Path::new(src).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            if name.is_empty() {
+                continue;
+            }
+            let target = fs_ops::fresh_path(&std::path::Path::new(&dest).join(format!("{name}")));
+            std::os::unix::fs::symlink(src, &target).map_err(|e| format!("No se pudo crear el enlace: {e}"))?;
+            made.push((src.to_string(), target.to_string_lossy().to_string()));
+        }
+        return Ok(if made.is_empty() { Done::Nothing } else { Done::Copied(made) });
+    }
     // Soltar en la misma carpeta donde ya están no hace nada (ni mover ni copiar).
     let paths: Vec<String> = paths.into_iter().filter(|p| std::path::Path::new(p).parent() != Some(std::path::Path::new(&dest))).collect();
     if paths.is_empty() {

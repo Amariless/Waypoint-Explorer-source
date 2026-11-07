@@ -704,7 +704,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
     // pero no toma el foco (si no, GTK lo deja todo seleccionado al abrir).
     let row = |label: &str, value: String| {
         let r = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        let l = gtk::Label::new(Some(label));
+        let l = gtk::Label::new(Some(&crate::i18n::tr_dyn(label)));
         l.set_width_chars(12);
         l.set_xalign(0.0);
         l.set_valign(gtk::Align::Start);
@@ -735,10 +735,39 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
     // ---------------- General ----------------
     {
         let body = page();
-        let kind = if props.is_dir { "Carpeta".to_string() } else { props.mime.clone().unwrap_or_else(|| "Desconocido".to_string()) };
+        let kind = if props.is_dir { crate::i18n::tr("Carpeta").to_string() } else { props.mime.clone().unwrap_or_else(|| crate::i18n::tr("Desconocido").to_string()) };
         body.append(&row("Nombre", props.name.clone()));
         body.append(&row("Ubicación", props.path.clone()));
         body.append(&row("Tipo", kind));
+        // "Se abre con": app predeterminada para este tipo de archivo, editable acá mismo.
+        if !props.is_dir {
+            if let Some(mime) = props.mime.clone() {
+                let apps = waypoint_core::apps::list_apps_for_mime(mime.clone());
+                if !apps.is_empty() {
+                    let names: Vec<&str> = apps.iter().map(|a| a.name.as_str()).collect();
+                    let dd = gtk::DropDown::from_strings(&names);
+                    let current = waypoint_core::apps::get_default_app_for_mime(mime.clone()).map(|a| a.id);
+                    if let Some(i) = apps.iter().position(|a| Some(&a.id) == current.as_ref()) {
+                        dd.set_selected(i as u32);
+                    }
+                    let ids: Vec<String> = apps.iter().map(|a| a.id.clone()).collect();
+                    dd.set_hexpand(true);
+                    dd.connect_selected_notify(move |d| {
+                        if let Some(id) = ids.get(d.selected() as usize) {
+                            let _ = waypoint_core::apps::set_default_app_for_mime(mime.clone(), id.clone());
+                        }
+                    });
+                    let r = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+                    let l = gtk::Label::new(Some(crate::i18n::tr("Se abre con")));
+                    l.set_width_chars(12);
+                    l.set_xalign(0.0);
+                    l.add_css_class("dim-label");
+                    r.append(&l);
+                    r.append(&dd);
+                    body.append(&r);
+                }
+            }
+        }
         // Para una carpeta, `props.size` es el tamaño de su tabla de
         // entradas (4096 típico), no el de lo de adentro: el tamaño real
         // (recursivo) se calcula en un hilo y actualiza esta fila.
@@ -765,7 +794,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
             }
         }
         if let Some(n) = props.item_count {
-            body.append(&row("Contiene", format!("{n} ítem(s)")));
+            body.append(&row("Contiene", crate::i18n::tr_dyn(&format!("{n} ítem(s)"))));
         }
         body.append(&row("Dueño", format!("{} : {}", props.owner, props.group)));
         body.append(&row("Modificado", format_ts(props.modified)));
@@ -862,7 +891,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
         }
         actions.append(&template_btn);
         body.append(&actions);
-        stack.add_titled(&scrolled(&body), Some("general"), "General");
+        stack.add_titled(&scrolled(&body), Some("general"), crate::i18n::tr("General"));
     }
 
     // ---------------- Permisos ----------------
@@ -876,11 +905,11 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
         perms_grid.set_row_spacing(8);
         perms_grid.set_column_spacing(24);
         for (col, label) in ["Leer", "Escribir", "Ejecutar"].iter().enumerate() {
-            perms_grid.attach(&gtk::Label::builder().label(*label).css_classes(["dim-label"]).build(), col as i32 + 1, 0, 1, 1);
+            perms_grid.attach(&gtk::Label::builder().label(crate::i18n::tr(label)).css_classes(["dim-label"]).build(), col as i32 + 1, 0, 1, 1);
         }
         let mut checks = Vec::new();
         for (row_idx, (owner_label, shift)) in [("Dueño", 6), ("Grupo", 3), ("Otros", 0)].iter().enumerate() {
-            perms_grid.attach(&gtk::Label::builder().label(*owner_label).halign(gtk::Align::Start).build(), 0, row_idx as i32 + 1, 1, 1);
+            perms_grid.attach(&gtk::Label::builder().label(crate::i18n::tr(owner_label)).halign(gtk::Align::Start).build(), 0, row_idx as i32 + 1, 1, 1);
             for (bit_idx, bit) in [4, 2, 1].iter().enumerate() {
                 let check = gtk::CheckButton::new();
                 check.set_halign(gtk::Align::Center);
@@ -905,12 +934,12 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
                 }
                 match fs_ops::set_permissions(path.clone(), format!("{new_mode:o}")) {
                     Ok(()) => btn.set_label(crate::i18n::tr("Guardado ✓")),
-                    Err(e) => btn.set_label(&format!("Error: {e}")),
+                    Err(e) => btn.set_label(&crate::i18n::tr_dyn(&format!("Error: {e}"))),
                 }
             });
         }
         body.append(&save_perms_btn);
-        stack.add_titled(&scrolled(&body), Some("perms"), "Permisos");
+        stack.add_titled(&scrolled(&body), Some("perms"), crate::i18n::tr("Permisos"));
     }
 
     // ---------------- Sumas de verificación ----------------
@@ -977,7 +1006,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
         }
         body.append(&checksum_btn);
         body.append(&checksum_box);
-        stack.add_titled(&scrolled(&body), Some("sums"), "Sumas");
+        stack.add_titled(&scrolled(&body), Some("sums"), crate::i18n::tr("Sumas"));
     }
 
     // ---------------- Detalles (según el tipo) ----------------
@@ -1067,7 +1096,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
                 Err(_) => gtk::glib::ControlFlow::Break,
             });
         }
-        stack.add_titled(&scrolled(&body), Some("details"), "Detalles");
+        stack.add_titled(&scrolled(&body), Some("details"), crate::i18n::tr("Detalles"));
     }
 
     // Cerrar (por la X de la barra o por Escape) también refresca la lista.

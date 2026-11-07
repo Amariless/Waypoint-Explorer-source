@@ -1,0 +1,110 @@
+#!/bin/bash
+# Escenarios repetibles del banco de pruebas: cada uno arma una carpeta conocida, hace
+# clics/teclas reales en el KWin virtual y comprueba el resultado EN EL DISCO (no en capturas),
+# asi que no dependen del tema ni de pixeles. Requisitos: vk.sh corriendo (KWin virtual),
+# vinput compilado y `cargo build` hecho. Uso: ./escenarios.sh [nombre ...]  (sin nombres = todos)
+# Cada escenario deja una captura en /tmp/claude-1000/esc/<nombre>.png para mirar si falla.
+T=/tmp/claude-1000
+W=$T/esc/work
+fail=0; pass=0
+
+# Carpeta de trabajo: carpeta/ (con x.txt), a.txt, b.txt, c.txt. En lista, filas a y=183,221,259,297,...
+preparar() {
+  rm -rf "$W"; mkdir -p "$W/carpeta"
+  for f in a b c; do echo "contenido $f" > "$W/$f.txt"; done
+  echo x > "$W/carpeta/x.txt"
+  pkill -x waypoint-explor 2>/dev/null; sleep 1
+  ( nohup $T/vapp.sh "$W" >/dev/null 2>&1 & )
+  sleep 5
+}
+cerrar() { pkill -x waypoint-explor 2>/dev/null; sleep 1; }
+tecla() { $T/vt.sh key K "$1" 1 K "$1" 0; }
+con_ctrl() { $T/vt.sh key K 29 1 K "$1" 1 K "$1" 0 K 29 0; }
+ok() { if eval "$2"; then echo "  ok   $1"; pass=$((pass+1)); else echo "  FALLA $1"; fail=$((fail+1)); fi; }
+
+esc_copiar_pegar() {
+  preparar
+  $T/vt.sh click 400 221        # a.txt
+  con_ctrl 46                   # Ctrl+C
+  sleep 0.5
+  con_ctrl 47                   # Ctrl+V (misma carpeta: "a 1.txt")
+  sleep 2
+  ok "copiar y pegar crea 'a 1.txt'" '[ -f "$W/a 1.txt" ]'
+  ok "el original sigue" '[ -f "$W/a.txt" ]'
+  $T/vt.sh shot esc/copiar_pegar
+}
+
+esc_arrastrar_a_carpeta() {
+  preparar
+  $T/vt.sh drag 400 259 400 183 # b.txt sobre la carpeta (fila 1)
+  sleep 2
+  ok "b.txt quedo dentro de carpeta" '[ -f "$W/carpeta/b.txt" ] && [ ! -f "$W/b.txt" ]'
+  $T/vt.sh shot esc/arrastrar
+}
+
+esc_renombrar() {
+  preparar
+  $T/vt.sh click 400 297        # c.txt
+  tecla 60                      # F2
+  sleep 0.6
+  tecla 44                      # z
+  tecla 28                      # Enter
+  sleep 1.5
+  ok "c.txt pasa a z.txt" '[ -f "$W/z.txt" ] && [ ! -f "$W/c.txt" ]'
+  $T/vt.sh shot esc/renombrar
+}
+
+esc_borrar_a_papelera() {
+  preparar
+  $T/vt.sh click 400 221        # a.txt
+  tecla 111                     # Supr
+  sleep 2
+  ok "a.txt ya no esta en la carpeta" '[ ! -f "$W/a.txt" ]'
+  ok "b.txt sigue" '[ -f "$W/b.txt" ]'
+  $T/vt.sh shot esc/borrar
+}
+
+esc_goma_elastica() {
+  preparar
+  # Goma desde el vacio de la derecha sobre las tres filas, luego borrar lo seleccionado.
+  $T/vt.sh drag 960 330 960 205
+  sleep 0.5
+  tecla 111
+  sleep 2
+  n=$(ls "$W"/*.txt 2>/dev/null | wc -l)
+  ok "la goma selecciono y borro varias filas (quedan menos de 3 .txt)" '[ "$n" -lt 3 ]'
+  $T/vt.sh shot esc/goma
+}
+
+esc_menu_contextual() {
+  preparar
+  $T/vt.sh rclick 400 221
+  sleep 0.6
+  $T/vt.sh shot esc/menu
+  # el menu debe poder cerrarse con Esc sin tocar nada
+  tecla 1
+  sleep 0.5
+  ok "abrir y cerrar el menu no toca archivos" '[ -f "$W/a.txt" ] && [ -f "$W/b.txt" ]'
+}
+
+esc_arrastrar_enlace() {
+  preparar
+  source $T/vbus.env
+  OX=300; OY=180
+  # Ctrl+Mayus apretados durante el arrastre de b.txt sobre carpeta: se crea un enlace simbolico.
+  $T/vinput/vinput M $((OX+400)) $((OY+259)) S 150 K 29 1 K 42 1 D S 120 M $((OX+406)) $((OY+255)) S 60 M $((OX+410)) $((OY+220)) S 60 M $((OX+400)) $((OY+183)) S 250 U K 42 0 K 29 0 S 600
+  sleep 2
+  ok "carpeta/b.txt es un enlace simbolico" '[ -L "$W/carpeta/b.txt" ]'
+  ok "b.txt original sigue en su lugar" '[ -f "$W/b.txt" ] && [ ! -L "$W/b.txt" ]'
+  $T/vt.sh shot esc/enlace
+}
+
+todos="copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual"
+lista=${*:-$todos}
+for e in $lista; do
+  echo "== $e"
+  "esc_$e"
+  cerrar
+done
+echo "Resultado: $pass bien, $fail con falla"
+[ "$fail" -eq 0 ]

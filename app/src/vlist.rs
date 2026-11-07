@@ -235,6 +235,32 @@ fn set_picture_file(pic: &gtk::Picture, path: Option<&str>) {
 const GRID_NAME_CHARS: i32 = 14;
 
 /// Ancho de una celda de la grilla: el ícono más un poco de aire, y lo que pide el nombre.
+/// Cartelito junto al cursor mientras se arrastra: "Copiar" o "Mover" (cambia al apretar Ctrl).
+fn action_tag(drag: &gdk::Drag) -> gtk::Label {
+    let tag = gtk::Label::new(None);
+    tag.add_css_class("relation-badge");
+    let set = |tag: &gtk::Label, a: gdk::DragAction| {
+        let text = if a.contains(gdk::DragAction::COPY) {
+            crate::i18n::tr("Copiar")
+        } else if a.contains(gdk::DragAction::MOVE) {
+            crate::i18n::tr("Mover")
+        } else {
+            ""
+        };
+        tag.set_label(text);
+        tag.set_visible(!text.is_empty());
+    };
+    let link = drag.device().modifier_state().contains(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK);
+    if link {
+        tag.set_label(crate::i18n::tr("Enlace"));
+        return tag;
+    }
+    set(&tag, drag.selected_action());
+    let tag2 = tag.clone();
+    drag.connect_notify_local(Some("selected-action"), move |d, _| set(&tag2, d.selected_action()));
+    tag
+}
+
 fn grid_cell_width(icon_size: i32) -> i32 {
     (icon_size + 40).max(112)
 }
@@ -437,8 +463,11 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
         drag.connect_prepare(move |src, _, _| {
             let cur = current.borrow().clone()?;
             let paths = shared.paths_for_drag(item.position(), &cur.entry.path);
-            let payload = paths.join("\n");
-            let ctrl = src.current_event_state().contains(gdk::ModifierType::CONTROL_MASK);
+            let state = src.current_event_state();
+            let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+            // Ctrl+Mayús: soltar crea enlaces simbólicos.
+            let link = ctrl && state.contains(gdk::ModifierType::SHIFT_MASK);
+            let payload = if link { crate::dnd::mark_links(&paths).join("\n") } else { paths.join("\n") };
             let internal = gdk::ContentProvider::for_value(&crate::dnd::drag_value(payload, ctrl));
             let files: Vec<gio::File> = paths.iter().map(gio::File::for_path).collect();
             if files.is_empty() {
@@ -458,10 +487,21 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
         drag.connect_drag_begin(move |src, drag| {
             let Some(cur) = current.borrow().clone() else { return };
             if is_grid {
-                // Copia visual EXACTA de la celda tal cual se ve ahora.
+                // Copia visual EXACTA de la celda tal cual se ve ahora, con el cartel de la acción encima.
                 if let Some(widget) = src.widget() {
                     let paintable = gtk::WidgetPaintable::new(Some(&widget));
-                    src.set_icon(Some(&paintable), widget.width() / 2, widget.height() / 2);
+                    let (w, h) = (widget.width(), widget.height());
+                    let pic = gtk::Picture::for_paintable(&paintable);
+                    pic.set_size_request(w, h);
+                    let overlay = gtk::Overlay::new();
+                    overlay.set_child(Some(&pic));
+                    let tag = action_tag(drag);
+                    tag.set_halign(gtk::Align::End);
+                    tag.set_valign(gtk::Align::Start);
+                    overlay.add_overlay(&tag);
+                    let icon_widget = gtk::DragIcon::for_drag(drag);
+                    icon_widget.set_child(Some(&overlay));
+                    drag.set_hotspot(w / 2, h / 2);
                 }
                 return;
             }
@@ -488,6 +528,7 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
                 badge.add_css_class("relation-badge");
                 mini.append(&badge);
             }
+            mini.append(&action_tag(drag));
             let icon_widget = gtk::DragIcon::for_drag(drag);
             icon_widget.set_child(Some(&mini));
         });

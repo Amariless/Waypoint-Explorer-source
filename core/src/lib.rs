@@ -13,6 +13,7 @@ pub mod default_app;
 pub mod disk_usage;
 pub mod downloads_view;
 pub mod duplicates;
+pub mod favorites;
 pub mod file_details;
 pub mod file_icons;
 pub mod folder_views;

@@ -423,6 +423,8 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             ("compressopts", "Comprimir con opciones…", "Elegir formato, nivel y contraseña."),
             ("tags", "Etiquetas", "Submenú de etiquetas de color."),
             ("share", "Compartir", "Submenú para compartir por correo, Bluetooth o KDE Connect."),
+            ("favorite", "Agregar a favoritos", "Destacar el archivo o carpeta en el panel lateral."),
+            ("sendto", "Enviar a…", "Copiar o mover la selección a un lugar conocido."),
         ]
         .into_iter()
         .map(|(id, name, desc)| {

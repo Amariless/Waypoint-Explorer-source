@@ -382,8 +382,8 @@ pub(crate) const APP_CSS: &str = "
                 background-image: none;
                 border: none;
                 box-shadow: none;
-                min-width: 4px;
-                min-height: 4px;
+                min-width: 8px;
+                min-height: 8px;
             }
             /* Botones de cabecera de columna: mismo padding que una
             Label suelta (0), para que el texto quede arriba de su

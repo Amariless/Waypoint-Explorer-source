@@ -117,9 +117,15 @@ pub struct AppPrefs {
     /// Secciones del panel lateral que no se muestran (por su nombre: Unidades, Etiquetas, Búsquedas, Red).
     #[serde(default)]
     pub sidebar_hidden: Vec<String>,
+    /// Orden de las secciones del panel lateral (nombres); las que falten van al final en el orden de siempre.
+    #[serde(default)]
+    pub sidebar_order: Vec<String>,
     /// Opciones del menú contextual de archivos que el usuario escondió (ids: openwith, bookmark, shortcut, compress, compressopts, tags, share).
     #[serde(default)]
     pub context_hidden: Vec<String>,
+    /// Apps usadas hace poco desde "Abrir con" (nombre, comando), la más nueva primero.
+    #[serde(default)]
+    pub recent_apps: Vec<(String, String)>,
     /// Miniaturas apagadas (se ven solo los íconos por tipo).
     #[serde(default)]
     pub thumbnails_off: bool,

@@ -721,3 +721,38 @@ Descripción	Descrição
 Versión	Versão
 Categorías	Categorias
 '{}' se va a borrar para siempre.	'{}' será apagado para sempre.
+Subir sección	Subir seção
+Bajar sección	Descer seção
+Importante	Importante
+Programación	Programação
+Juegos	Jogos
+Nube	Nuvem
+Usadas hace poco	Usados recentemente
+Todas las aplicaciones…	Todos os aplicativos…
+Copiar o mover a:	Copiar ou mover para:
+Enviar a…	Enviar para…
+Copiar o mover la selección a un lugar conocido.	Copiar ou mover a seleção para um local conhecido.
+Favoritos	Favoritos
+Clic derecho para quitar de favoritos	Clique direito para remover dos favoritos
+Quitar de favoritos	Remover dos favoritos
+Agregar a favoritos	Adicionar aos favoritos
+Agregado a favoritos	Adicionado aos favoritos
+Quitado de favoritos	Removido dos favoritos
+Destacar el archivo o carpeta en el panel lateral.	Destacar o arquivo ou pasta no painel lateral.
+Se abre con	Abre com
+Mover	Mover
+Desconocido	Desconhecido
+Contiene	Contém
+Accedido	Acessado
+Agregar como plantilla	Adicionar como modelo
+Modo	Modo
+Leer	Ler
+Escribir	Escrever
+Ejecutar	Executar
+Grupo	Grupo
+Otros	Outros
+Sumas	Somas
+Detalles	Detalhes
+Frecuencia	Frequência
+Canales	Canais
+Enlace	Link

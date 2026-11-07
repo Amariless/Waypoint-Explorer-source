@@ -59,6 +59,45 @@ fn sidebar_icon(name: &str) -> gtk::Widget {
 
 use crate::format::human_size;
 
+/// Secciones reordenables del panel lateral, en el orden de fábrica.
+const SECTIONS: [&str; 7] = ["Favoritos", "Marcadores", "Recientes", "Unidades", "Etiquetas", "Búsquedas", "Red"];
+
+/// Íconos que se pueden elegir para un marcador.
+const BOOKMARK_ICONS: [&str; 12] = ["folder", "folder-red", "folder-orange", "folder-yellow", "folder-green", "folder-blue", "folder-violet", "folder-important", "folder-documents", "folder-development", "folder-games", "folder-cloud"];
+
+fn name_hint(icon: &str) -> &'static str {
+    match icon {
+        "folder-red" => "Rojo",
+        "folder-orange" => "Naranja",
+        "folder-yellow" => "Amarillo",
+        "folder-green" => "Verde",
+        "folder-blue" => "Azul",
+        "folder-violet" => "Violeta",
+        "folder-important" => "Importante",
+        "folder-documents" => "Documentos",
+        "folder-development" => "Programación",
+        "folder-games" => "Juegos",
+        "folder-cloud" => "Nube",
+        _ => "Carpeta",
+    }
+}
+
+/// Orden actual: lo elegido por el usuario y, al final, las secciones que no estén en esa lista.
+fn section_order() -> Vec<String> {
+    let mut order: Vec<String> = Vec::new();
+    for n in crate::preferences::load().sidebar_order {
+        if SECTIONS.contains(&n.as_str()) && !order.contains(&n) {
+            order.push(n);
+        }
+    }
+    for (i, n) in SECTIONS.iter().enumerate() {
+        if !order.iter().any(|o| o == n) {
+            order.insert(i.min(order.len()), n.to_string());
+        }
+    }
+    order
+}
+
 /// Prefijo del "camino" de una fila de unidad todavía sin montar (no es una ruta real).
 const VOLUME_PREFIX: &str = "volume:";
 
@@ -173,6 +212,12 @@ pub enum SidebarMsg {
     Refresh,
     RemoveBookmark(String),
     RenameBookmark(String, String),
+    /// Quitar un favorito (su ruta).
+    RemoveFavorite(String),
+    /// (id del marcador, nombre del ícono).
+    SetBookmarkIcon(String, String),
+    /// Subir (-1) o bajar (+1) una sección del panel.
+    MoveSection(String, i32),
     /// Quitar una búsqueda guardada (su id).
     RemoveSavedSearch(String),
     /// (id arrastrado, id del marcador sobre el que se soltó) — ver
@@ -335,6 +380,25 @@ impl SimpleComponent for SidebarModel {
                 let _ = waypoint_core::bookmarks::rename_bookmark(&id, name);
                 self.refresh_data(&sender);
                 self.rebuild_in_place(&sender);
+            }
+            SidebarMsg::RemoveFavorite(path) => {
+                waypoint_core::favorites::remove(&path);
+                self.rebuild_in_place(&sender);
+            }
+            SidebarMsg::SetBookmarkIcon(id, icon) => {
+                let _ = waypoint_core::bookmarks::set_bookmark_icon(&id, if icon == "folder" { "" } else { &icon });
+                self.rebuild_in_place(&sender);
+            }
+            SidebarMsg::MoveSection(name, delta) => {
+                let mut order = section_order();
+                if let Some(i) = order.iter().position(|n| *n == name) {
+                    let j = (i as i32 + delta).clamp(0, order.len() as i32 - 1) as usize;
+                    order.swap(i, j);
+                    let mut p = crate::preferences::load();
+                    p.sidebar_order = order;
+                    crate::preferences::save(&p);
+                    self.rebuild_in_place(&sender);
+                }
             }
             SidebarMsg::ReorderBookmark(dragged_id, target_id) => {
                 let _ = waypoint_core::bookmarks::reorder_bookmark_before(&dragged_id, &target_id);
@@ -710,6 +774,22 @@ impl SidebarModel {
                 });
             }
             pop_box.append(&name_entry);
+            // Ícono del marcador: una tira de carpetas con distinto dibujo/color.
+            let icons = gtk::FlowBox::new();
+            icons.set_selection_mode(gtk::SelectionMode::None);
+            icons.set_max_children_per_line(6);
+            icons.set_min_children_per_line(6);
+            for name in BOOKMARK_ICONS {
+                let b = gtk::Button::builder().css_classes(["flat"]).tooltip_text(crate::i18n::tr_dyn(name_hint(name)).as_str()).build();
+                b.set_child(Some(&gtk::Image::from_icon_name(name)));
+                let (s, id, pop, icon) = (sender.clone(), bookmark_id.clone(), popover.clone(), name.to_string());
+                b.connect_clicked(move |_| {
+                    pop.popdown();
+                    s.input(SidebarMsg::SetBookmarkIcon(id.clone(), icon.clone()));
+                });
+                icons.insert(&b, -1);
+            }
+            pop_box.append(&icons);
             pop_box.append(&remove_btn);
             popover.set_child(Some(&pop_box));
             let s = sender.clone();
@@ -778,6 +858,26 @@ impl SidebarModel {
             let (s, title) = (sender.clone(), label.to_string());
             click.connect_released(move |_, _, _, _| s.input(SidebarMsg::ToggleSection(title.clone())));
             header.add_controller(click);
+            // Clic derecho en el título: subir o bajar la sección.
+            if SECTIONS.contains(&label) {
+                let pop = gtk::Popover::new();
+                pop.set_parent(&header);
+                let col = gtk::Box::new(gtk::Orientation::Vertical, 2);
+                for (text, delta) in [(crate::i18n::tr("Subir sección"), -1), (crate::i18n::tr("Bajar sección"), 1)] {
+                    let b = gtk::Button::builder().label(text).css_classes(["flat"]).build();
+                    let (s, pop, title) = (sender.clone(), pop.clone(), label.to_string());
+                    b.connect_clicked(move |_| {
+                        pop.popdown();
+                        s.input(SidebarMsg::MoveSection(title.clone(), delta));
+                    });
+                    col.append(&b);
+                }
+                pop.set_child(Some(&col));
+                let menu = gtk::GestureClick::new();
+                menu.set_button(3);
+                menu.connect_pressed(move |_, _, _, _| pop.popup());
+                header.add_controller(menu);
+            }
             self.rows_box.append(&header);
             is_collapsed
         };
@@ -885,95 +985,136 @@ impl SidebarModel {
             self.rows_box.append(&btn);
         }
 
-        // Se releen de disco cada vez (no hace falta cachearlos en el
-        // modelo) — son listas chicas, y así "Refresh" siempre muestra lo
-        // último de verdad sin arrastrar estado viejo.
+        // Se releen de disco cada vez (no hace falta cachearlos en el modelo).
         let bookmarks = waypoint_core::bookmarks::list_bookmarks();
-        if !bookmarks.is_empty() {
-            if !add_section_title("Marcadores") {
-                for bm in &bookmarks {
-                    add_removable_row(&bm.name, "folder", bm.path.clone(), bm.id.clone());
-                }
-            }
-        }
-        // Carpetas visitadas hace poco que no tienen fila propia.
         let recents = self.compute_recents();
-        if !recents.is_empty() {
-            if !add_section_title("Recientes") {
-                for p in &recents {
-                    let name = std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.clone());
-                    add_row(&name, "folder", p.clone(), None, None);
+        let drives = self.drives.clone();
+        let unmounted = unmounted_removable_volumes();
+        let used_tags: Vec<_> = waypoint_core::tags::counts().into_iter().filter(|(_, _, n)| *n > 0).collect();
+        let saved = waypoint_core::saved_searches::list();
+        for section in section_order() {
+            match section.as_str() {
+                "Favoritos" => {
+                    let favs = waypoint_core::favorites::list();
+                    if !favs.is_empty() && !add_section_title("Favoritos") {
+                        for path in favs {
+                            let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
+                            let icon = if std::path::Path::new(&path).is_dir() { "folder-favorites" } else { "starred-symbolic" };
+                            let row = add_row(&name, icon, path.clone(), None, None);
+                            row.set_tooltip_text(Some(&format!("{path}\n\n{}", crate::i18n::tr("Clic derecho para quitar de favoritos"))));
+                            let pop = gtk::Popover::new();
+                            pop.set_parent(&row);
+                            let rm = gtk::Button::builder().label(crate::i18n::tr("Quitar de favoritos")).css_classes(["flat"]).build();
+                            {
+                                let (s, pop, path) = (sender.clone(), pop.clone(), path.clone());
+                                rm.connect_clicked(move |_| {
+                                    pop.popdown();
+                                    s.input(SidebarMsg::RemoveFavorite(path.clone()));
+                                });
+                            }
+                            pop.set_child(Some(&rm));
+                            let g = gtk::GestureClick::new();
+                            g.set_button(3);
+                            g.connect_pressed(move |_, _, _, _| pop.popup());
+                            row.add_controller(g);
+                        }
+                    }
                 }
+                "Marcadores" => {
+                if !bookmarks.is_empty() {
+                    if !add_section_title("Marcadores") {
+                        for bm in &bookmarks {
+                            add_removable_row(&bm.name, if bm.icon.is_empty() { "folder" } else { bm.icon.as_str() }, bm.path.clone(), bm.id.clone());
+                        }
+                    }
+                }
+                }
+                "Recientes" => {
+                // Carpetas visitadas hace poco que no tienen fila propia.
+                        if !recents.is_empty() {
+                    if !add_section_title("Recientes") {
+                        for p in &recents {
+                            let name = std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.clone());
+                            add_row(&name, "folder", p.clone(), None, None);
+                        }
+                    }
+                }
+                }
+                "Unidades" => {
+                // Unidades cacheadas por refresh_data (hilo de fondo) — ver el
+                // comentario en SidebarModel.
+                if !drives.is_empty() || !unmounted.is_empty() {
+                    if !section_hidden("Unidades") && !add_section_title("Unidades") {
+                        let mounts = gtk::gio::VolumeMonitor::get().mounts();
+                        for d in &drives {
+                            let row = add_row(&d.label, "drive-harddisk", d.mount_point.clone(), (d.total_bytes > 0).then_some((d.free_bytes, d.total_bytes)), None);
+                            // Solo las extraíbles (USB, tarjetas) llevan botón de expulsar; los discos
+                            // internos no, para no desmontar el disco del sistema por un clic de más.
+                            let removable = mounts.iter().any(|m| {
+                                m.root().path().is_some_and(|p| p.to_string_lossy() == d.mount_point.as_str())
+                                    && (m.can_eject() || m.can_unmount())
+                                    && m.drive().is_some_and(|dr| dr.is_removable() || dr.can_eject())
+                            });
+                            if removable {
+                                attach_eject_button(&row, d.mount_point.clone(), sender);
+                            }
+                        }
+                        for (id, name) in &unmounted {
+                            add_row(&format!("{name} (sin montar)"), "drive-removable-media", format!("{VOLUME_PREFIX}{id}"), None, None);
+                        }
+                    }
+                }
+                }
+                "Etiquetas" => {
+                // Etiquetas de color que ya se usaron: clic = todos los archivos con esa etiqueta.
+                if !used_tags.is_empty() && !section_hidden("Etiquetas") && !add_section_title("Etiquetas") {
+                    for (name, color, n) in used_tags.clone() {
+                        let row = add_row(crate::i18n::tr_dyn(name).as_str(), "emblem-default-symbolic", format!("etiqueta:{name}"), None, None);
+                        let _ = (color, n);
+                        // El ícono de la fila es un punto del color de la etiqueta.
+                        if let Some(inner) = row.child().and_downcast::<gtk::Box>().and_then(|outer| outer.first_child()).and_downcast::<gtk::Box>() {
+                            if let Some(icon) = inner.first_child() {
+                                inner.remove(&icon);
+                            }
+                            let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+                            dot.add_css_class("tag-dot");
+                            dot.add_css_class(&format!("tag-{name}"));
+                            dot.set_valign(gtk::Align::Center);
+                            dot.set_margin_start(4);
+                            dot.set_margin_end(4);
+                            inner.prepend(&dot);
+                        }
+                    }
+                }
+                }
+                "Búsquedas" => {
+                // Búsquedas guardadas: clic = repetir esa búsqueda; la cruz la quita.
+                if !saved.is_empty() && !section_hidden("Búsquedas") && !add_section_title("Búsquedas") {
+                    for s in saved.clone() {
+                        let row = add_row(&s.name, "system-search-symbolic", format!("{SEARCH_PREFIX}{}", s.id), None, None);
+                        if let Some(inner) = row.child().and_downcast::<gtk::Box>().and_then(|outer| outer.first_child()).and_downcast::<gtk::Box>() {
+                            let del = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["flat", "circular"]).tooltip_text(crate::i18n::tr("Quitar esta búsqueda")).valign(gtk::Align::Center).build();
+                            let (sd, id) = (sender.clone(), s.id.clone());
+                            del.connect_clicked(move |_| sd.input(SidebarMsg::RemoveSavedSearch(id.clone())));
+                            inner.append(&del);
+                        }
+                    }
+                }
+                }
+                "Red" => {
+                // Red: servidores ya conectados y la entrada para conectar a uno nuevo.
+                if !section_hidden("Red") && !add_section_title("Red") {
+                    for (name, path) in network_mounts() {
+                        let row = add_row(&name, "folder-remote", path.clone(), None, None);
+                        attach_eject_button(&row, path, sender);
+                    }
+                    add_row("Conectar a servidor…", "network-server", format!("{CONNECT_PREFIX}server"), None, None);
+                }
+                }
+                _ => {}
             }
         }
         self.shown_recents = recents;
-        // Unidades cacheadas por refresh_data (hilo de fondo) — ver el
-        // comentario en SidebarModel.
-        let drives = self.drives.clone();
-        let unmounted = unmounted_removable_volumes();
-        if !drives.is_empty() || !unmounted.is_empty() {
-            if !section_hidden("Unidades") && !add_section_title("Unidades") {
-                let mounts = gtk::gio::VolumeMonitor::get().mounts();
-                for d in &drives {
-                    let row = add_row(&d.label, "drive-harddisk", d.mount_point.clone(), (d.total_bytes > 0).then_some((d.free_bytes, d.total_bytes)), None);
-                    // Solo las extraíbles (USB, tarjetas) llevan botón de expulsar; los discos
-                    // internos no, para no desmontar el disco del sistema por un clic de más.
-                    let removable = mounts.iter().any(|m| {
-                        m.root().path().is_some_and(|p| p.to_string_lossy() == d.mount_point.as_str())
-                            && (m.can_eject() || m.can_unmount())
-                            && m.drive().is_some_and(|dr| dr.is_removable() || dr.can_eject())
-                    });
-                    if removable {
-                        attach_eject_button(&row, d.mount_point.clone(), sender);
-                    }
-                }
-                for (id, name) in &unmounted {
-                    add_row(&format!("{name} (sin montar)"), "drive-removable-media", format!("{VOLUME_PREFIX}{id}"), None, None);
-                }
-            }
-        }
-        // Etiquetas de color que ya se usaron: clic = todos los archivos con esa etiqueta.
-        let used_tags: Vec<_> = waypoint_core::tags::counts().into_iter().filter(|(_, _, n)| *n > 0).collect();
-        if !used_tags.is_empty() && !section_hidden("Etiquetas") && !add_section_title("Etiquetas") {
-            for (name, color, n) in used_tags {
-                let row = add_row(crate::i18n::tr_dyn(name).as_str(), "emblem-default-symbolic", format!("etiqueta:{name}"), None, None);
-                let _ = (color, n);
-                // El ícono de la fila es un punto del color de la etiqueta.
-                if let Some(inner) = row.child().and_downcast::<gtk::Box>().and_then(|outer| outer.first_child()).and_downcast::<gtk::Box>() {
-                    if let Some(icon) = inner.first_child() {
-                        inner.remove(&icon);
-                    }
-                    let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-                    dot.add_css_class("tag-dot");
-                    dot.add_css_class(&format!("tag-{name}"));
-                    dot.set_valign(gtk::Align::Center);
-                    dot.set_margin_start(4);
-                    dot.set_margin_end(4);
-                    inner.prepend(&dot);
-                }
-            }
-        }
-        // Búsquedas guardadas: clic = repetir esa búsqueda; la cruz la quita.
-        let saved = waypoint_core::saved_searches::list();
-        if !saved.is_empty() && !section_hidden("Búsquedas") && !add_section_title("Búsquedas") {
-            for s in saved {
-                let row = add_row(&s.name, "system-search-symbolic", format!("{SEARCH_PREFIX}{}", s.id), None, None);
-                if let Some(inner) = row.child().and_downcast::<gtk::Box>().and_then(|outer| outer.first_child()).and_downcast::<gtk::Box>() {
-                    let del = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["flat", "circular"]).tooltip_text(crate::i18n::tr("Quitar esta búsqueda")).valign(gtk::Align::Center).build();
-                    let (sd, id) = (sender.clone(), s.id.clone());
-                    del.connect_clicked(move |_| sd.input(SidebarMsg::RemoveSavedSearch(id.clone())));
-                    inner.append(&del);
-                }
-            }
-        }
-        // Red: servidores ya conectados y la entrada para conectar a uno nuevo.
-        if !section_hidden("Red") && !add_section_title("Red") {
-            for (name, path) in network_mounts() {
-                let row = add_row(&name, "folder-remote", path.clone(), None, None);
-                attach_eject_button(&row, path, sender);
-            }
-            add_row("Conectar a servidor…", "network-server", format!("{CONNECT_PREFIX}server"), None, None);
-        }
         // Guarda el mapa ruta→fila para el resaltado incremental de
         // SetCurrentPath (B2). El closure `add_row` ya terminó de usarse,
         // por eso el movimiento es válido acá al final.

@@ -721,3 +721,38 @@ Descripción	Beschreibung
 Versión	Version
 Categorías	Kategorien
 '{}' se va a borrar para siempre.	'{}' wird endgültig gelöscht.
+Subir sección	Abschnitt nach oben
+Bajar sección	Abschnitt nach unten
+Importante	Wichtig
+Programación	Entwicklung
+Juegos	Spiele
+Nube	Cloud
+Usadas hace poco	Zuletzt verwendet
+Todas las aplicaciones…	Alle Anwendungen…
+Copiar o mover a:	Kopieren oder verschieben nach:
+Enviar a…	Senden an…
+Copiar o mover la selección a un lugar conocido.	Die Auswahl an einen bekannten Ort kopieren oder verschieben.
+Favoritos	Favoriten
+Clic derecho para quitar de favoritos	Rechtsklick zum Entfernen aus den Favoriten
+Quitar de favoritos	Aus Favoriten entfernen
+Agregar a favoritos	Zu Favoriten hinzufügen
+Agregado a favoritos	Zu Favoriten hinzugefügt
+Quitado de favoritos	Aus Favoriten entfernt
+Destacar el archivo o carpeta en el panel lateral.	Die Datei oder den Ordner im Seitenpanel hervorheben.
+Se abre con	Öffnet mit
+Mover	Verschieben
+Desconocido	Unbekannt
+Contiene	Enthält
+Accedido	Zugegriffen
+Agregar como plantilla	Als Vorlage hinzufügen
+Modo	Modus
+Leer	Lesen
+Escribir	Schreiben
+Ejecutar	Ausführen
+Grupo	Gruppe
+Otros	Andere
+Sumas	Prüfsummen
+Detalles	Details
+Frecuencia	Abtastrate
+Canales	Kanäle
+Enlace	Link

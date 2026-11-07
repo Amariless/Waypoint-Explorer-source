@@ -279,6 +279,7 @@ struct AppModel {
     // "Extraer" solo se ofrece sobre comprimidos (se decide en ContextMenuAt).
     context_extract_btn: gtk::Button,
     context_compare_btn: gtk::Button,
+    context_fav_btn: gtk::Button,
     /// Opciones del menú contextual que el usuario puede esconder desde Preferencias (id, botón).
     context_optional: Vec<(&'static str, gtk::Button)>,
     context_reveal_btn: gtk::Button,
@@ -757,6 +758,12 @@ enum AppMsg {
     ContextCopy,
     ContextCut,
     ContextOpenWith,
+    /// "Enviar a…" del menú contextual.
+    ContextSendTo,
+    /// Agregar o quitar el archivo de los favoritos.
+    ContextToggleFavorite,
+    /// (destino, archivos, ¿copiar?).
+    SendToDest(String, Vec<String>, bool),
     OpenWithApp(String, String),
     SetDefaultAppForMime(String, String),
     ContextProperties,
@@ -2466,6 +2473,8 @@ impl SimpleComponent for AppModel {
                             // carpeta actual (la envoltura cubre el espacio vacío de abajo).
                             add_controller = gtk::DropTarget {
                                 set_actions: gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY,
+                                connect_enter => move |_, _, _| gtk::gdk::DragAction::MOVE,
+                                connect_motion => move |_, _, _| gtk::gdk::DragAction::MOVE,
                                 set_types: crate::dnd::drop_types(),
                                 connect_drop[sender] => move |target, value, _, _| {
                                     let external = crate::dnd::is_external(value);
@@ -2626,6 +2635,8 @@ impl SimpleComponent for AppModel {
                             // carpeta actual.
                             add_controller = gtk::DropTarget {
                                 set_actions: gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY,
+                                connect_enter => move |_, _, _| gtk::gdk::DragAction::MOVE,
+                                connect_motion => move |_, _, _| gtk::gdk::DragAction::MOVE,
                                 set_types: crate::dnd::drop_types(),
                                 connect_drop[sender] => move |target, value, _, _| {
                                     let external = crate::dnd::is_external(value);
@@ -3241,6 +3252,7 @@ impl SimpleComponent for AppModel {
             context_new_tab_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver comentario cerca de new_tab_btn
             context_reveal_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver reveal_btn
             context_compare_btn: gtk::Button::new(),
+            context_fav_btn: gtk::Button::new(),
             context_optional: Vec::new(),
             context_extract_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver extract_btn
             service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
@@ -4304,6 +4316,9 @@ impl SimpleComponent for AppModel {
         model.context_compare_btn = compare_btn.clone();
         let compress_opts_btn = mk_item("Comprimir con opciones…", "package-x-generic-symbolic", &[]);
         let share_btn = mk_item("Compartir", "send-to-symbolic", &[]);
+        let send_to_btn = mk_item("Enviar a…", "go-next-symbolic", &[]);
+        let fav_btn = mk_item("Agregar a favoritos", "starred-symbolic", &[]);
+        model.context_fav_btn = fav_btn.clone();
         let tag_btn = mk_item("Etiquetas", "tag-symbolic", &[]);
         tag_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
         // Flecha de "esto abre un submenú" — mismo ícono que usan los
@@ -4324,7 +4339,7 @@ impl SimpleComponent for AppModel {
         menu_box.append(&copy_btn);
         menu_box.append(&rename_btn);
         menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        for b in [&bookmark_btn, &shortcut_btn, &extract_btn, &compress_btn, &compress_opts_btn, &compare_btn, &tag_btn, &share_btn] {
+        for b in [&bookmark_btn, &shortcut_btn, &extract_btn, &compress_btn, &compress_opts_btn, &compare_btn, &tag_btn, &fav_btn, &send_to_btn, &share_btn] {
             menu_box.append(b);
         }
         model.context_optional = vec![
@@ -4335,6 +4350,8 @@ impl SimpleComponent for AppModel {
             ("compressopts", compress_opts_btn.clone()),
             ("tags", tag_btn.clone()),
             ("share", share_btn.clone()),
+            ("sendto", send_to_btn.clone()),
+            ("favorite", fav_btn.clone()),
         ];
         model.apply_context_hidden(&startup_prefs.context_hidden);
         menu_box.append(&model.service_host);
@@ -4419,6 +4436,8 @@ impl SimpleComponent for AppModel {
             (&new_tab_btn, AppMsg::ContextOpenInNewTab),
             (&reveal_btn, AppMsg::ContextRevealInFolder),
             (&open_with_btn, AppMsg::ContextOpenWith),
+            (&send_to_btn, AppMsg::ContextSendTo),
+            (&fav_btn, AppMsg::ContextToggleFavorite),
             (&copy_btn, AppMsg::ContextCopy),
             (&cut_btn, AppMsg::ContextCut),
             (&rename_btn, AppMsg::ContextRename),
@@ -4888,6 +4907,12 @@ impl SimpleComponent for AppModel {
                     self.groups.get(idx as usize).is_some_and(|g| !g.primary.is_dir && waypoint_core::archive::is_archive_extension(&g.primary.path)),
                 );
                 self.context_compare_btn.set_visible(self.selected_entries().len() == 2);
+                if let Some(g) = self.groups.get(idx as usize) {
+                    let label = if waypoint_core::favorites::contains(&g.primary.path) { "Quitar de favoritos" } else { "Agregar a favoritos" };
+                    if let Some(lbl) = self.context_fav_btn.child().and_downcast::<gtk::Box>().and_then(|b| b.last_child()).and_downcast::<gtk::Label>() {
+                        lbl.set_label(&crate::i18n::tr_dyn(label));
+                    }
+                }
                 self.reparent_popover_to_active_view(&self.context_popover.clone());
                 // wx/wy ya están en espacio de la envoltorio (padre del popover).
                 let rect = gtk::gdk::Rectangle::new(wx as i32, wy as i32, 1, 1);
@@ -6066,6 +6091,20 @@ impl SimpleComponent for AppModel {
                 if let Some(entry) = self.context_entry() {
                     self.show_open_with(entry, &sender);
                 }
+            }
+            AppMsg::ContextSendTo => self.show_send_to(&sender),
+            AppMsg::ContextToggleFavorite => {
+                if let Some(entry) = self.context_entry() {
+                    let now = waypoint_core::favorites::toggle(&entry.path);
+                    self.sidebar.emit(sidebar::SidebarMsg::Refresh);
+                    sender.input(AppMsg::ShowNotice(if now { "Agregado a favoritos" } else { "Quitado de favoritos" }.to_string()));
+                }
+            }
+            AppMsg::SendToDest(dest, paths, copy) => {
+                let s = sender.clone();
+                std::thread::spawn(move || {
+                    s.input(AppMsg::DropMoveDone(dnd::transfer_undoable(paths, dest, copy)));
+                });
             }
             AppMsg::OpenWithApp(exec, path) => {
                 self.open_with_popover.popdown();

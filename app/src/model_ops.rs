@@ -708,7 +708,52 @@ impl AppModel {
         let mime = entry.mime.clone();
         let apps = mime.as_deref().map(|m| waypoint_core::apps::list_apps_for_mime(m.to_string())).unwrap_or_default();
         let current_default = mime.as_deref().and_then(|m| waypoint_core::apps::get_default_app_for_mime(m.to_string())).map(|a| a.id);
+        let list_box = self.open_with_body(&entry.path, apps, current_default, mime, sender);
+        self.open_with_popover.set_child(Some(&list_box));
+        self.reparent_popover_to_active_view(&self.open_with_popover.clone());
 
+        let (x, y) = self.context_pos;
+        let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
+        self.open_with_popover.set_pointing_to(Some(&rect));
+        self.open_with_popover.popup();
+    }
+
+    /// Fila de una app en el selector "Abrir con": abre `path` con ella y la anota como reciente.
+    fn open_with_button(name: &str, exec: &str, path: &str, sender: &ComponentSender<Self>) -> gtk::Button {
+        let btn = gtk::Button::builder().label(name).css_classes(["flat"]).build();
+        btn.set_halign(gtk::Align::Fill);
+        btn.set_hexpand(true);
+        btn.child().unwrap().set_halign(gtk::Align::Start);
+        let (s, exec, path, name) = (sender.clone(), exec.to_string(), path.to_string(), name.to_string());
+        btn.connect_clicked(move |_| {
+            let mut p = crate::preferences::load();
+            p.recent_apps.retain(|(_, e)| *e != exec);
+            p.recent_apps.insert(0, (name.clone(), exec.clone()));
+            p.recent_apps.truncate(8);
+            crate::preferences::save(&p);
+            s.input(AppMsg::OpenWithApp(exec.clone(), path.clone()));
+        });
+        btn
+    }
+
+    /// Mismo selector con TODAS las apps instaladas (para abrir con una que el sistema no asocia al tipo).
+    fn all_apps_view(path: &str, sender: &ComponentSender<Self>) -> gtk::Widget {
+        let col = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        col.set_margin_all(4);
+        let mut apps: Vec<_> = waypoint_core::apps::list_apps().into_iter().filter(|a| !a.no_display).collect();
+        apps.sort_by_key(|a| a.name.to_lowercase());
+        for a in &apps {
+            col.append(&Self::open_with_button(&a.name, &a.exec, path, sender));
+        }
+        let sc = gtk::ScrolledWindow::new();
+        sc.set_min_content_height(320);
+        sc.set_min_content_width(260);
+        sc.set_child(Some(&col));
+        sc.upcast()
+    }
+
+    /// Cuerpo común de "Abrir con": apps del tipo, recientes y la puerta a todas las demás.
+    fn open_with_body(&self, path: &str, apps: Vec<waypoint_core::apps::AppEntry>, current_default: Option<String>, mime: Option<String>, sender: &ComponentSender<Self>) -> gtk::Box {
         let list_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         list_box.set_margin_all(4);
         if apps.is_empty() {
@@ -716,43 +761,103 @@ impl AppModel {
             lbl.add_css_class("dim-label");
             lbl.set_margin_all(8);
             list_box.append(&lbl);
-        } else {
-            // Pedido real (revisión de comodidad): "'Abrir con…' no deja
-            // poner una app como predeterminada" — core/src/apps.rs ya
-            // tenía set_default_app_for_mime hecho y entero, simplemente
-            // nunca se llamaba desde acá. Estrellita al lado de cada app
-            // (rellena = ya es la predeterminada para este tipo).
-            for app in apps {
-                let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-                let btn = gtk::Button::builder().label(&app.name).css_classes(["flat"]).build();
-                btn.set_halign(gtk::Align::Fill);
-                btn.set_hexpand(true);
-                btn.child().unwrap().set_halign(gtk::Align::Start);
+        }
+        let shown: Vec<String> = apps.iter().map(|a| a.exec.clone()).collect();
+        for app in apps {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+            row.append(&Self::open_with_button(&app.name, &app.exec, path, sender));
+            // Estrellita: poner la app como predeterminada para este tipo (rellena = ya lo es).
+            let is_default = current_default.as_deref() == Some(app.id.as_str());
+            let default_btn = gtk::Button::builder().icon_name("object-select-symbolic").css_classes(if is_default { vec!["flat"] } else { vec!["flat", "dim-label"] }).build();
+            default_btn.set_tooltip_text(Some(crate::i18n::tr(if is_default { "Ya es la app predeterminada para este tipo" } else { "Poner como predeterminada para este tipo" })));
+            default_btn.set_sensitive(!is_default);
+            if let Some(m) = mime.clone() {
                 let s = sender.clone();
-                let exec = app.exec.clone();
-                let path = entry.path.clone();
-                btn.connect_clicked(move |_| s.input(AppMsg::OpenWithApp(exec.clone(), path.clone())));
-                row.append(&btn);
-
-                let is_default = current_default.as_deref() == Some(app.id.as_str());
-                let default_btn = gtk::Button::builder().icon_name("object-select-symbolic").css_classes(if is_default { vec!["flat"] } else { vec!["flat", "dim-label"] }).build();
-                default_btn.set_tooltip_text(Some(crate::i18n::tr(if is_default { "Ya es la app predeterminada para este tipo" } else { "Poner como predeterminada para este tipo" })));
-                default_btn.set_sensitive(!is_default);
-                if let Some(m) = mime.clone() {
-                    let s = sender.clone();
-                    let app_id = app.id.clone();
-                    default_btn.connect_clicked(move |_| s.input(AppMsg::SetDefaultAppForMime(m.clone(), app_id.clone())));
-                }
-                row.append(&default_btn);
-                list_box.append(&row);
+                let app_id = app.id.clone();
+                default_btn.connect_clicked(move |_| s.input(AppMsg::SetDefaultAppForMime(m.clone(), app_id.clone())));
+            }
+            row.append(&default_btn);
+            list_box.append(&row);
+        }
+        let recents: Vec<(String, String)> = crate::preferences::load().recent_apps.into_iter().filter(|(_, e)| !shown.contains(e)).take(4).collect();
+        if !recents.is_empty() {
+            list_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            let t = gtk::Label::new(Some(crate::i18n::tr("Usadas hace poco")));
+            t.set_halign(gtk::Align::Start);
+            t.set_margin_start(8);
+            t.add_css_class("dim-label");
+            t.add_css_class("caption");
+            list_box.append(&t);
+            for (name, exec) in recents {
+                list_box.append(&Self::open_with_button(&name, &exec, path, sender));
             }
         }
-        self.open_with_popover.set_child(Some(&list_box));
-        self.reparent_popover_to_active_view(&self.open_with_popover.clone());
+        list_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let all = gtk::Button::builder().label(crate::i18n::tr("Todas las aplicaciones…")).css_classes(["flat"]).build();
+        all.child().unwrap().set_halign(gtk::Align::Start);
+        {
+            let (popover, path, sender) = (self.open_with_popover.clone(), path.to_string(), sender.clone());
+            all.connect_clicked(move |_| popover.set_child(Some(&Self::all_apps_view(&path, &sender))));
+        }
+        list_box.append(&all);
+        list_box
+    }
 
+    /// "Enviar a…": copiar o mover la selección a un lugar conocido (carpetas del usuario, marcadores, unidades).
+    pub(crate) fn show_send_to(&mut self, sender: &ComponentSender<Self>) {
+        self.context_popover.popdown();
+        let targets = self.tag_targets();
+        if targets.is_empty() {
+            return;
+        }
+        let mut places: Vec<(String, String)> = Vec::new();
+        let home = std::env::var("HOME").unwrap_or_default();
+        for (label, sub) in [("Escritorio", "Desktop"), ("Documentos", "Documents"), ("Descargas", "Downloads"), ("Imágenes", "Pictures"), ("Música", "Music"), ("Vídeos", "Videos")] {
+            let dir = [format!("{home}/{sub}"), format!("{home}/{label}")].into_iter().find(|d| std::path::Path::new(d).is_dir());
+            if let Some(d) = dir {
+                places.push((crate::i18n::tr(label).to_string(), d));
+            }
+        }
+        for b in waypoint_core::bookmarks::list_bookmarks() {
+            places.push((b.name, b.path));
+        }
+        if let Ok(drives) = waypoint_core::fs_ops::list_drives() {
+            for d in drives {
+                if d.mount_point != "/" {
+                    places.push((d.label, d.mount_point));
+                }
+            }
+        }
+        places.retain(|(_, p)| !targets.iter().any(|t| t == p));
+        let col = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        col.set_margin_all(4);
+        let head = gtk::Label::new(Some(&crate::i18n::tr("Copiar o mover a:").to_string()));
+        head.set_halign(gtk::Align::Start);
+        head.set_margin_start(8);
+        head.add_css_class("dim-label");
+        head.add_css_class("caption");
+        col.append(&head);
+        for (name, dest) in places {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+            let copy_btn = gtk::Button::builder().label(&name).css_classes(["flat"]).tooltip_text(crate::i18n::tr("Copiar aquí")).build();
+            copy_btn.set_hexpand(true);
+            copy_btn.child().unwrap().set_halign(gtk::Align::Start);
+            let mv = gtk::Button::builder().icon_name("go-next-symbolic").css_classes(["flat", "dim-label"]).tooltip_text(crate::i18n::tr("Mover aquí")).build();
+            for (b, copy) in [(&copy_btn, true), (&mv, false)] {
+                let (s, popover, dest, targets) = (sender.clone(), self.open_with_popover.clone(), dest.clone(), targets.clone());
+                b.connect_clicked(move |_| {
+                    popover.popdown();
+                    s.input(AppMsg::SendToDest(dest.clone(), targets.clone(), copy));
+                });
+            }
+            row.append(&copy_btn);
+            row.append(&mv);
+            col.append(&row);
+        }
+        self.open_with_popover.set_child(Some(&col));
+        self.reparent_popover_to_active_view(&self.open_with_popover.clone());
         let (x, y) = self.context_pos;
-        let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
-        self.open_with_popover.set_pointing_to(Some(&rect));
+        self.open_with_popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
         self.open_with_popover.popup();
     }
 
@@ -763,26 +868,7 @@ impl AppModel {
     pub(crate) fn show_open_with_for(&mut self, path: String, mime: String, sender: &ComponentSender<Self>) {
         self.background_popover.popdown();
         let apps = waypoint_core::apps::list_apps_for_mime(mime);
-
-        let list_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        list_box.set_margin_all(4);
-        if apps.is_empty() {
-            let lbl = gtk::Label::new(Some(crate::i18n::tr("No hay otra app asociada a este tipo.")));
-            lbl.add_css_class("dim-label");
-            lbl.set_margin_all(8);
-            list_box.append(&lbl);
-        } else {
-            for app in apps {
-                let btn = gtk::Button::builder().label(&app.name).css_classes(["flat"]).build();
-                btn.set_halign(gtk::Align::Fill);
-                btn.child().unwrap().set_halign(gtk::Align::Start);
-                let s = sender.clone();
-                let exec = app.exec.clone();
-                let path = path.clone();
-                btn.connect_clicked(move |_| s.input(AppMsg::OpenWithApp(exec.clone(), path.clone())));
-                list_box.append(&btn);
-            }
-        }
+        let list_box = self.open_with_body(&path, apps, None, None, sender);
         self.open_with_popover.set_child(Some(&list_box));
         self.reparent_popover_to_active_view(&self.open_with_popover.clone());
 

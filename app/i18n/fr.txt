@@ -721,3 +721,38 @@ Descripción	Description
 Versión	Version
 Categorías	Catégories
 '{}' se va a borrar para siempre.	'{}' sera supprimé définitivement.
+Subir sección	Monter la section
+Bajar sección	Descendre la section
+Importante	Important
+Programación	Développement
+Juegos	Jeux
+Nube	Nuage
+Usadas hace poco	Utilisées récemment
+Todas las aplicaciones…	Toutes les applications…
+Copiar o mover a:	Copier ou déplacer vers :
+Enviar a…	Envoyer vers…
+Copiar o mover la selección a un lugar conocido.	Copier ou déplacer la sélection vers un lieu connu.
+Favoritos	Favoris
+Clic derecho para quitar de favoritos	Clic droit pour retirer des favoris
+Quitar de favoritos	Retirer des favoris
+Agregar a favoritos	Ajouter aux favoris
+Agregado a favoritos	Ajouté aux favoris
+Quitado de favoritos	Retiré des favoris
+Destacar el archivo o carpeta en el panel lateral.	Mettre le fichier ou dossier en avant dans le panneau latéral.
+Se abre con	S'ouvre avec
+Mover	Déplacer
+Desconocido	Inconnu
+Contiene	Contient
+Accedido	Consulté
+Agregar como plantilla	Ajouter comme modèle
+Modo	Mode
+Leer	Lire
+Escribir	Écrire
+Ejecutar	Exécuter
+Grupo	Groupe
+Otros	Autres
+Sumas	Sommes
+Detalles	Détails
+Frecuencia	Fréquence
+Canales	Canaux
+Enlace	Lien
