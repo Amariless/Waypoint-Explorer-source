@@ -773,3 +773,17 @@ Detalles	Details
 Frecuencia	Sample rate
 Canales	Channels
 Enlace	Link
+Agrupar por	Group by
+Sin agrupar	No grouping
+Los encabezados de cada grupo se ven en la vista de lista	Group headers are shown in list view
+Comprimidos	Archives
+Otros archivos	Other files
+Esta semana	This week
+Este mes	This month
+Este año	This year
+Más antiguos	Older
+Sin fecha	No date
+Vacíos	Empty
+Menos de 1 MB	Under 1 MB
+De 1 a 100 MB	1 to 100 MB
+De 100 MB a 1 GB	100 MB to 1 GB

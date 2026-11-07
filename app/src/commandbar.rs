@@ -33,6 +33,7 @@ pub struct BarState {
     pub grid: bool,
     pub compact: bool,
     pub extra_col: String,
+    pub group_by: String,
     pub icon_size: i32,
     pub split: bool,
     pub info: bool,
@@ -72,6 +73,7 @@ pub struct CommandBar {
     global: gtk::Switch,
     compact_sw: gtk::Switch,
     extra_dd: gtk::DropDown,
+    group_dd: gtk::DropDown,
     case_sw: gtk::Switch,
     regex_sw: gtk::Switch,
     cols: [gtk::Switch; 3],
@@ -337,6 +339,30 @@ impl CommandBar {
         }
         close_on_pick(&asc, &pop, &syncing);
         close_on_pick(&desc, &pop, &syncing);
+        b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        {
+            let l = gtk::Label::new(Some(crate::i18n::tr("Agrupar por")));
+            l.set_halign(gtk::Align::Start);
+            l.add_css_class("dim-label");
+            l.add_css_class("caption");
+            l.set_margin_top(4);
+            b.append(&l);
+        }
+        let group_labels: Vec<String> = crate::grouping::OPTIONS.iter().map(|(_, n)| crate::i18n::tr_dyn(n)).collect();
+        let group_refs: Vec<&str> = group_labels.iter().map(|s| s.as_str()).collect();
+        let group_dd = gtk::DropDown::new(Some(gtk::StringList::new(&group_refs)), gtk::Expression::NONE);
+        group_dd.set_tooltip_text(Some(crate::i18n::tr("Los encabezados de cada grupo se ven en la vista de lista")));
+        {
+            let (s, sy) = (sender.clone(), syncing.clone());
+            group_dd.connect_selected_notify(move |d| {
+                if !sy.get() {
+                    if let Some((code, _)) = crate::grouping::OPTIONS.get(d.selected() as usize) {
+                        s.input(AppMsg::SetGroupBy(code.to_string()));
+                    }
+                }
+            });
+        }
+        b.append(&group_dd);
         pop.set_child(Some(&b));
         sort_btn.set_popover(Some(&pop));
         root.append(&sort_btn);
@@ -482,6 +508,7 @@ impl CommandBar {
             global,
             compact_sw,
             extra_dd,
+            group_dd,
             case_sw,
             regex_sw,
             cols: [c0, c1, c2],
@@ -516,6 +543,7 @@ impl CommandBar {
         self.recursive.set_active(st.search_recursive);
         self.global.set_active(st.search_global);
         self.compact_sw.set_active(st.compact);
+        self.group_dd.set_selected(crate::grouping::OPTIONS.iter().position(|(c, _)| *c == st.group_by || (st.group_by.is_empty() && *c == "none")).unwrap_or(0) as u32);
         self.extra_dd.set_selected(EXTRA_COLUMNS.iter().position(|(c, _)| *c == st.extra_col).unwrap_or(0) as u32);
         self.case_sw.set_active(st.search_case);
         self.regex_sw.set_active(st.search_regex);

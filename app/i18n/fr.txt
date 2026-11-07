@@ -756,3 +756,17 @@ Detalles	Détails
 Frecuencia	Fréquence
 Canales	Canaux
 Enlace	Lien
+Agrupar por	Grouper par
+Sin agrupar	Sans regroupement
+Los encabezados de cada grupo se ven en la vista de lista	Les en-têtes de groupe s'affichent en vue liste
+Comprimidos	Archives compressées
+Otros archivos	Autres fichiers
+Esta semana	Cette semaine
+Este mes	Ce mois-ci
+Este año	Cette année
+Más antiguos	Plus anciens
+Sin fecha	Sans date
+Vacíos	Vides
+Menos de 1 MB	Moins de 1 Mo
+De 1 a 100 MB	De 1 à 100 Mo
+De 100 MB a 1 GB	De 100 Mo à 1 Go

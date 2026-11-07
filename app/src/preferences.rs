@@ -141,6 +141,9 @@ pub struct AppPrefs {
     /// Qué muestra la columna extra de la lista: "", created, permissions, owner, path o dimensions.
     #[serde(default)]
     pub extra_column: String,
+    /// Agrupar el listado: none, kind, modified o size.
+    #[serde(default)]
+    pub group_by: String,
     /// Grilla compacta: el nombre al lado del ícono.
     #[serde(default)]
     pub compact_grid: bool,

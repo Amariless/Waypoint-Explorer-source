@@ -33,6 +33,7 @@ impl AppModel {
             grid: self.view_mode == ViewMode::Grid,
             compact: self.compact_grid,
             extra_col: self.extra_kind.clone(),
+            group_by: self.group_by.code().to_string(),
             icon_size: self.icon_size,
             split: self.split_view,
             info: self.info_visible,
@@ -443,7 +444,14 @@ impl AppModel {
         let field = self.sort_field;
         let ascending = self.sort_ascending;
         let folders_first = self.folders_first;
+        let by = self.group_by;
         self.groups.sort_by(|a, b| {
+            if by != crate::grouping::GroupBy::None {
+                let (ra, rb) = (crate::grouping::rank(&a.primary, by), crate::grouping::rank(&b.primary, by));
+                if ra != rb {
+                    return ra.cmp(&rb);
+                }
+            }
             let dir_order = if folders_first { b.primary.is_dir.cmp(&a.primary.is_dir) } else { std::cmp::Ordering::Equal };
             if dir_order != std::cmp::Ordering::Equal {
                 return dir_order;

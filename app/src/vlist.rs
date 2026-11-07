@@ -183,6 +183,7 @@ struct Inner {
     view: gtk::Widget,
     store: gio::ListStore,
     selection: gtk::MultiSelection,
+    sort_model: gtk::SortListModel,
     ctx: ListContext,
     icon_size: Rc<Cell<i32>>,
     keys: RefCell<Vec<String>>,
@@ -190,6 +191,9 @@ struct Inner {
     /// Filas que esperan a que la vista tenga ancho (ver `sync`).
     pending: RefCell<Option<(Vec<RowData>, i32)>>,
     states: Rc<RefCell<HashMap<usize, Rc<RowState>>>>,
+    /// Hasta cuándo se corrige el desplazamiento de GTK al armar los grupos (ver `guard_first_header`).
+    guard_until: Cell<Option<std::time::Instant>>,
+    guard_hooked: Cell<bool>,
 }
 
 #[derive(Clone)]
@@ -1002,7 +1006,10 @@ fn fallback_icon(is_dir: bool, grid: bool) -> Option<String> {
 impl FileList {
     pub fn new(ctx: ListContext, icon_size: i32, kind: Kind) -> Self {
         let store = gio::ListStore::new::<RowItem>();
-        let selection = gtk::MultiSelection::new(Some(store.clone()));
+        // Sin ordenar nada: solo sirve para que la lista pueda dibujar encabezados por grupo
+        // (ver `set_grouping`). Las posiciones son las mismas que las del almacén.
+        let sort_model = gtk::SortListModel::new(Some(store.clone()), None::<gtk::Sorter>);
+        let selection = gtk::MultiSelection::new(Some(sort_model.clone()));
         let factory = gtk::SignalListItemFactory::new();
         // La goma nativa arranca a los 8 px y le gana a un arrastre rápido
         // desde una fila; se usa la propia (en espacio vacío), ver main.rs.
@@ -1034,12 +1041,15 @@ impl FileList {
             view: view.clone(),
             store,
             selection,
+            sort_model,
             ctx,
             icon_size: icon_size_cell,
             keys: RefCell::new(Vec::new()),
             footer: RefCell::new(None),
             pending: RefCell::new(None),
             states: states.clone(),
+            guard_until: Cell::new(None),
+            guard_hooked: Cell::new(false),
         });
         let list = FileList(inner.clone());
         if let Some(adj) = view.downcast_ref::<gtk::GridView>().and_then(|v| v.hadjustment()) {
@@ -1530,6 +1540,52 @@ impl FileList {
     /// tocan (se conserva scroll y selección); si cambió el medio, se
     /// reemplaza solo ese tramo; si cambiaron solo detalles de las mismas
     /// rutas (llegó una miniatura, "cortar"...) se repintan en el lugar.
+    /// Agrupar por tipo/fecha/tamaño: en la lista se dibuja un encabezado por grupo (la grilla de
+    /// GTK no tiene encabezados; ahí solo se ordena por grupo, ver `AppModel::sort_groups`).
+    pub fn set_grouping(&self, by: crate::grouping::GroupBy) {
+        use crate::grouping::{self, GroupBy};
+        grouping::set(by);
+        let Some(list_view) = self.0.view.downcast_ref::<gtk::ListView>() else { return };
+        if by == GroupBy::None {
+            list_view.set_header_factory(None::<&gtk::ListItemFactory>);
+            self.0.sort_model.set_section_sorter(None::<&gtk::Sorter>);
+            return;
+        }
+        let sorter = gtk::CustomSorter::new(|a, b| {
+            let by = grouping::current();
+            let rank = |o: &glib::Object| -> u8 { o.downcast_ref::<RowItem>().and_then(|r| r.data()).map(|d| grouping::rank(&d.entry, by)).unwrap_or(255) };
+            rank(a).cmp(&rank(b)).into()
+        });
+        self.0.sort_model.set_section_sorter(Some(&sorter));
+        let headers = gtk::SignalListItemFactory::new();
+        fn refresh_header(h: &gtk::ListHeader) {
+            let Some(l) = h.child().and_downcast::<gtk::Label>() else { return };
+            let by = grouping::current();
+            let text = h.item().and_downcast::<RowItem>().and_then(|r| r.data()).map(|d| grouping::label(by, grouping::rank(&d.entry, by))).unwrap_or_default();
+            l.set_label(&text);
+            l.set_visible(!text.is_empty());
+        }
+        headers.connect_setup(|_, obj| {
+            let Some(h) = obj.downcast_ref::<gtk::ListHeader>() else { return };
+            let l = gtk::Label::new(None);
+            l.set_xalign(0.0);
+            l.add_css_class("group-header");
+            h.set_child(Some(&l));
+            h.connect_item_notify(refresh_header);
+        });
+        headers.connect_bind(|_, obj| {
+            if let Some(h) = obj.downcast_ref::<gtk::ListHeader>() {
+                refresh_header(h);
+            }
+        });
+        list_view.set_header_factory(Some(&headers));
+        sorter.changed(gtk::SorterChange::Different);
+        self.guard_first_header();
+        if let Some(adj) = self.vadjustment() {
+            adj.set_value(adj.lower());
+        }
+    }
+
     pub fn sync(&self, rows: Vec<RowData>, icon_size: i32) {
         // Una vista que todavía no tiene ancho (recién creada, ventana arrancando,
         // vista que recién se muestra) arma las celdas de TODAS las filas en vez de
@@ -1559,12 +1615,37 @@ impl FileList {
         self.sync_now(rows, icon_size);
     }
 
+    /// GTK ancla la lista en la primera FILA y deja el encabezado del primer grupo justo arriba,
+    /// fuera de la vista (queda "desplazada" 30 px al abrir la carpeta). Durante unos segundos
+    /// después de cargar una carpeta se vuelve al tope si quedó apenas desplazada.
+    fn guard_first_header(&self) {
+        if self.0.kind != Kind::List || crate::grouping::current() == crate::grouping::GroupBy::None {
+            return;
+        }
+        self.0.guard_until.set(Some(std::time::Instant::now() + std::time::Duration::from_secs(6)));
+        if self.0.guard_hooked.get() {
+            return;
+        }
+        let Some(adj) = self.vadjustment() else { return };
+        self.0.guard_hooked.set(true);
+        let inner = Rc::downgrade(&self.0);
+        adj.connect_value_notify(move |a| {
+            let Some(inner) = inner.upgrade() else { return };
+            let active = inner.guard_until.get().is_some_and(|t| std::time::Instant::now() < t);
+            if active && a.value() > 0.0 && a.value() <= 60.0 && crate::grouping::current() != crate::grouping::GroupBy::None {
+                a.set_value(a.lower());
+            }
+        });
+    }
+
     fn sync_now(&self, rows: Vec<RowData>, icon_size: i32) {
         self.0.icon_size.set(icon_size);
         self.fit_columns();
         let new_keys: Vec<String> = rows.iter().map(|r| r.key(icon_size)).collect();
         let old_keys = self.0.keys.borrow().clone();
-
+        if old_keys.is_empty() && !new_keys.is_empty() {
+            self.guard_first_header();
+        }
         // Mismas rutas en el mismo orden: solo repintar lo que cambió.
         if new_keys.len() == old_keys.len() && new_keys.iter().zip(&old_keys).all(|(a, b)| path_of_key(a) == path_of_key(b)) {
             let mut changed = Vec::new();

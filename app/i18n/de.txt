@@ -756,3 +756,17 @@ Detalles	Details
 Frecuencia	Abtastrate
 Canales	Kanäle
 Enlace	Link
+Agrupar por	Gruppieren nach
+Sin agrupar	Keine Gruppierung
+Los encabezados de cada grupo se ven en la vista de lista	Gruppenüberschriften werden in der Listenansicht angezeigt
+Comprimidos	Archive
+Otros archivos	Andere Dateien
+Esta semana	Diese Woche
+Este mes	Diesen Monat
+Este año	Dieses Jahr
+Más antiguos	Älter
+Sin fecha	Kein Datum
+Vacíos	Leer
+Menos de 1 MB	Unter 1 MB
+De 1 a 100 MB	1 bis 100 MB
+De 100 MB a 1 GB	100 MB bis 1 GB

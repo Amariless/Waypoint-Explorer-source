@@ -21,6 +21,7 @@ mod dialogs;
 mod entry_row;
 mod format;
 mod grid_entry_row;
+mod grouping;
 mod i18n;
 mod icon_theme_dialog;
 mod info_panel;
@@ -454,6 +455,7 @@ struct AppModel {
     /// Columna extra de la lista elegida por el usuario y si cabe en el ancho actual.
     extra_kind: String,
     extra_shown: bool,
+    group_by: grouping::GroupBy,
     // Optimización: leer una carpeta (list_dir/search_dir — I/O real,
     // sniffing de mimetype, resolución de íconos por archivo) corre en un
     // hilo aparte para no trabar la ventana mientras tanto. `load_gen` es
@@ -833,6 +835,7 @@ enum AppMsg {
     ToggleSearchGlobal,
     ToggleCompact,
     SetExtraColumn(String),
+    SetGroupBy(String),
     ToggleSearchCase,
     ToggleSearchRegex,
     SaveSearchPrompt,
@@ -3007,6 +3010,7 @@ impl SimpleComponent for AppModel {
         waypoint_core::icon_resolve::set_thumbnail_policy(!startup_prefs.thumbnails_off, startup_prefs.thumb_max_mb as u64);
         vlist::set_compact(startup_prefs.compact_grid);
         vlist::set_extra(&startup_prefs.extra_column, !startup_prefs.extra_column.is_empty());
+        grouping::set(grouping::GroupBy::from_code(&startup_prefs.group_by));
         // Vaciado automático de la papelera por antigüedad (en segundo plano).
         if startup_prefs.trash_auto_empty_days > 0 {
             let days = startup_prefs.trash_auto_empty_days;
@@ -3198,6 +3202,7 @@ impl SimpleComponent for AppModel {
                 vlist::Kind::List,
             )
         };
+        list_widget.set_grouping(grouping::GroupBy::from_code(&startup_prefs.group_by));
         let trash_entries: FactoryVecDeque<TrashRow> = FactoryVecDeque::builder()
             .launch(gtk::ListBox::new())
             .forward(sender.input_sender(), |out| match out {
@@ -3325,6 +3330,7 @@ impl SimpleComponent for AppModel {
             search_case: false,
             search_regex: false,
             compact_grid: startup_prefs.compact_grid,
+            group_by: grouping::GroupBy::from_code(&startup_prefs.group_by),
             extra_kind: startup_prefs.extra_column.clone(),
             extra_shown: !startup_prefs.extra_column.is_empty(),
             load_gen: 0,
@@ -5647,6 +5653,17 @@ impl SimpleComponent for AppModel {
                 self.search_entry_widget.set_text(&ss.query);
                 let folder = ss.folder.clone();
                 self.load(&folder, &sender);
+            }
+            AppMsg::SetGroupBy(code) => {
+                let by = grouping::GroupBy::from_code(&code);
+                let mut p = preferences::load();
+                p.group_by = by.code().to_string();
+                preferences::save(&p);
+                self.group_by = by;
+                grouping::set(by);
+                self.list_widget.set_grouping(by);
+                self.sort_groups();
+                self.populate_active_factory(true);
             }
             AppMsg::SetExtraColumn(kind) => {
                 let mut p = preferences::load();

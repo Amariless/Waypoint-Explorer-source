@@ -855,6 +855,8 @@ pub(crate) const APP_CSS: &str = "
             letter-spacing SÍ lo soporta el motor de CSS de GTK. */
             .col-head-label { font-size: 0.83em; font-weight: 700; letter-spacing: 0.06em; }
             .sidebar-section-title { letter-spacing: 0.08em; }
+            /* Encabezado de grupo en la lista (Agrupar por) */
+            .group-header { font-weight: 700; font-size: 0.9em; opacity: 0.75; padding: 10px 40px 4px 40px; }
             /* Nombres de CARPETA en seminegrita (lista y grilla) —
                auditoría UI/UX (A5): diferenciación sutil entre carpetas y
                archivos sin colores nuevos. La clase la agrega post_view de
