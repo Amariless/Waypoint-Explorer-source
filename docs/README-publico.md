@@ -14,7 +14,7 @@ Este repositorio solo contiene los ejecutables. En la pestaña **Releases** est�
 - Pantalla dividida con dos paneles independientes.
 - Barra de ruta con migas de pan que se puede editar escribiendo o pegando una ruta.
 - Barra lateral con carpetas del usuario, marcadores y unidades montadas.
-- Búsqueda por nombre y por contenido, en la carpeta actual o en subcarpetas, con filtros de tipo, tamaño y fecha. Ignora mayúsculas y acentos, acepta varias palabras y comodines como `*.png`.
+- Búsqueda por nombre y por contenido, en la carpeta actual o en subcarpetas, con filtros de tipo, tamaño y fecha, y en todo el equipo si tienes `plocate`. Ignora mayúsculas y acentos, acepta varias palabras y comodines como `*.png`. Las búsquedas se pueden guardar en la barra lateral.
 
 **Archivos**
 - Copiar, cortar, pegar y arrastrar y soltar, con barra de progreso y botón para cancelar. Al comprimir y extraer también se ve el avance.
@@ -37,7 +37,7 @@ Este repositorio solo contiene los ejecutables. En la pestaña **Releases** est�
 **Vista previa y detalles**
 - Miniaturas de imágenes, videos, documentos (PDF y similares), portadas de audio y archivos de Blender.
 - Imágenes AVIF, WebP, HEIC, SVG, RAW de cámara y muchos otros formatos, si están instaladas las herramientas opcionales.
-- Vista previa rápida con la barra espaciadora.
+- Vista previa rápida con la barra espaciadora: imágenes, video (clic para pausar), música con reproductor, PDF por páginas, documentos (docx, odt, xlsx, pptx, rtf, markdown, csv) con su formato y código con colores según el lenguaje.
 - Propiedades en pestañas: general, permisos, sumas de verificación y detalles propios de cada tipo de archivo.
 
 **Herramientas**
