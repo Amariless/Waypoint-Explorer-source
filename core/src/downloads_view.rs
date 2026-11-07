@@ -555,6 +555,28 @@ pub fn get_simple_view() -> SimpleView {
 ///   arranque un juego sin abrir su ventana a mano.
 /// - Flatpak: `flatpak run <app id>` directo.
 /// - AppImage: el propio archivo YA es el ejecutable.
+/// Abre archivos CON una app de la sección (soltarlos sobre su ícono). Solo las apps normales,
+/// Flatpak y AppImage aceptan archivos; los juegos de Steam/Heroic no.
+pub fn launch_installed_item_with_files(source: String, path: String, app_id: Option<String>, files: &[String]) -> Result<(), String> {
+    match source.as_str() {
+        "Aplicaciones" => {
+            let id = app_id.ok_or("No se pudo identificar la app")?;
+            let exec = crate::apps::get_app_by_id(&id).map(|a| a.exec).ok_or("No se encontró la app")?;
+            crate::apps::open_with_many(exec, files)
+        }
+        "Flatpak" => {
+            let id = app_id.ok_or("No se pudo identificar la app de Flatpak")?;
+            std::process::Command::new("flatpak").arg("run").arg(&id).args(files).spawn().map(|_| ()).map_err(|e| e.to_string())
+        }
+        "AppImage" => crate::fs_ops::spawn_detached({
+            let mut c = std::process::Command::new(&path);
+            c.args(files);
+            c
+        }),
+        _ => Err("Esta app no recibe archivos".to_string()),
+    }
+}
+
 pub fn launch_installed_item(source: String, path: String, app_id: Option<String>) -> Result<(), String> {
     match source.as_str() {
         "Steam" => {

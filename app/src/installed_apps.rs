@@ -243,6 +243,39 @@ pub fn build_section(
                 cell.add_controller(dbl);
             }
 
+            // Soltar archivos sobre una app: la abre CON ellos (solo apps normales, Flatpak y AppImage).
+            if matches!(group.source.as_str(), "Aplicaciones" | "Flatpak" | "AppImage") {
+                let drop = gtk::DropTarget::new(gtk::glib::Type::INVALID, gtk::gdk::DragAction::COPY | gtk::gdk::DragAction::MOVE);
+                drop.set_types(crate::dnd::drop_types());
+                {
+                    let cell = cell.clone();
+                    drop.connect_enter(move |_, _, _| {
+                        cell.add_css_class("drop-ok");
+                        gtk::gdk::DragAction::COPY
+                    });
+                    drop.connect_motion(|_, _, _| gtk::gdk::DragAction::COPY);
+                }
+                {
+                    let cell = cell.clone();
+                    drop.connect_leave(move |_| cell.remove_css_class("drop-ok"));
+                }
+                let (window, source, path, app_id) = (window.clone(), group.source.clone(), item.path.clone(), item.app_id.clone());
+                let cell_for_drop = cell.clone();
+                drop.connect_drop(move |_, value, _, _| {
+                    cell_for_drop.remove_css_class("drop-ok");
+                    let Some(raw) = crate::dnd::payload_from_value(value) else { return false };
+                    let (files, _) = crate::dnd::parse(&raw);
+                    if files.is_empty() {
+                        return false;
+                    }
+                    if let Err(e) = downloads_view::launch_installed_item_with_files(source.clone(), path.clone(), app_id.clone(), &files) {
+                        crate::dialogs::alert(&window, "No se pudo abrir", &e);
+                    }
+                    true
+                });
+                cell.add_controller(drop);
+            }
+
             // Popover armado UNA sola vez acá (no adentro del gesture de
             // clic derecho, que se dispara en cada clic) — mismo criterio
             // que el resto de la app (context_popover, rename_popover en

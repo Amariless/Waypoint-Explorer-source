@@ -544,6 +544,33 @@ pub fn open_with(exec: String, file_path: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Como `open_with` pero con varios archivos a la vez (`%F`/`%U` reciben todos juntos).
+pub fn open_with_many(exec: String, file_paths: &[String]) -> Result<(), String> {
+    let quote = |p: &String| format!("'{}'", p.replace('\'', "'\\''"));
+    let all = file_paths.iter().map(quote).collect::<Vec<_>>().join(" ");
+    let mut has_field_code = false;
+    let mut tokens: Vec<String> = Vec::new();
+    for tok in exec.split_whitespace() {
+        if tok.starts_with('%') && tok.len() == 2 {
+            if matches!(tok, "%f" | "%F" | "%u" | "%U") {
+                tokens.push(all.clone());
+                has_field_code = true;
+            }
+        } else {
+            tokens.push(tok.to_string());
+        }
+    }
+    if !has_field_code {
+        tokens.push(all);
+    }
+    std::process::Command::new("sh")
+        .arg("-c")
+        .arg(tokens.join(" "))
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir: {e}"))?;
+    Ok(())
+}
+
 /// "Buscar otra aplicación..." — el usuario elige un ejecutable a mano
 /// (no listado como app instalada) y se lo pasa el archivo como argumento.
 /// Paquete pacman dueño de un .desktop, si lo hay — usado para armar el
