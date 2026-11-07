@@ -1364,3 +1364,54 @@ pub fn quick_go(parent: &gtk::Window, candidates: Vec<String>, on_pick: impl Fn(
     win.present();
     entry.grab_focus();
 }
+
+/// "Conectar a servidor": una dirección (smb://, sftp://, ftp://, davs://...) que se monta con GVfs.
+pub fn connect_to_server(parent: &gtk::Window, on_connect: impl Fn(String) + 'static) {
+    let win = modal_window(parent, crate::i18n::tr("Conectar a servidor"));
+    win.set_default_width(460);
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    root.set_margin_all(14);
+    root.append(&gtk::Label::builder().label(crate::i18n::tr("Dirección del servidor")).xalign(0.0).build());
+    let entry = gtk::Entry::new();
+    entry.set_placeholder_text(Some("sftp://usuario@servidor/carpeta"));
+    entry.set_activates_default(true);
+    root.append(&entry);
+    let hint = gtk::Label::new(Some(crate::i18n::tr("Ejemplos: sftp://servidor, smb://servidor/recurso, ftp://servidor, davs://servidor/ruta. Si hace falta usuario y contraseña, se piden al conectar.")));
+    hint.add_css_class("dim-label");
+    hint.set_wrap(true);
+    hint.set_xalign(0.0);
+    root.append(&hint);
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    buttons.set_halign(gtk::Align::End);
+    let cancel = gtk::Button::with_label(crate::i18n::tr("Cancelar"));
+    let go = gtk::Button::with_label(crate::i18n::tr("Conectar"));
+    go.add_css_class("suggested-action");
+    buttons.append(&cancel);
+    buttons.append(&go);
+    root.append(&buttons);
+    win.set_child(Some(&root));
+    win.set_default_widget(Some(&go));
+    let w = win.clone();
+    cancel.connect_clicked(move |_| w.close());
+    let on_connect = std::rc::Rc::new(on_connect);
+    let submit = {
+        let (win, entry) = (win.clone(), entry.clone());
+        move || {
+            let text = entry.text().trim().to_string();
+            if text.is_empty() {
+                return;
+            }
+            // Sin esquema se asume sftp, lo más común entre equipos Linux.
+            let uri = if text.contains("://") { text } else { format!("sftp://{text}") };
+            win.close();
+            on_connect(uri);
+        }
+    };
+    {
+        let submit = submit.clone();
+        go.connect_clicked(move |_| submit());
+    }
+    entry.connect_activate(move |_| submit());
+    win.present();
+    entry.grab_focus();
+}

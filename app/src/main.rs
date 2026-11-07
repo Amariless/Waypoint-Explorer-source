@@ -2099,6 +2099,12 @@ enum AppMsg {
     Undo,
     Redo,
     ToggleInfoPanel,
+    /// Diálogo "Conectar a servidor".
+    ConnectServer,
+    /// Abre la carpeta actual con permisos de administrador (GVfs `admin://`, pide la contraseña con polkit).
+    OpenAsAdmin,
+    /// Montar un lugar (smb://, sftp://, admin:///...) y abrirlo.
+    MountAndOpen(String),
     /// El área de archivos cambió de ancho (ventana, panel de información...).
     ContentResized,
     /// Resultado de deshacer/rehacer: la acción inversa y si fue un rehacer.
@@ -4221,6 +4227,7 @@ impl SimpleComponent for AppModel {
         // criterio "mejor esfuerzo" del resto de la app) — si eso deja
         // la lista vacía, cae al mismo fallback preferred_startup/Inicio
         // de siempre.
+        let remote_start = init_path.clone().filter(|p| fs_ops::is_remote_uri(p));
         let restored_tabs: Vec<String> = if init_path.is_none() && startup_prefs.restore_tabs {
             startup_prefs.open_tabs.iter().filter(|p| p.as_str() == "Papelera" || std::path::Path::new(p).is_dir()).cloned().collect()
         } else {
@@ -4312,6 +4319,7 @@ impl SimpleComponent for AppModel {
                 SidebarOutput::FilesMoved => AppMsg::Refresh,
                 SidebarOutput::DropFailed(e) => AppMsg::DropMoveDone(Err(e)),
                 SidebarOutput::Error(e) => AppMsg::ServiceFailed(e),
+                SidebarOutput::ConnectServer => AppMsg::ConnectServer,
             });
 
         // .forward (no .detach) en las dos — necesario para que soltar un
@@ -4572,6 +4580,9 @@ impl SimpleComponent for AppModel {
         // puede correr después sin chocar con ese préstamo.
         startup_mark("init: modelo armado");
         model.load(&start_path, &sender);
+        if let Some(uri) = remote_start {
+            sender.input(AppMsg::MountAndOpen(uri));
+        }
         startup_mark("init: load() sincrono listo");
 
         let entry_list_widget = model.list_widget.list_view();
@@ -5338,6 +5349,7 @@ impl SimpleComponent for AppModel {
             // abrir carpeta con, abrir terminal aquí, comprimir".
             let open_with_btn = mk(crate::i18n::tr("Abrir carpeta con…"), "system-run-symbolic");
             let terminal_btn = mk(crate::i18n::tr("Abrir terminal aquí"), "utilities-terminal-symbolic");
+            let admin_btn = mk(crate::i18n::tr("Abrir como administrador"), "security-high-symbolic");
             let compress_btn = mk(crate::i18n::tr("Comprimir carpeta"), "package-x-generic-symbolic");
             bg_box.append(&model.bg_service_host);
             bg_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -5359,6 +5371,7 @@ impl SimpleComponent for AppModel {
                 (&sort_size_btn, AppMsg::SetSort(SortField::Size)),
                 (&open_with_btn, AppMsg::BackgroundOpenWith),
                 (&terminal_btn, AppMsg::BackgroundOpenTerminal),
+                (&admin_btn, AppMsg::OpenAsAdmin),
                 (&compress_btn, AppMsg::BackgroundCompress),
                 (&paste_btn, AppMsg::Paste),
                 (&refresh_btn, AppMsg::Refresh),
@@ -5645,6 +5658,9 @@ impl SimpleComponent for AppModel {
                 if self.notice_gen.get() == g {
                     self.notice = None;
                 }
+            }
+            AppMsg::Navigate(path) if waypoint_core::fs_ops::is_remote_uri(&path) => {
+                sender.input(AppMsg::MountAndOpen(path));
             }
             AppMsg::Navigate(path) => {
                 // Pedido real: "al poner una dirección de un archivo (no
@@ -6596,6 +6612,37 @@ impl SimpleComponent for AppModel {
             AppMsg::ToggleColKind => self.toggle_column_visible(1),
             AppMsg::ToggleColSize => self.toggle_column_visible(2),
             AppMsg::ContentResized => self.apply_responsive_columns(),
+            AppMsg::OpenAsAdmin => {
+                if self.current_path.starts_with('/') {
+                    sender.input(AppMsg::MountAndOpen(format!("admin://{}", self.current_path)));
+                }
+            }
+            AppMsg::ConnectServer => {
+                let s = sender.clone();
+                dialogs::connect_to_server(&self.window, move |uri| s.input(AppMsg::MountAndOpen(uri)));
+            }
+            AppMsg::MountAndOpen(uri) => {
+                use gtk::gio;
+                let file = gio::File::for_uri(&uri);
+                let op = gtk::MountOperation::new(Some(&self.window));
+                let (s, f2) = (sender.clone(), file.clone());
+                sender.input(AppMsg::ShowNotice(format!("Conectando a {uri}…")));
+                file.mount_enclosing_volume(gio::MountMountFlags::NONE, Some(&op), gio::Cancellable::NONE, move |res| {
+                    let ok = match &res {
+                        Ok(()) => true,
+                        Err(e) => e.matches(gio::IOErrorEnum::AlreadyMounted),
+                    };
+                    if ok {
+                        match f2.path() {
+                            Some(p) => s.input(AppMsg::Navigate(p.to_string_lossy().to_string())),
+                            None => s.input(AppMsg::ServiceFailed("Se conectó, pero el sistema no lo expone como carpeta (¿falta gvfs-fuse?)".to_string())),
+                        }
+                    } else if let Err(e) = res {
+                        let hint = if e.matches(gio::IOErrorEnum::NotSupported) { " (¿falta instalar el soporte de ese tipo de servidor? en Arch: gvfs-smb, gvfs-mtp...)" } else { "" };
+                        s.input(AppMsg::ServiceFailed(format!("No se pudo conectar: {}{hint}", e.message())));
+                    }
+                });
+            }
             AppMsg::ToggleInfoPanel => {
                 self.info_visible = !self.info_visible;
                 let mut p = preferences::load();

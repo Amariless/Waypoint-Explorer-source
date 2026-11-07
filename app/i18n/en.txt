@@ -514,3 +514,12 @@ Vista previa	Preview
 Ver información	Show information
 Panel de información	Information panel
 F11	F11
+Red	Network
+Conectar a servidor…	Connect to server
+Conectar a servidor	Connect to server
+Dirección del servidor	Server address
+Ejemplos: sftp://servidor, smb://servidor/recurso, ftp://servidor, davs://servidor/ruta. Si hace falta usuario y contraseña, se piden al conectar.	Examples: sftp://server, smb://server/share, ftp://server, davs://server/path. If a user name and password are needed, they are asked for when connecting.
+Conectar	Connect
+Conectando a {}…	Connecting to {}…
+No se pudo conectar: {}	Could not connect: {}
+Abrir como administrador	Open as administrator

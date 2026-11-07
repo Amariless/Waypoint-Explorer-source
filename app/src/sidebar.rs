@@ -80,6 +80,19 @@ fn unmounted_removable_volumes() -> Vec<(String, String)> {
         .collect()
 }
 
+/// Prefijo del "camino" de la fila "Conectar a servidor…" (no es una ruta real).
+const CONNECT_PREFIX: &str = "connect:";
+
+/// Lugares de red ya montados (smb, sftp, ftp...): (nombre, carpeta donde GVfs los deja ver).
+fn network_mounts() -> Vec<(String, String)> {
+    gtk::gio::VolumeMonitor::get()
+        .mounts()
+        .into_iter()
+        .filter(|m| !m.root().uri_scheme().is_some_and(|s| s == "file"))
+        .filter_map(|m| m.root().path().map(|p| (m.name().to_string(), p.to_string_lossy().to_string())))
+        .collect()
+}
+
 /// Agrega un botón de expulsar a la derecha de una fila de unidad.
 fn attach_eject_button(row: &gtk::Button, root: String, sender: &ComponentSender<SidebarModel>) {
     let inner = row.child().and_downcast::<gtk::Box>().and_then(|outer| outer.first_child()).and_downcast::<gtk::Box>();
@@ -142,6 +155,8 @@ pub enum SidebarOutput {
     DropFailed(String),
     /// Un error para mostrar tal cual (montar/expulsar una unidad).
     Error(String),
+    /// "Conectar a servidor…" (la fila de la sección Red).
+    ConnectServer,
 }
 
 #[derive(Debug)]
@@ -252,6 +267,8 @@ impl SimpleComponent for SidebarModel {
             SidebarMsg::Clicked(path) => {
                 if let Some(id) = path.strip_prefix(VOLUME_PREFIX) {
                     sender.input(SidebarMsg::MountVolume(id.to_string()));
+                } else if path.starts_with(CONNECT_PREFIX) {
+                    let _ = sender.output(SidebarOutput::ConnectServer);
                 } else {
                     let _ = sender.output(SidebarOutput::Navigate(path));
                 }
@@ -880,6 +897,14 @@ impl SidebarModel {
                     add_row(&format!("{name} (sin montar)"), "drive-removable-media", format!("{VOLUME_PREFIX}{id}"), None, None);
                 }
             }
+        }
+        // Red: servidores ya conectados y la entrada para conectar a uno nuevo.
+        if !add_section_title("Red") {
+            for (name, path) in network_mounts() {
+                let row = add_row(&name, "folder-remote", path.clone(), None, None);
+                attach_eject_button(&row, path, sender);
+            }
+            add_row("Conectar a servidor…", "network-server", format!("{CONNECT_PREFIX}server"), None, None);
         }
         // Guarda el mapa ruta→fila para el resaltado incremental de
         // SetCurrentPath (B2). El closure `add_row` ya terminó de usarse,

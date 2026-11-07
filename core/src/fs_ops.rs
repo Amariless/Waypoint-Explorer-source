@@ -1486,6 +1486,11 @@ pub fn is_trash_location(p: &str) -> bool {
 
 /// Convierte lo que llega como argumento (ruta, `file:///...`, `trash:/`) en
 /// la ruta que entiende la app: "Papelera" para la papelera, ruta normal si no.
+/// ¿Es una dirección de un lugar remoto que hay que montar antes (smb://, sftp://, admin:///...)?
+pub fn is_remote_uri(arg: &str) -> bool {
+    arg.split_once("://").is_some_and(|(scheme, _)| matches!(scheme, "smb" | "sftp" | "ssh" | "ftp" | "ftps" | "dav" | "davs" | "nfs" | "mtp" | "afp" | "admin" | "gphoto2" | "google-drive" | "onedrive"))
+}
+
 pub fn normalize_location(arg: &str) -> String {
     if is_trash_location(arg) {
         return "Papelera".to_string();
