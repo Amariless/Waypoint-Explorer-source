@@ -1416,3 +1416,76 @@ pub fn connect_to_server(parent: &gtk::Window, on_connect: impl Fn(String) + 'st
     win.present();
     entry.grab_focus();
 }
+
+/// Opciones de "Comprimir con opciones…": nombre, formato, nivel y contraseña (solo zip y 7z).
+pub fn compress_options(parent: &gtk::Window, default_name: &str, on_confirm: impl Fn(String, waypoint_core::archive::CompressOptions) + 'static) {
+    use waypoint_core::archive::{CompressFormat, CompressOptions};
+    let win = modal_window(parent, crate::i18n::tr("Comprimir con opciones"));
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    body.set_margin_all(12);
+    let field = |label: &str| {
+        let l = gtk::Label::new(Some(label));
+        l.set_halign(gtk::Align::Start);
+        l.add_css_class("dim-label");
+        l.add_css_class("caption");
+        l
+    };
+    body.append(&field(crate::i18n::tr("Nombre")));
+    let name = gtk::Entry::new();
+    name.set_text(default_name);
+    name.set_activates_default(true);
+    body.append(&name);
+    body.append(&field(crate::i18n::tr("Formato")));
+    let labels: Vec<String> = CompressFormat::ALL.iter().map(|f| crate::i18n::tr_dyn(f.label())).collect();
+    let label_refs: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
+    let format = gtk::DropDown::new(Some(gtk::StringList::new(&label_refs)), gtk::Expression::NONE);
+    body.append(&format);
+    body.append(&field(crate::i18n::tr("Nivel de compresión")));
+    let level_labels = [crate::i18n::tr("Solo empaquetar (sin comprimir)"), crate::i18n::tr("Rápida"), crate::i18n::tr("Normal"), crate::i18n::tr("Máxima")];
+    let level = gtk::DropDown::new(Some(gtk::StringList::new(&level_labels)), gtk::Expression::NONE);
+    level.set_selected(2);
+    body.append(&level);
+    let pw_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    pw_box.append(&field(crate::i18n::tr("Contraseña (opcional)")));
+    let pw = gtk::PasswordEntry::new();
+    pw.set_show_peek_icon(true);
+    pw_box.append(&pw);
+    body.append(&pw_box);
+    {
+        let pw_box = pw_box.clone();
+        let sync = move |d: &gtk::DropDown| pw_box.set_visible(CompressFormat::ALL.get(d.selected() as usize).is_some_and(|f| f.supports_password()));
+        sync(&format);
+        format.connect_selected_notify(sync);
+    }
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    buttons.set_halign(gtk::Align::End);
+    let cancel = gtk::Button::with_label(crate::i18n::tr("Cancelar"));
+    let accept = gtk::Button::with_label(crate::i18n::tr("Comprimir"));
+    accept.add_css_class("suggested-action");
+    buttons.append(&cancel);
+    buttons.append(&accept);
+    body.append(&buttons);
+    win.set_child(Some(&body));
+    win.set_default_widget(Some(&accept));
+    {
+        let win = win.clone();
+        cancel.connect_clicked(move |_| win.close());
+    }
+    {
+        let (win, name) = (win.clone(), name.clone());
+        accept.connect_clicked(move |_| {
+            let fmt = CompressFormat::ALL.get(format.selected() as usize).copied().unwrap_or(CompressFormat::Zip);
+            let lvl = [0u8, 1, 5, 9][(level.selected() as usize).min(3)];
+            let pass = pw.text().to_string();
+            let opts = CompressOptions { format: fmt, level: lvl, password: (fmt.supports_password() && !pass.is_empty()).then_some(pass) };
+            let base = name.text().to_string();
+            if !base.trim().is_empty() {
+                on_confirm(base.trim().to_string(), opts);
+            }
+            win.close();
+        });
+    }
+    win.present();
+    name.grab_focus();
+    name.select_region(0, -1);
+}

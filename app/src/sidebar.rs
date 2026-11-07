@@ -105,6 +105,8 @@ fn attach_eject_button(row: &gtk::Button, root: String, sender: &ComponentSender
 }
 
 pub struct SidebarModel {
+    /// Secciones ocultas con las que se armó el panel la última vez.
+    shown_hidden: Vec<String>,
     dirs: UserDirs,
     rows_box: gtk::Box,
     // Qué fila resaltar como "activa" — la carpeta que se está viendo
@@ -250,7 +252,7 @@ impl SimpleComponent for SidebarModel {
     fn init(dirs: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         let widgets = view_output!();
         let rows_box = widgets.indicator.parent().and_then(|o| o.downcast::<gtk::Overlay>().ok()).and_then(|o| o.child()).and_then(|c| c.downcast::<gtk::Box>().ok()).expect("la caja de filas de la barra lateral");
-        let mut model = SidebarModel { dirs, rows_box, indicator: widgets.indicator.clone(), ind_top: std::rc::Rc::new(std::cell::Cell::new(f64::NAN)), ind_gen: std::rc::Rc::new(std::cell::Cell::new(0)), current_path: String::new(), trash_count: 0, drives: Vec::new(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new(), shown_recents: Vec::new(), collapsed: crate::preferences::load().collapsed_sections.into_iter().collect() };
+        let mut model = SidebarModel { dirs, rows_box, indicator: widgets.indicator.clone(), ind_top: std::rc::Rc::new(std::cell::Cell::new(f64::NAN)), ind_gen: std::rc::Rc::new(std::cell::Cell::new(0)), current_path: String::new(), trash_count: 0, drives: Vec::new(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new(), shown_recents: Vec::new(), shown_hidden: crate::preferences::load().sidebar_hidden, collapsed: crate::preferences::load().collapsed_sections.into_iter().collect() };
         model.refresh_data(&sender);
         model.rebuild(&sender);
         // Conectar o quitar un pendrive/disco actualiza la lista de Unidades sola.
@@ -365,7 +367,9 @@ impl SimpleComponent for SidebarModel {
                 }
             }
             SidebarMsg::RecentsPrefChanged => {
-                if self.compute_recents() != self.shown_recents {
+                let hidden = crate::preferences::load().sidebar_hidden;
+                if self.compute_recents() != self.shown_recents || hidden != self.shown_hidden {
+                    self.shown_hidden = hidden;
                     self.rebuild_in_place(&sender);
                 }
             }
@@ -724,6 +728,9 @@ impl SidebarModel {
         };
         let collapsed_set = self.collapsed.clone();
         // Devuelve si la sección está plegada (entonces no se agregan sus filas).
+        // Secciones que el usuario apagó en Preferencias > Panel lateral.
+        let hidden_sections = crate::preferences::load().sidebar_hidden;
+        let section_hidden = |label: &str| hidden_sections.iter().any(|h| h == label);
         let add_section_title = |label: &str| -> bool {
             let is_collapsed = collapsed_set.contains(label);
             // MAYÚSCULA acá mismo (no vía CSS text-transform — GTK CSS no
@@ -885,7 +892,7 @@ impl SidebarModel {
         let drives = self.drives.clone();
         let unmounted = unmounted_removable_volumes();
         if !drives.is_empty() || !unmounted.is_empty() {
-            if !add_section_title("Unidades") {
+            if !section_hidden("Unidades") && !add_section_title("Unidades") {
                 let mounts = gtk::gio::VolumeMonitor::get().mounts();
                 for d in &drives {
                     let row = add_row(&d.label, "drive-harddisk", d.mount_point.clone(), (d.total_bytes > 0).then_some((d.free_bytes, d.total_bytes)), None);
@@ -907,7 +914,7 @@ impl SidebarModel {
         }
         // Etiquetas de color que ya se usaron: clic = todos los archivos con esa etiqueta.
         let used_tags: Vec<_> = waypoint_core::tags::counts().into_iter().filter(|(_, _, n)| *n > 0).collect();
-        if !used_tags.is_empty() && !add_section_title("Etiquetas") {
+        if !used_tags.is_empty() && !section_hidden("Etiquetas") && !add_section_title("Etiquetas") {
             for (name, color, n) in used_tags {
                 let row = add_row(crate::i18n::tr_dyn(name).as_str(), "emblem-default-symbolic", format!("etiqueta:{name}"), None, None);
                 let _ = (color, n);
@@ -928,7 +935,7 @@ impl SidebarModel {
         }
         // Búsquedas guardadas: clic = repetir esa búsqueda; la cruz la quita.
         let saved = waypoint_core::saved_searches::list();
-        if !saved.is_empty() && !add_section_title("Búsquedas") {
+        if !saved.is_empty() && !section_hidden("Búsquedas") && !add_section_title("Búsquedas") {
             for s in saved {
                 let row = add_row(&s.name, "system-search-symbolic", format!("{SEARCH_PREFIX}{}", s.id), None, None);
                 if let Some(inner) = row.child().and_downcast::<gtk::Box>().and_then(|outer| outer.first_child()).and_downcast::<gtk::Box>() {
@@ -940,7 +947,7 @@ impl SidebarModel {
             }
         }
         // Red: servidores ya conectados y la entrada para conectar a uno nuevo.
-        if !add_section_title("Red") {
+        if !section_hidden("Red") && !add_section_title("Red") {
             for (name, path) in network_mounts() {
                 let row = add_row(&name, "folder-remote", path.clone(), None, None);
                 attach_eject_button(&row, path, sender);

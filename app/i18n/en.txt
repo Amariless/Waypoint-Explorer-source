@@ -557,3 +557,29 @@ Nombre de la búsqueda	Search name
 Guardar esta búsqueda en la barra lateral	Save this search in the sidebar
 Quitar esta búsqueda	Remove this search
 Búsquedas	Searches
+Comprimir con opciones…	Compress with options…
+Comprimir con opciones	Compress with options
+Nombre	Name
+Formato	Format
+Nivel de compresión	Compression level
+Solo empaquetar (sin comprimir)	Store only (no compression)
+Rápida	Fast
+Normal	Normal
+Máxima	Maximum
+Contraseña (opcional)	Password (optional)
+Comprimir	Compress
+ZIP (abre en cualquier sistema)	ZIP (opens anywhere)
+7z (comprime más)	7z (smaller files)
+tar.gz (estándar en Linux)	tar.gz (Linux standard)
+tar.xz (comprime mucho, lento)	tar.xz (very small, slow)
+tar.zst (rápido y bueno)	tar.zst (fast and good)
+Verificar las copias	Verify copies
+Al terminar de copiar, compara cada archivo con el original (suma SHA-256) y avisa si algo no coincide. Tarda más; útil para discos externos.	When a copy finishes, compares every file with the original (SHA-256) and warns if anything differs. Slower; useful for external drives.
+Unidades	Drives
+Etiquetas	Tags
+Búsquedas guardadas	Saved searches
+Red	Network
+Mostrar la sección de discos y unidades.	Show the drives section.
+Mostrar la sección de etiquetas de color.	Show the color tags section.
+Mostrar la sección de búsquedas guardadas.	Show the saved searches section.
+Mostrar la sección de red y conexión a servidores.	Show the network and server connection section.

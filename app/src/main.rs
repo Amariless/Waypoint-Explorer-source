@@ -2083,6 +2083,8 @@ enum AppMsg {
     BackgroundOpenTerminal,
     BackgroundCompress,
     ContextCompress,
+    ContextCompressOptions,
+    CompressWith(Vec<String>, String, waypoint_core::archive::CompressOptions),
     // Pedido real (revisión a fondo): comprimir/extraer corrían
     // SINCRÓNICO en el hilo de GTK — en un archivo/carpeta grande la
     // ventana entera se quedaba trabada un rato largo, sin ningún
@@ -2100,6 +2102,7 @@ enum AppMsg {
     PerformPasteReal(ClipMode, Vec<(String, fs_ops::ConflictMode)>, String),
     /// El último dato: si algún archivo se REEMPLAZÓ (entonces no se ofrece deshacer).
     PasteRealDone(Result<Vec<(String, String)>, String>, ClipMode, bool),
+    VerifyDone(Result<u64, String>),
     // Mismo criterio que PasteRealDone, para los 3 casos de Pegar que
     // involucran un comprimido (real<->archivo, archivo<->archivo) — acá
     // el bool ya viene resuelto (si había que limpiar el portapapeles),
@@ -5529,6 +5532,7 @@ impl SimpleComponent for AppModel {
         // una selección de archivos, solo la carpeta entera desde el
         // menú de fondo".
         let compress_btn = mk_item("Comprimir", "package-x-generic-symbolic", &[]);
+        let compress_opts_btn = mk_item("Comprimir con opciones…", "package-x-generic-symbolic", &[]);
         let share_btn = mk_item("Compartir", "send-to-symbolic", &[]);
         let tag_btn = mk_item("Etiquetas", "tag-symbolic", &[]);
         tag_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
@@ -5550,7 +5554,7 @@ impl SimpleComponent for AppModel {
         menu_box.append(&copy_btn);
         menu_box.append(&rename_btn);
         menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        for b in [&bookmark_btn, &shortcut_btn, &extract_btn, &compress_btn, &tag_btn, &share_btn] {
+        for b in [&bookmark_btn, &shortcut_btn, &extract_btn, &compress_btn, &compress_opts_btn, &tag_btn, &share_btn] {
             menu_box.append(b);
         }
         menu_box.append(&model.service_host);
@@ -5642,6 +5646,7 @@ impl SimpleComponent for AppModel {
             (&shortcut_btn, AppMsg::ContextCreateShortcut),
             (&extract_btn, AppMsg::ContextExtract),
             (&compress_btn, AppMsg::ContextCompress),
+            (&compress_opts_btn, AppMsg::ContextCompressOptions),
             (&share_mail_btn, AppMsg::ContextShareEmail),
             (&share_bt_btn, AppMsg::ContextShareBluetooth),
             (&share_kde_btn, AppMsg::ContextShareKdeConnect),
@@ -6628,6 +6633,35 @@ impl SimpleComponent for AppModel {
                     }
                     s.input(AppMsg::CompressDone(result));
                 });
+                });
+            }
+            AppMsg::ContextCompressOptions => {
+                let paths = self.context_paths_cascaded(|g| g.cascade_move);
+                if paths.is_empty() {
+                    return;
+                }
+                let base_name = if paths.len() == 1 {
+                    std::path::Path::new(&paths[0]).file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Comprimido".to_string())
+                } else {
+                    "Comprimido".to_string()
+                };
+                let s = sender.clone();
+                dialogs::compress_options(&self.window, &base_name, move |name, opts| s.input(AppMsg::CompressWith(paths.clone(), name, opts)));
+            }
+            AppMsg::CompressWith(paths, name, opts) => {
+                let file = format!("{name}.{}", opts.format.extension());
+                let dest = std::path::Path::new(&self.current_path).join(fs_ops::unique_create_name(&self.current_path, &file));
+                self.run_or_queue(&sender, move |me, sender| {
+                    let dest = fs_ops::fresh_path(&dest);
+                    let s = sender.clone();
+                    let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
+                    std::thread::spawn(move || {
+                        let result = waypoint_core::archive::compress_paths_with(&paths, &dest.to_string_lossy(), &opts, Some(&progress)).map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                        if result.is_err() {
+                            let _ = std::fs::remove_file(&dest);
+                        }
+                        s.input(AppMsg::CompressDone(result));
+                    });
                 });
             }
             AppMsg::CompressDone(result) => {
@@ -7888,6 +7922,11 @@ impl SimpleComponent for AppModel {
                 match result {
                     Err(e) => self.error = Some(format!("No se pudo pegar: {e}")),
                     Ok(pairs) => {
+                        if matches!(mode, ClipMode::Copy) && !pairs.is_empty() && preferences::load().verify_copies {
+                            sender.input(AppMsg::ShowNotice("Verificando la copia…".to_string()));
+                            let (s, pairs) = (sender.clone(), pairs.clone());
+                            std::thread::spawn(move || s.input(AppMsg::VerifyDone(fs_ops::verify_copies(&pairs))));
+                        }
                         if matches!(mode, ClipMode::Cut) {
                             self.clipboard = None;
                             sysclip::clear();
@@ -7908,6 +7947,10 @@ impl SimpleComponent for AppModel {
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
             }
+            AppMsg::VerifyDone(result) => match result {
+                Ok(n) => sender.input(AppMsg::ShowNotice(format!("Copia verificada: {n} archivo(s) idénticos al original"))),
+                Err(e) => self.error = Some(e),
+            },
             AppMsg::PasteArchiveDone(result, clear_clipboard) => {
                 self.busy_label = None;
                 self.busy_flag.set(false);

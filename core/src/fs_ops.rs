@@ -2018,6 +2018,56 @@ pub fn search_dir_progressive(
     Ok(truncated.load(Ordering::Relaxed))
 }
 
+fn sha256_file(path: &Path) -> std::io::Result<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut f = std::fs::File::open(path)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(h.finalize().into())
+}
+
+/// Compara cada copia con su original (carpetas por dentro). Devuelve cuántos archivos coinciden, o
+/// el error con la lista de los que no (faltan, tamaño o contenido distinto).
+pub fn verify_copies(pairs: &[(String, String)]) -> Result<u64, String> {
+    let mut ok = 0u64;
+    let mut bad: Vec<String> = Vec::new();
+    for (src, dst) in pairs {
+        let (src, dst) = (Path::new(src), Path::new(dst));
+        let mut files: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+        if src.is_dir() {
+            for e in walkdir::WalkDir::new(src).follow_links(false).into_iter().flatten() {
+                if e.file_type().is_file() {
+                    if let Ok(rel) = e.path().strip_prefix(src) {
+                        files.push((e.path().to_path_buf(), dst.join(rel)));
+                    }
+                }
+            }
+        } else if src.is_file() {
+            files.push((src.to_path_buf(), dst.to_path_buf()));
+        }
+        for (a, b) in files {
+            match (sha256_file(&a), sha256_file(&b)) {
+                (Ok(x), Ok(y)) if x == y => ok += 1,
+                _ => bad.push(b.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()),
+            }
+        }
+    }
+    if bad.is_empty() {
+        Ok(ok)
+    } else {
+        let shown: Vec<_> = bad.iter().take(5).cloned().collect();
+        Err(format!("{} archivo(s) no coinciden con el original: {}{}", bad.len(), shown.join(", "), if bad.len() > 5 { "…" } else { "" }))
+    }
+}
+
 /// Si `dest` ya existe, devuelve la misma ruta con " 2", " 3"... antes de la extensión.
 pub fn fresh_path(dest: &Path) -> std::path::PathBuf {
     if !dest.exists() {
@@ -2580,4 +2630,24 @@ pub fn entry_for_path(path: &str) -> Option<EntryMeta> {
     let hidden_set = crate::hidden::hidden_set();
     let dirs = crate::user_dirs::get_user_dirs();
     build_entry(Path::new(path), &hidden_set, &dirs)
+}
+
+#[cfg(test)]
+mod verify_tests {
+    use super::*;
+
+    #[test]
+    fn verifica_copias() {
+        let d = std::env::temp_dir().join(format!("wp-verify-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("o")).unwrap();
+        std::fs::write(d.join("o/a"), "hola").unwrap();
+        std::fs::create_dir_all(d.join("c")).unwrap();
+        std::fs::write(d.join("c/a"), "hola").unwrap();
+        let pairs = vec![(d.join("o").to_string_lossy().to_string(), d.join("c").to_string_lossy().to_string())];
+        assert_eq!(verify_copies(&pairs), Ok(1));
+        std::fs::write(d.join("c/a"), "hole").unwrap();
+        assert!(verify_copies(&pairs).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

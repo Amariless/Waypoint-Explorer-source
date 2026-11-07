@@ -174,14 +174,73 @@ pub fn compress_paths(paths: &[String], dest_archive: &str, progress: Option<&cr
 }
 
 fn compress_entries(entries: &[std::path::PathBuf], dest_archive: &str, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
+    compress_entries_with(entries, dest_archive, &CompressOptions::default(), progress)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompressFormat {
+    Zip,
+    SevenZ,
+    TarGz,
+    TarXz,
+    TarZst,
+}
+
+impl CompressFormat {
+    pub const ALL: [CompressFormat; 5] = [CompressFormat::Zip, CompressFormat::SevenZ, CompressFormat::TarGz, CompressFormat::TarXz, CompressFormat::TarZst];
+    pub fn extension(self) -> &'static str {
+        match self {
+            CompressFormat::Zip => "zip",
+            CompressFormat::SevenZ => "7z",
+            CompressFormat::TarGz => "tar.gz",
+            CompressFormat::TarXz => "tar.xz",
+            CompressFormat::TarZst => "tar.zst",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            CompressFormat::Zip => "ZIP (abre en cualquier sistema)",
+            CompressFormat::SevenZ => "7z (comprime más)",
+            CompressFormat::TarGz => "tar.gz (estándar en Linux)",
+            CompressFormat::TarXz => "tar.xz (comprime mucho, lento)",
+            CompressFormat::TarZst => "tar.zst (rápido y bueno)",
+        }
+    }
+    pub fn supports_password(self) -> bool {
+        matches!(self, CompressFormat::Zip | CompressFormat::SevenZ)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct CompressOptions {
+    pub format: CompressFormat,
+    /// 0 = solo empaquetar, 1 = rápida, 5 = normal, 9 = máxima.
+    pub level: u8,
+    pub password: Option<String>,
+}
+
+impl Default for CompressOptions {
+    fn default() -> Self {
+        CompressOptions { format: CompressFormat::Zip, level: 5, password: None }
+    }
+}
+
+/// "Comprimir" con formato, nivel y contraseña a elección. `dest_archive` ya lleva su extensión.
+pub fn compress_paths_with(paths: &[String], dest_archive: &str, opts: &CompressOptions, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
+    if paths.is_empty() {
+        return Err("No hay nada seleccionado para comprimir".to_string());
+    }
+    let entries: Vec<std::path::PathBuf> = paths.iter().map(std::path::PathBuf::from).collect();
+    compress_entries_with(&entries, dest_archive, opts, progress)
+}
+
+fn compress_entries_with(entries: &[std::path::PathBuf], dest_archive: &str, opts: &CompressOptions, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
     // BUG REAL que reemplaza esto: pasando rutas ABSOLUTAS ("7z a dest.zip
     // /home/usuario/...") 7z solo les pela la barra inicial y el .zip salía con
     // TODA la jerarquía anidada adentro (home/usuario/...) en vez de los
-    // archivos/carpetas SUELTOS que promete el contrato de
-    // compress_dir_contents. Se corre 7z con current_dir = la carpeta de cada
-    // entrada y se le pasa solo el file_name — misma técnica que ya usa
-    // add_entries para lo mismo. Si las entradas vienen de carpetas
-    // distintas, una llamada por carpeta (el caso común es una sola).
+    // archivos/carpetas SUELTOS. Se corre con current_dir = la carpeta de
+    // cada entrada y se le pasa solo el file_name. Si las entradas vienen de
+    // carpetas distintas, una llamada por carpeta (el caso común es una sola).
     let mut by_parent: std::collections::HashMap<&Path, Vec<&std::ffi::OsStr>> = std::collections::HashMap::new();
     for entry in entries {
         let Some(parent) = entry.parent() else { continue };
@@ -191,9 +250,64 @@ fn compress_entries(entries: &[std::path::PathBuf], dest_archive: &str, progress
     if by_parent.is_empty() {
         return Err("No hay nada seleccionado para comprimir".to_string());
     }
+    let level = opts.level.min(9);
+    if matches!(opts.format, CompressFormat::TarGz | CompressFormat::TarXz | CompressFormat::TarZst) {
+        // Un solo `tar` con un -C por carpeta de origen.
+        let mut cmd = std::process::Command::new("tar");
+        match opts.format {
+            CompressFormat::TarGz => {
+                cmd.arg("-czf").env("GZIP", format!("-{}", level.max(1)));
+            }
+            CompressFormat::TarXz => {
+                cmd.arg("-cJf").env("XZ_OPT", format!("-{level}"));
+            }
+            _ => {
+                cmd.arg("--zstd").arg("-cf").env("ZSTD_CLEVEL", format!("{}", (level as u32 * 2).max(1)));
+            }
+        }
+        cmd.arg(dest_archive);
+        for (parent, names) in &by_parent {
+            cmd.arg("-C").arg(parent);
+            for n in names {
+                cmd.arg(n);
+            }
+        }
+        cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
+        let mut child = cmd.spawn().map_err(|e| format!("No se pudo ejecutar tar: {e}"))?;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    if status.success() {
+                        return Ok(());
+                    }
+                    let mut err = String::new();
+                    if let Some(mut e) = child.stderr.take() {
+                        use std::io::Read;
+                        let _ = e.read_to_string(&mut err);
+                    }
+                    return Err(format!("tar no pudo comprimir: {}", err.trim()));
+                }
+                Ok(None) => {
+                    if progress.is_some_and(|p| p.cancelled.load(std::sync::atomic::Ordering::Relaxed)) {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err("Cancelado".to_string());
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                Err(e) => return Err(format!("tar falló: {e}")),
+            }
+        }
+    }
     for (parent, names) in by_parent {
         let mut cmd = seven_zip();
-        cmd.arg("a").arg("-tzip").arg(dest_archive);
+        cmd.arg("a").arg(if opts.format == CompressFormat::SevenZ { "-t7z" } else { "-tzip" }).arg(format!("-mx={level}"));
+        if let Some(pw) = opts.password.as_deref().filter(|p| !p.is_empty()) {
+            cmd.arg(format!("-p{pw}"));
+            // Cifrado fuerte (el de ZIP por defecto es débil); en 7z también esconde los nombres.
+            cmd.arg(if opts.format == CompressFormat::SevenZ { "-mhe=on" } else { "-mem=AES256" });
+        }
+        cmd.arg(dest_archive);
         for name in names {
             cmd.arg(name);
         }
@@ -758,5 +872,27 @@ mod tests {
         // "notar.gz" no termina en ".tar.gz" — no debería pelarle el ".gz"
         // como si fuera la extensión doble.
         assert_eq!(archive_base_name(Path::new("notar.gz")), "notar");
+    }
+}
+
+#[cfg(test)]
+mod compress_tests {
+    use super::*;
+
+    #[test]
+    fn comprime_en_cada_formato() {
+        let dir = std::env::temp_dir().join(format!("wp-compress-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("carpeta")).unwrap();
+        std::fs::write(dir.join("carpeta/a.txt"), "hola ".repeat(1000)).unwrap();
+        std::fs::write(dir.join("b.txt"), "chao").unwrap();
+        let paths = vec![dir.join("carpeta").to_string_lossy().to_string(), dir.join("b.txt").to_string_lossy().to_string()];
+        for fmt in CompressFormat::ALL {
+            let dest = dir.join(format!("salida.{}", fmt.extension()));
+            let opts = CompressOptions { format: fmt, level: 5, password: fmt.supports_password().then(|| "clave".to_string()) };
+            compress_paths_with(&paths, &dest.to_string_lossy(), &opts, None).unwrap_or_else(|e| panic!("{fmt:?}: {e}"));
+            assert!(std::fs::metadata(&dest).map(|m| m.len() > 20).unwrap_or(false), "{fmt:?} vacío");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

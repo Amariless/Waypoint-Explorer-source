@@ -114,6 +114,12 @@ pub struct AppPrefs {
     /// Apagado: doble clic.
     #[serde(default)]
     pub single_click_open: bool,
+    /// Secciones del panel lateral que no se muestran (por su nombre: Unidades, Etiquetas, Búsquedas, Red).
+    #[serde(default)]
+    pub sidebar_hidden: Vec<String>,
+    /// Comparar con una suma SHA-256 cada archivo copiado contra el original al terminar.
+    #[serde(default)]
+    pub verify_copies: bool,
     /// Vaciar solo lo que lleva en la papelera más de N días (0 = nunca).
     #[serde(default)]
     pub trash_auto_empty_days: u32,
