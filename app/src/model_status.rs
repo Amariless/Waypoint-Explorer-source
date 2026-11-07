@@ -1,0 +1,436 @@
+use super::*;
+
+impl AppModel {
+    /// "Buscar en Documentos" — con el nombre de la carpeta de verdad, sin "…".
+    pub(crate) fn search_placeholder(&self) -> String {
+        if self.mode == Mode::Trash {
+            return "Buscar en la papelera".to_string();
+        }
+        let home = waypoint_core::user_dirs::get_user_dirs().home;
+        let name = if self.current_path == home {
+            crate::i18n::tr("Inicio").to_string()
+        } else {
+            std::path::Path::new(&self.current_path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| self.current_path.clone())
+        };
+        format!("Buscar en {name}")
+    }
+
+    pub(crate) fn command_bar_state(&self) -> commandbar::BarState {
+        commandbar::BarState {
+            sel_count: self.sel_count,
+            sel_extractable: self.sel_extractable,
+            show_hidden: self.show_hidden,
+            simple_mode: self.simple_mode,
+            installed_apps: self.show_installed_apps,
+            search_recursive: self.search_recursive,
+            search_content: self.search_content,
+            search_global: self.search_global,
+            search_case: self.search_case,
+            search_regex: self.search_regex,
+            cols: self.column_pref.get(),
+            sort_field: Some(self.sort_field),
+            sort_ascending: self.sort_ascending,
+            grid: self.view_mode == ViewMode::Grid,
+            compact: self.compact_grid,
+            extra_col: self.extra_kind.clone(),
+            icon_size: self.icon_size,
+            split: self.split_view,
+            info: self.info_visible,
+            tree: self.tree_visible,
+            hidden_items: self.command_bar_hidden.clone(),
+        }
+    }
+
+    /// Prende la barra de progreso de abajo para una operación en segundo plano
+    /// (comprimir/extraer) y repinta ~7 veces por segundo mientras dure. Hay que
+    /// llamar a `finish_op_progress` al terminar.
+    pub(crate) fn start_op_progress(&mut self, sender: &ComponentSender<Self>, verb: &str, name: &str) -> std::sync::Arc<fs_ops::OpProgress> {
+        self.busy_label = Some(verb.to_string());
+        self.busy_flag.set(true);
+        let progress = std::sync::Arc::new(fs_ops::OpProgress::default());
+        if let Ok(mut cur) = progress.current.lock() {
+            *cur = std::path::Path::new(name).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        }
+        self.op_progress = Some(progress.clone());
+        let s = sender.clone();
+        let watch = progress.clone();
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
+            if std::sync::Arc::strong_count(&watch) <= 2 {
+                return gtk::glib::ControlFlow::Break;
+            }
+            s.input(AppMsg::ProgressTick);
+            gtk::glib::ControlFlow::Continue
+        });
+        progress
+    }
+
+    /// Hace la operación ya si no hay otra en curso; si la hay, queda en cola y arranca sola
+    /// cuando la anterior termina.
+    pub(crate) fn run_or_queue(&mut self, sender: &ComponentSender<Self>, job: impl FnOnce(&mut AppModel, &ComponentSender<AppModel>) + 'static) {
+        if self.op_progress.is_none() {
+            job(self, sender);
+        } else {
+            self.op_queue.push_back(Box::new(job));
+            sender.input(AppMsg::ShowNotice(format!("En cola: {} operación(es) esperando", self.op_queue.len())));
+        }
+    }
+
+    /// Arranca la siguiente operación en cola, si hay y no hay otra corriendo.
+    pub(crate) fn next_queued(&mut self) {
+        if self.op_progress.is_some() {
+            return;
+        }
+        if let Some(job) = self.op_queue.pop_front() {
+            let s = self.op_sender.clone();
+            job(self, &s);
+        }
+    }
+
+    pub(crate) fn finish_op_progress(&mut self) {
+        self.op_progress = None;
+        taskbar::set_progress(None);
+        self.busy_label = None;
+        self.busy_flag.set(false);
+    }
+
+    pub(crate) fn start_extract(&mut self, archive_path: String, sender: &ComponentSender<Self>) {
+        self.run_or_queue(sender, move |me, sender| {
+            let s = sender.clone();
+            let progress = me.start_op_progress(sender, "Extrayendo…", &archive_path);
+            std::thread::spawn(move || {
+                s.input(AppMsg::ExtractDone(waypoint_core::archive::extract_archive_here(archive_path, Some(&progress))));
+            });
+        });
+    }
+
+    /// "Copiando… 1.2 GB de 4.0 GB · archivo.iso" para la barra de progreso.
+    pub(crate) fn progress_text(&self) -> String {
+        let Some(p) = &self.op_progress else { return String::new() };
+        let done = p.done.load(std::sync::atomic::Ordering::Relaxed);
+        let total = p.total.load(std::sync::atomic::Ordering::Relaxed);
+        let mut verb = self.busy_label.clone().unwrap_or_else(|| "Trabajando…".to_string());
+        if !self.op_queue.is_empty() {
+            verb = format!("{verb} (+{} en cola)", self.op_queue.len());
+        }
+        let name = p.current.lock().map(|c| c.clone()).unwrap_or_default();
+        if p.percent_mode.load(std::sync::atomic::Ordering::Relaxed) {
+            return format!("{verb} {done}% · {name}");
+        }
+        if total == 0 {
+            return format!("{verb} {name}");
+        }
+        let extra = match p.speed_and_eta() {
+            Some((speed, eta)) => {
+                let eta_text = if eta >= 3600 { format!("{} h {} min", eta / 3600, (eta % 3600) / 60) } else if eta >= 60 { format!("{} min {} s", eta / 60, eta % 60) } else { format!("{eta} s") };
+                format!(" · {}/s · faltan {eta_text}", format::human_size(speed))
+            }
+            None => String::new(),
+        };
+        format!("{verb} {} de {}{extra} · {name}", format::human_size(done), format::human_size(total))
+    }
+
+    /// Texto de la barra de estado — cantidad de archivos, de carpetas, y
+    /// tamaño total REAL (recursivo, subcarpetas incluidas — pedido real:
+    /// "debería contar también el peso de las carpetas hijas, no solo los
+    /// archivos directos"). El conteo de archivos/carpetas sigue siendo
+    /// solo de esta carpeta (contar TODO recursivo ahí también sería otra
+    /// cuenta cara aparte, y no es lo que se pidió). Ítems agrupados (ver
+    /// relations.rs) cuentan solo por el "principal" de cada grupo, igual
+    /// que se ven en el listado. El tamaño recursivo se calcula aparte en
+    /// background (ver recursive_total_size/load()) — mientras no está
+    /// listo, se avisa en vez de mostrar un número que todavía no es real.
+    pub(crate) fn status_text(&self) -> String {
+        // Modo Papelera — conteo y peso de lo que hay en la papelera
+        // (pedido real: "deja la barra inferior que da info sobre la
+        // carpeta"). Los ítems vienen de la factory de papelera, así que
+        // respeta también el filtro de búsqueda activo.
+        if self.mode == Mode::Trash {
+            let n = self.trash_entries.len();
+            let total: u64 = (0..n)
+                .filter_map(|i| self.trash_entries.get(i))
+                .filter(|row| !row.entry.is_dir)
+                .map(|row| row.entry.size)
+                .sum();
+            let base = format!("{n} elemento{} en la papelera · {}", if n == 1 { "" } else { "s" }, crate::format::human_size(total));
+            return match &self.busy_label {
+                Some(label) => format!("{label} · {base}"),
+                None => base,
+            };
+        }
+        let dirs = self.groups.iter().filter(|g| g.primary.is_dir).count();
+        let files = self.groups.len() - dirs;
+        let size_str = match self.recursive_total_size {
+            Some(total) => format::human_size(total),
+            None => "calculando…".to_string(),
+        };
+        let base = format!(
+            "{files} archivo{} · {dirs} carpeta{} · {size_str} en total",
+            if files == 1 { "" } else { "s" },
+            if dirs == 1 { "" } else { "s" },
+        );
+        // Pedido real (revisión de comodidad): "copiar/mover no da
+        // ninguna señal mientras corre en segundo plano" — se antepone
+        // acá, en la misma barra de estado que ya existía, en vez de
+        // sumar otro indicador nuevo aparte.
+        match &self.busy_label {
+            Some(label) => format!("{label} · {base}"),
+            None => base,
+        }
+    }
+
+    /// Segunda mitad de la barra de estado — qué hay seleccionado ahora
+    /// mismo, igual que la maqueta (statusSel: "Ningún elemento
+    /// seleccionado" / '"archivo.ext" seleccionado' / "N elementos
+    /// seleccionados"). No existía ANTES — la barra de estado solo tenía
+    /// el conteo general, nunca decía qué estaba seleccionado.
+    pub(crate) fn selection_status_text(&self) -> String {
+        // Modo Papelera — lo seleccionado sale de la factory de papelera
+        // (mismos criterios que las carpetas: cuántos y cuánto pesan).
+        if self.mode == Mode::Trash {
+            let sel: Vec<&trash_row::TrashRow> = self
+                .trash_entries
+                .widget()
+                .selected_rows()
+                .iter()
+                .filter_map(|r| self.trash_entries.get(r.index() as usize))
+                .collect();
+            let n = sel.len();
+            if n == 0 {
+                return "Ningún elemento seleccionado".to_string();
+            }
+            let file_total: u64 = sel.iter().filter(|row| !row.entry.is_dir).map(|row| row.entry.size).sum();
+            let dirs = sel.iter().filter(|row| row.entry.is_dir).count();
+            if dirs > 0 {
+                return format!("{n} elemento{} seleccionado{} ({} + {dirs} carpeta{})", if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, crate::format::human_size(file_total), if dirs == 1 { "" } else { "s" });
+            }
+            return format!("{n} elemento{} seleccionado{} ({})", if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, crate::format::human_size(file_total));
+        }
+        let sel = self.selected_entries();
+        let n = sel.len();
+        if n == 0 {
+            return "Ningún elemento seleccionado".to_string();
+        }
+        // Pedido real: "no hace falta que diga el nombre del archivo
+        // seleccionado, solo haz que diga que hay 1 elemento
+        // seleccionado" — antes, con UN solo archivo, esto mostraba
+        // "archivo.ext" seleccionado (el nombre ya se ve clarísimo en la
+        // fila/celda misma, no hacía falta repetirlo acá). Ahora usa el
+        // mismo formato "N elemento(s) seleccionado(s)" que ya se usaba
+        // con selecciones de más de uno.
+        //
+        // Pedido real (revisión a fondo de UX): seleccionar varios
+        // archivos solo decía CUÁNTOS eran, nunca cuánto pesaban en
+        // total — algo que cualquier explorador de archivos muestra de
+        // una. Solo se suma el tamaño de ARCHIVOS sueltos: el "size" de
+        // una carpeta en el filesystem es el de su propio nodo (unos
+        // KB), no el de lo que tiene adentro — sumarlo ahí daría un
+        // total sin sentido, así que las carpetas se cuentan aparte, sin
+        // tamaño.
+        let file_total: u64 = sel.iter().filter(|e| !e.is_dir).map(|e| e.size).sum();
+        let dirs = sel.iter().filter(|e| e.is_dir).count();
+        let base = if n == 1 && dirs == 1 {
+            "1 elemento seleccionado".to_string()
+        } else if dirs > 0 {
+            format!("{n} elemento{} seleccionado{} ({} + {dirs} carpeta{})", if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, format::human_size(file_total), if dirs == 1 { "" } else { "s" })
+        } else {
+            format!("{n} elemento{} seleccionado{} ({})", if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, format::human_size(file_total))
+        };
+        // Pedido real: "que diga cuántos archivos hay relacionados, no
+        // importa cuántos archivos estén seleccionados" — antes solo se
+        // sumaba con UN elemento seleccionado (con varios, "relacionados
+        // con cuál de todos" no era una pregunta clara con nombre de por
+        // medio, pero ahora que ya no se nombra a nadie, sumar el total
+        // de todos los seleccionados sí tiene sentido).
+        let secondary_count: usize = self.selected_groups().iter().map(|g| g.secondary.len()).sum();
+        if secondary_count > 0 {
+            format!("{base} · {secondary_count} archivo{} relacionado{}", if secondary_count == 1 { "" } else { "s" }, if secondary_count == 1 { "" } else { "s" })
+        } else {
+            base
+        }
+    }
+
+    /// Reordena self.groups según sort_field/sort_ascending — carpetas
+    /// siempre primero (como el explorador de Windows), el campo elegido
+    /// decide el orden DENTRO de cada uno de esos dos grupos.
+    /// Esconde/muestra una columna de datos (0=Modificado, 1=Tipo,
+    /// 2=Tamaño) — pedido real: "no se pueden ocultar columnas en vista
+    /// de lista". Actualiza la cabecera, la manija de resize y CADA fila
+    /// ya existente directo (mismo mecanismo que el resize en vivo —
+    /// ver connect_drag_update — no hay #[watch] posible sobre un
+    /// Rc<Cell<>> compartido, ver el comentario grande en ColumnWidths).
+    pub(crate) fn toggle_column_visible(&mut self, idx: usize) {
+        let mut v = self.column_pref.get();
+        match idx {
+            0 => v.0 = !v.0,
+            1 => v.1 = !v.1,
+            _ => v.2 = !v.2,
+        }
+        self.column_pref.set(v);
+        // Pedido real (revisión de comodidad): "las columnas no se
+        // recuerdan al reiniciar".
+        let mut p = preferences::load();
+        p.col_modified_visible = v.0;
+        p.col_kind_visible = v.1;
+        p.col_size_visible = v.2;
+        preferences::save(&p);
+        self.apply_responsive_columns();
+    }
+
+    /// Muestra las columnas que el usuario eligió, pero solo las que caben: con la ventana angosta
+    /// (o el panel de información abierto) se esconden primero Tipo, después Modificado y por
+    /// último Tamaño, para que el nombre nunca quede aplastado.
+    pub(crate) fn apply_responsive_columns(&mut self) {
+        let width = self.list_wrap_box.width();
+        if width <= 0 {
+            return;
+        }
+        let pref = self.column_pref.get();
+        let (wd, wk, ws) = self.column_widths.get();
+        let mut eff = pref;
+        // 70 = ícono + márgenes de la fila; 160 = el mínimo que le dejamos al nombre.
+        let extra_w = if self.extra_kind.is_empty() { 0 } else { vlist::EXTRA_WIDTH + 6 };
+        let needed = |e: (bool, bool, bool), x: i32| 70 + 160 + x + if e.0 { wd + 6 } else { 0 } + if e.1 { wk + 6 } else { 0 } + if e.2 { ws + 6 } else { 0 };
+        // La columna extra es lo primero que se esconde cuando falta ancho.
+        let extra_fits = self.extra_kind.is_empty() || needed(pref, extra_w) <= width;
+        if extra_fits != self.extra_shown && !self.extra_kind.is_empty() || (self.extra_kind.is_empty() && self.extra_shown) {
+            self.extra_shown = extra_fits && !self.extra_kind.is_empty();
+            vlist::set_extra(&self.extra_kind, self.extra_shown);
+            self.populate_active_factory(true);
+        }
+        for hide in [1usize, 0, 2] {
+            if needed(eff, 0) <= width {
+                break;
+            }
+            match hide {
+                0 => eff.0 = false,
+                1 => eff.1 = false,
+                _ => eff.2 = false,
+            }
+        }
+        let old = self.column_visible.get();
+        if old == eff {
+            return;
+        }
+        self.column_visible.set(eff);
+        for (idx, (was, now)) in [(old.0, eff.0), (old.1, eff.1), (old.2, eff.2)].into_iter().enumerate() {
+            if was != now {
+                if let Some(handle) = self.column_handles.get(idx) {
+                    handle.header_btn.set_visible(now);
+                    handle.widget.set_visible(now);
+                }
+                self.list_widget.for_each_column_label(idx, |l| l.set_visible(now));
+            }
+        }
+    }
+
+    /// Intercambia principal/secundario en los grupos donde el usuario lo pidió.
+    pub(crate) fn apply_swapped_primaries(&mut self) {
+        if self.swapped_primaries.is_empty() {
+            return;
+        }
+        for g in &mut self.groups {
+            if let Some(pos) = g.secondary.iter().position(|e| self.swapped_primaries.contains(&e.path)) {
+                let new_primary = g.secondary.remove(pos);
+                let old_primary = std::mem::replace(&mut g.primary, new_primary);
+                g.secondary.insert(0, old_primary);
+            }
+        }
+    }
+
+    /// Título de la ventana: la carpeta donde estás, para distinguir ventanas
+    /// en la barra de tareas.
+    pub(crate) fn window_title(&self) -> String {
+        let p = self.current_path.as_str();
+        let home = std::env::var("HOME").unwrap_or_default();
+        let name = if p == "Papelera" {
+            "Papelera".to_string()
+        } else if p == "/" {
+            "/".to_string()
+        } else if !home.is_empty() && p.trim_end_matches('/') == home {
+            crate::i18n::tr("Inicio").to_string()
+        } else {
+            let shown = waypoint_core::archive::parse_virtual_path(p).map(|(a, _)| a).unwrap_or_else(|| p.to_string());
+            std::path::Path::new(shown.trim_end_matches('/')).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(shown)
+        };
+        format!("{name} — Waypoint Explorer")
+    }
+
+    /// Rellena `host` con las acciones de los menús de servicio de KDE que aplican a
+    /// `targets` (vacío si no hay ninguna), con un separador arriba.
+    pub(crate) fn fill_service_host(&self, host: &gtk::Box, popover: &gtk::Popover, targets: Vec<waypoint_core::service_menus::Target>, sender: &ComponentSender<Self>) {
+        while let Some(c) = host.first_child() {
+            host.remove(&c);
+        }
+        let actions = waypoint_core::service_menus::actions_for(&targets);
+        if actions.is_empty() {
+            return;
+        }
+        host.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let paths: Vec<String> = targets.iter().map(|t| t.path.clone()).collect();
+        let cwd = if self.mode == Mode::Folder { self.current_path.clone() } else { "/".to_string() };
+        for action in actions {
+            let btn = gtk::Button::builder().css_classes(["flat"]).build();
+            let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let icon = action.icon.as_deref().filter(|i| !i.is_empty()).unwrap_or("system-run-symbolic");
+            let image = if icon.starts_with('/') { gtk::Image::from_file(icon) } else { gtk::Image::from_icon_name(icon) };
+            inner.append(&image);
+            let text = match &action.submenu {
+                Some(sub) => format!("{sub}: {}", action.name),
+                None => action.name.clone(),
+            };
+            let lbl = gtk::Label::new(Some(&text));
+            lbl.set_halign(gtk::Align::Start);
+            lbl.set_hexpand(true);
+            inner.append(&lbl);
+            btn.set_child(Some(&inner));
+            btn.set_halign(gtk::Align::Fill);
+            let (popover, paths, cwd, s) = (popover.clone(), paths.clone(), cwd.clone(), sender.clone());
+            btn.connect_clicked(move |_| {
+                popover.popdown();
+                if let Err(e) = waypoint_core::service_menus::run(&action, &paths, &cwd) {
+                    s.input(AppMsg::ServiceFailed(e));
+                }
+            });
+            host.append(&btn);
+        }
+    }
+
+    /// Apila una acción para Ctrl+Z (las más viejas se descartan pasado el máximo).
+    /// Rellena el panel de información con lo seleccionado (solo si está visible).
+    pub(crate) fn refresh_info_panel(&self) {
+        if !self.info_visible {
+            return;
+        }
+        let sel = self.selected_entries();
+        self.info_panel.show(&sel, &self.current_path);
+    }
+
+    pub(crate) fn push_undo(&mut self, action: UndoAction) {
+        const MAX_UNDO: usize = 50;
+        // Una acción nueva invalida lo que se podía rehacer.
+        self.redo_stack.clear();
+        self.undo_stack.push(action);
+        if self.undo_stack.len() > MAX_UNDO {
+            self.undo_stack.remove(0);
+        }
+    }
+
+    pub(crate) fn sort_groups(&mut self) {
+        let field = self.sort_field;
+        let ascending = self.sort_ascending;
+        let folders_first = self.folders_first;
+        self.groups.sort_by(|a, b| {
+            let dir_order = if folders_first { b.primary.is_dir.cmp(&a.primary.is_dir) } else { std::cmp::Ordering::Equal };
+            if dir_order != std::cmp::Ordering::Equal {
+                return dir_order;
+            }
+            let ord = match field {
+                SortField::Name => fs_ops::natural_cmp(&a.primary.name, &b.primary.name),
+                SortField::Modified => a.primary.modified.cmp(&b.primary.modified),
+                SortField::Kind => entry_row::kind_label(&a.primary).cmp(&entry_row::kind_label(&b.primary)),
+                SortField::Size => a.primary.size.cmp(&b.primary.size),
+            };
+            if ascending { ord } else { ord.reverse() }
+        });
+    }
+}
