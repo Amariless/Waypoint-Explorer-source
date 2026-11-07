@@ -28,6 +28,7 @@ pub struct BarState {
     pub icon_size: i32,
     pub split: bool,
     pub info: bool,
+    pub tree: bool,
     pub hidden_items: Vec<String>,
 }
 
@@ -63,6 +64,7 @@ pub struct CommandBar {
     cols: [gtk::Switch; 3],
     split: gtk::Switch,
     info: gtk::Switch,
+    tree: gtk::Switch,
     sort_radios: Vec<(SortField, gtk::CheckButton)>,
     asc: gtk::CheckButton,
     desc: gtk::CheckButton,
@@ -363,6 +365,7 @@ impl CommandBar {
         b.set_width_request(250);
         let hidden = check(&b, &syncing, sender, "Mostrar ocultos", || AppMsg::ToggleHidden);
         let split = check(&b, &syncing, sender, "Pantalla dividida", || AppMsg::ToggleSplitView);
+        let tree = check(&b, &syncing, sender, crate::i18n::tr("Panel de carpetas"), || AppMsg::ToggleTreePanel);
         let info = check(&b, &syncing, sender, crate::i18n::tr("Panel de información"), || AppMsg::ToggleInfoPanel);
         action(&pop, &b, sender, crate::i18n::tr("Vista previa"), "view-reveal-symbolic", || AppMsg::TogglePreview);
         action(&pop, &b, sender, crate::i18n::tr("Abrir terminal aquí"), "utilities-terminal-symbolic", || AppMsg::BackgroundOpenTerminal);
@@ -432,6 +435,7 @@ impl CommandBar {
             cols: [c0, c1, c2],
             split,
             info,
+            tree,
             sort_radios,
             asc,
             desc,
@@ -464,6 +468,7 @@ impl CommandBar {
         self.cols[2].set_active(st.cols.2);
         self.split.set_active(st.split);
         self.info.set_active(st.info);
+        self.tree.set_active(st.tree);
         for (field, r) in &self.sort_radios {
             r.set_active(Some(*field) == st.sort_field);
         }

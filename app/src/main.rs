@@ -27,6 +27,7 @@ mod sidebar;
 mod split_pane;
 mod sysclip;
 mod trash_row;
+mod tree_panel;
 mod uiscale;
 mod updater;
 mod utility_dialogs;
@@ -343,6 +344,7 @@ const APP_CSS: &str = "
             .tag-dot.tag-Azul { background-color: #3b8eea; }
             .tag-dot.tag-Violeta { background-color: #9b6bde; }
             .tag-dot.tag-Gris { background-color: #8a8f98; }
+            .tree-panel-host { border-right: 1px solid @waypoint_hair; background-color: @waypoint_paper; }
             .info-panel-host { border-left: 1px solid @waypoint_hair; background-color: @waypoint_paper; }
             .menu-switch-row { padding: 5px 8px; border-radius: 6px; min-width: 220px; }
             .menu-switch-row:hover { background-color: alpha(currentColor, 0.08); }
@@ -1702,6 +1704,8 @@ struct AppModel {
     // Pila de Ctrl+Z (la última acción al final) — ver el comentario grande en UndoAction.
     undo_stack: Vec<UndoAction>,
     info_panel: Rc<info_panel::InfoPanel>,
+    tree_panel: Rc<tree_panel::TreePanel>,
+    tree_visible: bool,
     info_visible: bool,
     redo_stack: Vec<UndoAction>,
     // Vacío = sin buscar. Sin campo de widget guardado en el modelo (no
@@ -2107,6 +2111,7 @@ enum AppMsg {
     Undo,
     Redo,
     ToggleInfoPanel,
+    ToggleTreePanel,
     /// Diálogo "Conectar a servidor".
     ConnectServer,
     ContextToggleTag(&'static str),
@@ -2539,6 +2544,7 @@ impl SimpleComponent for AppModel {
                         (Key::z | Key::Z, true, true, false) | (Key::y, true, false, false) => Some(AppMsg::Redo),
                         (Key::space, false, false, false) => Some(AppMsg::TogglePreview),
                         (Key::F11, ..) => Some(AppMsg::ToggleInfoPanel),
+                        (Key::F7, ..) => Some(AppMsg::ToggleTreePanel),
                         (Key::Left, false, false, true) => Some(AppMsg::GoBack),
                         (Key::Right, false, false, true) => Some(AppMsg::GoForward),
                         // Pedido real (revisión de comodidad): "las
@@ -3213,6 +3219,17 @@ impl SimpleComponent for AppModel {
                     #[wrap(Some)]
                     set_end_child = &gtk::Box {
                     set_orientation: gtk::Orientation::Horizontal,
+                    gtk::Revealer {
+                        set_transition_type: gtk::RevealerTransitionType::SlideRight,
+                        set_transition_duration: 110,
+                        #[watch]
+                        set_reveal_child: model.tree_visible,
+                        #[wrap(Some)]
+                        set_child = &gtk::Box {
+                            add_css_class: "tree-panel-host",
+                            append: &model.tree_panel.root,
+                        },
+                    },
                     #[name(content_paned)]
                     gtk::Paned {
                         set_orientation: gtk::Orientation::Horizontal,
@@ -4491,6 +4508,11 @@ impl SimpleComponent for AppModel {
                 Rc::new(info_panel::InfoPanel::new(move || s.input(AppMsg::TogglePreview)))
             },
             info_visible: startup_prefs.info_panel,
+            tree_panel: {
+                let s = sender.clone();
+                Rc::new(tree_panel::TreePanel::new(move |p| s.input(AppMsg::Navigate(p))))
+            },
+            tree_visible: startup_prefs.tree_panel,
             redo_stack: Vec::new(),
             search_query: String::new(),
             search_gen: Rc::new(Cell::new(0)),
@@ -6716,6 +6738,15 @@ impl SimpleComponent for AppModel {
                     }
                 });
             }
+            AppMsg::ToggleTreePanel => {
+                self.tree_visible = !self.tree_visible;
+                let mut p = preferences::load();
+                p.tree_panel = self.tree_visible;
+                preferences::save(&p);
+                if self.tree_visible {
+                    self.tree_panel.reveal(&self.current_path);
+                }
+            }
             AppMsg::ToggleInfoPanel => {
                 self.info_visible = !self.info_visible;
                 let mut p = preferences::load();
@@ -8741,6 +8772,9 @@ impl AppModel {
         // (con transición suave) — ver sidebar.rs::SidebarMsg::SetCurrentPath.
         waypoint_core::recents::record_visit(&self.current_path);
         self.sidebar.emit(sidebar::SidebarMsg::SetCurrentPath(self.current_path.clone()));
+        if self.tree_visible {
+            self.tree_panel.reveal(&self.current_path);
+        }
 
         // Vista virtual de una etiqueta ("etiqueta:Rojo"): todos los archivos con esa etiqueta.
         if let Some(tag) = path.strip_prefix("etiqueta:") {
@@ -9432,6 +9466,7 @@ impl AppModel {
             icon_size: self.icon_size,
             split: self.split_view,
             info: self.info_visible,
+            tree: self.tree_visible,
             hidden_items: self.command_bar_hidden.clone(),
         }
     }

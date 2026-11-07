@@ -543,3 +543,8 @@ No se pudo importar	Could not import
 Copia de seguridad	Backup
 Configuración, notas, etiquetas y marcadores	Settings, notes, tags and bookmarks
 Guarda o restaura todo lo tuyo en un solo archivo.	Saves or restores all your data in a single file.
+Panel de carpetas	Folders panel
+Panel de carpetas (árbol)	Folders panel (tree)
+Carpetas	Folders
+Sistema de archivos	File system
+F7	F7

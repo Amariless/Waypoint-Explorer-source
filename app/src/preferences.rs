@@ -149,6 +149,9 @@ pub struct AppPrefs {
     /// Panel de información (F11) abierto.
     #[serde(default)]
     pub info_panel: bool,
+    /// Panel de carpetas (F7) abierto.
+    #[serde(default)]
+    pub tree_panel: bool,
 }
 
 fn default_true() -> bool {
