@@ -1766,6 +1766,9 @@ struct AppModel {
     search_case: bool,
     search_regex: bool,
     compact_grid: bool,
+    /// Columna extra de la lista elegida por el usuario y si cabe en el ancho actual.
+    extra_kind: String,
+    extra_shown: bool,
     // Optimización: leer una carpeta (list_dir/search_dir — I/O real,
     // sniffing de mimetype, resolución de íconos por archivo) corre en un
     // hilo aparte para no trabar la ventana mientras tanto. `load_gen` es
@@ -2133,6 +2136,7 @@ enum AppMsg {
     ToggleSearchContent,
     ToggleSearchGlobal,
     ToggleCompact,
+    SetExtraColumn(String),
     ToggleSearchCase,
     ToggleSearchRegex,
     SaveSearchPrompt,
@@ -3677,6 +3681,27 @@ impl SimpleComponent for AppModel {
                             },
                             connect_clicked[sender] => move |_| sender.input(AppMsg::SetSort(SortField::Size)),
                         },
+                        // Columna extra elegida en el menú Columnas (sin orden ni cambio de ancho).
+                        gtk::Label {
+                            set_halign: gtk::Align::Start,
+                            set_margin_start: 6,
+                            set_ellipsize: gtk::pango::EllipsizeMode::End,
+                            set_max_width_chars: 1,
+                            set_width_request: vlist::EXTRA_WIDTH,
+                            add_css_class: "dim-label",
+                            add_css_class: "col-head-label",
+                            #[watch]
+                            set_visible: model.extra_shown && !model.extra_kind.is_empty(),
+                            #[watch]
+                            set_label: &i18n::tr_dyn(match model.extra_kind.as_str() {
+                                "created" => "CREADO",
+                                "permissions" => "PERMISOS",
+                                "owner" => "PROPIETARIO",
+                                "path" => "RUTA",
+                                "dimensions" => "DIMENSIONES",
+                                _ => "",
+                            }),
+                        },
                     },
 
                     // Lista VIRTUALIZADA (vlist.rs): el ListView se desplaza solo
@@ -4257,6 +4282,7 @@ impl SimpleComponent for AppModel {
         let home = dirs.home.clone();
         let startup_prefs = preferences::load();
         vlist::set_compact(startup_prefs.compact_grid);
+        vlist::set_extra(&startup_prefs.extra_column, !startup_prefs.extra_column.is_empty());
         // Vaciado automático de la papelera por antigüedad (en segundo plano).
         if startup_prefs.trash_auto_empty_days > 0 {
             let days = startup_prefs.trash_auto_empty_days;
@@ -4573,6 +4599,8 @@ impl SimpleComponent for AppModel {
             search_case: false,
             search_regex: false,
             compact_grid: startup_prefs.compact_grid,
+            extra_kind: startup_prefs.extra_column.clone(),
+            extra_shown: !startup_prefs.extra_column.is_empty(),
             load_gen: 0,
             zoom_gen: Rc::new(Cell::new(0)),
             watch_gen: Rc::new(Cell::new(0)),
@@ -5035,6 +5063,12 @@ impl SimpleComponent for AppModel {
                 ColumnHandle { widget: widgets.resize_size.clone(), header_btn: widgets.size_header_btn.clone(), row_css_class: "row-col-size", get: |w| w.2, set: |w, v| w.2 = v, min: 50, max: 200 },
             ]);
             model.column_handles = handles.clone();
+            // Lo guardado al cerrar manda desde el arranque: la cabecera de una columna oculta no se muestra.
+            let startup_cols = model.column_visible.get();
+            for (h, v) in handles.iter().zip([startup_cols.0, startup_cols.1, startup_cols.2]) {
+                h.header_btn.set_visible(v);
+                h.widget.set_visible(v);
+            }
             let header_row = widgets.column_header_row.clone();
             let drag = gtk::GestureDrag::new();
             let active: Rc<Cell<Option<usize>>> = Rc::new(Cell::new(None));
@@ -6856,6 +6890,16 @@ impl SimpleComponent for AppModel {
                 self.search_entry_widget.set_text(&ss.query);
                 let folder = ss.folder.clone();
                 self.load(&folder, &sender);
+            }
+            AppMsg::SetExtraColumn(kind) => {
+                let mut p = preferences::load();
+                p.extra_column = kind.clone();
+                preferences::save(&p);
+                self.extra_kind = kind;
+                self.extra_shown = !self.extra_kind.is_empty();
+                vlist::set_extra(&self.extra_kind, self.extra_shown);
+                self.apply_responsive_columns();
+                self.populate_active_factory(true);
             }
             AppMsg::ToggleCompact => {
                 let mut p = preferences::load();
@@ -9703,6 +9747,7 @@ impl AppModel {
             sort_ascending: self.sort_ascending,
             grid: self.view_mode == ViewMode::Grid,
             compact: self.compact_grid,
+            extra_col: self.extra_kind.clone(),
             icon_size: self.icon_size,
             split: self.split_view,
             info: self.info_visible,
@@ -9958,9 +10003,17 @@ impl AppModel {
         let (wd, wk, ws) = self.column_widths.get();
         let mut eff = pref;
         // 70 = ícono + márgenes de la fila; 160 = el mínimo que le dejamos al nombre.
-        let needed = |e: (bool, bool, bool)| 70 + 160 + if e.0 { wd + 6 } else { 0 } + if e.1 { wk + 6 } else { 0 } + if e.2 { ws + 6 } else { 0 };
+        let extra_w = if self.extra_kind.is_empty() { 0 } else { vlist::EXTRA_WIDTH + 6 };
+        let needed = |e: (bool, bool, bool), x: i32| 70 + 160 + x + if e.0 { wd + 6 } else { 0 } + if e.1 { wk + 6 } else { 0 } + if e.2 { ws + 6 } else { 0 };
+        // La columna extra es lo primero que se esconde cuando falta ancho.
+        let extra_fits = self.extra_kind.is_empty() || needed(pref, extra_w) <= width;
+        if extra_fits != self.extra_shown && !self.extra_kind.is_empty() || (self.extra_kind.is_empty() && self.extra_shown) {
+            self.extra_shown = extra_fits && !self.extra_kind.is_empty();
+            vlist::set_extra(&self.extra_kind, self.extra_shown);
+            self.populate_active_factory(true);
+        }
         for hide in [1usize, 0, 2] {
-            if needed(eff) <= width {
+            if needed(eff, 0) <= width {
                 break;
             }
             match hide {

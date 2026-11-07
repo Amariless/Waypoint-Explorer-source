@@ -2142,6 +2142,44 @@ pub fn compare_paths(a: &str, b: &str) -> Result<(String, bool), String> {
     Ok((text, false))
 }
 
+/// Valor de la columna extra de la lista (`created`, `permissions`, `owner`, `path`, `dimensions`) para una ruta.
+/// Vacío si no se puede saber (ruta virtual, sin permiso, tipo que no corresponde).
+pub fn column_extra(kind: &str, path: &str) -> String {
+    use std::os::unix::fs::MetadataExt;
+    let p = Path::new(path);
+    match kind {
+        "path" => {
+            let parent = p.parent().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+            let home = crate::user_dirs::get_user_dirs().home;
+            match parent.strip_prefix(&home) {
+                Some(rest) => format!("~{rest}"),
+                None => parent,
+            }
+        }
+        "dimensions" => imagesize::size(p).map(|d| format!("{}×{}", d.width, d.height)).unwrap_or_default(),
+        _ => {
+            let Ok(m) = std::fs::symlink_metadata(p) else { return String::new() };
+            match kind {
+                "created" => m.created().ok().map(|t| chrono::DateTime::<chrono::Local>::from(t).format("%d/%m/%Y %H:%M").to_string()).unwrap_or_default(),
+                "permissions" => {
+                    let mode = m.mode();
+                    let mut s = String::new();
+                    for (bit, c) in [(0o400, 'r'), (0o200, 'w'), (0o100, 'x'), (0o040, 'r'), (0o020, 'w'), (0o010, 'x'), (0o004, 'r'), (0o002, 'w'), (0o001, 'x')] {
+                        s.push(if mode & bit != 0 { c } else { '-' });
+                    }
+                    format!("{s} ({:o})", mode & 0o777)
+                }
+                "owner" => {
+                    let user = users::get_user_by_uid(m.uid()).map(|u| u.name().to_string_lossy().to_string()).unwrap_or_else(|| m.uid().to_string());
+                    let group = users::get_group_by_gid(m.gid()).map(|g| g.name().to_string_lossy().to_string()).unwrap_or_else(|| m.gid().to_string());
+                    format!("{user}:{group}")
+                }
+                _ => String::new(),
+            }
+        }
+    }
+}
+
 /// Si `dest` ya existe, devuelve la misma ruta con " 2", " 3"... antes de la extensión.
 pub fn fresh_path(dest: &Path) -> std::path::PathBuf {
     if !dest.exists() {

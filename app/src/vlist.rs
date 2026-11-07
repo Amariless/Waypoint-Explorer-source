@@ -45,6 +45,21 @@ pub fn set_compact(on: bool) {
     COMPACT.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Columna extra de la lista: qué muestra ("" = ninguna) y si hay lugar para mostrarla.
+static EXTRA_KIND: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static EXTRA_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub const EXTRA_WIDTH: i32 = 150;
+
+pub fn set_extra(kind: &str, shown: bool) {
+    *EXTRA_KIND.lock().unwrap() = kind.to_string();
+    EXTRA_SHOWN.store(shown, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn extra_now() -> Option<String> {
+    let k = EXTRA_KIND.lock().unwrap().clone();
+    (!k.is_empty() && EXTRA_SHOWN.load(std::sync::atomic::Ordering::Relaxed)).then_some(k)
+}
+
 fn compact() -> bool {
     COMPACT.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -54,7 +69,7 @@ impl RowData {
     /// nada. La parte antes del \u{1} es la ruta (identidad de la fila).
     fn key(&self, icon_size: i32) -> String {
         let e = &self.entry;
-        format!("{}\u{1}{}|{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}", e.path, e.modified, e.size, self.secondary_count, self.cut, icon_size, compact(), e.icon_path, e.inner_icon_path, e.note, self.subpath, e.tags)
+        format!("{}\u{1}{}|{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}", e.path, e.modified, e.size, self.secondary_count, self.cut, icon_size, compact(), extra_now(), e.icon_path, e.inner_icon_path, e.note, self.subpath, e.tags)
     }
 }
 
@@ -154,6 +169,7 @@ struct RowState {
     date: Option<gtk::Label>,
     kind: Option<gtk::Label>,
     size: Option<gtk::Label>,
+    extra: Option<gtk::Label>,
     drop: gtk::DropTarget,
     /// Si la fila contenedora ya tiene la clase de "pie" (ver set_footer_class).
     footer_class: Cell<bool>,
@@ -294,6 +310,7 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
     overlay.add_overlay(&lock);
     chip.append(&overlay);
     let (name_label, cut_chip, date, kind, size);
+    let mut extra: Option<gtk::Label> = None;
     match shared.kind {
         Kind::List => {
             entry_row.append(&chip);
@@ -330,6 +347,12 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             ctx.date_group.add_widget(&d);
             ctx.kind_group.add_widget(&k);
             ctx.size_group.add_widget(&z);
+            let x = make_col("row-col-extra", gtk::Align::Start);
+            x.set_width_request(EXTRA_WIDTH);
+            x.set_margin_start(6);
+            x.set_visible(false);
+            entry_row.append(&x);
+            extra = Some(x);
             name_label = nl;
             cut_chip = Some(cc);
             date = Some(d);
@@ -618,6 +641,7 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
         date,
         kind,
         size,
+        extra,
         drop,
         footer_class: Cell::new(false),
         current,
@@ -904,6 +928,15 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
             date.set_visible(vd);
             kind.set_visible(vk);
             size.set_visible(vs);
+        }
+        if let Some(x) = &state.extra {
+            match extra_now() {
+                Some(k) => {
+                    x.set_label(&waypoint_core::fs_ops::column_extra(&k, &e.path));
+                    x.set_visible(true);
+                }
+                None => x.set_visible(false),
+            }
         }
     }
 }

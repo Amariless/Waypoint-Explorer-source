@@ -590,3 +590,15 @@ Compacta (nombre al lado)	Compact (name beside icon)
 En las vistas de íconos, pone el nombre al lado del ícono y entran más archivos	In icon views, puts the name beside the icon so more files fit
 Comparar	Compare
 Son idénticos	They are identical
+Columna extra	Extra column
+Ninguna	None
+Creado	Created
+Permisos	Permissions
+Propietario	Owner
+Ruta	Path
+Dimensiones	Dimensions
+CREADO	CREATED
+PERMISOS	PERMISSIONS
+PROPIETARIO	OWNER
+RUTA	PATH
+DIMENSIONES	DIMENSIONS

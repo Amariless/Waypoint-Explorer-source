@@ -12,6 +12,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// Lo que la barra necesita saber del modelo para mostrarse bien.
+/// (código, nombre) de lo que puede mostrar la columna extra de la lista.
+pub const EXTRA_COLUMNS: [(&str, &str); 6] = [("", "Ninguna"), ("created", "Creado"), ("permissions", "Permisos"), ("owner", "Propietario"), ("path", "Ruta"), ("dimensions", "Dimensiones")];
+
 #[derive(Default, Clone, PartialEq)]
 pub struct BarState {
     pub sel_count: usize,
@@ -29,6 +32,7 @@ pub struct BarState {
     pub sort_ascending: bool,
     pub grid: bool,
     pub compact: bool,
+    pub extra_col: String,
     pub icon_size: i32,
     pub split: bool,
     pub info: bool,
@@ -67,6 +71,7 @@ pub struct CommandBar {
     content: gtk::Switch,
     global: gtk::Switch,
     compact_sw: gtk::Switch,
+    extra_dd: gtk::DropDown,
     case_sw: gtk::Switch,
     regex_sw: gtk::Switch,
     cols: [gtk::Switch; 3],
@@ -406,6 +411,29 @@ impl CommandBar {
         let c1 = check(&p_cols, &syncing, sender, "Tipo", || AppMsg::ToggleColKind);
         let c2 = check(&p_cols, &syncing, sender, "Tamaño", || AppMsg::ToggleColSize);
 
+        {
+            let l = gtk::Label::new(Some(crate::i18n::tr("Columna extra")));
+            l.set_halign(gtk::Align::Start);
+            l.add_css_class("dim-label");
+            l.add_css_class("caption");
+            l.set_margin_top(4);
+            p_cols.append(&l);
+        }
+        let labels: Vec<String> = EXTRA_COLUMNS.iter().map(|(_, n)| crate::i18n::tr_dyn(n)).collect();
+        let label_refs: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
+        let extra_dd = gtk::DropDown::new(Some(gtk::StringList::new(&label_refs)), gtk::Expression::NONE);
+        {
+            let (s, sy) = (sender.clone(), syncing.clone());
+            extra_dd.connect_selected_notify(move |d| {
+                if !sy.get() {
+                    if let Some((code, _)) = EXTRA_COLUMNS.get(d.selected() as usize) {
+                        s.input(AppMsg::SetExtraColumn(code.to_string()));
+                    }
+                }
+            });
+        }
+        p_cols.append(&extra_dd);
+
         let p_apps = sub(crate::i18n::tr("Descargas y aplicaciones"), "folder-download-symbolic", "apps", &b);
         let simple = check(&p_apps, &syncing, sender, "Vista simple", || AppMsg::ToggleSimpleMode);
         simple.set_tooltip_text(Some(crate::i18n::tr("Esconde ruido en Descargas")));
@@ -453,6 +481,7 @@ impl CommandBar {
             content,
             global,
             compact_sw,
+            extra_dd,
             case_sw,
             regex_sw,
             cols: [c0, c1, c2],
@@ -487,6 +516,7 @@ impl CommandBar {
         self.recursive.set_active(st.search_recursive);
         self.global.set_active(st.search_global);
         self.compact_sw.set_active(st.compact);
+        self.extra_dd.set_selected(EXTRA_COLUMNS.iter().position(|(c, _)| *c == st.extra_col).unwrap_or(0) as u32);
         self.case_sw.set_active(st.search_case);
         self.regex_sw.set_active(st.search_regex);
         self.content.set_active(st.search_content);

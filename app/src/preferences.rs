@@ -117,6 +117,9 @@ pub struct AppPrefs {
     /// Secciones del panel lateral que no se muestran (por su nombre: Unidades, Etiquetas, Búsquedas, Red).
     #[serde(default)]
     pub sidebar_hidden: Vec<String>,
+    /// Qué muestra la columna extra de la lista: "", created, permissions, owner, path o dimensions.
+    #[serde(default)]
+    pub extra_column: String,
     /// Grilla compacta: el nombre al lado del ícono.
     #[serde(default)]
     pub compact_grid: bool,
