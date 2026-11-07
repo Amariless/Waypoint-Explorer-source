@@ -518,7 +518,10 @@ struct AppModel {
     op_progress: Option<std::sync::Arc<fs_ops::OpProgress>>,
     /// Operaciones largas (copiar, mover, comprimir, extraer) que esperan su turno: se hacen de a
     /// una, en el orden en que se pidieron.
-    op_queue: std::collections::VecDeque<Box<dyn FnOnce(&mut AppModel, &ComponentSender<AppModel>)>>,
+    op_queue: std::collections::VecDeque<(u64, String, Box<dyn FnOnce(&mut AppModel, &ComponentSender<AppModel>)>)>,
+    /// Lista visible de operaciones en espera (cada una con su botón para sacarla de la cola).
+    queue_box: gtk::Box,
+    queue_seq: u64,
     op_sender: ComponentSender<AppModel>,
     thumb_flush_pending: Rc<Cell<bool>>,
     /// Generación de carga vigente, visible desde los hilos de búsqueda para cancelarse solos.
@@ -916,6 +919,8 @@ enum AppMsg {
     /// Repinta la barra de progreso mientras corre una copia/movida.
     ProgressTick,
     CancelOperation,
+    PauseOperation,
+    CancelQueued(u64),
     /// "Abrir ubicación del archivo": pestaña nueva en la carpeta contenedora,
     /// con el archivo seleccionado.
     NavigateInNewTab(String),
@@ -2860,6 +2865,10 @@ impl SimpleComponent for AppModel {
                         set_reveal_child: model.op_progress.is_some(),
                         #[wrap(Some)]
                         set_child = &gtk::Box {
+                            set_orientation: gtk::Orientation::Vertical,
+                            set_spacing: 0,
+
+                            gtk::Box {
                             set_orientation: gtk::Orientation::Horizontal,
                             set_spacing: 10,
                             add_css_class: "statusbar",
@@ -2880,9 +2889,26 @@ impl SimpleComponent for AppModel {
                                 set_fraction: model.op_progress.as_ref().map(|p| p.fraction()).unwrap_or(0.0),
                             },
                             gtk::Button {
+                                add_css_class: "flat",
+                                // 7z no se puede pausar a mitad de archivo: ahí el botón no aparece.
+                                #[watch]
+                                set_visible: model.op_progress.as_ref().is_some_and(|p| !p.percent_mode.load(std::sync::atomic::Ordering::Relaxed)),
+                                #[watch]
+                                set_label: if model.op_progress.as_ref().is_some_and(|p| p.is_paused()) { crate::i18n::tr("Reanudar") } else { crate::i18n::tr("Pausar") },
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::PauseOperation),
+                            },
+                            gtk::Button {
                                 set_label: crate::i18n::tr("Cancelar"),
                                 add_css_class: "flat",
                                 connect_clicked[sender] => move |_| sender.input(AppMsg::CancelOperation),
+                            },
+                            },
+
+                            #[local_ref]
+                            queue_box_ref -> gtk::Box {
+                                add_css_class: "statusbar",
+                                #[watch]
+                                set_visible: !model.op_queue.is_empty(),
                             },
                         },
                     },
@@ -3305,6 +3331,8 @@ impl SimpleComponent for AppModel {
             folders_first: startup_prefs.folders_first,
             op_progress: None,
             op_queue: std::collections::VecDeque::new(),
+            queue_box: gtk::Box::new(gtk::Orientation::Vertical, 2),
+            queue_seq: 0,
             op_sender: sender.clone(),
             thumb_flush_pending: Rc::new(Cell::new(false)),
             search_cancel_gen: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -3383,6 +3411,7 @@ impl SimpleComponent for AppModel {
         let entry_list_widget = model.list_widget.list_view();
         let entry_list = &entry_list_widget;
         let trash_list = model.trash_entries.widget();
+        let queue_box_ref = &model.queue_box;
         let grid_view_widget = model.grid_list.grid_view();
         let grid_widget = &grid_view_widget;
         // Ver connect_drag_begin/drag_end de los dos GestureDrag de la envoltura: true
@@ -5336,7 +5365,8 @@ impl SimpleComponent for AppModel {
                             dest = parent.join(format!("{folder_name} ({i}).zip"));
                             i += 1;
                         }
-                self.run_or_queue(&sender, move |me, sender| {
+                let qlabel = format!("Comprimir: {}", std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                self.run_or_queue(&sender, qlabel, move |me, sender| {
                     let dest = fs_ops::fresh_path(&dest);
                     let s = sender.clone();
                     let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
@@ -5371,7 +5401,8 @@ impl SimpleComponent for AppModel {
                 };
                 let unique_name = fs_ops::unique_create_name(&self.current_path, &format!("{base_name}.zip"));
                 let dest = std::path::Path::new(&self.current_path).join(unique_name);
-                self.run_or_queue(&sender, move |me, sender| {
+                let qlabel = format!("Comprimir: {}", std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                self.run_or_queue(&sender, qlabel, move |me, sender| {
                     let dest = fs_ops::fresh_path(&dest);
                     let s = sender.clone();
                     let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
@@ -5418,7 +5449,8 @@ impl SimpleComponent for AppModel {
             AppMsg::CompressWith(paths, name, opts) => {
                 let file = format!("{name}.{}", opts.format.extension());
                 let dest = std::path::Path::new(&self.current_path).join(fs_ops::unique_create_name(&self.current_path, &file));
-                self.run_or_queue(&sender, move |me, sender| {
+                let qlabel = format!("Comprimir: {}", std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                self.run_or_queue(&sender, qlabel, move |me, sender| {
                     let dest = fs_ops::fresh_path(&dest);
                     let s = sender.clone();
                     let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
@@ -6075,7 +6107,8 @@ impl SimpleComponent for AppModel {
                 };
                 let unique_name = fs_ops::unique_create_name(&self.current_path, &format!("{base_name}.zip"));
                 let dest = std::path::Path::new(&self.current_path).join(unique_name);
-                self.run_or_queue(&sender, move |me, sender| {
+                let qlabel = format!("Comprimir: {}", std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                self.run_or_queue(&sender, qlabel, move |me, sender| {
                     let dest = fs_ops::fresh_path(&dest);
                     let s = sender.clone();
                     let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
@@ -6681,10 +6714,21 @@ impl SimpleComponent for AppModel {
             AppMsg::CancelOperation => {
                 if let Some(p) = &self.op_progress {
                     p.cancel();
+                    p.set_paused(false);
                 }
             }
+            AppMsg::PauseOperation => {
+                if let Some(p) = &self.op_progress {
+                    p.set_paused(!p.is_paused());
+                }
+            }
+            AppMsg::CancelQueued(id) => {
+                self.op_queue.retain(|(qid, _, _)| *qid != id);
+                self.rebuild_queue_ui(&sender);
+            }
             AppMsg::PerformPasteReal(mode, plan, dest) => {
-                self.run_or_queue(&sender, move |me, sender| {
+                let qlabel = format!("{} {} → {}", if matches!(mode, ClipMode::Cut) { "Mover" } else { "Copiar" }, plan.len(), std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| dest.to_string()));
+                self.run_or_queue(&sender, qlabel, move |me, sender| {
                 let had_overwrite = plan.iter().any(|(_, m)| *m == fs_ops::ConflictMode::Overwrite);
                 me.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
                 me.busy_flag.set(true);

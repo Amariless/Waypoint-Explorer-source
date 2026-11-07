@@ -64,14 +64,37 @@ impl AppModel {
         progress
     }
 
-    /// Hace la operación ya si no hay otra en curso; si la hay, queda en cola y arranca sola
-    /// cuando la anterior termina.
-    pub(crate) fn run_or_queue(&mut self, sender: &ComponentSender<Self>, job: impl FnOnce(&mut AppModel, &ComponentSender<AppModel>) + 'static) {
+    /// Hace la operación ya si no hay otra en curso; si la hay, queda en cola (visible en la barra, con su
+    /// botón para sacarla) y arranca sola cuando la anterior termina.
+    pub(crate) fn run_or_queue(&mut self, sender: &ComponentSender<Self>, label: String, job: impl FnOnce(&mut AppModel, &ComponentSender<AppModel>) + 'static) {
         if self.op_progress.is_none() {
             job(self, sender);
         } else {
-            self.op_queue.push_back(Box::new(job));
-            sender.input(AppMsg::ShowNotice(format!("En cola: {} operación(es) esperando", self.op_queue.len())));
+            self.queue_seq += 1;
+            self.op_queue.push_back((self.queue_seq, label, Box::new(job)));
+            self.rebuild_queue_ui(sender);
+        }
+    }
+
+    /// Vuelve a dibujar la lista de operaciones en espera.
+    pub(crate) fn rebuild_queue_ui(&self, sender: &ComponentSender<Self>) {
+        while let Some(c) = self.queue_box.first_child() {
+            self.queue_box.remove(&c);
+        }
+        for (id, label, _) in &self.op_queue {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+            let l = gtk::Label::new(Some(&format!("{} {}", crate::i18n::tr("En cola:"), crate::i18n::tr_dyn(label))));
+            l.set_halign(gtk::Align::Start);
+            l.set_hexpand(true);
+            l.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+            l.add_css_class("dim-label");
+            row.append(&l);
+            let b = gtk::Button::with_label(crate::i18n::tr("Quitar"));
+            b.add_css_class("flat");
+            let (s, id) = (sender.clone(), *id);
+            b.connect_clicked(move |_| s.input(AppMsg::CancelQueued(id)));
+            row.append(&b);
+            self.queue_box.append(&row);
         }
     }
 
@@ -80,8 +103,9 @@ impl AppModel {
         if self.op_progress.is_some() {
             return;
         }
-        if let Some(job) = self.op_queue.pop_front() {
+        if let Some((_, _, job)) = self.op_queue.pop_front() {
             let s = self.op_sender.clone();
+            self.rebuild_queue_ui(&s);
             job(self, &s);
         }
     }
@@ -94,7 +118,7 @@ impl AppModel {
     }
 
     pub(crate) fn start_extract(&mut self, archive_path: String, sender: &ComponentSender<Self>) {
-        self.run_or_queue(sender, move |me, sender| {
+        self.run_or_queue(sender, format!("Extraer: {archive_path}"), move |me, sender| {
             let s = sender.clone();
             let progress = me.start_op_progress(sender, "Extrayendo…", &archive_path);
             std::thread::spawn(move || {
@@ -108,9 +132,9 @@ impl AppModel {
         let Some(p) = &self.op_progress else { return String::new() };
         let done = p.done.load(std::sync::atomic::Ordering::Relaxed);
         let total = p.total.load(std::sync::atomic::Ordering::Relaxed);
-        let mut verb = self.busy_label.clone().unwrap_or_else(|| "Trabajando…".to_string());
-        if !self.op_queue.is_empty() {
-            verb = format!("{verb} (+{} en cola)", self.op_queue.len());
+        let mut verb = crate::i18n::tr_dyn(&self.busy_label.clone().unwrap_or_else(|| "Trabajando…".to_string()));
+        if p.is_paused() {
+            verb = format!("{verb} ({})", crate::i18n::tr("en pausa"));
         }
         let name = p.current.lock().map(|c| c.clone()).unwrap_or_default();
         if p.percent_mode.load(std::sync::atomic::Ordering::Relaxed) {
@@ -122,11 +146,11 @@ impl AppModel {
         let extra = match p.speed_and_eta() {
             Some((speed, eta)) => {
                 let eta_text = if eta >= 3600 { format!("{} h {} min", eta / 3600, (eta % 3600) / 60) } else if eta >= 60 { format!("{} min {} s", eta / 60, eta % 60) } else { format!("{eta} s") };
-                format!(" · {}/s · faltan {eta_text}", format::human_size(speed))
+                format!(" · {}/s · {} {eta_text}", format::human_size(speed), crate::i18n::tr("faltan"))
             }
             None => String::new(),
         };
-        format!("{verb} {} de {}{extra} · {name}", format::human_size(done), format::human_size(total))
+        format!("{verb} {} {} {}{extra} · {name}", format::human_size(done), crate::i18n::tr("de"), format::human_size(total))
     }
 
     /// Texto de la barra de estado — cantidad de archivos, de carpetas, y

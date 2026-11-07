@@ -623,3 +623,9 @@ Submenú para compartir por correo, Bluetooth o KDE Connect.	Submenu to share by
 Agregar a marcadores	Add to bookmarks
 Crear acceso directo	Create shortcut
 Compartir	Share
+Pausar	Pause
+Reanudar	Resume
+En cola:	Queued:
+en pausa	paused
+faltan	remaining
+de	of

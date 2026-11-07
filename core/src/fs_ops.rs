@@ -1008,6 +1008,10 @@ pub struct OpProgress {
     pub done: std::sync::atomic::AtomicU64,
     pub total: std::sync::atomic::AtomicU64,
     pub cancelled: std::sync::atomic::AtomicBool,
+    /// Pausada por el usuario: la copia espera entre un trozo y el siguiente (no aplica a 7z).
+    pub paused: std::sync::atomic::AtomicBool,
+    /// Milisegundos que estuvo en pausa (para que la velocidad y el tiempo restante no se estropeen).
+    pub paused_ms: std::sync::atomic::AtomicU64,
     pub current: std::sync::Mutex<String>,
     /// `done`/`total` son un porcentaje (0-100), no bytes (7z no da bytes).
     pub percent_mode: std::sync::atomic::AtomicBool,
@@ -1020,6 +1024,8 @@ impl Default for OpProgress {
             done: Default::default(),
             total: Default::default(),
             cancelled: Default::default(),
+            paused: Default::default(),
+            paused_ms: Default::default(),
             current: Default::default(),
             percent_mode: Default::default(),
         }
@@ -1030,7 +1036,8 @@ impl OpProgress {
     /// Velocidad media en bytes/s y segundos estimados restantes (None si
     /// todavía no hay datos suficientes).
     pub fn speed_and_eta(&self) -> Option<(u64, u64)> {
-        let secs = self.started.elapsed().as_secs_f64();
+        let paused = self.paused_ms.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1000.0;
+        let secs = (self.started.elapsed().as_secs_f64() - paused).max(0.0);
         let done = self.done.load(std::sync::atomic::Ordering::Relaxed);
         let total = self.total.load(std::sync::atomic::Ordering::Relaxed);
         if secs < 1.0 || done == 0 || total == 0 {
@@ -1053,6 +1060,24 @@ impl OpProgress {
     }
     fn is_cancelled(&self) -> bool {
         self.cancelled.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    /// Pausa o reanuda.
+    pub fn set_paused(&self, v: bool) {
+        self.paused.store(v, std::sync::atomic::Ordering::Relaxed);
+    }
+    /// Espera mientras esté en pausa (o hasta que se cancele).
+    fn wait_while_paused(&self) {
+        if !self.is_paused() {
+            return;
+        }
+        let t = std::time::Instant::now();
+        while self.is_paused() && !self.is_cancelled() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        self.paused_ms.fetch_add(t.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -1083,7 +1108,13 @@ fn copy_file_progress(from: &Path, to: &Path, prog: &OpProgress) -> std::io::Res
     const CHUNK: usize = 8 * 1024 * 1024;
     let mut use_cfr = true;
     let mut buf: Vec<u8> = Vec::new();
+    // Gancho de pruebas: frena cada trozo para poder ver la barra, la pausa y la cola en el banco.
+    let slow_ms: u64 = std::env::var("WAYPOINT_DEBUG_SLOW_COPY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     loop {
+        if slow_ms > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(slow_ms));
+        }
+        prog.wait_while_paused();
         if prog.is_cancelled() {
             drop(dst);
             let _ = fs::remove_file(to);
@@ -2775,5 +2806,33 @@ mod verify_tests {
         std::fs::write(d.join("c/a"), "hole").unwrap();
         assert!(verify_copies(&pairs).is_err());
         let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
+mod pause_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn pausar_detiene_la_copia_y_reanudar_la_termina() {
+        let dir = std::env::temp_dir().join(format!("wp-pause-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("a.bin");
+        fs::write(&src, vec![7u8; 40 * 1024 * 1024]).unwrap();
+        let dst = dir.join("b.bin");
+        let prog = Arc::new(OpProgress::default());
+        prog.set_paused(true);
+        let (p2, s2, d2) = (prog.clone(), src.clone(), dst.clone());
+        let h = std::thread::spawn(move || copy_file_progress(&s2, &d2, &p2));
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        assert!(!h.is_finished(), "debería seguir esperando mientras está en pausa");
+        assert_eq!(prog.done.load(std::sync::atomic::Ordering::Relaxed), 0);
+        prog.set_paused(false);
+        h.join().unwrap().unwrap();
+        assert_eq!(fs::metadata(&dst).unwrap().len(), 40 * 1024 * 1024);
+        assert!(prog.paused_ms.load(std::sync::atomic::Ordering::Relaxed) >= 300);
+        let _ = fs::remove_dir_all(&dir);
     }
 }
