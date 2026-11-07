@@ -635,6 +635,7 @@ pub fn show_shortcuts(parent: &gtk::Window) {
                 ("Ctrl + P", "Ir a carpeta (búsqueda rápida)"),
                 ("Ctrl + Shift + N", "Nueva carpeta"),
                 ("Espacio", "Vista previa rápida"),
+                ("F11", "Panel de información"),
                 ("←  /  →  (con la vista previa abierta)", "Archivo anterior / siguiente"),
             ],
         ),

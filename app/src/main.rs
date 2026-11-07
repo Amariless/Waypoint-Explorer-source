@@ -15,6 +15,7 @@ mod format;
 mod grid_entry_row;
 mod i18n;
 mod icon_theme_dialog;
+mod info_panel;
 mod installed_apps;
 mod pathbar;
 mod taskbar;
@@ -334,6 +335,7 @@ const APP_CSS: &str = "
             }
             /* Filas del menu de los tres puntos: interruptores a la derecha y
             filas que despliegan un panel a su lado. */
+            .info-panel-host { border-left: 1px solid @waypoint_hair; background-color: @waypoint_paper; }
             .menu-switch-row { padding: 5px 8px; border-radius: 6px; min-width: 220px; }
             .menu-switch-row:hover { background-color: alpha(currentColor, 0.08); }
             .menu-switch-row switch { background-image: none; background-color: mix(@waypoint_paper, #808080, 0.45); min-width: 40px; min-height: 22px; border-radius: 11px; border: none; padding: 0; }
@@ -1691,6 +1693,8 @@ struct AppModel {
     clipboard: Option<(ClipMode, Vec<String>)>,
     // Pila de Ctrl+Z (la última acción al final) — ver el comentario grande en UndoAction.
     undo_stack: Vec<UndoAction>,
+    info_panel: Rc<info_panel::InfoPanel>,
+    info_visible: bool,
     redo_stack: Vec<UndoAction>,
     // Vacío = sin buscar. Sin campo de widget guardado en el modelo (no
     // hace falta arrastrarlo a mano como `list_widget`/`context_popover` —
@@ -1814,6 +1818,8 @@ struct AppModel {
     // nueva; togglear un checkbox existente actualiza las filas YA
     // creadas a mano, vía column_handles, igual que el resize en vivo.
     column_visible: std::rc::Rc<std::cell::Cell<(bool, bool, bool)>>,
+    /// Lo que el usuario eligió mostrar; `column_visible` es lo que de verdad entra en el ancho disponible.
+    column_pref: Cell<(bool, bool, bool)>,
     // Cabecera + manija de resize + clase CSS de cada columna — mismos 3
     // handles que arma init() para el resize en vivo, guardados acá para
     // poder reusarlos también al esconder/mostrar (ver
@@ -2092,6 +2098,9 @@ enum AppMsg {
     ToggleColSize,
     Undo,
     Redo,
+    ToggleInfoPanel,
+    /// El área de archivos cambió de ancho (ventana, panel de información...).
+    ContentResized,
     /// Resultado de deshacer/rehacer: la acción inversa y si fue un rehacer.
     UndoDone(Result<UndoAction, String>, bool),
     SetViewMode(ViewMode),
@@ -2513,6 +2522,7 @@ impl SimpleComponent for AppModel {
                         (Key::z, true, false, false) => Some(AppMsg::Undo),
                         (Key::z | Key::Z, true, true, false) | (Key::y, true, false, false) => Some(AppMsg::Redo),
                         (Key::space, false, false, false) => Some(AppMsg::TogglePreview),
+                        (Key::F11, ..) => Some(AppMsg::ToggleInfoPanel),
                         (Key::Left, false, false, true) => Some(AppMsg::GoBack),
                         (Key::Right, false, false, true) => Some(AppMsg::GoForward),
                         // Pedido real (revisión de comodidad): "las
@@ -3057,21 +3067,21 @@ impl SimpleComponent for AppModel {
                                         set_label: Some("Modificado"),
                                         #[watch]
                                         #[block_signal(col_modified_handler)]
-                                        set_active: model.column_visible.get().0,
+                                        set_active: model.column_pref.get().0,
                                         connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleColModified) @col_modified_handler,
                                     },
                                     gtk::CheckButton {
                                         set_label: Some("Tipo"),
                                         #[watch]
                                         #[block_signal(col_kind_handler)]
-                                        set_active: model.column_visible.get().1,
+                                        set_active: model.column_pref.get().1,
                                         connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleColKind) @col_kind_handler,
                                     },
                                     gtk::CheckButton {
                                         set_label: Some("Tamaño"),
                                         #[watch]
                                         #[block_signal(col_size_handler)]
-                                        set_active: model.column_visible.get().2,
+                                        set_active: model.column_pref.get().2,
                                         connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleColSize) @col_size_handler,
                                     },
                                     gtk::Separator { set_orientation: gtk::Orientation::Horizontal },
@@ -3185,10 +3195,13 @@ impl SimpleComponent for AppModel {
                     set_start_child: Some(model.sidebar.widget()),
 
                     #[wrap(Some)]
+                    set_end_child = &gtk::Box {
+                    set_orientation: gtk::Orientation::Horizontal,
                     #[name(content_paned)]
-                    set_end_child = &gtk::Paned {
+                    gtk::Paned {
                         set_orientation: gtk::Orientation::Horizontal,
                         set_vexpand: true,
+                        set_hexpand: true,
                         // Misma razón que el Paned de afuera: sin wide
                         // handle, la zona de arrastre invisible es 16px
                         // pero el cursor solo aparece en 4px.
@@ -4025,6 +4038,18 @@ impl SimpleComponent for AppModel {
                     #[watch]
                     set_css_classes: if model.split_view { &["split-active"] } else { &[] },
                     }, // cierra content_paned
+                    gtk::Revealer {
+                        set_transition_type: gtk::RevealerTransitionType::SlideLeft,
+                        set_transition_duration: 110,
+                        #[watch]
+                        set_reveal_child: model.info_visible,
+                        #[wrap(Some)]
+                        set_child = &gtk::Box {
+                            add_css_class: "info-panel-host",
+                            append: &model.info_panel.root,
+                        },
+                    },
+                    }, // cierra el Box del contenido + panel de información
                 }, // cierra el Paned sidebar/contenido (ver comentario grande más arriba)
 
                     // Barra de estado — pedido real: "abajo donde dice
@@ -4443,6 +4468,11 @@ impl SimpleComponent for AppModel {
             installed_apps_for: None,
             clipboard: None,
             undo_stack: Vec::new(),
+            info_panel: {
+                let s = sender.clone();
+                Rc::new(info_panel::InfoPanel::new(move || s.input(AppMsg::TogglePreview)))
+            },
+            info_visible: startup_prefs.info_panel,
             redo_stack: Vec::new(),
             search_query: String::new(),
             search_gen: Rc::new(Cell::new(0)),
@@ -4484,6 +4514,7 @@ impl SimpleComponent for AppModel {
             sort_ascending: startup_prefs.sort_ascending,
             column_widths,
             column_visible,
+            column_pref: Cell::new((startup_prefs.col_modified_visible, startup_prefs.col_kind_visible, startup_prefs.col_size_visible)),
             column_handles: Rc::new(Vec::new()), // placeholder — reemplazado abajo, ver comentario cerca de "let handles"
             selection_anchor: Rc::new(Cell::new(None)),
             date_size_group,
@@ -4760,6 +4791,18 @@ impl SimpleComponent for AppModel {
 
 
         model.list_wrap_box = widgets.list_wrap_box.clone();
+        {
+            // Avisa cuando cambia el ancho del área de archivos (el modelo decide qué columnas caben).
+            let (s, last) = (sender.clone(), Cell::new(0));
+            widgets.list_wrap_box.add_tick_callback(move |w, _| {
+                let width = w.width();
+                if width != last.get() {
+                    last.set(width);
+                    s.input(AppMsg::ContentResized);
+                }
+                gtk::glib::ControlFlow::Continue
+            });
+        }
         model.grid_wrap_box = widgets.grid_wrap_box.clone();
 
         // La barra de estado ("N elementos seleccionados") se entera de los
@@ -5529,6 +5572,7 @@ impl SimpleComponent for AppModel {
                     ViewMode::Grid => self.grid_list.selected_indices(),
                 };
                 self.sel_count = idx.len();
+                self.refresh_info_panel();
                 self.sel_extractable = idx.len() == 1
                     && idx.first().and_then(|i| self.groups.get(*i)).is_some_and(|g| !g.primary.is_dir && waypoint_core::archive::is_archive_extension(&g.primary.path));
             }
@@ -6551,6 +6595,14 @@ impl SimpleComponent for AppModel {
             AppMsg::ToggleColModified => self.toggle_column_visible(0),
             AppMsg::ToggleColKind => self.toggle_column_visible(1),
             AppMsg::ToggleColSize => self.toggle_column_visible(2),
+            AppMsg::ContentResized => self.apply_responsive_columns(),
+            AppMsg::ToggleInfoPanel => {
+                self.info_visible = !self.info_visible;
+                let mut p = preferences::load();
+                p.info_panel = self.info_visible;
+                preferences::save(&p);
+                self.refresh_info_panel();
+            }
             AppMsg::Undo | AppMsg::Redo => {
                 let is_redo = matches!(msg, AppMsg::Redo);
                 let stack = if is_redo { &mut self.redo_stack } else { &mut self.undo_stack };
@@ -8790,6 +8842,7 @@ impl AppModel {
             return; // resultado viejo — se navegó a otro lado mientras tanto
         }
         self.loading = false;
+        self.refresh_info_panel();
         // Bug real encontrado (pedido real: "Vídeos... se actualiza en la
         // barra de dirección y en la pestaña... pero no cambia nada en la
         // lista, me deja en la misma en la que estaba"): self.groups solo
@@ -9227,12 +9280,13 @@ impl AppModel {
             installed_apps: self.show_installed_apps,
             search_recursive: self.search_recursive,
             search_content: self.search_content,
-            cols: self.column_visible.get(),
+            cols: self.column_pref.get(),
             sort_field: Some(self.sort_field),
             sort_ascending: self.sort_ascending,
             grid: self.view_mode == ViewMode::Grid,
             icon_size: self.icon_size,
             split: self.split_view,
+            info: self.info_visible,
             hidden_items: self.command_bar_hidden.clone(),
         }
     }
@@ -9428,13 +9482,13 @@ impl AppModel {
     /// ver connect_drag_update — no hay #[watch] posible sobre un
     /// Rc<Cell<>> compartido, ver el comentario grande en ColumnWidths).
     fn toggle_column_visible(&mut self, idx: usize) {
-        let mut v = self.column_visible.get();
-        let visible = match idx {
-            0 => { v.0 = !v.0; v.0 }
-            1 => { v.1 = !v.1; v.1 }
-            _ => { v.2 = !v.2; v.2 }
-        };
-        self.column_visible.set(v);
+        let mut v = self.column_pref.get();
+        match idx {
+            0 => v.0 = !v.0,
+            1 => v.1 = !v.1,
+            _ => v.2 = !v.2,
+        }
+        self.column_pref.set(v);
         // Pedido real (revisión de comodidad): "las columnas no se
         // recuerdan al reiniciar".
         let mut p = preferences::load();
@@ -9442,10 +9496,46 @@ impl AppModel {
         p.col_kind_visible = v.1;
         p.col_size_visible = v.2;
         preferences::save(&p);
-        let Some(handle) = self.column_handles.get(idx) else { return };
-        handle.header_btn.set_visible(visible);
-        handle.widget.set_visible(visible);
-        self.list_widget.for_each_column_label(idx, |l| l.set_visible(visible));
+        self.apply_responsive_columns();
+    }
+
+    /// Muestra las columnas que el usuario eligió, pero solo las que caben: con la ventana angosta
+    /// (o el panel de información abierto) se esconden primero Tipo, después Modificado y por
+    /// último Tamaño, para que el nombre nunca quede aplastado.
+    fn apply_responsive_columns(&mut self) {
+        let width = self.list_wrap_box.width();
+        if width <= 0 {
+            return;
+        }
+        let pref = self.column_pref.get();
+        let (wd, wk, ws) = self.column_widths.get();
+        let mut eff = pref;
+        // 70 = ícono + márgenes de la fila; 160 = el mínimo que le dejamos al nombre.
+        let needed = |e: (bool, bool, bool)| 70 + 160 + if e.0 { wd + 6 } else { 0 } + if e.1 { wk + 6 } else { 0 } + if e.2 { ws + 6 } else { 0 };
+        for hide in [1usize, 0, 2] {
+            if needed(eff) <= width {
+                break;
+            }
+            match hide {
+                0 => eff.0 = false,
+                1 => eff.1 = false,
+                _ => eff.2 = false,
+            }
+        }
+        let old = self.column_visible.get();
+        if old == eff {
+            return;
+        }
+        self.column_visible.set(eff);
+        for (idx, (was, now)) in [(old.0, eff.0), (old.1, eff.1), (old.2, eff.2)].into_iter().enumerate() {
+            if was != now {
+                if let Some(handle) = self.column_handles.get(idx) {
+                    handle.header_btn.set_visible(now);
+                    handle.widget.set_visible(now);
+                }
+                self.list_widget.for_each_column_label(idx, |l| l.set_visible(now));
+            }
+        }
     }
 
     /// Intercambia principal/secundario en los grupos donde el usuario lo pidió.
@@ -9521,6 +9611,15 @@ impl AppModel {
     }
 
     /// Apila una acción para Ctrl+Z (las más viejas se descartan pasado el máximo).
+    /// Rellena el panel de información con lo seleccionado (solo si está visible).
+    fn refresh_info_panel(&self) {
+        if !self.info_visible {
+            return;
+        }
+        let sel = self.selected_entries();
+        self.info_panel.show(&sel, &self.current_path);
+    }
+
     fn push_undo(&mut self, action: UndoAction) {
         const MAX_UNDO: usize = 50;
         // Una acción nueva invalida lo que se podía rehacer.

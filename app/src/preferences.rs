@@ -146,6 +146,9 @@ pub struct AppPrefs {
     /// "outline" o "accent". Ver `apply_highlight_style`.
     #[serde(default)]
     pub highlight_style: String,
+    /// Panel de información (F11) abierto.
+    #[serde(default)]
+    pub info_panel: bool,
 }
 
 fn default_true() -> bool {

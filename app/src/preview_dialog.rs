@@ -85,7 +85,7 @@ const VIDEO_EXTS: &[&str] = &["mp4", "mkv", "webm", "avi", "mov", "m4v", "wmv", 
 const AUDIO_EXTS: &[&str] = &["mp3", "flac", "ogg", "oga", "opus", "wav", "m4a", "aac", "wma", "aiff", "mka"];
 
 /// Trabajo pesado en un hilo y resultado de vuelta en el hilo de GTK (los widgets no son `Send`).
-fn spawn_then<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) + 'static) {
+pub(crate) fn spawn_then<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) + 'static) {
     let (tx, rx) = std::sync::mpsc::channel::<T>();
     std::thread::spawn(move || {
         let _ = tx.send(work());

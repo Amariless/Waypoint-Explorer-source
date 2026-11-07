@@ -500,3 +500,17 @@ Ir a carpeta	Go to folder
 Escribí parte del nombre de una carpeta…	Type part of a folder name…
 Ctrl + P	Ctrl + P
 Ir a carpeta (búsqueda rápida)	Go to folder (quick search)
+Información	Information
+Elegí un archivo para ver su información.	Pick a file to see its information.
+{} elementos seleccionados	{} items selected
+Archivos	Files
+Carpetas	Folders
+Tamaño	Size
+Tipo	Type
+Modificado	Modified
+Ubicación	Location
+Nota	Note
+Vista previa	Preview
+Ver información	Show information
+Panel de información	Information panel
+F11	F11
