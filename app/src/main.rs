@@ -22,6 +22,7 @@ mod taskbar;
 mod preferences;
 mod preferences_window;
 mod preview_dialog;
+mod rich_view;
 mod rules_dialog;
 mod sidebar;
 mod split_pane;
@@ -345,6 +346,14 @@ const APP_CSS: &str = "
             .tag-dot.tag-Violeta { background-color: #9b6bde; }
             .tag-dot.tag-Gris { background-color: #8a8f98; }
             .tree-panel-host { border-right: 1px solid @waypoint_hair; background-color: @waypoint_paper; }
+            textview.code-dark, textview.code-dark text { background-color: #282c34; color: #abb2bf; font-size: 0.95em; }
+            textview.code-light, textview.code-light text { background-color: #fafafa; color: #383a42; font-size: 0.95em; }
+            textview.doc-paper, textview.doc-paper text { background-color: #ffffff; color: #1d1d1f; font-size: 1.05em; }
+            .doc-table-paper .doc-cell { color: #1d1d1f; background-color: #ffffff; border: 1px solid #c4c4c4; padding: 4px 9px; margin: 0 -1px -1px 0; }
+            .doc-table-paper .doc-cell-head { background-color: #ececec; font-weight: bold; }
+            .doc-table .doc-cell { border: 1px solid alpha(currentColor, 0.28); padding: 4px 9px; margin: 0 -1px -1px 0; }
+            .doc-table .doc-cell-head { background-color: alpha(currentColor, 0.1); font-weight: bold; }
+            .video-surface { background-color: #000000; }
             .info-panel-host { border-left: 1px solid @waypoint_hair; background-color: @waypoint_paper; }
             .menu-switch-row { padding: 5px 8px; border-radius: 6px; min-width: 220px; }
             .menu-switch-row:hover { background-color: alpha(currentColor, 0.08); }

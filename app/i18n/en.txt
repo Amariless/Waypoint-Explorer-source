@@ -548,3 +548,5 @@ Panel de carpetas (árbol)	Folders panel (tree)
 Carpetas	Folders
 Sistema de archivos	File system
 F7	F7
+{} líneas	{} lines
+… el documento sigue, esto es solo el principio.	… the document continues, this is only the beginning.

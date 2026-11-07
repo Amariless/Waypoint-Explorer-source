@@ -233,6 +233,11 @@ fn pdf_viewer(pdf: String, page_nav: &PageNav) -> gtk::Box {
     root
 }
 
+fn is_dark(w: &impl IsA<gtk::Widget>) -> bool {
+    let c = w.color();
+    0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue() > 0.5
+}
+
 fn media_error_label(msg: &str) -> gtk::Label {
     let l = gtk::Label::new(Some(&crate::i18n::trf("No se pudo reproducir: {}", &[msg])));
     l.add_css_class("dim-label");
@@ -272,23 +277,75 @@ fn build_body(entry: &EntryMeta, stopper: &Stopper, page_nav: &PageNav, win: &gt
         picture.set_hexpand(true);
         body.append(&picture);
     } else if is_video {
-        let video = gtk::Video::for_filename(Some(&entry.path));
-        video.set_autoplay(true);
-        video.set_vexpand(true);
-        video.set_hexpand(true);
-        body.append(&video);
-        if let Some(stream) = video.media_stream() {
-            let body2 = body.clone();
+        // Se arma a mano (en vez de gtk::Video): sin la barra que parpadea en pausa al abrir, con
+        // un indicador de carga hasta que haya imagen, y un clic sobre el video pausa o reanuda.
+        let stream = gtk::MediaFile::for_filename(&entry.path);
+        let picture = gtk::Picture::for_paintable(&stream);
+        picture.set_can_shrink(true);
+        picture.set_content_fit(gtk::ContentFit::Contain);
+        picture.set_vexpand(true);
+        picture.set_hexpand(true);
+        let surface = gtk::Overlay::new();
+        surface.set_child(Some(&picture));
+        surface.set_vexpand(true);
+        surface.set_hexpand(true);
+        surface.set_cursor_from_name(Some("pointer"));
+        let spin = spinner_box("");
+        spin.set_halign(gtk::Align::Center);
+        spin.set_can_target(false);
+        surface.add_overlay(&spin);
+        body.append(&surface);
+        let controls = gtk::MediaControls::new(Some(&stream));
+        controls.set_visible(false);
+        body.append(&controls);
+        let click = gtk::GestureClick::new();
+        {
+            let stream = stream.clone();
+            click.connect_released(move |g, _, _, _| {
+                g.set_state(gtk::EventSequenceState::Claimed);
+                if !stream.is_prepared() {
+                    return;
+                }
+                if stream.is_playing() {
+                    stream.pause();
+                } else {
+                    if stream.is_ended() {
+                        stream.seek(0);
+                    }
+                    stream.play();
+                }
+            });
+        }
+        surface.add_controller(click);
+        let ready = {
+            let (stream, spin, controls, surface) = (stream.clone(), spin.clone(), controls.clone(), surface.clone());
+            Rc::new(move || {
+                if stream.is_prepared() && !controls.is_visible() {
+                    spin.set_visible(false);
+                    controls.set_visible(true);
+                    surface.add_css_class("video-surface");
+                    stream.set_playing(true);
+                }
+            })
+        };
+        {
+            let ready = ready.clone();
+            stream.connect_prepared_notify(move |_| ready());
+        }
+        {
+            let (body2, spin) = (body.clone(), spin.clone());
             let shown = Cell::new(false);
             stream.connect_error_notify(move |s| {
                 if let (Some(err), false) = (s.error(), shown.get()) {
                     shown.set(true);
+                    spin.set_visible(false);
                     body2.append(&media_error_label(&err.to_string()));
                 }
             });
-            let s2 = stream.clone();
-            *stopper.borrow_mut() = Some(Box::new(move || s2.pause()));
         }
+        ready();
+        let s2 = stream.clone();
+        *stopper.borrow_mut() = Some(Box::new(move || s2.pause()));
         let holder = body.clone();
         let path = entry.path.clone();
         spawn_then(move || waypoint_core::preview_docs::media_info(&path), move |rows| {
@@ -390,23 +447,30 @@ fn build_body(entry: &EntryMeta, stopper: &Stopper, page_nav: &PageNav, win: &gt
     } else if is_pdf && waypoint_core::preview_docs::can_render_pdf() {
         body.append(&pdf_viewer(entry.path.clone(), page_nav));
         win.set_default_size(760, 820);
-    } else if is_office {
-        // Con LibreOffice se ve con su formato real (como PDF); sin él, solo el texto.
+    } else if !entry.is_dir && (is_office || ext_ref.is_some_and(waypoint_core::richdoc::is_rich_extension)) {
+        // Con LibreOffice se ve con su formato real (como PDF); sin él, una página dibujada
+        // acá con títulos, negritas, listas y tablas (docx, odt, xlsx, pptx, rtf, md, csv).
         let loading = spinner_box(crate::i18n::tr("Generando vista previa…"));
         body.append(&loading);
         let (path, ext2) = (entry.path.clone(), ext.clone().unwrap_or_default());
+        let paper = is_office && ext_ref != Some("rtf");
         let (body2, entry2, page_nav2) = (body.clone(), entry.clone(), page_nav.clone());
         spawn_then(
             move || {
-                let pdf = waypoint_core::preview_docs::office_to_pdf(&path);
-                let text = if pdf.is_none() { waypoint_core::preview_docs::office_text(&path, &ext2) } else { None };
-                (pdf, text)
+                let pdf = if is_office { waypoint_core::preview_docs::office_to_pdf(&path) } else { None };
+                if pdf.is_some() {
+                    return (pdf, None, None);
+                }
+                let rich = waypoint_core::richdoc::load(&path, &ext2);
+                let text = if rich.is_none() && is_office { waypoint_core::preview_docs::office_text(&path, &ext2) } else { None };
+                (None, rich, text)
             },
-            move |(pdf, text)| {
+            move |(pdf, rich, text)| {
                 body2.remove(&loading);
-                match (pdf, text) {
-                    (Some(pdf), _) => body2.append(&pdf_viewer(pdf, &page_nav2)),
-                    (None, Some(t)) => {
+                match (pdf, rich, text) {
+                    (Some(pdf), _, _) => body2.append(&pdf_viewer(pdf, &page_nav2)),
+                    (None, Some(doc), _) => body2.append(&crate::rich_view::doc_view(&doc, paper)),
+                    (None, None, Some(t)) => {
                         let note = gtk::Label::new(Some(crate::i18n::tr("Texto del documento, sin formato (instalá LibreOffice para verlo completo).")));
                         note.add_css_class("dim-label");
                         body2.append(&note);
@@ -416,42 +480,62 @@ fn build_body(entry: &EntryMeta, stopper: &Stopper, page_nav: &PageNav, win: &gt
                 }
             },
         );
-        win.set_default_size(760, 620);
-    } else if !entry.is_dir && is_probably_text(mime_ref, ext.as_deref()) {
-        // Pedido real (revisión de comodidad): "no hay indicio de carga
-        // en un archivo pesado" — leer el archivo entero (hasta el tope
-        // de MAX_TEXT_PREVIEW_BYTES) síncrono en el hilo de GTK podía
-        // colgar la ventana un momento en un log gigante. Un placeholder
-        // con spinner se ve YA, el TextView real lo reemplaza cuando el
-        // hilo de fondo termina.
+        win.set_default_size(780, 700);
+    } else if !entry.is_dir {
+        // Texto y código. Se lee SOLO el tope de la vista previa en un hilo (un log gigante no
+        // cuelga la ventana) y ahí mismo se resalta según el lenguaje. Un archivo de tipo
+        // desconocido se mira por dentro: si no tiene bytes nulos, se muestra como texto.
+        let known_text = is_probably_text(mime_ref, ext.as_deref());
         let loading = spinner_box("");
         body.append(&loading);
         let path = entry.path.clone();
+        let name = entry.name.clone();
+        let dark = is_dark(win);
         let (body2, entry2) = (body.clone(), entry.clone());
         spawn_then(
             move || {
-                // Lee SOLO el tope de la vista previa (+1 byte para saber si
-                // hay más) — fs::read cargaba el archivo ENTERO en RAM.
                 use std::io::Read;
-                std::fs::File::open(&path).and_then(|f| {
+                if !std::fs::metadata(&path).map(|m| m.is_file()).unwrap_or(false) {
+                    return None;
+                }
+                let bytes = std::fs::File::open(&path).and_then(|f| {
                     let mut buf = Vec::with_capacity(MAX_TEXT_PREVIEW_BYTES + 1);
                     f.take(MAX_TEXT_PREVIEW_BYTES as u64 + 1).read_to_end(&mut buf).map(|_| buf)
-                })
+                });
+                let Ok(bytes) = bytes else { return None };
+                if !known_text && bytes.iter().take(8192).any(|b| *b == 0) {
+                    return None;
+                }
+                let truncated = bytes.len() > MAX_TEXT_PREVIEW_BYTES;
+                let text = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_TEXT_PREVIEW_BYTES)]).to_string();
+                if !known_text && text.matches('\u{fffd}').count() * 20 > text.len().max(1) {
+                    return None;
+                }
+                let hl = waypoint_core::highlight::highlight(&name, &text, dark);
+                Some((text, truncated, hl))
             },
             move |res| {
                 body2.remove(&loading);
                 match res {
-                    Ok(bytes) => {
-                        let truncated = bytes.len() > MAX_TEXT_PREVIEW_BYTES;
-                        let text = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_TEXT_PREVIEW_BYTES)]).to_string();
-                        body2.append(&text_view_for(&text, true));
+                    Some((text, truncated, hl)) => {
+                        match &hl {
+                            Some(h) => body2.append(&crate::rich_view::code_view(h, dark)),
+                            None => body2.append(&text_view_for(&text, true)),
+                        }
+                        let mut notes = Vec::new();
+                        if let Some(h) = &hl {
+                            notes.push(format!("{} · {}", h.language, crate::i18n::trf("{} líneas", &[&text.lines().count().to_string()])));
+                        }
                         if truncated {
-                            let note = gtk::Label::new(Some(crate::i18n::tr("Vista previa truncada, el archivo sigue después de esto.")));
+                            notes.push(crate::i18n::tr("Vista previa truncada, el archivo sigue después de esto.").to_string());
+                        }
+                        if !notes.is_empty() {
+                            let note = gtk::Label::new(Some(&notes.join("   ·   ")));
                             note.add_css_class("dim-label");
                             body2.append(&note);
                         }
                     }
-                    Err(_) => body2.append(&placeholder(&entry2, "No se pudo leer el archivo")),
+                    None => body2.append(&placeholder(&entry2, &format!("Sin vista previa disponible ({})", human_size(entry2.size)))),
                 }
             },
         );

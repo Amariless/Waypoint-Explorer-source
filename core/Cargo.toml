@@ -65,6 +65,13 @@ gif = "0.13"
 # hecho a mano es justo donde se cuelan bugs de años bisiestos/etc.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
+# Vista previa: resaltado de sintaxis del código (two-face trae las sintaxis y temas de bat,
+# incluidos TypeScript, TOML, Kotlin, Dockerfile...) y lectura de docx/odt/xlsx/pptx con formato.
+syntect = { version = "5", default-features = false, features = ["parsing", "regex-fancy"] }
+two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+quick-xml = "0.37"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 users = "0.11"
 freedesktop-icons = "0.4"
