@@ -1893,6 +1893,49 @@ fn name_matches(terms: &[SearchTerm], folded_name: &str, name_chars: &mut Option
     })
 }
 
+/// Opciones de la búsqueda por nombre.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SearchOpts {
+    /// Distinguir mayúsculas y acentos.
+    pub case_sensitive: bool,
+    /// El texto es una expresión regular (sobre el nombre).
+    pub regex: bool,
+}
+
+enum NameMatcher {
+    Terms(Vec<SearchTerm>, bool),
+    Regex(regex::Regex),
+}
+
+impl NameMatcher {
+    fn new(query: &str, opts: SearchOpts) -> Result<Option<NameMatcher>, String> {
+        if query.trim().is_empty() {
+            return Ok(None);
+        }
+        if opts.regex {
+            let re = regex::RegexBuilder::new(query.trim()).case_insensitive(!opts.case_sensitive).build().map_err(|e| format!("Expresión regular no válida: {e}"))?;
+            return Ok(Some(NameMatcher::Regex(re)));
+        }
+        let terms: Vec<SearchTerm> = if opts.case_sensitive {
+            query
+                .split_whitespace()
+                .map(|w| if w.contains('*') || w.contains('?') { SearchTerm::Glob(format!("*{w}*").chars().collect()) } else { SearchTerm::Substr(w.to_string()) })
+                .collect()
+        } else {
+            parse_search_terms(query)
+        };
+        Ok(Some(NameMatcher::Terms(terms, opts.case_sensitive)))
+    }
+
+    fn matches(&self, name: &str) -> bool {
+        match self {
+            NameMatcher::Regex(re) => re.is_match(name),
+            NameMatcher::Terms(t, true) => name_matches(t, name, &mut None),
+            NameMatcher::Terms(t, false) => name_matches(t, &fold_search(name), &mut None),
+        }
+    }
+}
+
 /// Búsqueda por nombre (y opcionalmente por contenido) que entrega los
 /// resultados EN TANDAS a medida que los encuentra y se puede cancelar
 /// (`is_cancelled`) apenas el usuario escribe otra cosa o navega. Devuelve
@@ -1903,6 +1946,7 @@ pub fn search_dir_progressive(
     recursive: bool,
     search_content: bool,
     include_hidden: bool,
+    opts: SearchOpts,
     is_cancelled: impl Fn() -> bool + Sync + Send,
     mut on_batch: impl FnMut(Vec<EntryMeta>),
 ) -> Result<bool, String> {
@@ -1912,10 +1956,9 @@ pub fn search_dir_progressive(
     }
     let hidden_set = crate::hidden::hidden_set();
     let dirs = crate::user_dirs::get_user_dirs();
-    let terms = parse_search_terms(&query);
-    if terms.is_empty() {
-        return Ok(false);
-    }
+    let Some(terms) = NameMatcher::new(&query, opts)? else { return Ok(false) };
+    // En modo regex la búsqueda en contenido se apaga (la frase no es literal).
+    let search_content = search_content && !opts.regex;
     // Para la búsqueda en contenido se usa la frase completa en minúscula.
     let content_needle = query.trim().to_lowercase();
     let skip_pseudo = root == "/";
@@ -1968,10 +2011,8 @@ pub fn search_dir_progressive(
                     if e.depth() == 0 || e.path() == root_path.as_path() {
                         return ignore::WalkState::Continue;
                     }
-                    let folded = fold_search(&e.file_name().to_string_lossy());
-                    let mut chars = None;
                     let is_file = e.file_type().is_some_and(|t| t.is_file());
-                    let matched = name_matches(terms, &folded, &mut chars) || (search_content && is_file && file_contains_text(e.path(), content_needle));
+                    let matched = terms.matches(&e.file_name().to_string_lossy()) || (search_content && is_file && file_contains_text(e.path(), content_needle));
                     if matched {
                         if found.fetch_add(1, Ordering::Relaxed) >= SEARCH_RESULT_LIMIT {
                             truncated.store(true, Ordering::Relaxed);
@@ -2068,6 +2109,39 @@ pub fn verify_copies(pairs: &[(String, String)]) -> Result<u64, String> {
     }
 }
 
+/// Diferencias entre dos archivos (formato `diff -u`) o dos carpetas (qué solo está en una y qué cambió).
+/// Devuelve (texto, ¿son iguales?).
+pub fn compare_paths(a: &str, b: &str) -> Result<(String, bool), String> {
+    use std::process::Command;
+    let (pa, pb) = (Path::new(a), Path::new(b));
+    if pa.is_dir() != pb.is_dir() {
+        return Err("Hay que elegir dos archivos o dos carpetas (no uno de cada)".to_string());
+    }
+    let mut cmd = Command::new("diff");
+    if pa.is_dir() {
+        cmd.args(["-rq", "--no-dereference"]);
+    } else {
+        cmd.args(["-u", "--label", a, "--label", b]);
+    }
+    let out = cmd.arg(a).arg(b).output().map_err(|e| format!("No se pudo ejecutar diff: {e}"))?;
+    let code = out.status.code().unwrap_or(2);
+    if code > 1 {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    let mut text = String::from_utf8_lossy(&out.stdout).to_string();
+    if text.len() > 400_000 {
+        text.truncate(400_000);
+        text.push_str("\n… (diferencias truncadas)\n");
+    }
+    if code == 0 {
+        return Ok((String::new(), true));
+    }
+    if text.contains("Binary files") && !pa.is_dir() {
+        text = "Los archivos son binarios y su contenido es distinto.".to_string();
+    }
+    Ok((text, false))
+}
+
 /// Si `dest` ya existe, devuelve la misma ruta con " 2", " 3"... antes de la extensión.
 pub fn fresh_path(dest: &Path) -> std::path::PathBuf {
     if !dest.exists() {
@@ -2093,22 +2167,27 @@ pub fn plocate_age_secs() -> Option<u64> {
 pub fn search_indexed(
     query: String,
     include_hidden: bool,
+    opts: SearchOpts,
     is_cancelled: impl Fn() -> bool,
     mut on_batch: impl FnMut(Vec<EntryMeta>),
 ) -> Result<bool, String> {
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
-    let terms = parse_search_terms(&query);
-    if terms.is_empty() {
-        return Ok(false);
-    }
+    let Some(terms) = NameMatcher::new(&query, opts)? else { return Ok(false) };
     let mut cmd = Command::new("plocate");
-    cmd.args(["-i", "-b", "-e", "-l", "20000"]);
-    for w in query.split_whitespace() {
-        if w.contains('*') || w.contains('?') {
-            cmd.arg(format!("*{w}*"));
-        } else {
-            cmd.arg(w);
+    cmd.args(["-b", "-e", "-l", "20000"]);
+    if !opts.case_sensitive {
+        cmd.arg("-i");
+    }
+    if opts.regex {
+        cmd.arg("--regex").arg(query.trim());
+    } else {
+        for w in query.split_whitespace() {
+            if w.contains('*') || w.contains('?') {
+                cmd.arg(format!("*{w}*"));
+            } else {
+                cmd.arg(w);
+            }
         }
     }
     cmd.stdout(Stdio::piped()).stderr(Stdio::null());
@@ -2132,7 +2211,7 @@ pub fn search_indexed(
             continue;
         }
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        if !name_matches(&terms, &fold_search(&name), &mut None) {
+        if !terms.matches(&name) {
             continue;
         }
         if found >= SEARCH_RESULT_LIMIT {
@@ -2546,6 +2625,15 @@ mod search_tests {
     }
 
     #[test]
+    fn search_regex_y_mayusculas() {
+        let m = NameMatcher::new(r"^foto\d+\.png$", SearchOpts { regex: true, case_sensitive: false }).unwrap().unwrap();
+        assert!(m.matches("Foto12.PNG") && !m.matches("foto.png"));
+        let c = NameMatcher::new("Foto", SearchOpts { regex: false, case_sensitive: true }).unwrap().unwrap();
+        assert!(c.matches("Foto1") && !c.matches("foto1"));
+        assert!(NameMatcher::new("(", SearchOpts { regex: true, case_sensitive: false }).is_err());
+    }
+
+    #[test]
     fn search_wildcards() {
         assert!(m("*.png", "foto.png"));
         assert!(!m("*.png", "foto.jpg"));
@@ -2578,13 +2666,13 @@ mod search_tests {
         fs::write(base.join("a/otro.txt"), "x").unwrap();
         let root = base.to_string_lossy().to_string();
         let mut names = Vec::new();
-        let trunc = search_dir_progressive(root.clone(), "camion".into(), true, false, false, || false, |b| names.extend(b.into_iter().map(|e| e.name))).unwrap();
+        let trunc = search_dir_progressive(root.clone(), "camion".into(), true, false, false, SearchOpts::default(), || false, |b| names.extend(b.into_iter().map(|e| e.name))).unwrap();
         names.sort();
         assert!(!trunc);
         assert_eq!(names, vec!["Camión rojo.txt".to_string(), "camion azul.txt".to_string()]);
         // No recursiva: solo el nivel superior.
         let mut top = Vec::new();
-        search_dir_progressive(root, "camion".into(), false, false, false, || false, |b| top.extend(b.into_iter().map(|e| e.name))).unwrap();
+        search_dir_progressive(root, "camion".into(), false, false, false, SearchOpts::default(), || false, |b| top.extend(b.into_iter().map(|e| e.name))).unwrap();
         assert_eq!(top, vec!["Camión rojo.txt".to_string()]);
         let _ = fs::remove_dir_all(&base);
     }

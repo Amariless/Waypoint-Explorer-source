@@ -1596,6 +1596,7 @@ struct AppModel {
     context_new_tab_btn: gtk::Button,
     // "Extraer" solo se ofrece sobre comprimidos (se decide en ContextMenuAt).
     context_extract_btn: gtk::Button,
+    context_compare_btn: gtk::Button,
     context_reveal_btn: gtk::Button,
     // Acciones de los menús de servicio de KDE (ver core/service_menus.rs): se
     // rellenan en cada clic derecho según lo seleccionado (o la carpeta actual).
@@ -1761,6 +1762,10 @@ struct AppModel {
     search_content: bool,
     /// Buscar en todo el equipo con el índice de plocate (en vez de solo en la carpeta actual).
     search_global: bool,
+    /// Opciones de la búsqueda por nombre: distinguir mayúsculas y expresión regular.
+    search_case: bool,
+    search_regex: bool,
+    compact_grid: bool,
     // Optimización: leer una carpeta (list_dir/search_dir — I/O real,
     // sniffing de mimetype, resolución de íconos por archivo) corre en un
     // hilo aparte para no trabar la ventana mientras tanto. `load_gen` es
@@ -2084,6 +2089,8 @@ enum AppMsg {
     BackgroundCompress,
     ContextCompress,
     ContextCompressOptions,
+    CompareSelected,
+    CompareDone(String, Result<(String, bool), String>),
     CompressWith(Vec<String>, String, waypoint_core::archive::CompressOptions),
     // Pedido real (revisión a fondo): comprimir/extraer corrían
     // SINCRÓNICO en el hilo de GTK — en un archivo/carpeta grande la
@@ -2125,6 +2132,9 @@ enum AppMsg {
     SetSearchFilter(u8, u32),
     ToggleSearchContent,
     ToggleSearchGlobal,
+    ToggleCompact,
+    ToggleSearchCase,
+    ToggleSearchRegex,
     SaveSearchPrompt,
     RunSavedSearch(String),
     ToggleColModified,
@@ -4246,6 +4256,7 @@ impl SimpleComponent for AppModel {
         let dirs = waypoint_core::user_dirs::get_user_dirs();
         let home = dirs.home.clone();
         let startup_prefs = preferences::load();
+        vlist::set_compact(startup_prefs.compact_grid);
         // Vaciado automático de la papelera por antigüedad (en segundo plano).
         if startup_prefs.trash_auto_empty_days > 0 {
             let days = startup_prefs.trash_auto_empty_days;
@@ -4490,6 +4501,7 @@ impl SimpleComponent for AppModel {
             secondary_menu_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             context_new_tab_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver comentario cerca de new_tab_btn
             context_reveal_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver reveal_btn
+            context_compare_btn: gtk::Button::new(),
             context_extract_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver extract_btn
             service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             bg_service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
@@ -4558,6 +4570,9 @@ impl SimpleComponent for AppModel {
             filter_date: 0,
             search_content: startup_prefs.search_content_default,
             search_global: false,
+            search_case: false,
+            search_regex: false,
+            compact_grid: startup_prefs.compact_grid,
             load_gen: 0,
             zoom_gen: Rc::new(Cell::new(0)),
             watch_gen: Rc::new(Cell::new(0)),
@@ -5532,6 +5547,8 @@ impl SimpleComponent for AppModel {
         // una selección de archivos, solo la carpeta entera desde el
         // menú de fondo".
         let compress_btn = mk_item("Comprimir", "package-x-generic-symbolic", &[]);
+        let compare_btn = mk_item("Comparar", "view-split-left-right-symbolic", &[]);
+        model.context_compare_btn = compare_btn.clone();
         let compress_opts_btn = mk_item("Comprimir con opciones…", "package-x-generic-symbolic", &[]);
         let share_btn = mk_item("Compartir", "send-to-symbolic", &[]);
         let tag_btn = mk_item("Etiquetas", "tag-symbolic", &[]);
@@ -5554,7 +5571,7 @@ impl SimpleComponent for AppModel {
         menu_box.append(&copy_btn);
         menu_box.append(&rename_btn);
         menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        for b in [&bookmark_btn, &shortcut_btn, &extract_btn, &compress_btn, &compress_opts_btn, &tag_btn, &share_btn] {
+        for b in [&bookmark_btn, &shortcut_btn, &extract_btn, &compress_btn, &compress_opts_btn, &compare_btn, &tag_btn, &share_btn] {
             menu_box.append(b);
         }
         menu_box.append(&model.service_host);
@@ -5647,6 +5664,7 @@ impl SimpleComponent for AppModel {
             (&extract_btn, AppMsg::ContextExtract),
             (&compress_btn, AppMsg::ContextCompress),
             (&compress_opts_btn, AppMsg::ContextCompressOptions),
+            (&compare_btn, AppMsg::CompareSelected),
             (&share_mail_btn, AppMsg::ContextShareEmail),
             (&share_bt_btn, AppMsg::ContextShareBluetooth),
             (&share_kde_btn, AppMsg::ContextShareKdeConnect),
@@ -6106,6 +6124,7 @@ impl SimpleComponent for AppModel {
                 self.context_extract_btn.set_visible(
                     self.groups.get(idx as usize).is_some_and(|g| !g.primary.is_dir && waypoint_core::archive::is_archive_extension(&g.primary.path)),
                 );
+                self.context_compare_btn.set_visible(self.selected_entries().len() == 2);
                 self.reparent_popover_to_active_view(&self.context_popover.clone());
                 // wx/wy ya están en espacio de la envoltorio (padre del popover).
                 let rect = gtk::gdk::Rectangle::new(wx as i32, wy as i32, 1, 1);
@@ -6635,6 +6654,24 @@ impl SimpleComponent for AppModel {
                 });
                 });
             }
+            AppMsg::CompareSelected => {
+                let sel = self.selected_entries();
+                if sel.len() != 2 {
+                    return;
+                }
+                let (a, b) = (sel[0].path.clone(), sel[1].path.clone());
+                let title = format!("{} ↔ {}", sel[0].name, sel[1].name);
+                let s = sender.clone();
+                std::thread::spawn(move || {
+                    let res = fs_ops::compare_paths(&a, &b);
+                    s.input(AppMsg::CompareDone(title, res));
+                });
+            }
+            AppMsg::CompareDone(title, res) => match res {
+                Err(e) => self.error = Some(e),
+                Ok((_, true)) => sender.input(AppMsg::ShowNotice("Son idénticos".to_string())),
+                Ok((text, false)) => preview_dialog::show_diff(&self.window, &title, &text),
+            },
             AppMsg::ContextCompressOptions => {
                 let paths = self.context_paths_cascaded(|g| g.cascade_move);
                 if paths.is_empty() {
@@ -6776,6 +6813,8 @@ impl SimpleComponent for AppModel {
                     recursive: self.search_recursive,
                     content: self.search_content,
                     global: self.search_global,
+                    case_sensitive: self.search_case,
+                    regex: self.search_regex,
                     ftype: self.filter_type,
                     fsize: self.filter_size,
                     fdate: self.filter_date,
@@ -6805,6 +6844,8 @@ impl SimpleComponent for AppModel {
                 self.search_recursive = ss.recursive;
                 self.search_content = ss.content;
                 self.search_global = ss.global;
+                self.search_case = ss.case_sensitive;
+                self.search_regex = ss.regex;
                 self.filter_type = ss.ftype;
                 self.filter_size = ss.fsize;
                 self.filter_date = ss.fdate;
@@ -6815,6 +6856,24 @@ impl SimpleComponent for AppModel {
                 self.search_entry_widget.set_text(&ss.query);
                 let folder = ss.folder.clone();
                 self.load(&folder, &sender);
+            }
+            AppMsg::ToggleCompact => {
+                let mut p = preferences::load();
+                p.compact_grid = !p.compact_grid;
+                preferences::save(&p);
+                vlist::set_compact(p.compact_grid);
+                self.compact_grid = p.compact_grid;
+                self.populate_active_factory(true);
+            }
+            AppMsg::ToggleSearchCase => {
+                self.search_case = !self.search_case;
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
+            }
+            AppMsg::ToggleSearchRegex => {
+                self.search_regex = !self.search_regex;
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
             }
             AppMsg::ToggleSearchGlobal => {
                 self.search_global = !self.search_global;
@@ -9011,6 +9070,7 @@ impl AppModel {
         let search_recursive = self.search_recursive;
         let search_content = self.search_content;
         let search_global = self.search_global && fs_ops::plocate_available();
+        let search_opts = fs_ops::SearchOpts { case_sensitive: self.search_case, regex: self.search_regex };
         let show_hidden = self.show_hidden;
         self.search_cancel_gen.store(gen, std::sync::atomic::Ordering::Relaxed);
         let cancel_gen = self.search_cancel_gen.clone();
@@ -9033,6 +9093,7 @@ impl AppModel {
                     let result = fs_ops::search_indexed(
                         search_query,
                         show_hidden,
+                        search_opts,
                         move || cancel.load(std::sync::atomic::Ordering::Relaxed) != gen,
                         |batch| batch_sender.input(AppMsg::DirLoadBatch(gen, batch)),
                     );
@@ -9053,6 +9114,7 @@ impl AppModel {
                     search_recursive,
                     search_content,
                     show_hidden,
+                    search_opts,
                     move || cancel.load(std::sync::atomic::Ordering::Relaxed) != gen,
                     |batch| batch_sender.input(AppMsg::DirLoadBatch(gen, batch)),
                 );
@@ -9634,10 +9696,13 @@ impl AppModel {
             search_recursive: self.search_recursive,
             search_content: self.search_content,
             search_global: self.search_global,
+            search_case: self.search_case,
+            search_regex: self.search_regex,
             cols: self.column_pref.get(),
             sort_field: Some(self.sort_field),
             sort_ascending: self.sort_ascending,
             grid: self.view_mode == ViewMode::Grid,
+            compact: self.compact_grid,
             icon_size: self.icon_size,
             split: self.split_view,
             info: self.info_visible,

@@ -583,3 +583,10 @@ Mostrar la sección de discos y unidades.	Show the drives section.
 Mostrar la sección de etiquetas de color.	Show the color tags section.
 Mostrar la sección de búsquedas guardadas.	Show the saved searches section.
 Mostrar la sección de red y conexión a servidores.	Show the network and server connection section.
+Distinguir mayúsculas y acentos	Match case and accents
+Expresión regular	Regular expression
+El texto de búsqueda es una expresión regular aplicada al nombre (apaga la búsqueda en contenido)	The search text is a regular expression applied to the name (turns off content search)
+Compacta (nombre al lado)	Compact (name beside icon)
+En las vistas de íconos, pone el nombre al lado del ícono y entran más archivos	In icon views, puts the name beside the icon so more files fit
+Comparar	Compare
+Son idénticos	They are identical

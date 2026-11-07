@@ -14,6 +14,10 @@ pub struct SavedSearch {
     pub recursive: bool,
     pub content: bool,
     pub global: bool,
+    #[serde(default)]
+    pub case_sensitive: bool,
+    #[serde(default)]
+    pub regex: bool,
     pub ftype: u32,
     pub fsize: u32,
     pub fdate: u32,

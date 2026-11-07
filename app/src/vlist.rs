@@ -38,12 +38,23 @@ pub struct RowData {
     pub subpath: Option<String>,
 }
 
+/// Vista compacta de la grilla: el nombre va al lado del ícono (varias columnas de filas bajas).
+static COMPACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_compact(on: bool) {
+    COMPACT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn compact() -> bool {
+    COMPACT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 impl RowData {
     /// Huella de lo que se ve en la fila: si no cambia, no hace falta tocar
     /// nada. La parte antes del \u{1} es la ruta (identidad de la fila).
     fn key(&self, icon_size: i32) -> String {
         let e = &self.entry;
-        format!("{}\u{1}{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}", e.path, e.modified, e.size, self.secondary_count, self.cut, icon_size, e.icon_path, e.inner_icon_path, e.note, self.subpath, e.tags)
+        format!("{}\u{1}{}|{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}", e.path, e.modified, e.size, self.secondary_count, self.cut, icon_size, compact(), e.icon_path, e.inner_icon_path, e.note, self.subpath, e.tags)
     }
 }
 
@@ -754,6 +765,8 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
 
     let e = &d.entry;
     let icon_size = inner.icon_size.get();
+    // En la vista compacta los íconos son chicos (las filas quedan bajas).
+    let icon_size = if inner.kind == Kind::Grid && compact() { icon_size.min(32) } else { icon_size };
     let grid = inner.kind == Kind::Grid;
 
     state.entry_row.set_opacity(if d.cut {
@@ -850,7 +863,31 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
     }
     if grid {
         // Celda de ancho fijo según el zoom.
-        state.entry_row.set_width_request((icon_size + 64).max(112));
+        if compact() {
+            state.entry_row.set_orientation(gtk::Orientation::Horizontal);
+            state.entry_row.set_spacing(8);
+            state.entry_row.set_width_request(icon_size + 8 + 190);
+            state.name_label.set_wrap(false);
+            state.name_label.set_lines(1);
+            state.name_label.set_halign(gtk::Align::Start);
+            state.name_label.set_valign(gtk::Align::Center);
+            state.name_label.set_justify(gtk::Justification::Left);
+            state.name_label.set_xalign(0.0);
+            state.name_label.set_width_chars(22);
+            state.name_label.set_max_width_chars(22);
+        } else {
+            state.entry_row.set_orientation(gtk::Orientation::Vertical);
+            state.entry_row.set_spacing(4);
+            state.entry_row.set_width_request((icon_size + 64).max(112));
+            state.name_label.set_wrap(true);
+            state.name_label.set_lines(3);
+            state.name_label.set_halign(gtk::Align::Center);
+            state.name_label.set_valign(gtk::Align::Start);
+            state.name_label.set_justify(gtk::Justification::Center);
+            state.name_label.set_xalign(0.5);
+            state.name_label.set_width_chars(GRID_NAME_CHARS);
+            state.name_label.set_max_width_chars(GRID_NAME_CHARS);
+        }
     } else {
         let (wd, wk, ws) = inner.ctx.column_widths.get();
         let (vd, vk, vs) = inner.ctx.column_visible.get();

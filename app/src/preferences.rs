@@ -117,6 +117,9 @@ pub struct AppPrefs {
     /// Secciones del panel lateral que no se muestran (por su nombre: Unidades, Etiquetas, Búsquedas, Red).
     #[serde(default)]
     pub sidebar_hidden: Vec<String>,
+    /// Grilla compacta: el nombre al lado del ícono.
+    #[serde(default)]
+    pub compact_grid: bool,
     /// Comparar con una suma SHA-256 cada archivo copiado contra el original al terminar.
     #[serde(default)]
     pub verify_copies: bool,

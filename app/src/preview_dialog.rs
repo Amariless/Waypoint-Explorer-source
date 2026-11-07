@@ -640,3 +640,29 @@ pub fn show(parent: &gtk::Window, entries: Vec<EntryMeta>, index: usize) {
 
     win.present();
 }
+
+/// Ventana con las diferencias entre dos archivos o carpetas (salida de `diff`), con colores.
+pub fn show_diff(parent: &gtk::Window, title: &str, text: &str) {
+    let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").default_width(860).default_height(620).title(title).build();
+    let dark = is_dark(parent);
+    let h = waypoint_core::highlight::highlight("cambios.diff", text, dark);
+    let body = match &h {
+        Some(h) => crate::rich_view::code_view(h, dark).upcast::<gtk::Widget>(),
+        None => text_view_for(text, true).upcast::<gtk::Widget>(),
+    };
+    win.set_child(Some(&body));
+    let key = gtk::EventControllerKey::new();
+    {
+        let w = win.clone();
+        key.connect_key_pressed(move |_, k, _, _| {
+            if k == gtk::gdk::Key::Escape {
+                w.close();
+                gtk::glib::Propagation::Stop
+            } else {
+                gtk::glib::Propagation::Proceed
+            }
+        });
+    }
+    win.add_controller(key);
+    win.present();
+}

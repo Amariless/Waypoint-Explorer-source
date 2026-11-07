@@ -22,10 +22,13 @@ pub struct BarState {
     pub search_recursive: bool,
     pub search_content: bool,
     pub search_global: bool,
+    pub search_case: bool,
+    pub search_regex: bool,
     pub cols: (bool, bool, bool),
     pub sort_field: Option<SortField>,
     pub sort_ascending: bool,
     pub grid: bool,
+    pub compact: bool,
     pub icon_size: i32,
     pub split: bool,
     pub info: bool,
@@ -63,6 +66,9 @@ pub struct CommandBar {
     recursive: gtk::Switch,
     content: gtk::Switch,
     global: gtk::Switch,
+    compact_sw: gtk::Switch,
+    case_sw: gtk::Switch,
+    regex_sw: gtk::Switch,
     cols: [gtk::Switch; 3],
     split: gtk::Switch,
     info: gtk::Switch,
@@ -347,6 +353,9 @@ impl CommandBar {
         for (_, r) in &view_radios {
             close_on_pick(r, &pop, &syncing);
         }
+        b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let compact_sw = check(&b, &syncing, sender, crate::i18n::tr("Compacta (nombre al lado)"), || AppMsg::ToggleCompact);
+        compact_sw.set_tooltip_text(Some(crate::i18n::tr("En las vistas de íconos, pone el nombre al lado del ícono y entran más archivos")));
         pop.set_child(Some(&b));
         view_btn.set_popover(Some(&pop));
         root.append(&view_btn);
@@ -383,6 +392,9 @@ impl CommandBar {
         let p_search = sub(crate::i18n::tr("Buscar"), "system-search-symbolic", "search", &b);
         let recursive = check(&p_search, &syncing, sender, "En subcarpetas", || AppMsg::ToggleSearchRecursive);
         let content = check(&p_search, &syncing, sender, "También en el contenido", || AppMsg::ToggleSearchContent);
+        let case_sw = check(&p_search, &syncing, sender, crate::i18n::tr("Distinguir mayúsculas y acentos"), || AppMsg::ToggleSearchCase);
+        let regex_sw = check(&p_search, &syncing, sender, crate::i18n::tr("Expresión regular"), || AppMsg::ToggleSearchRegex);
+        regex_sw.set_tooltip_text(Some(crate::i18n::tr("El texto de búsqueda es una expresión regular aplicada al nombre (apaga la búsqueda en contenido)")));
         let global = check(&p_search, &syncing, sender, crate::i18n::tr("En todo el equipo"), || AppMsg::ToggleSearchGlobal);
         global.set_tooltip_text(Some(crate::i18n::tr("Busca por nombre en todo el equipo con el índice de plocate (instantáneo, pero no ve lo creado hace poco)")));
         if let Some(row) = global.parent() {
@@ -440,6 +452,9 @@ impl CommandBar {
             recursive,
             content,
             global,
+            compact_sw,
+            case_sw,
+            regex_sw,
             cols: [c0, c1, c2],
             split,
             info,
@@ -471,6 +486,9 @@ impl CommandBar {
         self.installed.set_active(st.installed_apps);
         self.recursive.set_active(st.search_recursive);
         self.global.set_active(st.search_global);
+        self.compact_sw.set_active(st.compact);
+        self.case_sw.set_active(st.search_case);
+        self.regex_sw.set_active(st.search_regex);
         self.content.set_active(st.search_content);
         self.cols[0].set_active(st.cols.0);
         self.cols[1].set_active(st.cols.1);
