@@ -99,7 +99,26 @@ esc_arrastrar_enlace() {
   $T/vt.sh shot esc/enlace
 }
 
-todos="copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual"
+esc_panel_dividido() {
+  preparar
+  tecla 61                      # F3: pantalla dividida (derecha: la misma carpeta)
+  sleep 2
+  # a.txt del panel izquierdo sobre "carpeta" del panel derecho
+  $T/vt.sh drag 320 221 673 187
+  sleep 2
+  ok "a.txt llego a carpeta desde el panel izquierdo" '[ -f "$W/carpeta/a.txt" ] && [ ! -f "$W/a.txt" ]'
+  # b.txt del panel derecho (ya sin a.txt: carpeta, b, c) al vacio del panel izquierdo
+  $T/vt.sh click 683 225        # b.txt en el panel derecho
+  tecla 60                      # F2 renombra la fila elegida de ESE panel
+  sleep 0.6
+  tecla 44                      # z
+  tecla 28
+  sleep 1.5
+  ok "renombrar en el panel derecho actua sobre su fila" '[ -f "$W/z.txt" ] && [ ! -f "$W/b.txt" ]'
+  $T/vt.sh shot esc/panel_dividido
+}
+
+todos="panel_dividido copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual"
 lista=${*:-$todos}
 for e in $lista; do
   echo "== $e"

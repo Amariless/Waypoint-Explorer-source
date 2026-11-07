@@ -415,21 +415,24 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 setting_row(crate::i18n::tr("Carpetas primero"), crate::i18n::tr("Mostrar las carpetas antes que los archivos al ordenar."), &folders_first_sw),
             ],
         ));
-        let ctx_rows: Vec<gtk::Box> = [
-            ("openwith", "Abrir con…", "Elegir con qué aplicación abrir el archivo."),
-            ("bookmark", "Agregar a marcadores", "Poner la carpeta en el panel lateral."),
-            ("shortcut", "Crear acceso directo", "Crear un enlace al archivo."),
-            ("compress", "Comprimir", "Comprimir la selección en un zip."),
-            ("compressopts", "Comprimir con opciones…", "Elegir formato, nivel y contraseña."),
-            ("tags", "Etiquetas", "Submenú de etiquetas de color."),
-            ("share", "Compartir", "Submenú para compartir por correo, Bluetooth o KDE Connect."),
-            ("favorite", "Agregar a favoritos", "Destacar el archivo o carpeta en el panel lateral."),
-            ("sendto", "Enviar a…", "Copiar o mover la selección a un lugar conocido."),
-        ]
-        .into_iter()
-        .map(|(id, name, desc)| {
+        // Opciones del menú contextual: interruptor para esconder y flechas para reordenar
+        // (Abrir con va siempre primero, con las acciones principales).
+        let ctx_info = |id: &str| -> (&'static str, &'static str) {
+            match id {
+                "openwith" => ("Abrir con…", "Elegir con qué aplicación abrir el archivo."),
+                "bookmark" => ("Agregar a marcadores", "Poner la carpeta en el panel lateral."),
+                "shortcut" => ("Crear acceso directo", "Crear un enlace al archivo."),
+                "compress" => ("Comprimir", "Comprimir la selección en un zip."),
+                "compressopts" => ("Comprimir con opciones…", "Elegir formato, nivel y contraseña."),
+                "tags" => ("Etiquetas", "Submenú de etiquetas de color."),
+                "share" => ("Compartir", "Submenú para compartir por correo, Bluetooth o KDE Connect."),
+                "favorite" => ("Agregar a favoritos", "Destacar el archivo o carpeta en el panel lateral."),
+                _ => ("Enviar a…", "Copiar o mover la selección a un lugar conocido."),
+            }
+        };
+        let make_switch = |id: &'static str| {
             let on = !prefs.context_hidden.iter().any(|h| h == id);
-            let sw = switch_for(on, {
+            switch_for(on, {
                 let notify = notify.clone();
                 move |v| {
                     update_prefs(&notify, |p| {
@@ -439,11 +442,74 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                         }
                     })
                 }
-            });
-            setting_row(crate::i18n::tr(name), crate::i18n::tr(desc), &sw)
-        })
-        .collect();
-        page.append(&group(crate::i18n::tr("Menú contextual"), &ctx_rows));
+            })
+        };
+        let order: Rc<std::cell::RefCell<Vec<&'static str>>> = Rc::new(std::cell::RefCell::new(preferences::context_order(&prefs.context_order)));
+        let card: Rc<std::cell::RefCell<Option<gtk::Box>>> = Rc::new(std::cell::RefCell::new(None));
+        let rows: std::collections::HashMap<&'static str, gtk::Box> =
+            preferences::CONTEXT_ORDERABLE
+                .iter()
+                .map(|&id| {
+                    let (name, desc) = ctx_info(id);
+                    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                    for (icon, delta, tip) in [("go-up-symbolic", -1i32, "Subir opción"), ("go-down-symbolic", 1, "Bajar opción")] {
+                        let b = gtk::Button::from_icon_name(icon);
+                        b.add_css_class("flat");
+                        b.set_tooltip_text(Some(crate::i18n::tr(tip)));
+                        let (order, card, notify) = (order.clone(), card.clone(), notify.clone());
+                        b.connect_clicked(move |_| {
+                            {
+                                let mut o = order.borrow_mut();
+                                let Some(pos) = o.iter().position(|x| *x == id) else { return };
+                                let to = pos as i32 + delta;
+                                if to < 0 || to >= o.len() as i32 {
+                                    return;
+                                }
+                                o.swap(pos, to as usize);
+                                let saved: Vec<String> = o.iter().map(|s| s.to_string()).collect();
+                                update_prefs(&notify, |p| p.context_order = saved);
+                            }
+                            if let Some(card) = card.borrow().as_ref() {
+                                // Reordena las filas ya armadas dentro de la tarjeta.
+                                let ids = order.borrow().clone();
+                                let mut children = Vec::new();
+                                let mut c = card.first_child();
+                                while let Some(w) = c {
+                                    c = w.next_sibling();
+                                    children.push(w);
+                                }
+                                let by_name: std::collections::HashMap<String, gtk::Widget> = children.iter().filter(|w| w.is::<gtk::Box>()).map(|w| (w.widget_name().to_string(), w.clone())).collect();
+                                let seps: Vec<gtk::Widget> = children.iter().filter(|w| w.is::<gtk::Separator>()).cloned().collect();
+                                let mut prev: Option<gtk::Widget> = by_name.get("ctx-openwith").cloned();
+                                let mut si = 1;
+                                for id in ids {
+                                    if let (Some(sep), Some(row)) = (seps.get(si), by_name.get(&format!("ctx-{id}"))) {
+                                        card.reorder_child_after(sep, prev.as_ref());
+                                        card.reorder_child_after(row, Some(sep));
+                                        prev = Some(row.clone());
+                                        si += 1;
+                                    }
+                                }
+                            }
+                        });
+                        controls.append(&b);
+                    }
+                    controls.append(&make_switch(id));
+                    let row = setting_row(crate::i18n::tr(name), crate::i18n::tr(desc), &controls);
+                    row.set_widget_name(&format!("ctx-{id}"));
+                    (id, row)
+                })
+                .collect::<std::collections::HashMap<_, _>>();
+        let (oname, odesc) = ctx_info("openwith");
+        let open_row = setting_row(crate::i18n::tr(oname), crate::i18n::tr(odesc), &make_switch("openwith"));
+        open_row.set_widget_name("ctx-openwith");
+        let mut ctx_rows: Vec<gtk::Box> = vec![open_row];
+        for id in order.borrow().iter() {
+            ctx_rows.push(rows[id].clone());
+        }
+        let ctx_group = group(crate::i18n::tr("Menú contextual"), &ctx_rows);
+        *card.borrow_mut() = ctx_group.last_child().and_then(|w| w.downcast::<gtk::Box>().ok());
+        page.append(&ctx_group);
         page.append(&group(
             crate::i18n::tr("Panel lateral"),
             &[

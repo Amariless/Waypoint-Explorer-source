@@ -770,3 +770,5 @@ Vacíos	Vazios
 Menos de 1 MB	Menos de 1 MB
 De 1 a 100 MB	De 1 a 100 MB
 De 100 MB a 1 GB	De 100 MB a 1 GB
+Subir opción	Subir opção
+Bajar opción	Descer opção

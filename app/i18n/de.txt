@@ -770,3 +770,5 @@ Vacíos	Leer
 Menos de 1 MB	Unter 1 MB
 De 1 a 100 MB	1 bis 100 MB
 De 100 MB a 1 GB	100 MB bis 1 GB
+Subir opción	Option nach oben
+Bajar opción	Option nach unten

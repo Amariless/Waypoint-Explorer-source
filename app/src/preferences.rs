@@ -9,6 +9,27 @@ use std::rc::Rc;
 
 const FILE: &str = "gtk_app_prefs.json";
 
+/// Opciones del menú contextual que se pueden reordenar, en su orden de fábrica.
+pub const CONTEXT_ORDERABLE: [&str; 8] = ["bookmark", "shortcut", "compress", "compressopts", "tags", "favorite", "sendto", "share"];
+
+/// Orden efectivo: lo guardado (sin repetidos ni desconocidos) y al final lo que falte.
+pub fn context_order(saved: &[String]) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    for s in saved {
+        if let Some(id) = CONTEXT_ORDERABLE.iter().find(|c| **c == s.as_str()) {
+            if !out.contains(id) {
+                out.push(id);
+            }
+        }
+    }
+    for id in CONTEXT_ORDERABLE {
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct AppPrefs {
     /// "system" | "light" | "dark"
@@ -123,6 +144,9 @@ pub struct AppPrefs {
     /// Opciones del menú contextual de archivos que el usuario escondió (ids: openwith, bookmark, shortcut, compress, compressopts, tags, share).
     #[serde(default)]
     pub context_hidden: Vec<String>,
+    /// Orden elegido para las opciones secundarias del menú contextual (ver CONTEXT_ORDERABLE).
+    #[serde(default)]
+    pub context_order: Vec<String>,
     /// Apps usadas hace poco desde "Abrir con" (nombre, comando), la más nueva primero.
     #[serde(default)]
     pub recent_apps: Vec<(String, String)>,

@@ -29,3 +29,14 @@ Piezas (todas esperan vivir en /tmp/claude-1000, ajustar rutas si cambia):
 
 Notas: xdotool NO sirve (XTEST no mueve el puntero del KWin virtual). El
 arrastre y soltar solo es fiable con el backend Wayland nativo (GDK_BACKEND=wayland).
+
+## Escenarios repetibles (`escenarios.sh`)
+
+`./docs/banco-de-pruebas/escenarios.sh [nombre ...]` (sin nombres corre todos) arma una carpeta
+conocida en `/tmp/claude-1000/esc/work`, hace clics y teclas reales en el KWin virtual y comprueba
+el resultado EN EL DISCO, no en pixeles. Escenarios: panel_dividido, copiar_pegar, arrastrar_enlace,
+arrastrar_a_carpeta, renombrar, borrar_a_papelera, goma_elastica, menu_contextual. Cada uno deja una
+captura en `/tmp/claude-1000/esc/<nombre>.png`. Requiere `vk.sh` corriendo, `vinput` compilado y
+`cargo build` hecho. Para agregar uno: una funcion `esc_<nombre>` y sumarlo a `todos`.
+Ojo: las capturas con `spectacle` a veces devuelven la imagen anterior si el comando falla en
+silencio; mirar la fecha del archivo.

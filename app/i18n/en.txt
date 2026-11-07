@@ -787,3 +787,5 @@ Vacíos	Empty
 Menos de 1 MB	Under 1 MB
 De 1 a 100 MB	1 to 100 MB
 De 100 MB a 1 GB	100 MB to 1 GB
+Subir opción	Move option up
+Bajar opción	Move option down

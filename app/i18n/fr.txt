@@ -770,3 +770,5 @@ Vacíos	Vides
 Menos de 1 MB	Moins de 1 Mo
 De 1 a 100 MB	De 1 à 100 Mo
 De 100 MB a 1 GB	De 100 Mo à 1 Go
+Subir opción	Monter l'option
+Bajar opción	Descendre l'option

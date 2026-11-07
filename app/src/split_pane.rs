@@ -116,8 +116,6 @@ pub enum SplitPaneMsg {
     SetSimpleMode(bool),
     /// Espejo de la vista (lista/grilla) del panel principal.
     SetViewGrid(bool),
-    /// Doble clic en una celda de la grilla (llega la ruta, no el índice).
-    EntryActivatedPath(String),
 }
 
 #[relm4::component(pub)]
@@ -535,11 +533,6 @@ impl SimpleComponent for SplitPaneModel {
                     self.load(&cur, &sender);
                 }
             }
-            SplitPaneMsg::EntryActivatedPath(path) => {
-                if let Some(i) = self.rows.iter().position(|e| e.path == path) {
-                    self.activate_entry(i as i32, &sender);
-                }
-            }
             SplitPaneMsg::DropFailed(e) => {
                 self.error = Some(format!("No se pudo mover: {e}"));
             }
@@ -572,7 +565,7 @@ impl SimpleComponent for SplitPaneModel {
                 self.popup_context_menu(x, y);
             }
             SplitPaneMsg::ContextOpen => {
-                if let Some(idx) = self.context_idx {
+                if let Some(idx) = self.target_idx() {
                     self.activate_entry(idx, &sender);
                 }
             }
@@ -580,7 +573,7 @@ impl SimpleComponent for SplitPaneModel {
                 self.active().select_all();
             }
             SplitPaneMsg::ContextRename => {
-                if let Some(idx) = self.context_idx {
+                if let Some(idx) = self.target_idx() {
                     if let Some(entry) = self.entry_at(idx) {
                         if let Some(window) = self.window() {
                             let old_path = entry.path.clone();
@@ -694,7 +687,7 @@ impl SimpleComponent for SplitPaneModel {
                 }
             }
             SplitPaneMsg::ContextProperties => {
-                if let Some(idx) = self.context_idx {
+                if let Some(idx) = self.target_idx() {
                     if let Some(entry) = self.entry_at(idx) {
                         if let Some(window) = self.window() {
                             match fs_ops::get_properties(entry.path.clone()) {
@@ -747,6 +740,16 @@ impl SplitPaneModel {
     /// Rutas de TODO lo seleccionado ahora mismo — usado por Copiar/
     /// Cortar/Eliminar (mismo criterio que selected_entries() en
     /// main.rs, ahora que este panel tiene selección múltiple de verdad).
+    /// Fila sobre la que actúa una acción: la del último clic derecho si sigue seleccionada;
+    /// si no (atajo de teclado), la primera seleccionada.
+    fn target_idx(&self) -> Option<i32> {
+        let sel = self.active().selected_indices();
+        match self.context_idx {
+            Some(i) if sel.contains(&(i as usize)) => Some(i),
+            _ => sel.first().map(|&i| i as i32),
+        }
+    }
+
     fn selected_paths(&self) -> Vec<String> {
         self.active().selected_indices().into_iter().filter_map(|i| self.rows.get(i).map(|e| e.path.clone())).collect()
     }

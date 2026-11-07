@@ -20,7 +20,6 @@ mod dnd;
 mod dialogs;
 mod entry_row;
 mod format;
-mod grid_entry_row;
 mod grouping;
 mod i18n;
 mod icon_theme_dialog;
@@ -283,6 +282,9 @@ struct AppModel {
     context_fav_btn: gtk::Button,
     /// Opciones del menú contextual que el usuario puede esconder desde Preferencias (id, botón).
     context_optional: Vec<(&'static str, gtk::Button)>,
+    context_group: Vec<(&'static str, gtk::Button)>,
+    context_menu_box: gtk::Box,
+    context_order_anchor: gtk::Button,
     context_reveal_btn: gtk::Button,
     // Acciones de los menús de servicio de KDE (ver core/service_menus.rs): se
     // rellenan en cada clic derecho según lo seleccionado (o la carpeta actual).
@@ -2074,6 +2076,10 @@ impl SimpleComponent for AppModel {
                     gtk::Revealer {
                         set_transition_type: gtk::RevealerTransitionType::SlideDown,
                         set_transition_duration: 110,
+                        // Un Revealer cerrado sigue pidiendo el ancho mínimo de su contenido
+                        // (558 px acá), lo que aplastaba la lista con la pantalla dividida.
+                        #[watch]
+                        set_visible: model.mode == Mode::Folder && !model.search_query.trim().is_empty(),
                         #[watch]
                         set_reveal_child: model.mode == Mode::Folder && !model.search_query.trim().is_empty(),
                         gtk::Box {
@@ -3259,6 +3265,9 @@ impl SimpleComponent for AppModel {
             context_compare_btn: gtk::Button::new(),
             context_fav_btn: gtk::Button::new(),
             context_optional: Vec::new(),
+            context_group: Vec::new(),
+            context_menu_box: gtk::Box::new(gtk::Orientation::Vertical, 0),
+            context_order_anchor: gtk::Button::new(),
             context_extract_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver extract_btn
             service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             bg_service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
@@ -3737,6 +3746,10 @@ impl SimpleComponent for AppModel {
 
         widgets.command_bar_host.append(&model.command_bar.root);
         model.content_paned = widgets.content_paned.clone();
+        {
+            let s = sender.clone();
+            widgets.content_paned.connect_notify_local(Some("position"), move |_, _| s.input(AppMsg::ContentResized));
+        }
         model.headerbar = widgets.headerbar.clone();
         model.breadcrumb_host = widgets.breadcrumb_host.clone();
         model.path_entry_widget = widgets.path_entry.clone();
@@ -4345,9 +4358,25 @@ impl SimpleComponent for AppModel {
         menu_box.append(&copy_btn);
         menu_box.append(&rename_btn);
         menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        for b in [&bookmark_btn, &shortcut_btn, &extract_btn, &compress_btn, &compress_opts_btn, &compare_btn, &tag_btn, &fav_btn, &send_to_btn, &share_btn] {
+        // Extraer y Comparar solo aparecen según la selección: van primero. El resto se
+        // puede reordenar desde Preferencias (apply_context_order).
+        menu_box.append(&extract_btn);
+        menu_box.append(&compare_btn);
+        for b in [&bookmark_btn, &shortcut_btn, &compress_btn, &compress_opts_btn, &tag_btn, &fav_btn, &send_to_btn, &share_btn] {
             menu_box.append(b);
         }
+        model.context_menu_box = menu_box.clone();
+        model.context_order_anchor = compare_btn.clone();
+        model.context_group = vec![
+            ("bookmark", bookmark_btn.clone()),
+            ("shortcut", shortcut_btn.clone()),
+            ("compress", compress_btn.clone()),
+            ("compressopts", compress_opts_btn.clone()),
+            ("tags", tag_btn.clone()),
+            ("favorite", fav_btn.clone()),
+            ("sendto", send_to_btn.clone()),
+            ("share", share_btn.clone()),
+        ];
         model.context_optional = vec![
             ("openwith", open_with_btn.clone()),
             ("bookmark", bookmark_btn.clone()),
@@ -4360,6 +4389,7 @@ impl SimpleComponent for AppModel {
             ("favorite", fav_btn.clone()),
         ];
         model.apply_context_hidden(&startup_prefs.context_hidden);
+        model.apply_context_order(&startup_prefs.context_order);
         menu_box.append(&model.service_host);
         menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         menu_box.append(&props_btn);
@@ -6760,6 +6790,7 @@ impl SimpleComponent for AppModel {
                 self.grid_list.set_single_click(p.single_click_open);
                 Self::apply_density(self.window.upcast_ref(), &p.density);
                 self.apply_context_hidden(&p.context_hidden);
+                self.apply_context_order(&p.context_order);
                 let thumbs_changed = self.thumb_policy != (p.thumbnails_off, p.thumb_max_mb);
                 if thumbs_changed {
                     self.thumb_policy = (p.thumbnails_off, p.thumb_max_mb);

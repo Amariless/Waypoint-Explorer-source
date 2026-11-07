@@ -305,9 +305,17 @@ impl AppModel {
     /// (o el panel de información abierto) se esconden primero Tipo, después Modificado y por
     /// último Tamaño, para que el nombre nunca quede aplastado.
     pub(crate) fn apply_responsive_columns(&mut self) {
-        let width = self.list_wrap_box.width();
+        let mut width = self.list_wrap_box.width();
         if width <= 0 {
             return;
+        }
+        // Con el panel dividido, la lista queda recortada por el divisor: el ancho que
+        // importa es el de la mitad visible, no el que la lista pide como mínimo.
+        if self.split_view {
+            let visible = self.content_paned.position();
+            if visible > 0 {
+                width = width.min(visible);
+            }
         }
         let pref = self.column_pref.get();
         let (wd, wk, ws) = self.column_widths.get();

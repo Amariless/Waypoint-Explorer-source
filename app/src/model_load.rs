@@ -392,6 +392,17 @@ impl AppModel {
         }
     }
 
+    /// Reordena las opciones secundarias del menú contextual según lo elegido en Preferencias.
+    pub(crate) fn apply_context_order(&self, saved: &[String]) {
+        let mut prev: Option<gtk::Widget> = Some(self.context_order_anchor.clone().upcast());
+        for id in preferences::context_order(saved) {
+            if let Some((_, btn)) = self.context_group.iter().find(|(i, _)| *i == id) {
+                self.context_menu_box.reorder_child_after(btn, prev.as_ref());
+                prev = Some(btn.clone().upcast());
+            }
+        }
+    }
+
     /// Alto de las filas de la lista: "compact", "roomy" o el normal (cadena vacía).
     pub(crate) fn apply_density(window: &gtk::Widget, code: &str) {
         window.remove_css_class("density-compact");
