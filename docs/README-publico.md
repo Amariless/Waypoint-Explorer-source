@@ -45,7 +45,7 @@ Este repositorio solo contiene los ejecutables. En la pestaña **Releases** est�
 - Analizador de espacio en disco.
 - Abrir una terminal en la carpeta actual.
 - Si es tu explorador predeterminado, la opción "Mostrar en la carpeta" de otras aplicaciones (navegadores, Discord, Steam y similares) abre una pestaña en Explorador.
-- Preferencias para el idioma (español e inglés), el tema claro u oscuro, el estilo del resaltado de lo seleccionado (neutro, suave, contorno o acento), el diseño de las barras, la carpeta de inicio, las confirmaciones de borrado y la búsqueda.
+- Preferencias para el idioma (español, inglés, portugués, francés y alemán), el tema claro u oscuro, el estilo del resaltado de lo seleccionado (neutro, suave, contorno o acento), el diseño de las barras, la carpeta de inicio, las confirmaciones de borrado y la búsqueda.
 
 ## Requisitos
 

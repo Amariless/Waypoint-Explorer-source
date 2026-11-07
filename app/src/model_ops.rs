@@ -736,7 +736,7 @@ impl AppModel {
 
                 let is_default = current_default.as_deref() == Some(app.id.as_str());
                 let default_btn = gtk::Button::builder().icon_name("object-select-symbolic").css_classes(if is_default { vec!["flat"] } else { vec!["flat", "dim-label"] }).build();
-                default_btn.set_tooltip_text(Some(if is_default { "Ya es la app predeterminada para este tipo" } else { "Poner como predeterminada para este tipo" }));
+                default_btn.set_tooltip_text(Some(crate::i18n::tr(if is_default { "Ya es la app predeterminada para este tipo" } else { "Poner como predeterminada para este tipo" })));
                 default_btn.set_sensitive(!is_default);
                 if let Some(m) = mime.clone() {
                     let s = sender.clone();

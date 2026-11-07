@@ -1,0 +1,723 @@
++ Extensión	+ Extension
++ Nueva regla	+ Nouvelle règle
+Abrir	Ouvrir
+Abrir carpeta con…	Ouvrir le dossier avec…
+Abrir con un clic	Ouvrir en un clic
+Abrir en ventana nueva	Ouvrir dans une nouvelle fenêtre
+Abrir terminal aquí	Ouvrir un terminal ici
+Abrir ubicación	Ouvrir l'emplacement
+Aceptar	OK
+Activar tema	Activer le thème
+Actualizaciones	Mises à jour
+Actualizar	Actualiser
+Actualizar  F5	Actualiser  F5
+Actualizar desde build	Mettre à jour depuis la build
+Actualizar y reiniciar	Mettre à jour et redémarrer
+Adelante	Suivant
+Agregar	Ajouter
+Agregar como plantilla…	Ajouter comme modèle…
+Agrupa archivos relacionados (ej. un .blend con sus copias de seguridad, o texturas con su base), solo se ve el "principal", el resto queda como "Abrir también" en el menú.	Regroupe les fichiers liés (par ex. un .blend avec ses sauvegardes, ou des textures avec leur base) ; seul le « principal » est visible, le reste apparaît dans le menu sous « Ouvrir aussi ».
+Agrupar archivos que van juntos	Regrouper les fichiers qui vont ensemble
+Ahí no hay papelera: borrar no se puede deshacer.	Il n'y a pas de corbeille là : la suppression est définitive.
+Al abrir la app se borra para siempre lo que lleva en la papelera más que este tiempo.	Au lancement de l'app, tout ce qui est dans la corbeille depuis plus longtemps que ce délai est supprimé définitivement.
+Al cerrar se recuerdan las pestañas abiertas y se vuelven a abrir. Apagado: siempre arranca con una sola.	À la fermeture, les onglets ouverts sont mémorisés et rouverts. Désactivé : démarre toujours avec un seul onglet.
+Al iniciar	Au démarrage
+Al mandar a la papelera	Lors de l'envoi à la corbeille
+Al soltar archivos que vienen del escritorio u otra aplicación, ofrece Mover aquí o Copiar aquí. Con Ctrl apretado siempre copia sin preguntar.	En déposant des fichiers venant du bureau ou d'une autre application, propose Déplacer ici ou Copier ici. Avec Ctrl enfoncé, copie toujours sans demander.
+Algo falló arrancando la build.	Un problème est survenu au lancement de la build.
+Algo falló buscando duplicados.	Un problème est survenu pendant la recherche de doublons.
+Apps y juegos instalados	Applications et jeux installés
+Archivos duplicados	Fichiers en double
+Archivos duplicados…	Fichiers en double…
+Archivos relacionados	Fichiers liés
+Asignarme Meta+E	M'attribuer Meta+E
+Atajos de teclado	Raccourcis clavier
+Atajos de teclado…	Raccourcis clavier…
+Atrás	Précédent
+Barras	Barres
+Borrar	Supprimer
+Botones de ventana	Boutons de fenêtre
+Busca el texto también DENTRO de cada archivo, no solo en el nombre	Cherche le texte aussi À L'INTÉRIEUR de chaque fichier, pas seulement dans le nom
+Buscando íconos ya en uso…	Recherche des icônes déjà utilisées…
+Buscando…	Recherche…
+Buscar	Rechercher
+Buscar actualizaciones	Rechercher des mises à jour
+Buscar dentro del contenido	Rechercher dans le contenu
+Buscar también en subcarpetas	Rechercher aussi dans les sous-dossiers
+Cada carpeta conserva su lista o grilla, su orden y su zoom. Apagado: la vista es la misma en todas.	Chaque dossier conserve sa liste ou sa grille, son tri et son zoom. Désactivé : l'affichage est le même partout.
+Calculando…	Calcul en cours…
+Calcular	Calculer
+Cambiar nombre…	Renommer…
+Cambiar ícono…	Changer l'icône…
+Cambiar…	Changer…
+Cambios sin guardar	Modifications non enregistrées
+Cancelar	Annuler
+Cargando…	Chargement…
+Carpeta	Dossier
+Carpeta de inicio	Dossier de démarrage
+Carpetas de aquí	Dossiers d'ici
+Carpetas primero	Dossiers en premier
+Carpetas recientes	Dossiers récents
+Cerrar	Fermer
+Cerrar las de la derecha	Fermer ceux de droite
+Cerrar las demás	Fermer les autres
+Cerrar pestaña	Fermer l'onglet
+Cerrar pestaña  Ctrl+W	Fermer l'onglet  Ctrl+W
+Claro, oscuro, o el que use tu escritorio.	Clair, sombre, ou celui que votre bureau utilise.
+Columnas (vista de lista)	Colonnes (vue en liste)
+Compara tu build con la última publicada en GitHub.	Compare votre build avec la dernière publiée sur GitHub.
+Compilando (esto puede tardar un rato)…	Compilation en cours (cela peut prendre un moment)…
+Compiló bien pero no pude relanzar, abrila a mano.	Compilé avec succès mais impossible de relancer, ouvrez-le à la main.
+Comprimir carpeta	Compresser le dossier
+Comprimir en ZIP	Compresser en ZIP
+Con KDE Connect	Avec KDE Connect
+Confirmar antes de eliminar	Confirmer avant de supprimer
+Continuar	Continuer
+Copiar	Copier
+Copiar tema seleccionado	Copier le thème sélectionné
+Cortar	Couper
+Crear carpeta o archivo	Créer un dossier ou un fichier
+Crear y activar temas propios.	Créer et activer vos propres thèmes.
+Cómo se ven los archivos	Apparence des fichiers
+Datos JSON	Données JSON
+Dentro de comprimidos	À l'intérieur des archives
+Descartar cambios	Abandonner les modifications
+Desde plantilla	Depuis un modèle
+Diseño de la barra superior	Disposition de la barre supérieure
+Documento Markdown	Document Markdown
+Documento de texto	Document texte
+Duplicar pestaña  Ctrl+D	Dupliquer l'onglet  Ctrl+D
+Editar	Modifier
+El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elegí o creá un tema de la izquierda para personalizar íconos.	Le thème par défaut utilise les icônes du thème du système (celui que KDE fournit déjà) ; il n'y a rien de propre à modifier. Choisissez ou créez un thème à gauche pour personnaliser les icônes.
+Elegir archivo de imagen…	Choisir un fichier image…
+Elegir carpeta de inicio	Choisir le dossier de démarrage
+Elegir carpeta…	Choisir un dossier…
+Elegir la carpeta del proyecto	Choisir le dossier du projet
+Elegir ícono	Choisir une icône
+Elegir ícono…	Choisir une icône…
+Eliminar	Supprimer
+Eliminar (a la papelera)	Supprimer (vers la corbeille)
+Eliminar los agrupados junto con el principal	Supprimer les éléments groupés avec le principal
+Eliminar para siempre	Supprimer définitivement
+Eliminar…	Supprimer…
+Enviar	Envoyer
+Esa carpeta no parece ser la raíz del proyecto (no tiene Cargo.toml + app/ + core/ adentro).	Ce dossier ne semble pas être la racine du projet (il ne contient pas Cargo.toml + app/ + core/).
+Esconde ruido en Descargas	Masque le superflu dans Téléchargements
+Esconde ruido en Descargas, agrega apps/juegos instalados	Masque le superflu dans Téléchargements et ajoute les apps/jeux installés
+Espacio en disco	Espace disque
+Esta carpeta está vacía	Ce dossier est vide
+Estos tipos de archivo siempre piden confirmación al eliminarse.	Ces types de fichiers demandent toujours une confirmation avant suppression.
+Extensiones	Extensions
+Extensiones que siempre preguntan	Extensions qui demandent toujours
+Extensiones:	Extensions :
+Extraer	Extraire
+Extraer el archivo comprimido seleccionado	Extraire l'archive sélectionnée
+Falló la consulta	La requête a échoué
+Filtrar:	Filtrer :
+Guardado ✓	Enregistré ✓
+Guardar	Enregistrer
+Guardar permisos	Enregistrer les permissions
+Guardar y cerrar	Enregistrer et fermer
+Herramientas	Outils
+Inicio	Accueil
+Instalada, reiniciando…	Installé, redémarrage…
+Instalada. Cerrá y volvé a abrir Waypoint Explorer.	Installé. Fermez et rouvrez Waypoint Explorer.
+Instalar y reiniciar	Installer et redémarrer
+Invertir selección	Inverser la sélection
+Invertir selección  Ctrl+Shift+A	Inverser la sélection  Ctrl+Shift+A
+La búsqueda ignora mayúsculas y acentos, acepta varias palabras (todas deben estar) y comodines como *.png o foto?.	La recherche ignore les majuscules et les accents, accepte plusieurs mots (tous doivent être présents) et des jokers comme *.png ou photo?.
+Las carpetas no tienen detalles propios.	Les dossiers n'ont pas de détails propres.
+Leyendo detalles…	Lecture des détails…
+Lista o grilla en las carpetas nuevas.	Liste ou grille dans les nouveaux dossiers.
+Listado	Liste
+Listo, reiniciando…	Terminé, redémarrage…
+MODIFICADO	MODIFIÉ
+Mandar esta copia a la papelera	Envoyer cette copie à la corbeille
+Mantener 1ra copia, borrar el resto	Garder la 1re copie, supprimer le reste
+Markdown	Markdown
+Maximizar/restaurar	Agrandir/restaurer
+Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo acá se lo quita a la app que lo tenga ahora (normalmente Dolphin).	Meta+E ne fonctionne que sous KDE Plasma/KWin (utilise kglobalaccel via D-Bus). L'attribuer ici le retire à l'app qui l'a actuellement (normalement Dolphin).
+Minimizar	Réduire
+Mis temas	Mes thèmes
+Mismo nombre, distinta extensión (ej. .blend + .blend1)	Même nom, extension différente (par ex. .blend + .blend1)
+Modificado	Modifié
+Mostrar la sección Recientes con las últimas carpetas que visitaste.	Affiche la section Récents avec les derniers dossiers visités.
+Mostrar las carpetas antes que los archivos al ordenar.	Afficher les dossiers avant les fichiers lors du tri.
+Mover/copiar los agrupados junto con el principal	Déplacer/copier les éléments groupés avec le principal
+Muestra las apps y juegos instalados debajo de Descargas	Affiche les apps et jeux installés sous Téléchargements
+Más lento: lee los archivos de texto. Se puede cambiar desde la barra de búsqueda.	Plus lent : lit les fichiers texte. Modifiable depuis la barre de recherche.
+Más opciones de vista	Plus d'options d'affichage
+Más opciones y ajustes	Plus d'options et de réglages
+NOMBRE	NOM
+No hay otra app asociada a este tipo de archivo.	Aucune autre app n'est associée à ce type de fichier.
+No hay otra app asociada a este tipo.	Aucune autre app n'est associée à ce type.
+No se encontraron duplicados.	Aucun doublon trouvé.
+No se encontró ningún dispositivo de KDE Connect visible.	Aucun appareil KDE Connect visible n'a été trouvé.
+No se pudo calcular	Calcul impossible
+Nombre	Nom
+Nombre con sufijo agrupado (ej. textura_normal + textura_basecolor)	Nom avec suffixe groupé (par ex. texture_normal + texture_basecolor)
+Nombre:	Nom :
+Nota	Note
+Nueva pestaña	Nouvel onglet
+Nuevo	Nouveau
+Nuevo tema	Nouveau thème
+O usar uno que ya está en otro tema:	Ou en utiliser un déjà présent dans un autre thème :
+Ordenar	Trier
+Ordenar los archivos	Trier les fichiers
+Ordenar por	Trier par
+Panel lateral	Panneau latéral
+Pantalla dividida	Écran partagé
+Papelera	Corbeille
+Para desarrolladores	Pour les développeurs
+Para todos:	Pour tous :
+Pegar	Coller
+Personalizar esta barra	Personnaliser cette barre
+Poner como predeterminado	Définir par défaut
+Por Bluetooth	Par Bluetooth
+Por correo	Par e-mail
+Por ejemplo un .blend con sus copias de seguridad, o texturas con su base.	Par exemple un .blend avec ses sauvegardes, ou des textures avec leur base.
+Predeterminado (sistema)	Par défaut (système)
+Preferencias…	Préférences…
+Preguntar al soltar desde otras apps	Demander lors d'un dépôt depuis d'autres apps
+Propiedades	Propriétés
+Página HTML	Page HTML
+Página web (HTML)	Page web (HTML)
+Quitar	Retirer
+Quitar (usar predeterminado)	Retirer (utiliser la valeur par défaut)
+Quitar marcador	Retirer le favori
+Qué se abre al lanzar Waypoint Explorer sin una carpeta puntual (menú, Meta+E, buscador de KDE).	Ce qui s'ouvre au lancement de Waypoint Explorer sans dossier précis (menu, Meta+E, recherche KDE).
+Recompila esta app desde una carpeta de desarrollo y la relanza, para seguir iterando sobre la copia instalada sin reinstalar a mano cada vez.	Recompile cette app depuis un dossier de développement et la relance, pour continuer à itérer sur la copie installée sans réinstaller à la main à chaque fois.
+Recordar la vista por carpeta	Mémoriser l'affichage par dossier
+Reglas de agrupamiento…	Règles de regroupement…
+Reglas de relación entre archivos	Règles de relation entre fichiers
+Renombrar	Renommer
+Renombrar en lote	Renommer par lot
+Restaurar	Restaurer
+Restaurar pestañas	Restaurer les onglets
+Restaurar seleccionados	Restaurer la sélection
+Script de Python	Script Python
+Script de shell	Script shell
+Se puede cambiar en cualquier momento desde la barra de búsqueda.	Modifiable à tout moment depuis la barre de recherche.
+Seleccionar por patrón…	Sélectionner par motif…
+Seleccionar por patrón…  Ctrl+S	Sélectionner par motif…  Ctrl+S
+Si se apaga, solo busca entre lo que se ve en esta carpeta	Si désactivé, ne cherche que parmi ce qui est visible dans ce dossier
+Sin nota	Sans note
+Sin subcarpetas	Sans sous-dossiers
+Subir un nivel	Remonter d'un niveau
+TAMAÑO	TAILLE
+TIPO	TYPE
+Tamaño	Taille
+Tamaño de íconos	Taille des icônes
+Tema	Thème
+Temas de íconos	Thèmes d'icônes
+Temas de íconos…	Thèmes d'icônes…
+Tenés cambios de íconos sin guardar en este tema.	Vous avez des modifications d'icônes non enregistrées dans ce thème.
+Tipo	Type
+Tipo:	Type :
+Todavía no hay plantillas. Agregá una desde Propiedades de cualquier archivo.	Il n'y a pas encore de modèles. Ajoutez-en un depuis les Propriétés de n'importe quel fichier.
+Un clic abre carpetas y archivos (como en KDE por defecto). Apagado: doble clic. Ctrl o Shift + clic siguen seleccionando.	Un clic ouvre les dossiers et les fichiers (comme dans KDE par défaut). Désactivé : double-clic. Ctrl ou Maj + clic continuent de sélectionner.
+Usar Waypoint Explorer para abrir carpetas y asignarle el atajo Meta+E (solo KDE Plasma).	Utiliser Waypoint Explorer pour ouvrir les dossiers et lui attribuer le raccourci Meta+E (KDE Plasma uniquement).
+Uso de disco…	Utilisation du disque…
+Vaciar	Vider
+Vaciar la papelera sola	Vider la corbeille automatiquement
+Vaciar papelera	Vider la corbeille
+Valores iniciales de la búsqueda	Valeurs initiales de la recherche
+Ver	Affichage
+Vista predeterminada	Affichage par défaut
+Vista previa	Aperçu
+Vista previa truncada, el archivo sigue después de esto.	Aperçu tronqué, le fichier continue après ceci.
+Vista previa:	Aperçu :
+Volver a abrir en tu carpeta personal	Rouvrir dans votre dossier personnel
+Volver a una sola barra	Revenir à une seule barre
+Volver al archivo principal original	Revenir au fichier principal d'origine
+Waypoint Explorer predeterminado	Waypoint Explorer par défaut
+Waypoint Explorer predeterminado y Meta+E	Waypoint Explorer par défaut et Meta+E
+Ya tenés la última versión	Vous avez déjà la dernière version
+"Del sistema" copia el estilo de KDE; "Personalizado" usa los de Waypoint Explorer.	« Système » copie le style de KDE ; « Personnalisé » utilise celui de Waypoint Explorer.
+"Según el caso" solo pregunta si son 10 o más ítems, una carpeta con más de 50 archivos o más de 1 GB. Lo que va a la papelera se puede recuperar (y deshacer con Ctrl+Z).	« Selon le cas » ne demande que pour 10 éléments ou plus, un dossier de plus de 50 fichiers ou de plus de 1 Go. Ce qui va à la corbeille peut être récupéré (et annulé avec Ctrl+Z).
+cortado	coupé
+ej. blend, psd, zip	ex. blend, psd, zip
+extensión (ej. pdf)	extension (ex. pdf)
+Íconos	Icônes
+Íconos de carpetas y tipos de archivo	Icônes des dossiers et des types de fichiers
+Íconos más chicos	Icônes plus petites
+Íconos más grandes	Icônes plus grandes
+Nuevo tema de íconos	Nouveau thème d'icônes
+Eliminar tema	Supprimer le thème
+¿Eliminar este tema de íconos? Los archivos/carpetas que lo usaban vuelven al ícono del sistema.	Supprimer ce thème d'icônes ? Les fichiers/dossiers qui l'utilisaient reprennent l'icône du système.
+Imágenes	Images
+Música	Musique
+Vídeos	Vidéos
+Escritorio	Bureau
+Descargas	Téléchargements
+Documentos	Documents
+Recientes	Récents
+Unidades	Périphériques
+Marcadores	Favoris
+Sistema	Système
+Papelera vacía	Corbeille vide
+Del sistema	Système
+Personalizado	Personnalisé
+Claro	Clair
+Oscuro	Sombre
+Lista	Liste
+Grilla	Grille
+Nunca	Jamais
+Siempre	Toujours
+Según el caso	Selon le cas
+Dos filas	Deux lignes
+Una sola	Une seule
+7 días	7 jours
+30 días	30 jours
+90 días	90 jours
+General	Général
+Apariencia	Apparence
+Archivos	Fichiers
+Búsqueda	Recherche
+Preferencias	Préférences
+Ascendente	Croissant
+Descendente	Décroissant
+Fecha de modificación	Date de modification
+Lista (detalles)	Liste (détails)
+Íconos pequeños	Petites icônes
+Íconos medianos	Icônes moyennes
+Íconos grandes	Grandes icônes
+Íconos extra grandes	Très grandes icônes
+Mostrar ocultos	Afficher les fichiers cachés
+Vista simple	Vue simple
+En subcarpetas	Dans les sous-dossiers
+También en el contenido	Aussi dans le contenu
+Página nueva.html	Nouvelle page.html
+Copiar  Ctrl+C	Copier  Ctrl+C
+Cortar  Ctrl+X	Couper  Ctrl+X
+Pegar  Ctrl+V	Coller  Ctrl+V
+Renombrar  F2	Renommer  F2
+Eliminar  Supr	Supprimer  Suppr
+Cambiar a vista de grilla	Passer à l'affichage en grille
+Cambiar a vista de lista	Passer à l'affichage en liste
+Buscar en la papelera	Rechercher dans la corbeille
+Buscar en {}	Rechercher dans {}
+Ningún elemento seleccionado	Aucun élément sélectionné
+1 elemento seleccionado	1 élément sélectionné
+{} archivo{} · {} carpeta{} · {} en total	{1} fichier{2} · {3} dossier{4} · {5} au total
+{} elemento{} seleccionado{} ({} + {} carpeta{})	{1} élément{2} sélectionné{3} ({4} + {5} dossier{6})
+{} elemento{} seleccionado{} ({})	{1} élément{2} sélectionné{3} ({4})
+{} elemento{} en la papelera · {}	{1} élément{2} dans la corbeille · {3}
+{} · {} archivo{} relacionado{}	{1} · {2} fichier{3} lié{4}
+calculando…	calcul en cours…
+Tipo: {}	Type : {}
+Tamaño: {}	Taille : {}
+Creado: {}	Créé : {}
+Modificado: {}	Modifié : {}
+Enlace a: {}	Lien vers : {}
+Contenido: {} elemento{}	Contenu : {1} élément{2}
+Contenido: más de 5000 elementos	Contenu : plus de 5000 éléments
+Dimensiones: {} × {} px	Dimensions : {} × {} px
+Descripción: {}	Description : {}
+Versión: {}	Version : {}
+Categorías: {}	Catégories : {}
+Nota: {}	Note : {}
+Archivo	Fichier
+Archivo {}	Fichier {}
+Cualquier tamaño	Toute taille
+Más de 1 MB	Plus de 1 Mo
+Más de 100 MB	Plus de 100 Mo
+Más de 1 GB	Plus de 1 Go
+Últimas 24 horas	Dernières 24 heures
+Últimos 7 días	7 derniers jours
+Últimos 30 días	30 derniers jours
+Último año	Dernière année
+Cualquier fecha	Toute date
+Comprimiendo…	Compression…
+Extrayendo…	Extraction…
+Copiando…	Copie…
+Moviendo…	Déplacement…
+Vaciando papelera…	Vidage de la corbeille…
+Trabajando…	Traitement…
+{} {}% · {}	{} {} % · {}
+Compresión cancelada	Compression annulée
+Extracción cancelada	Extraction annulée
+Comprimido en '{}'	Compressé dans '{}'
+Extraído en '{}'	Extrait dans '{}'
+No se pudo comprimir: {}	Impossible de compresser : {}
+No se pudo extraer: {}	Impossible d'extraire : {}
+No se puede comprimir esta carpeta	Impossible de compresser ce dossier
+Papelera vaciada	Corbeille vidée
+No se pudo vaciar la papelera: {}	Impossible de vider la corbeille : {}
+No se pudo eliminar: {}	Impossible de supprimer : {}
+No se pudo restaurar: {}	Impossible de restaurer : {}
+No se pudo renombrar: {}	Impossible de renommer : {}
+No se pudo renombrar en lote: {}	Impossible de renommer par lot : {}
+No se pudo crear la carpeta: {}	Impossible de créer le dossier : {}
+No se pudo crear el archivo: {}	Impossible de créer le fichier : {}
+No se pudo abrir una terminal: {}	Impossible d'ouvrir un terminal : {}
+No se pudo crear desde la plantilla: {}	Impossible de créer à partir du modèle : {}
+No se pudo deshacer: {}	Impossible d'annuler : {}
+No se pudo mover: {}	Impossible de déplacer : {}
+No se pudo pegar: {}	Impossible de coller : {}
+No se pudo abrir con esa app: {}	Impossible d'ouvrir avec cette app : {}
+No se pudo cambiar la app predeterminada: {}	Impossible de changer l'app par défaut : {}
+No se pudo compartir por correo: {}	Impossible de partager par e-mail : {}
+No se pudo compartir por Bluetooth: {}	Impossible de partager par Bluetooth : {}
+No se pudo extraer para abrir: {}	Impossible d'extraire pour ouvrir : {}
+No se pudo leer la papelera: {}	Impossible de lire la corbeille : {}
+No se pudieron leer las propiedades: {}	Impossible de lire les propriétés : {}
+No se pudo abrir '{}': {}	Impossible d'ouvrir '{}' : {}
+No se pudieron restaurar algunos ítems	Impossible de restaurer certains éléments
+Se terminó de mover	Déplacement terminé
+Se terminó de copiar	Copie terminée
+Hay más de 3000 resultados, mostrando los primeros. Probá con una búsqueda más específica.	Il y a plus de 3000 résultats, seuls les premiers sont affichés. Essayez une recherche plus précise.
+Operación en curso	Opération en cours
+Todavía se está copiando o moviendo algo. Si salís ahora, podría quedar a medias.\n\n¿Salir igual?	Quelque chose est encore en cours de copie ou de déplacement. Si vous quittez maintenant, l'opération pourrait rester inachevée.\n\nQuitter quand même ?
+Abrir en pestaña nueva	Ouvrir dans un nouvel onglet
+Mostrar en su carpeta	Afficher dans son dossier
+Abrir con…	Ouvrir avec…
+Cambiar extensión	Changer l'extension
+¿Cambiar la extensión de '{}' a '{}'? El archivo puede dejar de abrirse con el programa que lo abre ahora.	Changer l'extension de '{}' en '{}' ? Le fichier risque de ne plus s'ouvrir avec le programme qui l'ouvre actuellement.
+Seleccionar por patrón	Sélectionner par motif
+Nombre o patrón (ej. *.png, foto?):	Nom ou motif (ex. *.png, photo?) :
+Todo lo que hay en la papelera se va a borrar para siempre. Esto NO se puede deshacer. ¿Continuar?	Tout ce qui est dans la corbeille sera supprimé définitivement. Cela ne peut PAS être annulé. Continuer ?
+'{}' se va a borrar para siempre, no va a quedar en ningún lado. Esto NO se puede deshacer. ¿Continuar?	'{}' sera supprimé définitivement, il ne sera conservé nulle part. Cela ne peut PAS être annulé. Continuer ?
+{} elementos se van a borrar para siempre, no van a quedar en ningún lado. Esto NO se puede deshacer. ¿Continuar?	{} éléments seront supprimés définitivement, ils ne seront conservés nulle part. Cela ne peut PAS être annulé. Continuer ?
+'{}' se va a borrar del comprimido. Esto NO se puede deshacer. ¿Continuar?	'{}' sera supprimé de l'archive. Cela ne peut PAS être annulé. Continuer ?
+{} ítems se van a borrar del comprimido. Esto NO se puede deshacer. ¿Continuar?	{} éléments seront supprimés de l'archive. Cela ne peut PAS être annulé. Continuer ?
+'{}' va a la papelera. ¿Continuar?	'{}' va à la corbeille. Continuer ?
+{} ítems van a la papelera. ¿Continuar?	{} éléments vont à la corbeille. Continuer ?
+{} ítems se van a borrar para siempre, sin pasar por la papelera. Esto NO se puede deshacer.	{} éléments seront supprimés définitivement, sans passer par la corbeille. Cela ne peut PAS être annulé.
+ (se recreó la carpeta, ya no existía)	 (le dossier a été recréé, il n'existait plus)
+Nombre base para los {} archivos seleccionados:	Nom de base pour les {} fichiers sélectionnés :
+Nuevo nombre	Nouveau nom
+Navegación	Navigation
+Ir a la carpeta personal	Aller au dossier personnel
+Atrás / Adelante	Précédent / Suivant
+Abrir una terminal aquí	Ouvrir un terminal ici
+Pestañas	Onglets
+Nueva pestaña (carpeta de inicio)	Nouvel onglet (dossier de démarrage)
+Duplicar la pestaña actual	Dupliquer l'onglet actuel
+Reabrir la última pestaña cerrada	Rouvrir le dernier onglet fermé
+Siguiente / anterior pestaña	Onglet suivant / précédent
+Ir a la pestaña N	Aller à l'onglet N
+Seleccionar por patrón (*.png, foto?)	Sélectionner par motif (*.png, photo?)
+Copiar / Cortar / Pegar	Copier / Couper / Coller
+Eliminar para siempre (pide confirmación)	Supprimer définitivement (demande confirmation)
+Nueva carpeta	Nouveau dossier
+Vista previa rápida	Aperçu rapide
+Acercar/alejar íconos	Agrandir/réduire les icônes
+Ubicación	Emplacement
+Dueño	Propriétaire
+Texto (vacío = borrar la nota):	Texte (vide = supprimer la note) :
+Error: {}	Erreur : {}
+Título	Titre
+Álbum	Album
+Duración	Durée
+No hay más detalles para este tipo de archivo.	Il n'y a pas plus de détails pour ce type de fichier.
+Ya existen archivos con el mismo nombre	Des fichiers portant le même nom existent déjà
+¿Qué hacer con {}?	Que faire de {} ?
+Viene de otra aplicación. Destino: {}	Provient d'une autre application. Destination : {}
+Mover aquí	Déplacer ici
+Copiar aquí	Copier ici
+No se pudo abrir	Impossible d'ouvrir
+No se pudo eliminar	Impossible de supprimer
+Eliminar regla	Supprimer la règle
+¿Eliminar esta regla de relación?	Supprimer cette règle de relation ?
+Nueva regla	Nouvelle règle
+Meta+E ya apunta acá ✓	Meta+E pointe déjà ici ✓
+¿Asignar Meta+E?	Attribuer Meta+E ?
+No se pudo montar la unidad: {}	Impossible de monter le lecteur : {}
+No se pudo expulsar la unidad: {}	Impossible d'éjecter le lecteur : {}
+… y {} más	… et {} de plus
+Hay una versión nueva ({})	Une nouvelle version est disponible ({})
+{} pestaña(s) oculta(s) {}	{} onglet(s) masqué(s) {}
+a la izquierda	à gauche
+a la derecha	à droite
+Desplazar pestañas	Faire défiler les onglets
+No se pudo leer el archivo	Impossible de lire le fichier
+Es una carpeta, entrá para ver su contenido	C'est un dossier, entrez pour voir son contenu
+Hecho	Terminé
+Buscar en esta carpeta	Rechercher dans ce dossier
+Abrir también: {}	Ouvrir aussi : {}
+Abrir también	Ouvrir aussi
+Automático	Automatique
+Idioma	Langue
+Se aplica al volver a abrir la app. Automático usa el idioma del sistema.	S'applique à la prochaine ouverture de l'app. Automatique utilise la langue du système.
+Selección	Sélection
+Descargas y aplicaciones	Téléchargements et applications
+Neutro	Neutre
+Suave	Doux
+Contorno	Contour
+Acento	Accent
+Resaltado	Surbrillance
+Selección y botón Nuevo	Sélection et bouton Nouveau
+Cómo se marca lo seleccionado: gris neutro, un toque de color, solo un contorno, o el color de acento sólido.	Comment la sélection est marquée : gris neutre, une touche de couleur, un simple contour, ou la couleur d'accent pleine.
+Numerar	Numéroter
+Buscar y reemplazar	Rechercher et remplacer
+Mayúsculas	Majuscules
+Prefijo y sufijo	Préfixe et suffixe
+Nombre base	Nom de base
+Empezar en	Commencer à
+Dígitos (ceros)	Chiffres (zéros)
+Reemplazar por	Remplacer par
+Ignorar mayúsculas y minúsculas	Ignorer la casse
+todo en minúsculas	tout en minuscules
+TODO EN MAYÚSCULAS	TOUT EN MAJUSCULES
+Cada Palabra Con Mayúscula	Chaque Mot Avec Majuscule
+Solo la primera letra	Seulement la première lettre
+Antes del nombre	Avant le nom
+Después del nombre	Après le nom
+Con estas opciones ningún nombre cambia.	Avec ces options, aucun nom ne change.
+{} archivos seleccionados. Elegí cómo cambiar sus nombres:	{} fichiers sélectionnés. Choisissez comment changer leurs noms :
+{} nombre(s) chocan con otro archivo o quedan vacíos.	{} nom(s) entrent en conflit avec un autre fichier ou restent vides.
+Se van a renombrar {} archivo(s).	{} fichier(s) vont être renommés.
+Archivo ejecutable	Fichier exécutable
+Ejecutar en terminal	Exécuter dans un terminal
+Abrir como texto	Ouvrir comme texte
+«{}» es un script ejecutable. ¿Qué querés hacer?	« {} » est un script exécutable. Que voulez-vous faire ?
+Página anterior	Page précédente
+Página siguiente	Page suivante
+Página {} de {}	Page {} sur {}
+No se pudo reproducir: {}	Impossible de lire : {}
+Generando vista previa…	Génération de l'aperçu…
+Texto del documento, sin formato (instalá LibreOffice para verlo completo).	Texte du document, sans mise en forme (installez LibreOffice pour le voir en entier).
+Sin vista previa disponible	Aucun aperçu disponible
+Artista	Artiste
+Año	Année
+Género	Genre
+Video	Vidéo
+Audio	Audio
+Tasa de bits	Débit
+Rehacer	Rétablir
+Ctrl + Shift + Z  /  Ctrl + Y	Ctrl + Maj + Z  /  Ctrl + Y
+No hay nada que rehacer	Rien à rétablir
+Rehecho	Rétabli
+No se pudo rehacer: {}	Impossible de rétablir : {}
+Deshecho	Annulé
+No hay nada que deshacer	Rien à annuler
+Ir a carpeta	Aller au dossier
+Escribí parte del nombre de una carpeta…	Tapez une partie du nom d'un dossier…
+Ctrl + P	Ctrl + P
+Ir a carpeta (búsqueda rápida)	Aller au dossier (recherche rapide)
+Información	Informations
+Elegí un archivo para ver su información.	Choisissez un fichier pour voir ses informations.
+{} elementos seleccionados	{} éléments sélectionnés
+Carpetas	Dossiers
+Ver información	Afficher les informations
+Panel de información	Panneau d'informations
+F11	F11
+Red	Réseau
+Conectar a servidor…	Se connecter à un serveur…
+Conectar a servidor	Se connecter à un serveur
+Dirección del servidor	Adresse du serveur
+Ejemplos: sftp://servidor, smb://servidor/recurso, ftp://servidor, davs://servidor/ruta. Si hace falta usuario y contraseña, se piden al conectar.	Exemples : sftp://serveur, smb://serveur/partage, ftp://serveur, davs://serveur/chemin. Si un nom d'utilisateur et un mot de passe sont nécessaires, ils sont demandés à la connexion.
+Conectar	Se connecter
+Conectando a {}…	Connexion à {}…
+No se pudo conectar: {}	Impossible de se connecter : {}
+Abrir como administrador	Ouvrir en tant qu'administrateur
+Etiquetas	Étiquettes
+Quitar etiquetas	Retirer les étiquettes
+Rojo	Rouge
+Naranja	Orange
+Amarillo	Jaune
+Verde	Vert
+Azul	Bleu
+Violeta	Violet
+Gris	Gris
+Etiqueta	Étiquette
+Exportar…	Exporter…
+Importar…	Importer…
+Guardado: {} archivos de configuración	Enregistré : {} fichiers de configuration
+No se pudo exportar	Impossible d'exporter
+Ese archivo no es una copia de configuración válida	Ce fichier n'est pas une sauvegarde de configuration valide
+Importado. Cerrá todas las ventanas y volvé a abrir la app para aplicarlo.	Importé. Fermez toutes les fenêtres et rouvrez l'app pour l'appliquer.
+No se pudo importar	Impossible d'importer
+Copia de seguridad	Sauvegarde
+Configuración, notas, etiquetas y marcadores	Configuration, notes, étiquettes et favoris
+Guarda o restaura todo lo tuyo en un solo archivo.	Enregistre ou restaure tout ce qui vous appartient dans un seul fichier.
+Panel de carpetas	Panneau des dossiers
+Panel de carpetas (árbol)	Panneau des dossiers (arborescence)
+Sistema de archivos	Système de fichiers
+F7	F7
+{} líneas	{} lignes
+… el documento sigue, esto es solo el principio.	… le document continue, ceci n'est que le début.
+En todo el equipo	Sur tout l'ordinateur
+Busca por nombre en todo el equipo con el índice de plocate (instantáneo, pero no ve lo creado hace poco)	Recherche par nom sur tout l'ordinateur avec l'index de plocate (instantané, mais ne voit pas ce qui vient d'être créé)
+Guardar búsqueda	Enregistrer la recherche
+Nombre de la búsqueda	Nom de la recherche
+Guardar esta búsqueda en la barra lateral	Enregistrer cette recherche dans le panneau latéral
+Quitar esta búsqueda	Retirer cette recherche
+Búsquedas	Recherches
+Comprimir con opciones…	Compresser avec options…
+Comprimir con opciones	Compresser avec options
+Formato	Format
+Nivel de compresión	Niveau de compression
+Solo empaquetar (sin comprimir)	Seulement archiver (sans compresser)
+Rápida	Rapide
+Normal	Normal
+Máxima	Maximale
+Contraseña (opcional)	Mot de passe (facultatif)
+Comprimir	Compresser
+ZIP (abre en cualquier sistema)	ZIP (s'ouvre sur n'importe quel système)
+7z (comprime más)	7z (compresse davantage)
+tar.gz (estándar en Linux)	tar.gz (standard sous Linux)
+tar.xz (comprime mucho, lento)	tar.xz (compresse beaucoup, lent)
+tar.zst (rápido y bueno)	tar.zst (rapide et bon)
+Verificar las copias	Vérifier les copies
+Al terminar de copiar, compara cada archivo con el original (suma SHA-256) y avisa si algo no coincide. Tarda más; útil para discos externos.	À la fin de la copie, compare chaque fichier avec l'original (somme SHA-256) et signale tout écart. Plus long ; utile pour les disques externes.
+Búsquedas guardadas	Recherches enregistrées
+Mostrar la sección de discos y unidades.	Afficher la section des disques et périphériques.
+Mostrar la sección de etiquetas de color.	Afficher la section des étiquettes de couleur.
+Mostrar la sección de búsquedas guardadas.	Afficher la section des recherches enregistrées.
+Mostrar la sección de red y conexión a servidores.	Afficher la section du réseau et de la connexion aux serveurs.
+Distinguir mayúsculas y acentos	Respecter la casse et les accents
+Expresión regular	Expression régulière
+El texto de búsqueda es una expresión regular aplicada al nombre (apaga la búsqueda en contenido)	Le texte de recherche est une expression régulière appliquée au nom (désactive la recherche dans le contenu)
+Compacta (nombre al lado)	Compact (nom à côté)
+En las vistas de íconos, pone el nombre al lado del ícono y entran más archivos	Dans les vues en icônes, place le nom à côté de l'icône et fait tenir plus de fichiers
+Comparar	Comparer
+Son idénticos	Ils sont identiques
+Columna extra	Colonne supplémentaire
+Ninguna	Aucune
+Creado	Créé
+Permisos	Permissions
+Propietario	Propriétaire
+Ruta	Chemin
+Dimensiones	Dimensions
+CREADO	CRÉÉ
+PERMISOS	PERMISSIONS
+PROPIETARIO	PROPRIÉTAIRE
+RUTA	CHEMIN
+DIMENSIONES	DIMENSIONS
+Hoy	Aujourd'hui
+Ayer	Hier
+Relativa	Relative
+Formato de fecha	Format de date
+Cómo se escribe la fecha de la columna Modificado. Relativa muestra Hoy y Ayer.	Comment la date de la colonne Modifié est écrite. Relative affiche Aujourd'hui et Hier.
+Densidad de la lista	Densité de la liste
+Compacta	Compacte
+Amplia	Aérée
+Alto de cada fila en la vista de lista: compacta entran más archivos, amplia es más cómoda para tocar.	Hauteur de chaque ligne en vue liste : compacte fait tenir plus de fichiers, aérée est plus confortable à toucher.
+Nombre del marcador (Enter para cambiarlo)	Nom du favori (Entrée pour le changer)
+Menú contextual	Menu contextuel
+Elegir con qué aplicación abrir el archivo.	Choisir avec quelle application ouvrir le fichier.
+Poner la carpeta en el panel lateral.	Placer le dossier dans le panneau latéral.
+Crear un enlace al archivo.	Créer un lien vers le fichier.
+Comprimir la selección en un zip.	Compresser la sélection dans un zip.
+Elegir formato, nivel y contraseña.	Choisir le format, le niveau et le mot de passe.
+Submenú de etiquetas de color.	Sous-menu des étiquettes de couleur.
+Submenú para compartir por correo, Bluetooth o KDE Connect.	Sous-menu pour partager par e-mail, Bluetooth ou KDE Connect.
+Agregar a marcadores	Ajouter aux favoris
+Crear acceso directo	Créer un raccourci
+Compartir	Partager
+Pausar	Pause
+Reanudar	Reprendre
+En cola:	En attente :
+en pausa	en pause
+faltan	restant
+de	sur
+Miniaturas	Miniatures
+Mostrar el contenido de imágenes, videos, PDF y portadas en vez del ícono del tipo.	Afficher le contenu des images, vidéos, PDF et pochettes au lieu de l'icône du type.
+Tamaño máximo para miniaturas	Taille maximale des miniatures
+No hacer miniaturas de archivos más pesados que esto (acelera carpetas con archivos enormes o discos lentos).	Ne pas créer de miniatures pour les fichiers plus lourds que cela (accélère les dossiers contenant des fichiers énormes ou les disques lents).
+Sin límite	Sans limite
+Compartir por correo	Partager par e-mail
+Compartir por Bluetooth	Partager par Bluetooth
+Compartir con KDE Connect…	Partager avec KDE Connect…
+Botones laterales del mouse	Boutons latéraux de la souris
+Editar la ruta a mano	Modifier le chemin à la main
+Dividir / juntar la pantalla	Diviser / fusionner l'écran
+Seleccionar todo	Tout sélectionner
+Archivo anterior / siguiente	Fichier précédent / suivant
+←  /  →  (con la vista previa abierta)	←  /  →  (aperçu ouvert)
+Ctrl + rueda del mouse	Ctrl + molette de la souris
+{} en total	{} au total
+{} ítem(s)	{} élément(s)
+Agregar…	Ajouter…
+Editar…	Modifier…
+Nombre de la plantilla:	Nom du modèle :
+Las sumas de verificación son solo para archivos.	Les sommes de contrôle ne concernent que les fichiers.
+Se calculan bajo pedido: en archivos grandes puede tardar.	Elles sont calculées à la demande : cela peut prendre du temps sur les gros fichiers.
+Mantener los dos	Garder les deux
+Ya hay algo con ese nombre en "{}". Elige qué hacer:	Il existe déjà quelque chose portant ce nom dans « {} ». Choisissez quoi faire :
+{} elementos ya existen en "{}". Elige qué hacer con cada uno:	{} éléments existent déjà dans « {} ». Choisissez quoi faire pour chacun :
+  (el nuevo es más reciente)	  (le nouveau est plus récent)
+  (el nuevo es más antiguo)	  (le nouveau est plus ancien)
+Ya está:  {}	Déjà là :  {}
+Nuevo:    {}{}	Nouveau :  {}{}
+Ruta inválida	Chemin invalide
+Argumentos inválidos	Arguments invalides
+Nombre (se actualiza en toda la app, no solo acá):	Nom (mis à jour dans tout le système, pas seulement ici) :
+Nombre (solo cosmético, solo se ve acá adentro):	Nom (purement cosmétique, visible seulement ici) :
+Cambiar nombre	Changer le nom
+¿Eliminar '{}'? Esto puede borrar la app de verdad, no solo un acceso directo.	Supprimer '{}' ? Cela peut vraiment supprimer l'app, pas seulement un raccourci.
+Cualquier tipo	N'importe quel type
+Buscar en este panel	Rechercher dans ce panneau
+Salir igual	Quitter quand même
+{} elemento{} restaurado{}	{1} élément{2} restauré{3}
+Eliminado para siempre	Supprimé définitivement
+'{}' se va a borrar para siempre, sin pasar por la papelera. Esto NO se puede deshacer.	'{}' sera supprimé définitivement, sans passer par la corbeille. Cela ne peut PAS être annulé.
+Este lugar no tiene papelera (carpeta de red, dispositivo o similar), así que no se puede mandar el archivo ahí.\n\n¿Eliminarlo para siempre? Esto NO se puede deshacer.	Cet endroit n'a pas de corbeille (dossier réseau, périphérique ou similaire), le fichier ne peut donc pas y être envoyé.\n\nLe supprimer définitivement ? Cela ne peut PAS être annulé.
+Este lugar no tiene papelera (carpeta de red, dispositivo o similar).\n\n¿Eliminar {} ítems para siempre? Esto NO se puede deshacer.	Cet endroit n'a pas de corbeille (dossier réseau, périphérique ou similaire).\n\nSupprimer {} éléments définitivement ? Cela ne peut PAS être annulé.
+'{}' restaurado en {}{}	'{}' restauré dans {}{}
+Cambiar de todas formas	Changer quand même
+{} elemento(s) coinciden con "{}"	{} élément(s) correspondent à « {} »
+Carpeta nueva	Nouveau dossier
+Documento nuevo.txt	Nouveau document.txt
+Búsqueda guardada en la barra lateral	Recherche enregistrée dans le panneau latéral
+No se pudo guardar la búsqueda: {}	Impossible d'enregistrer la recherche : {}
+La carpeta de esa búsqueda ya no existe	Le dossier de cette recherche n'existe plus
+Se conectó, pero el sistema no lo expone como carpeta (¿falta gvfs-fuse?)	Connecté, mais le système ne l'expose pas comme dossier (gvfs-fuse manque-t-il ?)
+ (¿falta instalar el soporte de ese tipo de servidor? en Arch: gvfs-smb, gvfs-mtp...)	 (faut-il installer la prise en charge de ce type de serveur ? sur Arch : gvfs-smb, gvfs-mtp...)
+No se pudo conectar: {}{}	Impossible de se connecter : {}{}
+No se pudo {}: {}	Impossible de {} : {}
+App predeterminada actualizada	App par défaut mise à jour
+No se pudo mover/copiar entre comprimidos: {}	Impossible de déplacer/copier entre archives : {}
+Se copió al destino, pero no se pudo borrar del comprimido de origen: {}	Copié vers la destination, mais impossible de supprimer de l'archive d'origine : {}
+No se pudo agregar al comprimido: {}	Impossible d'ajouter à l'archive : {}
+Se agregó al comprimido, pero no se pudo borrar el original: {}	Ajouté à l'archive, mais impossible de supprimer l'original : {}
+No se pudo copiar desde el comprimido: {}	Impossible de copier depuis l'archive : {}
+Se copió afuera, pero no se pudo borrar del comprimido: {}	Copié à l'extérieur, mais impossible de supprimer de l'archive : {}
+Verificando la copia…	Vérification de la copie…
+Copia verificada: {} archivo(s) idénticos al original	Copie vérifiée : {} fichier(s) identique(s) à l'original
+Migración de nombres lista.	Migration des noms terminée.
+Búsqueda en todo el equipo: índice actualizado hace {}, no incluye lo creado después	Recherche sur tout l'ordinateur : index mis à jour il y a {}, n'inclut pas ce qui a été créé après
+El renombrado en lote no funciona adentro de un comprimido	Le renommage par lot ne fonctionne pas à l'intérieur d'une archive
+Ya es la app predeterminada para este tipo	C'est déjà l'app par défaut pour ce type
+Poner como predeterminada para este tipo	Définir par défaut pour ce type
+Ya es el predeterminado ✓	C'est déjà le choix par défaut ✓
+No es el predeterminado	Ce n'est pas le choix par défaut
+Esto le va a quitar el atajo Meta+E a la app que lo tenga ahora (normalmente Dolphin) y se lo va a dar a Waypoint Explorer. ¿Continuar?	Cela va retirer le raccourci Meta+E à l'app qui l'a actuellement (normalement Dolphin) et le donner à Waypoint Explorer. Continuer ?
+(sin elegir)	(non choisi)
+La build terminó pero no encontré el binario.	La build est terminée mais je n'ai pas trouvé le binaire.
+La build falló, revisá la terminal donde corre la app para ver el error de compilación.	La build a échoué, consultez le terminal où tourne l'app pour voir l'erreur de compilation.
+No se pudo ejecutar cargo: {}	Impossible d'exécuter cargo : {}
+Reglas de relación…	Règles de relation…
+Analizar espacio en disco…	Analyser l'espace disque…
+Buscar duplicados…	Rechercher les doublons…
+Sin vista previa disponible ({})	Aucun aperçu disponible ({})
+Mismo nombre, extensiones: {}	Même nom, extensions : {}
+Expulsar de forma segura	Éjecter en toute sécurité
+{} libres de {}	{} libres sur {}
+Estaba en: {}	Se trouvait dans : {}
+{}, estaba en: {}	{}, se trouvait dans : {}
+1 elemento en la papelera	1 élément dans la corbeille
+{} elementos en la papelera	{} éléments dans la corbeille
+{} (sin montar)	{} (non monté)
+No hay nada copiado/cortado en este panel para pegar	Rien n'est copié/coupé dans ce panneau à coller
+No se pudo ejecutar curl: {}	Impossible d'exécuter curl : {}
+No se pudo consultar GitHub (¿sin internet, o todavía no hay ninguna release publicada?).	Impossible d'interroger GitHub (pas d'internet, ou aucune release publiée pour l'instant ?).
+Respuesta inesperada de GitHub: {}	Réponse inattendue de GitHub : {}
+La release no tiene etiqueta	La release n'a pas d'étiquette
+Etiqueta de release no reconocida: {}	Étiquette de release non reconnue : {}
+La release no trae el archivo para Linux	La release ne contient pas le fichier pour Linux
+Ruta de instalación inválida	Chemin d'installation invalide
+No se pudo descargar la actualización.	Impossible de télécharger la mise à jour.
+No se pudo ejecutar tar: {}	Impossible d'exécuter tar : {}
+El archivo descargado no es válido.	Le fichier téléchargé n'est pas valide.
+No se pudo escribir en {}: {}	Impossible d'écrire dans {} : {}
+No se pudo reemplazar el binario: {}	Impossible de remplacer le binaire : {}
+No se pudo analizar: {}	Impossible d'analyser : {}
+{} grupo(s) de duplicados encontrados:	{} groupe(s) de doublons trouvé(s) :
+No se pudo buscar: {}	Impossible de rechercher : {}
+Descripción	Description
+Versión	Version
+Categorías	Catégories
+'{}' se va a borrar para siempre.	'{}' sera supprimé définitivement.

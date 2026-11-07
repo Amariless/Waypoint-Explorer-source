@@ -467,6 +467,25 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 setting_row(crate::i18n::tr("Botones de ventana"), crate::i18n::tr("\"Del sistema\" copia el estilo de KDE; \"Personalizado\" usa los de Waypoint Explorer."), &winbtn_seg),
             ],
         ));
+        let lang_codes: Vec<&str> = std::iter::once("auto").chain(crate::i18n::LANGUAGES.iter().map(|(c, _)| *c)).collect();
+        let lang_names: Vec<String> = std::iter::once(crate::i18n::tr("Automático").to_string()).chain(crate::i18n::LANGUAGES.iter().map(|(_, n)| n.to_string())).collect();
+        let lang_refs: Vec<&str> = lang_names.iter().map(|s| s.as_str()).collect();
+        let lang_dd = gtk::DropDown::new(Some(gtk::StringList::new(&lang_refs)), gtk::Expression::NONE);
+        lang_dd.set_selected(lang_codes.iter().position(|c| *c == prefs.language.as_str()).unwrap_or(0) as u32);
+        {
+            let notify = notify.clone();
+            let codes: Vec<String> = lang_codes.iter().map(|c| c.to_string()).collect();
+            lang_dd.connect_selected_notify(move |d| {
+                if let Some(code) = codes.get(d.selected() as usize) {
+                    let code = code.clone();
+                    update_prefs(&notify, |p| p.language = code);
+                }
+            });
+        }
+        page.append(&group(
+            "",
+            &[setting_row(crate::i18n::tr("Idioma"), crate::i18n::tr("Se aplica al volver a abrir la app. Automático usa el idioma del sistema."), &lang_dd)],
+        ));
         let layout_seg = segmented(
             if current_two_rows { "two" } else { "one" },
             &[("Dos filas", "two"), ("Una sola", "one")],

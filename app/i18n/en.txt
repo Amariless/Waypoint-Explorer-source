@@ -301,10 +301,10 @@ Buscar en {}	Search in {}
 Ningún elemento seleccionado	No items selected
 1 elemento seleccionado	1 item selected
 {} archivo{} · {} carpeta{} · {} en total	{} file{} · {} folder{} · {} total
-{} elemento{} seleccionado{} ({} + {} carpeta{})	{} item{} selected ({} + {} folder{})
-{} elemento{} seleccionado{} ({})	{} item{} selected ({})
+{} elemento{} seleccionado{} ({} + {} carpeta{})	{1} item{2} selected ({4} + {5} folder{6})
+{} elemento{} seleccionado{} ({})	{1} item{2} selected ({4})
 {} elemento{} en la papelera · {}	{} item{} in the trash · {}
-{} · {} archivo{} relacionado{}	{} · {} related file{}
+{} · {} archivo{} relacionado{}	{1} · {2} related file{3}
 calculando…	calculating…
 Tipo: {}	Type: {}
 Tamaño: {}	Size: {}
@@ -634,3 +634,107 @@ Mostrar el contenido de imágenes, videos, PDF y portadas en vez del ícono del 
 Tamaño máximo para miniaturas	Maximum size for thumbnails
 No hacer miniaturas de archivos más pesados que esto (acelera carpetas con archivos enormes o discos lentos).	Do not make thumbnails of files heavier than this (speeds up folders with huge files or slow disks).
 Sin límite	No limit
+
+Compartir por correo	Share by email
+Compartir por Bluetooth	Share by Bluetooth
+Compartir con KDE Connect…	Share with KDE Connect…
+Botones laterales del mouse	Mouse side buttons
+Editar la ruta a mano	Edit the path by hand
+Dividir / juntar la pantalla	Split / merge the screen
+Seleccionar todo	Select all
+Archivo anterior / siguiente	Previous / next file
+←  /  →  (con la vista previa abierta)	←  /  →  (with the preview open)
+Ctrl + rueda del mouse	Ctrl + mouse wheel
+{} en total	{} in total
+{} ítem(s)	{} item(s)
+Agregar…	Add…
+Editar…	Edit…
+Nombre de la plantilla:	Template name:
+Las sumas de verificación son solo para archivos.	Checksums are only for files.
+Se calculan bajo pedido: en archivos grandes puede tardar.	They are calculated on request: it may take a while on large files.
+Mantener los dos	Keep both
+Ya hay algo con ese nombre en "{}". Elige qué hacer:	There is already something with that name in "{}". Choose what to do:
+{} elementos ya existen en "{}". Elige qué hacer con cada uno:	{} items already exist in "{}". Choose what to do with each one:
+  (el nuevo es más reciente)	  (the new one is newer)
+  (el nuevo es más antiguo)	  (the new one is older)
+Ya está:  {}	Already there:  {}
+Nuevo:    {}{}	New:      {}{}
+Ruta inválida	Invalid path
+Argumentos inválidos	Invalid arguments
+Nombre (se actualiza en toda la app, no solo acá):	Name (updated across the whole system, not just here):
+Nombre (solo cosmético, solo se ve acá adentro):	Name (cosmetic only, only seen in here):
+Cambiar nombre	Rename
+¿Eliminar '{}'? Esto puede borrar la app de verdad, no solo un acceso directo.	Delete '{}'? This may really remove the app, not just a shortcut.
+Cualquier tipo	Any type
+Buscar en este panel	Search in this panel
+Salir igual	Quit anyway
+{} elemento{} restaurado{}	{1} item{2} restored
+Eliminado para siempre	Deleted for good
+'{}' se va a borrar para siempre, sin pasar por la papelera. Esto NO se puede deshacer.	'{}' will be deleted for good, without going to the trash. This CANNOT be undone.
+Este lugar no tiene papelera (carpeta de red, dispositivo o similar), así que no se puede mandar el archivo ahí.\n\n¿Eliminarlo para siempre? Esto NO se puede deshacer.	This place has no trash (network folder, device or similar), so the file cannot be sent there.\n\nDelete it for good? This CANNOT be undone.
+Este lugar no tiene papelera (carpeta de red, dispositivo o similar).\n\n¿Eliminar {} ítems para siempre? Esto NO se puede deshacer.	This place has no trash (network folder, device or similar).\n\nDelete {} items for good? This CANNOT be undone.
+'{}' restaurado en {}{}	'{}' restored to {}{}
+Cambiar de todas formas	Change anyway
+{} elemento(s) coinciden con "{}"	{} item(s) match "{}"
+Carpeta nueva	New folder
+Documento nuevo.txt	New document.txt
+Búsqueda guardada en la barra lateral	Search saved in the side panel
+No se pudo guardar la búsqueda: {}	Could not save the search: {}
+La carpeta de esa búsqueda ya no existe	The folder of that search no longer exists
+Se conectó, pero el sistema no lo expone como carpeta (¿falta gvfs-fuse?)	Connected, but the system does not expose it as a folder (is gvfs-fuse missing?)
+ (¿falta instalar el soporte de ese tipo de servidor? en Arch: gvfs-smb, gvfs-mtp...)	 (is support for that kind of server missing? on Arch: gvfs-smb, gvfs-mtp...)
+No se pudo conectar: {}{}	Could not connect: {}{}
+No se pudo {}: {}	Could not {}: {}
+App predeterminada actualizada	Default app updated
+No se pudo mover/copiar entre comprimidos: {}	Could not move/copy between archives: {}
+Se copió al destino, pero no se pudo borrar del comprimido de origen: {}	Copied to the destination, but could not delete from the source archive: {}
+No se pudo agregar al comprimido: {}	Could not add to the archive: {}
+Se agregó al comprimido, pero no se pudo borrar el original: {}	Added to the archive, but could not delete the original: {}
+No se pudo copiar desde el comprimido: {}	Could not copy from the archive: {}
+Se copió afuera, pero no se pudo borrar del comprimido: {}	Copied out, but could not delete from the archive: {}
+Verificando la copia…	Verifying the copy…
+Copia verificada: {} archivo(s) idénticos al original	Copy verified: {} file(s) identical to the original
+Migración de nombres lista.	Name migration done.
+Búsqueda en todo el equipo: índice actualizado hace {}, no incluye lo creado después	Search across the whole computer: index updated {} ago, does not include anything created after
+El renombrado en lote no funciona adentro de un comprimido	Batch rename does not work inside an archive
+Ya es la app predeterminada para este tipo	It is already the default app for this type
+Poner como predeterminada para este tipo	Make default for this type
+Ya es el predeterminado ✓	It is already the default ✓
+No es el predeterminado	It is not the default
+Esto le va a quitar el atajo Meta+E a la app que lo tenga ahora (normalmente Dolphin) y se lo va a dar a Waypoint Explorer. ¿Continuar?	This will take the Meta+E shortcut away from the app that has it now (usually Dolphin) and give it to Waypoint Explorer. Continue?
+(sin elegir)	(none chosen)
+La build terminó pero no encontré el binario.	The build finished but I could not find the binary.
+La build falló, revisá la terminal donde corre la app para ver el error de compilación.	The build failed, check the terminal where the app runs to see the compile error.
+No se pudo ejecutar cargo: {}	Could not run cargo: {}
+Reglas de relación…	Relation rules…
+Analizar espacio en disco…	Analyze disk space…
+Buscar duplicados…	Find duplicates…
+Sin vista previa disponible ({})	No preview available ({})
+Mismo nombre, extensiones: {}	Same name, extensions: {}
+Expulsar de forma segura	Eject safely
+{} libres de {}	{} free of {}
+Estaba en: {}	Was in: {}
+{}, estaba en: {}	{}, was in: {}
+1 elemento en la papelera	1 item in the trash
+{} elementos en la papelera	{} items in the trash
+{} (sin montar)	{} (not mounted)
+No hay nada copiado/cortado en este panel para pegar	Nothing copied/cut in this panel to paste
+No se pudo ejecutar curl: {}	Could not run curl: {}
+No se pudo consultar GitHub (¿sin internet, o todavía no hay ninguna release publicada?).	Could not query GitHub (no internet, or no release published yet?).
+Respuesta inesperada de GitHub: {}	Unexpected response from GitHub: {}
+La release no tiene etiqueta	The release has no tag
+Etiqueta de release no reconocida: {}	Unrecognized release tag: {}
+La release no trae el archivo para Linux	The release does not include the Linux file
+Ruta de instalación inválida	Invalid install path
+No se pudo descargar la actualización.	Could not download the update.
+No se pudo ejecutar tar: {}	Could not run tar: {}
+El archivo descargado no es válido.	The downloaded file is not valid.
+No se pudo escribir en {}: {}	Could not write to {}: {}
+No se pudo reemplazar el binario: {}	Could not replace the binary: {}
+No se pudo analizar: {}	Could not analyze: {}
+{} grupo(s) de duplicados encontrados:	{} group(s) of duplicates found:
+No se pudo buscar: {}	Could not search: {}
+Descripción	Description
+Versión	Version
+Categorías	Categories
+'{}' se va a borrar para siempre.	'{}' will be deleted for good.

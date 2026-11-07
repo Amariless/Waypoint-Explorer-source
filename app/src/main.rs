@@ -4257,7 +4257,7 @@ impl SimpleComponent for AppModel {
             let btn = gtk::Button::builder().build();
             let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             inner.append(&gtk::Image::from_icon_name(icon));
-            let lbl = gtk::Label::new(Some(label));
+            let lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(label)));
             lbl.set_halign(gtk::Align::Start);
             lbl.set_hexpand(true);
             inner.append(&lbl);

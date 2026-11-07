@@ -188,9 +188,9 @@ pub fn with_choice(widget: Option<gtk::Widget>, external: bool, payload: String,
     };
     let window = widget.and_then(|w| w.root()).and_then(|r| r.downcast::<gtk::Window>().ok());
     let dialog = gtk::AlertDialog::builder()
-        .message(format!("¿Qué hacer con {what}?"))
-        .detail(format!("Viene de otra aplicación. Destino: {dest_name}"))
-        .buttons(["Mover aquí", "Copiar aquí", "Cancelar"])
+        .message(crate::i18n::tr_dyn(&format!("¿Qué hacer con {what}?")))
+        .detail(crate::i18n::tr_dyn(&format!("Viene de otra aplicación. Destino: {dest_name}")))
+        .buttons([crate::i18n::tr("Mover aquí"), crate::i18n::tr("Copiar aquí"), crate::i18n::tr("Cancelar")])
         .cancel_button(2)
         .default_button(0)
         .modal(true)

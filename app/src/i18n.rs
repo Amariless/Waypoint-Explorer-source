@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 /// (código, nombre en su propio idioma)
-pub const LANGUAGES: &[(&str, &str)] = &[("es", "Español"), ("en", "English")];
+pub const LANGUAGES: &[(&str, &str)] = &[("es", "Español"), ("en", "English"), ("pt", "Português"), ("fr", "Français"), ("de", "Deutsch")];
 
 fn current() -> &'static Mutex<&'static str> {
     static CUR: OnceLock<Mutex<&'static str>> = OnceLock::new();
@@ -42,8 +42,14 @@ fn parse(raw: &'static str) -> HashMap<&'static str, &'static str> {
 
 fn table_for(code: &str) -> Option<&'static HashMap<&'static str, &'static str>> {
     static EN: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    static PT: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    static FR: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    static DE: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     match code {
         "en" => Some(EN.get_or_init(|| parse(include_str!("../i18n/en.txt")))),
+        "pt" => Some(PT.get_or_init(|| parse(include_str!("../i18n/pt.txt")))),
+        "fr" => Some(FR.get_or_init(|| parse(include_str!("../i18n/fr.txt")))),
+        "de" => Some(DE.get_or_init(|| parse(include_str!("../i18n/de.txt")))),
         _ => None,
     }
 }
@@ -90,14 +96,30 @@ pub fn tr_dyn(text: &str) -> String {
     if let Some(t) = table.get(text) {
         return t.to_string();
     }
+    // Varias plantillas pueden encajar (ej. "{} en total" y "{} archivo{} · {} carpeta{} · {} en total"):
+    // gana la que tiene más texto fijo, o sea la más específica.
+    let mut best: Option<(usize, &str, Vec<&str>)> = None;
     for (key, val) in table.iter().filter(|(k, _)| k.contains("{}")) {
         if let Some(args) = match_template(key, text) {
-            let mut out = val.to_string();
-            for a in args {
-                out = out.replacen("{}", a, 1);
+            let literal = key.replace("{}", "").len();
+            if best.as_ref().is_none_or(|(l, _, _)| literal > *l) {
+                best = Some((literal, val, args));
+            }
+        }
+    }
+    if let Some((_, val, args)) = best {
+        let mut out = val.to_string();
+        // `{1}`, `{2}`... eligen el hueco por posición (el orden de las palabras cambia entre idiomas).
+        if out.contains("{1}") || out.contains("{2}") {
+            for (i, a) in args.iter().enumerate() {
+                out = out.replace(&format!("{{{}}}", i + 1), a);
             }
             return out;
         }
+        for a in args {
+            out = out.replacen("{}", a, 1);
+        }
+        return out;
     }
     text.to_string()
 }

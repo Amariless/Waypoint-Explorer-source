@@ -3,7 +3,7 @@
 Explorador de archivos de escritorio para Linux (KDE Plasma / Cachy OS,
 Wayland), hecho con GTK4 + relm4 (Rust). Nació como una app Tauri 2 +
 TypeScript que se retiró del repositorio (recuperable del historial de git).
-La interfaz está en español e inglés (Preferencias, General, Idioma).
+La interfaz está en español, inglés, portugués, francés y alemán (Preferencias, Apariencia, Idioma).
 
 ## Por qué existe
 
@@ -95,6 +95,9 @@ devuelve la traducción, y los textos armados con `format!` se traducen al
 mostrarse con `tr_dyn`, usando plantillas con `{}` en el archivo del idioma.
 Cada idioma es `app/i18n/<código>.txt`, una línea `español<TAB>traducción`.
 Para sumar uno: crear el archivo y registrarlo en `LANGUAGES` y `table_for`.
+Las plantillas con varios huecos pueden usar `{1}`, `{2}`... en la traducción para elegir el hueco por posición
+(sirve cuando el orden de las palabras cambia). Si dos plantillas encajan con un texto, gana la que tiene más texto fijo.
+Los archivos `pt.txt`, `fr.txt` y `de.txt` se armaron a partir de `en.txt`: al agregar una frase nueva hay que sumarla a los cinco.
 
 ## Repositorios y publicación
 

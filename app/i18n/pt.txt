@@ -1,0 +1,723 @@
++ Extensión	+ Extensão
++ Nueva regla	+ Nova regra
+Abrir	Abrir
+Abrir carpeta con…	Abrir pasta com…
+Abrir con un clic	Abrir com um clique
+Abrir en ventana nueva	Abrir em nova janela
+Abrir terminal aquí	Abrir terminal aqui
+Abrir ubicación	Abrir local
+Aceptar	OK
+Activar tema	Ativar tema
+Actualizaciones	Atualizações
+Actualizar	Atualizar
+Actualizar  F5	Atualizar  F5
+Actualizar desde build	Atualizar a partir da build
+Actualizar y reiniciar	Atualizar e reiniciar
+Adelante	Avançar
+Agregar	Adicionar
+Agregar como plantilla…	Adicionar como modelo…
+Agrupa archivos relacionados (ej. un .blend con sus copias de seguridad, o texturas con su base), solo se ve el "principal", el resto queda como "Abrir también" en el menú.	Agrupa arquivos relacionados (por exemplo, um .blend com suas cópias de segurança, ou texturas com a base); só o "principal" aparece, o resto fica como "Abrir também" no menu.
+Agrupar archivos que van juntos	Agrupar arquivos que andam juntos
+Ahí no hay papelera: borrar no se puede deshacer.	Ali não há lixeira: excluir não pode ser desfeito.
+Al abrir la app se borra para siempre lo que lleva en la papelera más que este tiempo.	Ao abrir o app, é apagado para sempre o que está na lixeira há mais tempo que isto.
+Al cerrar se recuerdan las pestañas abiertas y se vuelven a abrir. Apagado: siempre arranca con una sola.	Ao fechar, as abas abertas são lembradas e reabertas. Desligado: sempre começa com uma só.
+Al iniciar	Ao iniciar
+Al mandar a la papelera	Ao enviar para a lixeira
+Al soltar archivos que vienen del escritorio u otra aplicación, ofrece Mover aquí o Copiar aquí. Con Ctrl apretado siempre copia sin preguntar.	Ao soltar arquivos vindos da área de trabalho ou de outro aplicativo, oferece Mover aqui ou Copiar aqui. Com Ctrl pressionado, sempre copia sem perguntar.
+Algo falló arrancando la build.	Algo falhou ao iniciar a build.
+Algo falló buscando duplicados.	Algo falhou ao procurar duplicados.
+Apps y juegos instalados	Apps e jogos instalados
+Archivos duplicados	Arquivos duplicados
+Archivos duplicados…	Arquivos duplicados…
+Archivos relacionados	Arquivos relacionados
+Asignarme Meta+E	Atribuir Meta+E a mim
+Atajos de teclado	Atalhos de teclado
+Atajos de teclado…	Atalhos de teclado…
+Atrás	Voltar
+Barras	Barras
+Borrar	Excluir
+Botones de ventana	Botões da janela
+Busca el texto también DENTRO de cada archivo, no solo en el nombre	Procura o texto também DENTRO de cada arquivo, não só no nome
+Buscando íconos ya en uso…	Procurando ícones já em uso…
+Buscando…	Procurando…
+Buscar	Procurar
+Buscar actualizaciones	Procurar atualizações
+Buscar dentro del contenido	Procurar no conteúdo
+Buscar también en subcarpetas	Procurar também nas subpastas
+Cada carpeta conserva su lista o grilla, su orden y su zoom. Apagado: la vista es la misma en todas.	Cada pasta guarda sua lista ou grade, sua ordem e seu zoom. Desligado: a visualização é a mesma em todas.
+Calculando…	Calculando…
+Calcular	Calcular
+Cambiar nombre…	Renomear…
+Cambiar ícono…	Alterar ícone…
+Cambiar…	Alterar…
+Cambios sin guardar	Alterações não salvas
+Cancelar	Cancelar
+Cargando…	Carregando…
+Carpeta	Pasta
+Carpeta de inicio	Pasta inicial
+Carpetas de aquí	Pastas daqui
+Carpetas primero	Pastas primeiro
+Carpetas recientes	Pastas recentes
+Cerrar	Fechar
+Cerrar las de la derecha	Fechar as da direita
+Cerrar las demás	Fechar as outras
+Cerrar pestaña	Fechar aba
+Cerrar pestaña  Ctrl+W	Fechar aba  Ctrl+W
+Claro, oscuro, o el que use tu escritorio.	Claro, escuro ou o que sua área de trabalho usar.
+Columnas (vista de lista)	Colunas (visualização em lista)
+Compara tu build con la última publicada en GitHub.	Compara sua build com a última publicada no GitHub.
+Compilando (esto puede tardar un rato)…	Compilando (isso pode demorar um pouco)…
+Compiló bien pero no pude relanzar, abrila a mano.	Compilou bem, mas não consegui reiniciar; abra manualmente.
+Comprimir carpeta	Compactar pasta
+Comprimir en ZIP	Compactar em ZIP
+Con KDE Connect	Com o KDE Connect
+Confirmar antes de eliminar	Confirmar antes de excluir
+Continuar	Continuar
+Copiar	Copiar
+Copiar tema seleccionado	Copiar tema selecionado
+Cortar	Recortar
+Crear carpeta o archivo	Criar pasta ou arquivo
+Crear y activar temas propios.	Criar e ativar temas próprios.
+Cómo se ven los archivos	Como os arquivos aparecem
+Datos JSON	Dados JSON
+Dentro de comprimidos	Dentro de arquivos compactados
+Descartar cambios	Descartar alterações
+Desde plantilla	A partir de modelo
+Diseño de la barra superior	Layout da barra superior
+Documento Markdown	Documento Markdown
+Documento de texto	Documento de texto
+Duplicar pestaña  Ctrl+D	Duplicar aba  Ctrl+D
+Editar	Editar
+El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elegí o creá un tema de la izquierda para personalizar íconos.	O tema padrão usa os ícones do tema do sistema (o mesmo que o KDE já traz); não há nada próprio para editar. Escolha ou crie um tema à esquerda para personalizar os ícones.
+Elegir archivo de imagen…	Escolher arquivo de imagem…
+Elegir carpeta de inicio	Escolher pasta inicial
+Elegir carpeta…	Escolher pasta…
+Elegir la carpeta del proyecto	Escolher a pasta do projeto
+Elegir ícono	Escolher ícone
+Elegir ícono…	Escolher ícone…
+Eliminar	Excluir
+Eliminar (a la papelera)	Excluir (para a lixeira)
+Eliminar los agrupados junto con el principal	Excluir os agrupados junto com o principal
+Eliminar para siempre	Excluir para sempre
+Eliminar…	Excluir…
+Enviar	Enviar
+Esa carpeta no parece ser la raíz del proyecto (no tiene Cargo.toml + app/ + core/ adentro).	Essa pasta não parece ser a raiz do projeto (não tem Cargo.toml + app/ + core/ dentro).
+Esconde ruido en Descargas	Esconde o ruído em Downloads
+Esconde ruido en Descargas, agrega apps/juegos instalados	Esconde o ruído em Downloads e adiciona apps/jogos instalados
+Espacio en disco	Espaço em disco
+Esta carpeta está vacía	Esta pasta está vazia
+Estos tipos de archivo siempre piden confirmación al eliminarse.	Estes tipos de arquivo sempre pedem confirmação ao serem excluídos.
+Extensiones	Extensões
+Extensiones que siempre preguntan	Extensões que sempre perguntam
+Extensiones:	Extensões:
+Extraer	Extrair
+Extraer el archivo comprimido seleccionado	Extrair o arquivo compactado selecionado
+Falló la consulta	A consulta falhou
+Filtrar:	Filtrar:
+Guardado ✓	Salvo ✓
+Guardar	Salvar
+Guardar permisos	Salvar permissões
+Guardar y cerrar	Salvar e fechar
+Herramientas	Ferramentas
+Inicio	Início
+Instalada, reiniciando…	Instalado, reiniciando…
+Instalada. Cerrá y volvé a abrir Waypoint Explorer.	Instalado. Feche e abra o Waypoint Explorer novamente.
+Instalar y reiniciar	Instalar e reiniciar
+Invertir selección	Inverter seleção
+Invertir selección  Ctrl+Shift+A	Inverter seleção  Ctrl+Shift+A
+La búsqueda ignora mayúsculas y acentos, acepta varias palabras (todas deben estar) y comodines como *.png o foto?.	A busca ignora maiúsculas e acentos, aceita várias palavras (todas devem estar presentes) e curingas como *.png ou foto?.
+Las carpetas no tienen detalles propios.	As pastas não têm detalhes próprios.
+Leyendo detalles…	Lendo detalhes…
+Lista o grilla en las carpetas nuevas.	Lista ou grade nas pastas novas.
+Listado	Listagem
+Listo, reiniciando…	Pronto, reiniciando…
+MODIFICADO	MODIFICADO
+Mandar esta copia a la papelera	Enviar esta cópia para a lixeira
+Mantener 1ra copia, borrar el resto	Manter a 1ª cópia, apagar o resto
+Markdown	Markdown
+Maximizar/restaurar	Maximizar/restaurar
+Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo acá se lo quita a la app que lo tenga ahora (normalmente Dolphin).	Meta+E só funciona no KDE Plasma/KWin (usa o kglobalaccel via D-Bus). Atribuí-lo aqui o tira do app que o tiver agora (normalmente o Dolphin).
+Minimizar	Minimizar
+Mis temas	Meus temas
+Mismo nombre, distinta extensión (ej. .blend + .blend1)	Mesmo nome, extensão diferente (ex.: .blend + .blend1)
+Modificado	Modificado
+Mostrar la sección Recientes con las últimas carpetas que visitaste.	Mostrar a seção Recentes com as últimas pastas que você visitou.
+Mostrar las carpetas antes que los archivos al ordenar.	Mostrar as pastas antes dos arquivos ao ordenar.
+Mover/copiar los agrupados junto con el principal	Mover/copiar os agrupados junto com o principal
+Muestra las apps y juegos instalados debajo de Descargas	Mostra os apps e jogos instalados abaixo de Downloads
+Más lento: lee los archivos de texto. Se puede cambiar desde la barra de búsqueda.	Mais lento: lê os arquivos de texto. Pode ser alterado na barra de busca.
+Más opciones de vista	Mais opções de visualização
+Más opciones y ajustes	Mais opções e ajustes
+NOMBRE	NOME
+No hay otra app asociada a este tipo de archivo.	Não há outro app associado a este tipo de arquivo.
+No hay otra app asociada a este tipo.	Não há outro app associado a este tipo.
+No se encontraron duplicados.	Nenhum duplicado encontrado.
+No se encontró ningún dispositivo de KDE Connect visible.	Nenhum dispositivo do KDE Connect visível foi encontrado.
+No se pudo calcular	Não foi possível calcular
+Nombre	Nome
+Nombre con sufijo agrupado (ej. textura_normal + textura_basecolor)	Nome com sufixo agrupado (ex.: textura_normal + textura_basecolor)
+Nombre:	Nome:
+Nota	Nota
+Nueva pestaña	Nova aba
+Nuevo	Novo
+Nuevo tema	Novo tema
+O usar uno que ya está en otro tema:	Ou usar um que já está em outro tema:
+Ordenar	Ordenar
+Ordenar los archivos	Ordenar os arquivos
+Ordenar por	Ordenar por
+Panel lateral	Painel lateral
+Pantalla dividida	Tela dividida
+Papelera	Lixeira
+Para desarrolladores	Para desenvolvedores
+Para todos:	Para todos:
+Pegar	Colar
+Personalizar esta barra	Personalizar esta barra
+Poner como predeterminado	Definir como padrão
+Por Bluetooth	Por Bluetooth
+Por correo	Por e-mail
+Por ejemplo un .blend con sus copias de seguridad, o texturas con su base.	Por exemplo, um .blend com suas cópias de segurança, ou texturas com a base.
+Predeterminado (sistema)	Padrão (sistema)
+Preferencias…	Preferências…
+Preguntar al soltar desde otras apps	Perguntar ao soltar de outros apps
+Propiedades	Propriedades
+Página HTML	Página HTML
+Página web (HTML)	Página web (HTML)
+Quitar	Remover
+Quitar (usar predeterminado)	Remover (usar o padrão)
+Quitar marcador	Remover favorito
+Qué se abre al lanzar Waypoint Explorer sin una carpeta puntual (menú, Meta+E, buscador de KDE).	O que abre ao iniciar o Waypoint Explorer sem uma pasta específica (menu, Meta+E, busca do KDE).
+Recompila esta app desde una carpeta de desarrollo y la relanza, para seguir iterando sobre la copia instalada sin reinstalar a mano cada vez.	Recompila este app a partir de uma pasta de desenvolvimento e o reinicia, para continuar iterando sobre a cópia instalada sem reinstalar manualmente a cada vez.
+Recordar la vista por carpeta	Lembrar a visualização por pasta
+Reglas de agrupamiento…	Regras de agrupamento…
+Reglas de relación entre archivos	Regras de relação entre arquivos
+Renombrar	Renomear
+Renombrar en lote	Renomear em lote
+Restaurar	Restaurar
+Restaurar pestañas	Restaurar abas
+Restaurar seleccionados	Restaurar selecionados
+Script de Python	Script Python
+Script de shell	Script de shell
+Se puede cambiar en cualquier momento desde la barra de búsqueda.	Pode ser alterado a qualquer momento na barra de busca.
+Seleccionar por patrón…	Selecionar por padrão…
+Seleccionar por patrón…  Ctrl+S	Selecionar por padrão…  Ctrl+S
+Si se apaga, solo busca entre lo que se ve en esta carpeta	Se desligado, procura só entre o que se vê nesta pasta
+Sin nota	Sem nota
+Sin subcarpetas	Sem subpastas
+Subir un nivel	Subir um nível
+TAMAÑO	TAMANHO
+TIPO	TIPO
+Tamaño	Tamanho
+Tamaño de íconos	Tamanho dos ícones
+Tema	Tema
+Temas de íconos	Temas de ícones
+Temas de íconos…	Temas de ícones…
+Tenés cambios de íconos sin guardar en este tema.	Você tem alterações de ícones não salvas neste tema.
+Tipo	Tipo
+Tipo:	Tipo:
+Todavía no hay plantillas. Agregá una desde Propiedades de cualquier archivo.	Ainda não há modelos. Adicione um pelas Propriedades de qualquer arquivo.
+Un clic abre carpetas y archivos (como en KDE por defecto). Apagado: doble clic. Ctrl o Shift + clic siguen seleccionando.	Um clique abre pastas e arquivos (como no KDE por padrão). Desligado: duplo clique. Ctrl ou Shift + clique continuam selecionando.
+Usar Waypoint Explorer para abrir carpetas y asignarle el atajo Meta+E (solo KDE Plasma).	Usar o Waypoint Explorer para abrir pastas e atribuir a ele o atalho Meta+E (somente KDE Plasma).
+Uso de disco…	Uso do disco…
+Vaciar	Esvaziar
+Vaciar la papelera sola	Esvaziar a lixeira automaticamente
+Vaciar papelera	Esvaziar lixeira
+Valores iniciales de la búsqueda	Valores iniciais da busca
+Ver	Exibir
+Vista predeterminada	Visualização padrão
+Vista previa	Pré-visualização
+Vista previa truncada, el archivo sigue después de esto.	Pré-visualização truncada; o arquivo continua depois disto.
+Vista previa:	Pré-visualização:
+Volver a abrir en tu carpeta personal	Reabrir na sua pasta pessoal
+Volver a una sola barra	Voltar a uma única barra
+Volver al archivo principal original	Voltar ao arquivo principal original
+Waypoint Explorer predeterminado	Waypoint Explorer como padrão
+Waypoint Explorer predeterminado y Meta+E	Waypoint Explorer como padrão e Meta+E
+Ya tenés la última versión	Você já tem a última versão
+"Del sistema" copia el estilo de KDE; "Personalizado" usa los de Waypoint Explorer.	"Do sistema" copia o estilo do KDE; "Personalizado" usa o próprio do Waypoint Explorer.
+"Según el caso" solo pregunta si son 10 o más ítems, una carpeta con más de 50 archivos o más de 1 GB. Lo que va a la papelera se puede recuperar (y deshacer con Ctrl+Z).	"Conforme o caso" só pergunta se são 10 ou mais itens, uma pasta com mais de 50 arquivos ou mais de 1 GB. O que vai para a lixeira pode ser recuperado (e desfeito com Ctrl+Z).
+cortado	recortado
+ej. blend, psd, zip	ex.: blend, psd, zip
+extensión (ej. pdf)	extensão (ex.: pdf)
+Íconos	Ícones
+Íconos de carpetas y tipos de archivo	Ícones de pastas e tipos de arquivo
+Íconos más chicos	Ícones menores
+Íconos más grandes	Ícones maiores
+Nuevo tema de íconos	Novo tema de ícones
+Eliminar tema	Excluir tema
+¿Eliminar este tema de íconos? Los archivos/carpetas que lo usaban vuelven al ícono del sistema.	Excluir este tema de ícones? Os arquivos/pastas que o usavam voltam ao ícone do sistema.
+Imágenes	Imagens
+Música	Música
+Vídeos	Vídeos
+Escritorio	Área de trabalho
+Descargas	Downloads
+Documentos	Documentos
+Recientes	Recentes
+Unidades	Unidades
+Marcadores	Favoritos
+Sistema	Sistema
+Papelera vacía	Lixeira vazia
+Del sistema	Do sistema
+Personalizado	Personalizado
+Claro	Claro
+Oscuro	Escuro
+Lista	Lista
+Grilla	Grade
+Nunca	Nunca
+Siempre	Sempre
+Según el caso	Conforme o caso
+Dos filas	Duas linhas
+Una sola	Uma só
+7 días	7 dias
+30 días	30 dias
+90 días	90 dias
+General	Geral
+Apariencia	Aparência
+Archivos	Arquivos
+Búsqueda	Busca
+Preferencias	Preferências
+Ascendente	Crescente
+Descendente	Decrescente
+Fecha de modificación	Data de modificação
+Lista (detalles)	Lista (detalhes)
+Íconos pequeños	Ícones pequenos
+Íconos medianos	Ícones médios
+Íconos grandes	Ícones grandes
+Íconos extra grandes	Ícones extragrandes
+Mostrar ocultos	Mostrar ocultos
+Vista simple	Visualização simples
+En subcarpetas	Em subpastas
+También en el contenido	Também no conteúdo
+Página nueva.html	Página nova.html
+Copiar  Ctrl+C	Copiar  Ctrl+C
+Cortar  Ctrl+X	Recortar  Ctrl+X
+Pegar  Ctrl+V	Colar  Ctrl+V
+Renombrar  F2	Renomear  F2
+Eliminar  Supr	Excluir  Del
+Cambiar a vista de grilla	Mudar para a visualização em grade
+Cambiar a vista de lista	Mudar para a visualização em lista
+Buscar en la papelera	Procurar na lixeira
+Buscar en {}	Procurar em {}
+Ningún elemento seleccionado	Nenhum item selecionado
+1 elemento seleccionado	1 item selecionado
+{} archivo{} · {} carpeta{} · {} en total	{1} arquivo{2} · {3} pasta{4} · {5} no total
+{} elemento{} seleccionado{} ({} + {} carpeta{})	{1} item{2} selecionado{3} ({4} + {5} pasta{6})
+{} elemento{} seleccionado{} ({})	{1} item{2} selecionado{3} ({4})
+{} elemento{} en la papelera · {}	{1} item{2} na lixeira · {3}
+{} · {} archivo{} relacionado{}	{1} · {2} arquivo{3} relacionado{4}
+calculando…	calculando…
+Tipo: {}	Tipo: {}
+Tamaño: {}	Tamanho: {}
+Creado: {}	Criado: {}
+Modificado: {}	Modificado: {}
+Enlace a: {}	Link para: {}
+Contenido: {} elemento{}	Conteúdo: {1} item{2}
+Contenido: más de 5000 elementos	Conteúdo: mais de 5000 itens
+Dimensiones: {} × {} px	Dimensões: {} × {} px
+Descripción: {}	Descrição: {}
+Versión: {}	Versão: {}
+Categorías: {}	Categorias: {}
+Nota: {}	Nota: {}
+Archivo	Arquivo
+Archivo {}	Arquivo {}
+Cualquier tamaño	Qualquer tamanho
+Más de 1 MB	Mais de 1 MB
+Más de 100 MB	Mais de 100 MB
+Más de 1 GB	Mais de 1 GB
+Últimas 24 horas	Últimas 24 horas
+Últimos 7 días	Últimos 7 dias
+Últimos 30 días	Últimos 30 dias
+Último año	Último ano
+Cualquier fecha	Qualquer data
+Comprimiendo…	Compactando…
+Extrayendo…	Extraindo…
+Copiando…	Copiando…
+Moviendo…	Movendo…
+Vaciando papelera…	Esvaziando a lixeira…
+Trabajando…	Trabalhando…
+{} {}% · {}	{} {}% · {}
+Compresión cancelada	Compactação cancelada
+Extracción cancelada	Extração cancelada
+Comprimido en '{}'	Compactado em '{}'
+Extraído en '{}'	Extraído em '{}'
+No se pudo comprimir: {}	Não foi possível compactar: {}
+No se pudo extraer: {}	Não foi possível extrair: {}
+No se puede comprimir esta carpeta	Não é possível compactar esta pasta
+Papelera vaciada	Lixeira esvaziada
+No se pudo vaciar la papelera: {}	Não foi possível esvaziar a lixeira: {}
+No se pudo eliminar: {}	Não foi possível excluir: {}
+No se pudo restaurar: {}	Não foi possível restaurar: {}
+No se pudo renombrar: {}	Não foi possível renomear: {}
+No se pudo renombrar en lote: {}	Não foi possível renomear em lote: {}
+No se pudo crear la carpeta: {}	Não foi possível criar a pasta: {}
+No se pudo crear el archivo: {}	Não foi possível criar o arquivo: {}
+No se pudo abrir una terminal: {}	Não foi possível abrir um terminal: {}
+No se pudo crear desde la plantilla: {}	Não foi possível criar a partir do modelo: {}
+No se pudo deshacer: {}	Não foi possível desfazer: {}
+No se pudo mover: {}	Não foi possível mover: {}
+No se pudo pegar: {}	Não foi possível colar: {}
+No se pudo abrir con esa app: {}	Não foi possível abrir com esse app: {}
+No se pudo cambiar la app predeterminada: {}	Não foi possível alterar o app padrão: {}
+No se pudo compartir por correo: {}	Não foi possível compartilhar por e-mail: {}
+No se pudo compartir por Bluetooth: {}	Não foi possível compartilhar por Bluetooth: {}
+No se pudo extraer para abrir: {}	Não foi possível extrair para abrir: {}
+No se pudo leer la papelera: {}	Não foi possível ler a lixeira: {}
+No se pudieron leer las propiedades: {}	Não foi possível ler as propriedades: {}
+No se pudo abrir '{}': {}	Não foi possível abrir '{}': {}
+No se pudieron restaurar algunos ítems	Não foi possível restaurar alguns itens
+Se terminó de mover	Movimentação concluída
+Se terminó de copiar	Cópia concluída
+Hay más de 3000 resultados, mostrando los primeros. Probá con una búsqueda más específica.	Há mais de 3000 resultados; mostrando os primeiros. Tente uma busca mais específica.
+Operación en curso	Operação em andamento
+Todavía se está copiando o moviendo algo. Si salís ahora, podría quedar a medias.\n\n¿Salir igual?	Ainda há algo sendo copiado ou movido. Se sair agora, pode ficar incompleto.\n\nSair mesmo assim?
+Abrir en pestaña nueva	Abrir em nova aba
+Mostrar en su carpeta	Mostrar na pasta dele
+Abrir con…	Abrir com…
+Cambiar extensión	Alterar extensão
+¿Cambiar la extensión de '{}' a '{}'? El archivo puede dejar de abrirse con el programa que lo abre ahora.	Alterar a extensão de '{}' para '{}'? O arquivo pode deixar de abrir com o programa que o abre agora.
+Seleccionar por patrón	Selecionar por padrão
+Nombre o patrón (ej. *.png, foto?):	Nome ou padrão (ex.: *.png, foto?):
+Todo lo que hay en la papelera se va a borrar para siempre. Esto NO se puede deshacer. ¿Continuar?	Tudo o que está na lixeira será apagado para sempre. Isto NÃO pode ser desfeito. Continuar?
+'{}' se va a borrar para siempre, no va a quedar en ningún lado. Esto NO se puede deshacer. ¿Continuar?	'{}' será apagado para sempre e não ficará em lugar nenhum. Isto NÃO pode ser desfeito. Continuar?
+{} elementos se van a borrar para siempre, no van a quedar en ningún lado. Esto NO se puede deshacer. ¿Continuar?	{} itens serão apagados para sempre e não ficarão em lugar nenhum. Isto NÃO pode ser desfeito. Continuar?
+'{}' se va a borrar del comprimido. Esto NO se puede deshacer. ¿Continuar?	'{}' será apagado do arquivo compactado. Isto NÃO pode ser desfeito. Continuar?
+{} ítems se van a borrar del comprimido. Esto NO se puede deshacer. ¿Continuar?	{} itens serão apagados do arquivo compactado. Isto NÃO pode ser desfeito. Continuar?
+'{}' va a la papelera. ¿Continuar?	'{}' vai para a lixeira. Continuar?
+{} ítems van a la papelera. ¿Continuar?	{} itens vão para a lixeira. Continuar?
+{} ítems se van a borrar para siempre, sin pasar por la papelera. Esto NO se puede deshacer.	{} itens serão apagados para sempre, sem passar pela lixeira. Isto NÃO pode ser desfeito.
+ (se recreó la carpeta, ya no existía)	 (a pasta foi recriada, não existia mais)
+Nombre base para los {} archivos seleccionados:	Nome base para os {} arquivos selecionados:
+Nuevo nombre	Novo nome
+Navegación	Navegação
+Ir a la carpeta personal	Ir para a pasta pessoal
+Atrás / Adelante	Voltar / Avançar
+Abrir una terminal aquí	Abrir um terminal aqui
+Pestañas	Abas
+Nueva pestaña (carpeta de inicio)	Nova aba (pasta inicial)
+Duplicar la pestaña actual	Duplicar a aba atual
+Reabrir la última pestaña cerrada	Reabrir a última aba fechada
+Siguiente / anterior pestaña	Próxima / aba anterior
+Ir a la pestaña N	Ir para a aba N
+Seleccionar por patrón (*.png, foto?)	Selecionar por padrão (*.png, foto?)
+Copiar / Cortar / Pegar	Copiar / Recortar / Colar
+Eliminar para siempre (pide confirmación)	Excluir para sempre (pede confirmação)
+Nueva carpeta	Nova pasta
+Vista previa rápida	Pré-visualização rápida
+Acercar/alejar íconos	Aumentar/diminuir ícones
+Ubicación	Local
+Dueño	Proprietário
+Texto (vacío = borrar la nota):	Texto (vazio = apagar a nota):
+Error: {}	Erro: {}
+Título	Título
+Álbum	Álbum
+Duración	Duração
+No hay más detalles para este tipo de archivo.	Não há mais detalhes para este tipo de arquivo.
+Ya existen archivos con el mismo nombre	Já existem arquivos com o mesmo nome
+¿Qué hacer con {}?	O que fazer com {}?
+Viene de otra aplicación. Destino: {}	Vem de outro aplicativo. Destino: {}
+Mover aquí	Mover aqui
+Copiar aquí	Copiar aqui
+No se pudo abrir	Não foi possível abrir
+No se pudo eliminar	Não foi possível excluir
+Eliminar regla	Excluir regra
+¿Eliminar esta regla de relación?	Excluir esta regra de relação?
+Nueva regla	Nova regra
+Meta+E ya apunta acá ✓	Meta+E já aponta para cá ✓
+¿Asignar Meta+E?	Atribuir Meta+E?
+No se pudo montar la unidad: {}	Não foi possível montar a unidade: {}
+No se pudo expulsar la unidad: {}	Não foi possível ejetar a unidade: {}
+… y {} más	… e mais {}
+Hay una versión nueva ({})	Há uma nova versão ({})
+{} pestaña(s) oculta(s) {}	{} aba(s) oculta(s) {}
+a la izquierda	à esquerda
+a la derecha	à direita
+Desplazar pestañas	Rolar abas
+No se pudo leer el archivo	Não foi possível ler o arquivo
+Es una carpeta, entrá para ver su contenido	É uma pasta, entre para ver o conteúdo
+Hecho	Pronto
+Buscar en esta carpeta	Procurar nesta pasta
+Abrir también: {}	Abrir também: {}
+Abrir también	Abrir também
+Automático	Automático
+Idioma	Idioma
+Se aplica al volver a abrir la app. Automático usa el idioma del sistema.	Aplica-se ao abrir o app novamente. Automático usa o idioma do sistema.
+Selección	Seleção
+Descargas y aplicaciones	Downloads e aplicativos
+Neutro	Neutro
+Suave	Suave
+Contorno	Contorno
+Acento	Destaque
+Resaltado	Realce
+Selección y botón Nuevo	Seleção e botão Novo
+Cómo se marca lo seleccionado: gris neutro, un toque de color, solo un contorno, o el color de acento sólido.	Como o selecionado é marcado: cinza neutro, um toque de cor, só um contorno ou a cor de destaque sólida.
+Numerar	Numerar
+Buscar y reemplazar	Localizar e substituir
+Mayúsculas	Maiúsculas
+Prefijo y sufijo	Prefixo e sufixo
+Nombre base	Nome base
+Empezar en	Começar em
+Dígitos (ceros)	Dígitos (zeros)
+Reemplazar por	Substituir por
+Ignorar mayúsculas y minúsculas	Ignorar maiúsculas e minúsculas
+todo en minúsculas	tudo em minúsculas
+TODO EN MAYÚSCULAS	TUDO EM MAIÚSCULAS
+Cada Palabra Con Mayúscula	Cada Palavra Com Maiúscula
+Solo la primera letra	Só a primeira letra
+Antes del nombre	Antes do nome
+Después del nombre	Depois do nome
+Con estas opciones ningún nombre cambia.	Com estas opções nenhum nome muda.
+{} archivos seleccionados. Elegí cómo cambiar sus nombres:	{} arquivos selecionados. Escolha como alterar seus nomes:
+{} nombre(s) chocan con otro archivo o quedan vacíos.	{} nome(s) conflitam com outro arquivo ou ficam vazios.
+Se van a renombrar {} archivo(s).	{} arquivo(s) serão renomeados.
+Archivo ejecutable	Arquivo executável
+Ejecutar en terminal	Executar no terminal
+Abrir como texto	Abrir como texto
+«{}» es un script ejecutable. ¿Qué querés hacer?	«{}» é um script executável. O que deseja fazer?
+Página anterior	Página anterior
+Página siguiente	Próxima página
+Página {} de {}	Página {} de {}
+No se pudo reproducir: {}	Não foi possível reproduzir: {}
+Generando vista previa…	Gerando pré-visualização…
+Texto del documento, sin formato (instalá LibreOffice para verlo completo).	Texto do documento, sem formatação (instale o LibreOffice para vê-lo completo).
+Sin vista previa disponible	Pré-visualização indisponível
+Artista	Artista
+Año	Ano
+Género	Gênero
+Video	Vídeo
+Audio	Áudio
+Tasa de bits	Taxa de bits
+Rehacer	Refazer
+Ctrl + Shift + Z  /  Ctrl + Y	Ctrl + Shift + Z  /  Ctrl + Y
+No hay nada que rehacer	Não há nada para refazer
+Rehecho	Refeito
+No se pudo rehacer: {}	Não foi possível refazer: {}
+Deshecho	Desfeito
+No hay nada que deshacer	Não há nada para desfazer
+Ir a carpeta	Ir para a pasta
+Escribí parte del nombre de una carpeta…	Digite parte do nome de uma pasta…
+Ctrl + P	Ctrl + P
+Ir a carpeta (búsqueda rápida)	Ir para a pasta (busca rápida)
+Información	Informações
+Elegí un archivo para ver su información.	Escolha um arquivo para ver suas informações.
+{} elementos seleccionados	{} itens selecionados
+Carpetas	Pastas
+Ver información	Ver informações
+Panel de información	Painel de informações
+F11	F11
+Red	Rede
+Conectar a servidor…	Conectar ao servidor…
+Conectar a servidor	Conectar ao servidor
+Dirección del servidor	Endereço do servidor
+Ejemplos: sftp://servidor, smb://servidor/recurso, ftp://servidor, davs://servidor/ruta. Si hace falta usuario y contraseña, se piden al conectar.	Exemplos: sftp://servidor, smb://servidor/recurso, ftp://servidor, davs://servidor/caminho. Se for preciso usuário e senha, eles são pedidos ao conectar.
+Conectar	Conectar
+Conectando a {}…	Conectando a {}…
+No se pudo conectar: {}	Não foi possível conectar: {}
+Abrir como administrador	Abrir como administrador
+Etiquetas	Etiquetas
+Quitar etiquetas	Remover etiquetas
+Rojo	Vermelho
+Naranja	Laranja
+Amarillo	Amarelo
+Verde	Verde
+Azul	Azul
+Violeta	Violeta
+Gris	Cinza
+Etiqueta	Etiqueta
+Exportar…	Exportar…
+Importar…	Importar…
+Guardado: {} archivos de configuración	Salvo: {} arquivos de configuração
+No se pudo exportar	Não foi possível exportar
+Ese archivo no es una copia de configuración válida	Esse arquivo não é uma cópia de configuração válida
+Importado. Cerrá todas las ventanas y volvé a abrir la app para aplicarlo.	Importado. Feche todas as janelas e abra o app novamente para aplicar.
+No se pudo importar	Não foi possível importar
+Copia de seguridad	Cópia de segurança
+Configuración, notas, etiquetas y marcadores	Configurações, notas, etiquetas e favoritos
+Guarda o restaura todo lo tuyo en un solo archivo.	Salva ou restaura tudo o que é seu em um único arquivo.
+Panel de carpetas	Painel de pastas
+Panel de carpetas (árbol)	Painel de pastas (árvore)
+Sistema de archivos	Sistema de arquivos
+F7	F7
+{} líneas	{} linhas
+… el documento sigue, esto es solo el principio.	… o documento continua, isto é só o começo.
+En todo el equipo	Em todo o computador
+Busca por nombre en todo el equipo con el índice de plocate (instantáneo, pero no ve lo creado hace poco)	Procura por nome em todo o computador com o índice do plocate (instantâneo, mas não vê o que foi criado há pouco)
+Guardar búsqueda	Salvar busca
+Nombre de la búsqueda	Nome da busca
+Guardar esta búsqueda en la barra lateral	Salvar esta busca no painel lateral
+Quitar esta búsqueda	Remover esta busca
+Búsquedas	Buscas
+Comprimir con opciones…	Compactar com opções…
+Comprimir con opciones	Compactar com opções
+Formato	Formato
+Nivel de compresión	Nível de compactação
+Solo empaquetar (sin comprimir)	Só empacotar (sem compactar)
+Rápida	Rápida
+Normal	Normal
+Máxima	Máxima
+Contraseña (opcional)	Senha (opcional)
+Comprimir	Compactar
+ZIP (abre en cualquier sistema)	ZIP (abre em qualquer sistema)
+7z (comprime más)	7z (compacta mais)
+tar.gz (estándar en Linux)	tar.gz (padrão no Linux)
+tar.xz (comprime mucho, lento)	tar.xz (compacta muito, lento)
+tar.zst (rápido y bueno)	tar.zst (rápido e bom)
+Verificar las copias	Verificar as cópias
+Al terminar de copiar, compara cada archivo con el original (suma SHA-256) y avisa si algo no coincide. Tarda más; útil para discos externos.	Ao terminar de copiar, compara cada arquivo com o original (soma SHA-256) e avisa se algo não coincidir. Demora mais; útil para discos externos.
+Búsquedas guardadas	Buscas salvas
+Mostrar la sección de discos y unidades.	Mostrar a seção de discos e unidades.
+Mostrar la sección de etiquetas de color.	Mostrar a seção de etiquetas de cor.
+Mostrar la sección de búsquedas guardadas.	Mostrar a seção de buscas salvas.
+Mostrar la sección de red y conexión a servidores.	Mostrar a seção de rede e conexão a servidores.
+Distinguir mayúsculas y acentos	Diferenciar maiúsculas e acentos
+Expresión regular	Expressão regular
+El texto de búsqueda es una expresión regular aplicada al nombre (apaga la búsqueda en contenido)	O texto de busca é uma expressão regular aplicada ao nome (desativa a busca no conteúdo)
+Compacta (nombre al lado)	Compacta (nome ao lado)
+En las vistas de íconos, pone el nombre al lado del ícono y entran más archivos	Nas visualizações de ícones, coloca o nome ao lado do ícone e cabem mais arquivos
+Comparar	Comparar
+Son idénticos	São idênticos
+Columna extra	Coluna extra
+Ninguna	Nenhuma
+Creado	Criado
+Permisos	Permissões
+Propietario	Proprietário
+Ruta	Caminho
+Dimensiones	Dimensões
+CREADO	CRIADO
+PERMISOS	PERMISSÕES
+PROPIETARIO	PROPRIETÁRIO
+RUTA	CAMINHO
+DIMENSIONES	DIMENSÕES
+Hoy	Hoje
+Ayer	Ontem
+Relativa	Relativa
+Formato de fecha	Formato de data
+Cómo se escribe la fecha de la columna Modificado. Relativa muestra Hoy y Ayer.	Como a data da coluna Modificado é escrita. Relativa mostra Hoje e Ontem.
+Densidad de la lista	Densidade da lista
+Compacta	Compacta
+Amplia	Ampla
+Alto de cada fila en la vista de lista: compacta entran más archivos, amplia es más cómoda para tocar.	Altura de cada linha na visualização em lista: compacta cabem mais arquivos, ampla é mais confortável para tocar.
+Nombre del marcador (Enter para cambiarlo)	Nome do favorito (Enter para alterar)
+Menú contextual	Menu de contexto
+Elegir con qué aplicación abrir el archivo.	Escolher com qual aplicativo abrir o arquivo.
+Poner la carpeta en el panel lateral.	Colocar a pasta no painel lateral.
+Crear un enlace al archivo.	Criar um link para o arquivo.
+Comprimir la selección en un zip.	Compactar a seleção em um zip.
+Elegir formato, nivel y contraseña.	Escolher formato, nível e senha.
+Submenú de etiquetas de color.	Submenu de etiquetas de cor.
+Submenú para compartir por correo, Bluetooth o KDE Connect.	Submenu para compartilhar por e-mail, Bluetooth ou KDE Connect.
+Agregar a marcadores	Adicionar aos favoritos
+Crear acceso directo	Criar atalho
+Compartir	Compartilhar
+Pausar	Pausar
+Reanudar	Retomar
+En cola:	Na fila:
+en pausa	em pausa
+faltan	faltam
+de	de
+Miniaturas	Miniaturas
+Mostrar el contenido de imágenes, videos, PDF y portadas en vez del ícono del tipo.	Mostrar o conteúdo de imagens, vídeos, PDF e capas em vez do ícone do tipo.
+Tamaño máximo para miniaturas	Tamanho máximo para miniaturas
+No hacer miniaturas de archivos más pesados que esto (acelera carpetas con archivos enormes o discos lentos).	Não criar miniaturas de arquivos mais pesados que isto (acelera pastas com arquivos enormes ou discos lentos).
+Sin límite	Sem limite
+Compartir por correo	Compartilhar por e-mail
+Compartir por Bluetooth	Compartilhar por Bluetooth
+Compartir con KDE Connect…	Compartilhar com o KDE Connect…
+Botones laterales del mouse	Botões laterais do mouse
+Editar la ruta a mano	Editar o caminho manualmente
+Dividir / juntar la pantalla	Dividir / unir a tela
+Seleccionar todo	Selecionar tudo
+Archivo anterior / siguiente	Arquivo anterior / seguinte
+←  /  →  (con la vista previa abierta)	←  /  →  (com a pré-visualização aberta)
+Ctrl + rueda del mouse	Ctrl + roda do mouse
+{} en total	{} no total
+{} ítem(s)	{} item(ns)
+Agregar…	Adicionar…
+Editar…	Editar…
+Nombre de la plantilla:	Nome do modelo:
+Las sumas de verificación son solo para archivos.	As somas de verificação são só para arquivos.
+Se calculan bajo pedido: en archivos grandes puede tardar.	São calculadas sob demanda: em arquivos grandes pode demorar.
+Mantener los dos	Manter os dois
+Ya hay algo con ese nombre en "{}". Elige qué hacer:	Já existe algo com esse nome em "{}". Escolha o que fazer:
+{} elementos ya existen en "{}". Elige qué hacer con cada uno:	{} itens já existem em "{}". Escolha o que fazer com cada um:
+  (el nuevo es más reciente)	  (o novo é mais recente)
+  (el nuevo es más antiguo)	  (o novo é mais antigo)
+Ya está:  {}	Já existe:  {}
+Nuevo:    {}{}	Novo:       {}{}
+Ruta inválida	Caminho inválido
+Argumentos inválidos	Argumentos inválidos
+Nombre (se actualiza en toda la app, no solo acá):	Nome (atualizado em todo o sistema, não só aqui):
+Nombre (solo cosmético, solo se ve acá adentro):	Nome (apenas cosmético, só aparece aqui dentro):
+Cambiar nombre	Alterar nome
+¿Eliminar '{}'? Esto puede borrar la app de verdad, no solo un acceso directo.	Excluir '{}'? Isto pode apagar o app de verdade, não só um atalho.
+Cualquier tipo	Qualquer tipo
+Buscar en este panel	Procurar neste painel
+Salir igual	Sair mesmo assim
+{} elemento{} restaurado{}	{1} item{2} restaurado{3}
+Eliminado para siempre	Excluído para sempre
+'{}' se va a borrar para siempre, sin pasar por la papelera. Esto NO se puede deshacer.	'{}' será apagado para sempre, sem passar pela lixeira. Isto NÃO pode ser desfeito.
+Este lugar no tiene papelera (carpeta de red, dispositivo o similar), así que no se puede mandar el archivo ahí.\n\n¿Eliminarlo para siempre? Esto NO se puede deshacer.	Este local não tem lixeira (pasta de rede, dispositivo ou similar), então o arquivo não pode ser enviado para lá.\n\nExcluí-lo para sempre? Isto NÃO pode ser desfeito.
+Este lugar no tiene papelera (carpeta de red, dispositivo o similar).\n\n¿Eliminar {} ítems para siempre? Esto NO se puede deshacer.	Este local não tem lixeira (pasta de rede, dispositivo ou similar).\n\nExcluir {} itens para sempre? Isto NÃO pode ser desfeito.
+'{}' restaurado en {}{}	'{}' restaurado em {}{}
+Cambiar de todas formas	Alterar mesmo assim
+{} elemento(s) coinciden con "{}"	{} item(ns) correspondem a "{}"
+Carpeta nueva	Nova pasta
+Documento nuevo.txt	Novo documento.txt
+Búsqueda guardada en la barra lateral	Busca salva no painel lateral
+No se pudo guardar la búsqueda: {}	Não foi possível salvar a busca: {}
+La carpeta de esa búsqueda ya no existe	A pasta dessa busca não existe mais
+Se conectó, pero el sistema no lo expone como carpeta (¿falta gvfs-fuse?)	Conectou, mas o sistema não o expõe como pasta (falta o gvfs-fuse?)
+ (¿falta instalar el soporte de ese tipo de servidor? en Arch: gvfs-smb, gvfs-mtp...)	 (falta instalar o suporte a esse tipo de servidor? no Arch: gvfs-smb, gvfs-mtp...)
+No se pudo conectar: {}{}	Não foi possível conectar: {}{}
+No se pudo {}: {}	Não foi possível {}: {}
+App predeterminada actualizada	App padrão atualizado
+No se pudo mover/copiar entre comprimidos: {}	Não foi possível mover/copiar entre arquivos compactados: {}
+Se copió al destino, pero no se pudo borrar del comprimido de origen: {}	Copiado para o destino, mas não foi possível apagar do arquivo compactado de origem: {}
+No se pudo agregar al comprimido: {}	Não foi possível adicionar ao arquivo compactado: {}
+Se agregó al comprimido, pero no se pudo borrar el original: {}	Adicionado ao arquivo compactado, mas não foi possível apagar o original: {}
+No se pudo copiar desde el comprimido: {}	Não foi possível copiar do arquivo compactado: {}
+Se copió afuera, pero no se pudo borrar del comprimido: {}	Copiado para fora, mas não foi possível apagar do arquivo compactado: {}
+Verificando la copia…	Verificando a cópia…
+Copia verificada: {} archivo(s) idénticos al original	Cópia verificada: {} arquivo(s) idêntico(s) ao original
+Migración de nombres lista.	Migração de nomes concluída.
+Búsqueda en todo el equipo: índice actualizado hace {}, no incluye lo creado después	Busca em todo o computador: índice atualizado há {}, não inclui o que foi criado depois
+El renombrado en lote no funciona adentro de un comprimido	A renomeação em lote não funciona dentro de um arquivo compactado
+Ya es la app predeterminada para este tipo	Já é o app padrão para este tipo
+Poner como predeterminada para este tipo	Definir como padrão para este tipo
+Ya es el predeterminado ✓	Já é o padrão ✓
+No es el predeterminado	Não é o padrão
+Esto le va a quitar el atajo Meta+E a la app que lo tenga ahora (normalmente Dolphin) y se lo va a dar a Waypoint Explorer. ¿Continuar?	Isto vai tirar o atalho Meta+E do app que o tem agora (normalmente o Dolphin) e dá-lo ao Waypoint Explorer. Continuar?
+(sin elegir)	(sem escolha)
+La build terminó pero no encontré el binario.	A build terminou, mas não encontrei o binário.
+La build falló, revisá la terminal donde corre la app para ver el error de compilación.	A build falhou; verifique o terminal onde o app está rodando para ver o erro de compilação.
+No se pudo ejecutar cargo: {}	Não foi possível executar o cargo: {}
+Reglas de relación…	Regras de relação…
+Analizar espacio en disco…	Analisar espaço em disco…
+Buscar duplicados…	Procurar duplicados…
+Sin vista previa disponible ({})	Pré-visualização indisponível ({})
+Mismo nombre, extensiones: {}	Mesmo nome, extensões: {}
+Expulsar de forma segura	Ejetar com segurança
+{} libres de {}	{} livres de {}
+Estaba en: {}	Estava em: {}
+{}, estaba en: {}	{}, estava em: {}
+1 elemento en la papelera	1 item na lixeira
+{} elementos en la papelera	{} itens na lixeira
+{} (sin montar)	{} (não montado)
+No hay nada copiado/cortado en este panel para pegar	Não há nada copiado/recortado neste painel para colar
+No se pudo ejecutar curl: {}	Não foi possível executar o curl: {}
+No se pudo consultar GitHub (¿sin internet, o todavía no hay ninguna release publicada?).	Não foi possível consultar o GitHub (sem internet, ou ainda não há nenhuma release publicada?).
+Respuesta inesperada de GitHub: {}	Resposta inesperada do GitHub: {}
+La release no tiene etiqueta	A release não tem etiqueta
+Etiqueta de release no reconocida: {}	Etiqueta de release não reconhecida: {}
+La release no trae el archivo para Linux	A release não traz o arquivo para Linux
+Ruta de instalación inválida	Caminho de instalação inválido
+No se pudo descargar la actualización.	Não foi possível baixar a atualização.
+No se pudo ejecutar tar: {}	Não foi possível executar o tar: {}
+El archivo descargado no es válido.	O arquivo baixado não é válido.
+No se pudo escribir en {}: {}	Não foi possível escrever em {}: {}
+No se pudo reemplazar el binario: {}	Não foi possível substituir o binário: {}
+No se pudo analizar: {}	Não foi possível analisar: {}
+{} grupo(s) de duplicados encontrados:	{} grupo(s) de duplicados encontrados:
+No se pudo buscar: {}	Não foi possível pesquisar: {}
+Descripción	Descrição
+Versión	Versão
+Categorías	Categorias
+'{}' se va a borrar para siempre.	'{}' será apagado para sempre.
