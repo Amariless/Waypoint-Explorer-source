@@ -489,3 +489,14 @@ Duración	Duration
 Video	Video
 Audio	Audio
 Tasa de bits	Bitrate
+Rehacer	Redo
+Ctrl + Shift + Z  /  Ctrl + Y	Ctrl + Shift + Z  /  Ctrl + Y
+No hay nada que rehacer	Nothing to redo
+Rehecho	Redone
+No se pudo rehacer: {}	Could not redo: {}
+Deshecho	Undone
+No hay nada que deshacer	Nothing to undo
+Ir a carpeta	Go to folder
+Escribí parte del nombre de una carpeta…	Type part of a folder name…
+Ctrl + P	Ctrl + P
+Ir a carpeta (búsqueda rápida)	Go to folder (quick search)

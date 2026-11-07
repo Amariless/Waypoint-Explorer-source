@@ -1402,6 +1402,7 @@ enum ClipMode {
 /// falta). ACTUALIZADO: es una pila (hasta MAX_UNDO acciones, Ctrl+Z deshace
 /// la última primero) y también cubre Copiar (las copias van a la papelera)
 /// y arrastrar y soltar sobre el panel o una pestaña. Todavía sin rehacer.
+#[derive(Clone, Debug)]
 enum UndoAction {
     Rename { old_path: String, new_path: String },
     BatchRename(Vec<(String, String)>),
@@ -1418,46 +1419,61 @@ enum UndoAction {
     Copy(Vec<String>),
 }
 
-/// Deshace una `UndoAction` de verdad — función libre (no método de
-/// AppModel) porque corre en un hilo de fondo (ver AppMsg::Undo), sin
-/// acceso a `self`. Mismo criterio "mejor esfuerzo" que el resto de la
-/// app: si una parte de un lote falla, se corta ahí (el resto ya
-/// deshecho queda deshecho, no hay rollback del rollback).
-fn perform_undo(action: UndoAction) -> Result<(), String> {
+fn name_and_parent(path: &str) -> Result<(String, String), String> {
+    let p = std::path::Path::new(path);
+    let name = p.file_name().ok_or("Ruta inválida")?.to_string_lossy().to_string();
+    let parent = p.parent().ok_or("Ruta inválida")?.to_string_lossy().to_string();
+    Ok((name, parent))
+}
+
+/// Revierte una `UndoAction` de verdad — función libre (no método de AppModel) porque corre en un
+/// hilo de fondo (ver AppMsg::Undo), sin acceso a `self`. Devuelve la acción INVERSA: la que, al
+/// revertirse a su vez, vuelve a aplicar lo que se acaba de revertir (así Rehacer es lo mismo que
+/// Deshacer sobre la otra pila). Mismo criterio "mejor esfuerzo" que el resto de la app: si una
+/// parte de un lote falla, se corta ahí.
+fn perform_undo(action: UndoAction) -> Result<UndoAction, String> {
     match action {
         UndoAction::Rename { old_path, new_path } => {
             let name = std::path::Path::new(&old_path).file_name().ok_or("Ruta inválida")?.to_string_lossy().to_string();
-            fs_ops::rename_path(new_path, name).map(|_| ())
+            fs_ops::rename_path(new_path.clone(), name)?;
+            Ok(UndoAction::Rename { old_path: new_path, new_path: old_path })
         }
         UndoAction::BatchRename(pairs) => {
-            for (old_path, new_path) in pairs {
-                let name = std::path::Path::new(&old_path).file_name().ok_or("Ruta inválida")?.to_string_lossy().to_string();
-                fs_ops::rename_path(new_path, name)?;
+            for (old_path, new_path) in &pairs {
+                let name = std::path::Path::new(old_path).file_name().ok_or("Ruta inválida")?.to_string_lossy().to_string();
+                fs_ops::rename_path(new_path.clone(), name)?;
             }
-            Ok(())
+            Ok(UndoAction::BatchRename(pairs.into_iter().map(|(o, n)| (n, o)).collect()))
         }
         UndoAction::Move(pairs) => {
-            // Agrupadas por carpeta ORIGINAL — casi siempre una sola (el
-            // portapapeles sale de una carpeta a la vez), pero se cubre
-            // el caso general igual, por las dudas.
-            let mut by_parent: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+            // Una a una (cada ítem puede volver a una carpeta distinta y puede haberse
+            // auto-renombrado al volver); así se sabe dónde quedó cada uno para rehacer.
+            let mut inverse = Vec::new();
             for (original, moved_to) in pairs {
                 let parent = std::path::Path::new(&original).parent().ok_or("Ruta inválida")?.to_string_lossy().to_string();
-                by_parent.entry(parent).or_default().push(moved_to);
+                let done = fs_ops::move_paths(vec![moved_to.clone()], parent, fs_ops::ConflictMode::AutoRename)?;
+                let back = done.into_iter().next().map(|(_, to)| to).unwrap_or(original);
+                inverse.push((moved_to, back));
             }
-            for (parent, sources) in by_parent {
-                fs_ops::move_paths(sources, parent, fs_ops::ConflictMode::AutoRename)?;
-            }
-            Ok(())
+            Ok(UndoAction::Move(inverse))
         }
         UndoAction::Delete(items) => {
+            let mut restored = Vec::new();
             for (name, parent) in items {
-                let _ = fs_ops::restore_trash_item(name, parent)?;
+                let _ = fs_ops::restore_trash_item(name.clone(), parent.clone())?;
+                restored.push(std::path::Path::new(&parent).join(&name).to_string_lossy().to_string());
             }
-            Ok(())
+            Ok(UndoAction::Copy(restored))
         }
-        UndoAction::Create { path } => fs_ops::delete_to_trash(vec![path]),
-        UndoAction::Copy(copies) => fs_ops::delete_to_trash(copies),
+        UndoAction::Create { path } => {
+            fs_ops::delete_to_trash(vec![path.clone()])?;
+            Ok(UndoAction::Delete(vec![name_and_parent(&path)?]))
+        }
+        UndoAction::Copy(copies) => {
+            fs_ops::delete_to_trash(copies.clone())?;
+            let items: Result<Vec<_>, String> = copies.iter().map(|c| name_and_parent(c)).collect();
+            Ok(UndoAction::Delete(items?))
+        }
     }
 }
 
@@ -1675,6 +1691,7 @@ struct AppModel {
     clipboard: Option<(ClipMode, Vec<String>)>,
     // Pila de Ctrl+Z (la última acción al final) — ver el comentario grande en UndoAction.
     undo_stack: Vec<UndoAction>,
+    redo_stack: Vec<UndoAction>,
     // Vacío = sin buscar. Sin campo de widget guardado en el modelo (no
     // hace falta arrastrarlo a mano como `list_widget`/`context_popover` —
     // este SÍ se puede declarar 100% dentro del view!, no necesita que
@@ -2074,7 +2091,9 @@ enum AppMsg {
     ToggleColKind,
     ToggleColSize,
     Undo,
-    UndoDone(Result<(), String>),
+    Redo,
+    /// Resultado de deshacer/rehacer: la acción inversa y si fue un rehacer.
+    UndoDone(Result<UndoAction, String>, bool),
     SetViewMode(ViewMode),
     ToggleSplitView,
     DroppedFromSplit(String),
@@ -2137,6 +2156,7 @@ enum AppMsg {
     SetWindowButtonStyle(String),
     OpenDefaultAppSettings,
     OpenShortcuts,
+    QuickGo,
     OpenRulesManager,
     OpenDevUpdater,
     NewTab,
@@ -2486,10 +2506,12 @@ impl SimpleComponent for AppModel {
                         (Key::s, true, false, false) => Some(AppMsg::SelectByPatternPrompt),
                         (Key::f, true, false, false) => Some(AppMsg::FocusSearch),
                         (Key::l, true, false, false) => Some(AppMsg::EnterPathEditMode),
+                        (Key::p, true, false, false) => Some(AppMsg::QuickGo),
                         (Key::t, true, false, false) => Some(AppMsg::NewTab),
                         (Key::d, true, false, false) => Some(AppMsg::DuplicateTab(usize::MAX)),
                         (Key::w, true, false, false) => Some(AppMsg::CloseActiveTab),
                         (Key::z, true, false, false) => Some(AppMsg::Undo),
+                        (Key::z | Key::Z, true, true, false) | (Key::y, true, false, false) => Some(AppMsg::Redo),
                         (Key::space, false, false, false) => Some(AppMsg::TogglePreview),
                         (Key::Left, false, false, true) => Some(AppMsg::GoBack),
                         (Key::Right, false, false, true) => Some(AppMsg::GoForward),
@@ -4421,6 +4443,7 @@ impl SimpleComponent for AppModel {
             installed_apps_for: None,
             clipboard: None,
             undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
             search_query: String::new(),
             search_gen: Rc::new(Cell::new(0)),
             type_ahead_buffer: String::new(),
@@ -6528,23 +6551,31 @@ impl SimpleComponent for AppModel {
             AppMsg::ToggleColModified => self.toggle_column_visible(0),
             AppMsg::ToggleColKind => self.toggle_column_visible(1),
             AppMsg::ToggleColSize => self.toggle_column_visible(2),
-            AppMsg::Undo => {
-                let Some(action) = self.undo_stack.pop() else {
-                    sender.input(AppMsg::ShowNotice("No hay nada que deshacer".to_string()));
+            AppMsg::Undo | AppMsg::Redo => {
+                let is_redo = matches!(msg, AppMsg::Redo);
+                let stack = if is_redo { &mut self.redo_stack } else { &mut self.undo_stack };
+                let Some(action) = stack.pop() else {
+                    sender.input(AppMsg::ShowNotice(if is_redo { "No hay nada que rehacer" } else { "No hay nada que deshacer" }.to_string()));
                     return;
                 };
                 let s = sender.clone();
                 std::thread::spawn(move || {
-                    s.input(AppMsg::UndoDone(perform_undo(action)));
+                    s.input(AppMsg::UndoDone(perform_undo(action), is_redo));
                 });
             }
-            AppMsg::UndoDone(result) => match result {
-                Ok(()) => {
-                    sender.input(AppMsg::ShowNotice("Deshecho".to_string()));
+            AppMsg::UndoDone(result, was_redo) => match result {
+                Ok(inverse) => {
+                    // La inversa va a la pila contraria (sin tocar la de rehacer al deshacer).
+                    if was_redo {
+                        self.undo_stack.push(inverse);
+                    } else {
+                        self.redo_stack.push(inverse);
+                    }
+                    sender.input(AppMsg::ShowNotice(if was_redo { "Rehecho" } else { "Deshecho" }.to_string()));
                     let cur = self.current_path.clone();
                     self.load(&cur, &sender);
                 }
-                Err(e) => self.error = Some(format!("No se pudo deshacer: {e}")),
+                Err(e) => self.error = Some(format!("No se pudo {}: {e}", if was_redo { "rehacer" } else { "deshacer" })),
             },
             AppMsg::SetViewMode(mode) => {
                 self.view_mode = mode;
@@ -7218,6 +7249,46 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::OpenShortcuts => {
                 dialogs::show_shortcuts(&self.window);
+            }
+            AppMsg::QuickGo => {
+                // Candidatas: recientes, marcadores, y las carpetas de tu usuario hasta 2 niveles.
+                let mut seen = std::collections::HashSet::new();
+                let mut cands: Vec<String> = Vec::new();
+                let mut add = |p: String| {
+                    if seen.insert(p.clone()) {
+                        cands.push(p);
+                    }
+                };
+                for p in waypoint_core::recents::recent_folders(30, &[]) {
+                    add(p);
+                }
+                for b in waypoint_core::bookmarks::list_bookmarks() {
+                    add(b.path);
+                }
+                let home = waypoint_core::user_dirs::get_user_dirs().home;
+                add(home.clone());
+                let mut level = vec![home];
+                for _ in 0..2 {
+                    let mut next = Vec::new();
+                    for dir in &level {
+                        let Ok(rd) = std::fs::read_dir(dir) else { continue };
+                        for e in rd.flatten() {
+                            let name = e.file_name().to_string_lossy().to_string();
+                            if name.starts_with('.') || !e.file_type().is_ok_and(|t| t.is_dir()) {
+                                continue;
+                            }
+                            let p = e.path().to_string_lossy().to_string();
+                            add(p.clone());
+                            next.push(p);
+                            if next.len() > 4000 {
+                                break;
+                            }
+                        }
+                    }
+                    level = next;
+                }
+                let s = sender.clone();
+                dialogs::quick_go(&self.window, cands, move |p| s.input(AppMsg::Navigate(p)));
             }
             AppMsg::OpenRulesManager => {
                 let s = sender.clone();
@@ -9452,6 +9523,8 @@ impl AppModel {
     /// Apila una acción para Ctrl+Z (las más viejas se descartan pasado el máximo).
     fn push_undo(&mut self, action: UndoAction) {
         const MAX_UNDO: usize = 50;
+        // Una acción nueva invalida lo que se podía rehacer.
+        self.redo_stack.clear();
         self.undo_stack.push(action);
         if self.undo_stack.len() > MAX_UNDO {
             self.undo_stack.remove(0);

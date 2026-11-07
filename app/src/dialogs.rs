@@ -631,6 +631,8 @@ pub fn show_shortcuts(parent: &gtk::Window) {
                 ("Shift + Supr", "Eliminar para siempre (pide confirmación)"),
                 ("Alt + Enter", "Propiedades"),
                 ("Ctrl + Z", "Deshacer"),
+                ("Ctrl + Shift + Z  /  Ctrl + Y", "Rehacer"),
+                ("Ctrl + P", "Ir a carpeta (búsqueda rápida)"),
                 ("Ctrl + Shift + N", "Nueva carpeta"),
                 ("Espacio", "Vista previa rápida"),
                 ("←  /  →  (con la vista previa abierta)", "Archivo anterior / siguiente"),
@@ -1205,4 +1207,159 @@ pub fn show_conflicts(
         });
     }
     win.present();
+}
+
+/// Coincidencia difusa: las letras de `query` tienen que aparecer en orden dentro de `text`.
+/// Devuelve un puntaje (menor = mejor) o `None` si no coincide. Premia que las letras estén
+/// juntas y que caigan en el nombre de la carpeta (lo último de la ruta).
+fn fuzzy_score(query: &str, path: &str) -> Option<i32> {
+    let q: Vec<char> = query.to_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
+    if q.is_empty() {
+        return Some(0);
+    }
+    let name_start = path.rfind('/').map(|i| i + 1).unwrap_or(0);
+    // Lo que empieza igual que el nombre de la carpeta, o lo contiene seguido, va primero.
+    let name_lower = path[name_start..].to_lowercase();
+    let q_str: String = q.iter().collect();
+    if name_lower == q_str {
+        return Some(-300);
+    } else if name_lower.starts_with(&q_str) {
+        return Some(-200 + name_lower.len() as i32);
+    } else if name_lower.contains(&q_str) {
+        return Some(-100 + name_lower.len() as i32);
+    }
+    let lower: Vec<char> = path.to_lowercase().chars().collect();
+    let name_start_chars = path[..name_start].chars().count();
+    let mut qi = 0;
+    let mut score = 0i32;
+    let mut last: Option<usize> = None;
+    for (i, c) in lower.iter().enumerate() {
+        if qi < q.len() && *c == q[qi] {
+            score += match last {
+                Some(l) if l + 1 == i => 0,
+                Some(l) => (i - l) as i32,
+                None => 2,
+            };
+            if i < name_start_chars {
+                score += 3;
+            }
+            last = Some(i);
+            qi += 1;
+        }
+    }
+    (qi == q.len()).then_some(score + (lower.len() as i32) / 8)
+}
+
+/// "Ir a carpeta" (Ctrl+P): cuadro de búsqueda difusa sobre carpetas recientes, marcadores y las
+/// carpetas de tu usuario. Enter (o un clic) navega.
+pub fn quick_go(parent: &gtk::Window, candidates: Vec<String>, on_pick: impl Fn(String) + 'static) {
+    let win = gtk::Window::builder()
+        .transient_for(parent)
+        .modal(true)
+        .icon_name("waypoint-explorer")
+        .title(crate::i18n::tr("Ir a carpeta"))
+        .default_width(560)
+        .default_height(420)
+        .build();
+    bind_escape_to_close(&win);
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    root.set_margin_all(12);
+    let entry = gtk::SearchEntry::new();
+    entry.set_placeholder_text(Some(crate::i18n::tr("Escribí parte del nombre de una carpeta…")));
+    root.append(&entry);
+    let list = gtk::ListBox::new();
+    list.set_selection_mode(gtk::SelectionMode::Single);
+    list.add_css_class("navigation-sidebar");
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_vexpand(true);
+    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scroll.set_child(Some(&list));
+    root.append(&scroll);
+    win.set_child(Some(&root));
+
+    let home = std::env::var("HOME").unwrap_or_default();
+    let shown = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let refill = {
+        let (list, shown, candidates, home) = (list.clone(), shown.clone(), std::rc::Rc::new(candidates), home);
+        move |query: &str| {
+            while let Some(c) = list.first_child() {
+                list.remove(&c);
+            }
+            let mut scored: Vec<(i32, usize, &String)> =
+                candidates.iter().enumerate().filter_map(|(i, p)| fuzzy_score(query, p).map(|s| (s, i, p))).collect();
+            // Sin texto se respeta el orden original (recientes primero).
+            scored.sort_by_key(|(s, i, _)| (*s, *i));
+            let mut out = Vec::new();
+            for (_, _, path) in scored.into_iter().take(60) {
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+                row.set_margin_all(4);
+                row.append(&gtk::Image::from_icon_name("folder-symbolic"));
+                let text = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
+                let nl = gtk::Label::new(Some(&name));
+                nl.set_xalign(0.0);
+                text.append(&nl);
+                let shown_path = path.strip_prefix(&home).map(|r| format!("~{r}")).unwrap_or_else(|| path.clone());
+                let pl = gtk::Label::new(Some(&shown_path));
+                pl.set_xalign(0.0);
+                pl.add_css_class("dim-label");
+                pl.add_css_class("caption");
+                pl.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+                text.append(&pl);
+                row.append(&text);
+                list.append(&row);
+                out.push(path.clone());
+            }
+            *shown.borrow_mut() = out;
+            if let Some(first) = list.row_at_index(0) {
+                list.select_row(Some(&first));
+            }
+        }
+    };
+    refill("");
+    {
+        let refill = refill.clone();
+        entry.connect_search_changed(move |e| refill(&e.text()));
+    }
+    let on_pick = std::rc::Rc::new(on_pick);
+    let pick = {
+        let (win, shown, on_pick) = (win.clone(), shown.clone(), on_pick.clone());
+        move |index: i32| {
+            let path = shown.borrow().get(index.max(0) as usize).cloned();
+            if let Some(p) = path {
+                win.close();
+                on_pick(p);
+            }
+        }
+    };
+    {
+        let (list, pick) = (list.clone(), pick.clone());
+        entry.connect_activate(move |_| pick(list.selected_row().map(|r| r.index()).unwrap_or(0)));
+    }
+    {
+        let pick = pick.clone();
+        list.connect_row_activated(move |_, row| pick(row.index()));
+    }
+    // Flechas arriba/abajo mueven la selección sin sacar el foco del cuadro de texto.
+    let key = gtk::EventControllerKey::new();
+    {
+        let list = list.clone();
+        key.connect_key_pressed(move |_, k, _, _| {
+            let cur = list.selected_row().map(|r| r.index()).unwrap_or(-1);
+            let target = match k {
+                gtk::gdk::Key::Down => cur + 1,
+                gtk::gdk::Key::Up => cur - 1,
+                _ => return gtk::glib::Propagation::Proceed,
+            };
+            if let Some(row) = list.row_at_index(target.max(0)) {
+                list.select_row(Some(&row));
+                row.grab_focus();
+                // El foco vuelve al cuadro para seguir escribiendo.
+            }
+            gtk::glib::Propagation::Stop
+        });
+    }
+    entry.add_controller(key);
+    win.present();
+    entry.grab_focus();
 }
