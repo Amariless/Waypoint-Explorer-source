@@ -473,3 +473,19 @@ Archivo ejecutable	Executable file
 Ejecutar en terminal	Run in terminal
 Abrir como texto	Open as text
 «{}» es un script ejecutable. ¿Qué querés hacer?	«{}» is an executable script. What do you want to do?
+Página anterior	Previous page
+Página siguiente	Next page
+Página {} de {}	Page {} of {}
+No se pudo reproducir: {}	Could not play: {}
+Generando vista previa…	Generating preview…
+Texto del documento, sin formato (instalá LibreOffice para verlo completo).	Document text, unformatted (install LibreOffice to see it in full).
+Sin vista previa disponible	No preview available
+Título	Title
+Artista	Artist
+Álbum	Album
+Año	Year
+Género	Genre
+Duración	Duration
+Video	Video
+Audio	Audio
+Tasa de bits	Bitrate
