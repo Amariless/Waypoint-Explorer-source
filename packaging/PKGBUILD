@@ -1,0 +1,48 @@
+# Maintainer: Amariless
+# Paquete "-bin" para Arch/CachyOS: instala el ejecutable ya compilado de las releases publicas.
+# SIN PROBAR con makepkg todavia (ver packaging/LEEME.md). Cada release nueva: subir pkgver al
+# numero de build (el de "build-<numero>") y regenerar el checksum con `updpkgsums`.
+pkgname=waypoint-explorer-bin
+pkgver=BUILD_NUMBER
+pkgrel=1
+pkgdesc='Explorador de archivos para KDE/GTK con notas, etiquetas, vista previa y vista simple de Descargas'
+arch=('x86_64')
+url='https://github.com/Amariless/waypoint-explorer-releases'
+license=('custom')
+depends=('gtk4' 'gstreamer' 'gst-plugins-base' 'gst-plugins-good' 'p7zip')
+optdepends=(
+  'poppler: vista previa y miniaturas de PDF (pdftoppm, pdfinfo)'
+  'ffmpeg: datos de audio/video, reproduccion de MP3 y miniaturas de video'
+  'libreoffice-fresh: vista previa de documentos de oficina con su formato exacto'
+  'gvfs-smb: carpetas compartidas de Windows (smb://)'
+  'gvfs-mtp: telefonos Android por USB'
+  'gvfs-sftp: conectar por SFTP'
+  'plocate: busqueda en todo el equipo'
+  'kio-admin: abrir carpetas como administrador'
+)
+provides=('waypoint-explorer')
+conflicts=('waypoint-explorer')
+source=("waypoint-explorer-$pkgver.tar.gz::$url/releases/download/build-$pkgver/waypoint-explorer-linux-x86_64.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  install -Dm755 "$srcdir/waypoint-explorer" "$pkgdir/usr/bin/waypoint-explorer"
+  for size in 32x32 128x128 256x256 512x512; do
+    install -Dm644 "$srcdir/icons/$size.png" "$pkgdir/usr/share/icons/hicolor/$size/apps/waypoint-explorer.png"
+  done
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/com.waypoint.explorer.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Waypoint Explorer
+GenericName=Explorador de archivos
+Comment=Explorador de archivos con notas, relaciones entre archivos y vista simple de Descargas
+Keywords=explorador;archivos;carpetas;files;file manager;waypoint;
+StartupWMClass=com.waypoint.explorer
+Exec=/usr/bin/waypoint-explorer %U
+Icon=waypoint-explorer
+Terminal=false
+Categories=System;FileTools;Utility;
+MimeType=inode/directory;
+StartupNotify=true
+DESKTOP
+}

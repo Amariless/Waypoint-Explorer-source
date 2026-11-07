@@ -5,6 +5,7 @@
 // hoy la barra lateral de la versión web — ver la conversación sobre la
 // migración). Papelera todavía no tiene vista propia: por ahora muestra un
 // aviso en vez de inventar contenido.
+mod a11y;
 mod app_icon;
 mod commandbar;
 mod dbus_filemanager;
@@ -1758,6 +1759,8 @@ struct AppModel {
     filter_size: u32,
     filter_date: u32,
     search_content: bool,
+    /// Buscar en todo el equipo con el índice de plocate (en vez de solo en la carpeta actual).
+    search_global: bool,
     // Optimización: leer una carpeta (list_dir/search_dir — I/O real,
     // sniffing de mimetype, resolución de íconos por archivo) corre en un
     // hilo aparte para no trabar la ventana mientras tanto. `load_gen` es
@@ -1821,6 +1824,10 @@ struct AppModel {
     folders_first: bool,
     /// Copia/movida larga en curso: la barra de progreso lee de acá.
     op_progress: Option<std::sync::Arc<fs_ops::OpProgress>>,
+    /// Operaciones largas (copiar, mover, comprimir, extraer) que esperan su turno: se hacen de a
+    /// una, en el orden en que se pidieron.
+    op_queue: std::collections::VecDeque<Box<dyn FnOnce(&mut AppModel, &ComponentSender<AppModel>)>>,
+    op_sender: ComponentSender<AppModel>,
     thumb_flush_pending: Rc<Cell<bool>>,
     /// Generación de carga vigente, visible desde los hilos de búsqueda para cancelarse solos.
     search_cancel_gen: std::sync::Arc<std::sync::atomic::AtomicU64>,
@@ -2114,6 +2121,9 @@ enum AppMsg {
     ToggleSearchRecursive,
     SetSearchFilter(u8, u32),
     ToggleSearchContent,
+    ToggleSearchGlobal,
+    SaveSearchPrompt,
+    RunSavedSearch(String),
     ToggleColModified,
     ToggleColKind,
     ToggleColSize,
@@ -3359,18 +3369,28 @@ impl SimpleComponent for AppModel {
                             gtk::Label { set_label: crate::i18n::tr("Filtrar:"), add_css_class: "dim-label", add_css_class: "caption" },
                             gtk::DropDown {
                                 set_model: Some(&gtk::StringList::new(&["Cualquier tipo", "Carpetas", "Imágenes", "Documentos", "Audio", "Video", "Comprimidos"])),
+                                #[watch]
                                 set_selected: model.filter_type,
                                 connect_selected_notify[sender] => move |d| sender.input(AppMsg::SetSearchFilter(0, d.selected())),
                             },
                             gtk::DropDown {
                                 set_model: Some(&gtk::StringList::new(&["Cualquier tamaño", "Más de 1 MB", "Más de 100 MB", "Más de 1 GB"])),
+                                #[watch]
                                 set_selected: model.filter_size,
                                 connect_selected_notify[sender] => move |d| sender.input(AppMsg::SetSearchFilter(1, d.selected())),
                             },
                             gtk::DropDown {
                                 set_model: Some(&gtk::StringList::new(&["Cualquier fecha", "Últimas 24 horas", "Últimos 7 días", "Últimos 30 días", "Último año"])),
+                                #[watch]
                                 set_selected: model.filter_date,
                                 connect_selected_notify[sender] => move |d| sender.input(AppMsg::SetSearchFilter(2, d.selected())),
+                            },
+                            gtk::Box { set_hexpand: true },
+                            gtk::Button {
+                                set_icon_name: "bookmark-new-symbolic",
+                                set_tooltip_text: Some(crate::i18n::tr("Guardar esta búsqueda en la barra lateral")),
+                                add_css_class: "flat",
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::SaveSearchPrompt),
                             },
                         },
                     },
@@ -4534,6 +4554,7 @@ impl SimpleComponent for AppModel {
             filter_size: 0,
             filter_date: 0,
             search_content: startup_prefs.search_content_default,
+            search_global: false,
             load_gen: 0,
             zoom_gen: Rc::new(Cell::new(0)),
             watch_gen: Rc::new(Cell::new(0)),
@@ -4552,6 +4573,8 @@ impl SimpleComponent for AppModel {
             swapped_primaries: std::collections::HashSet::new(),
             folders_first: startup_prefs.folders_first,
             op_progress: None,
+            op_queue: std::collections::VecDeque::new(),
+            op_sender: sender.clone(),
             thumb_flush_pending: Rc::new(Cell::new(false)),
             search_cancel_gen: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             // Pedido real (revisión de comodidad): "el orden no se
@@ -4809,6 +4832,10 @@ impl SimpleComponent for AppModel {
         }
         // Aparece con un fundido corto al abrirse.
         Self::fade_window(&root, 0.0, 1.0, 140, || {});
+        {
+            let r = root.clone();
+            gtk::glib::idle_add_local_once(move || a11y::label_icon_buttons(&r));
+        }
         // Barra espaciadora = vista previa. Va en fase Capture: si no, la lista se la queda
         // (Espacio alterna la selección del archivo con foco y lo deselecciona). No se toma
         // cuando se está escribiendo en un cuadro de texto.
@@ -5743,6 +5770,9 @@ impl SimpleComponent for AppModel {
                     self.notice = None;
                 }
             }
+            AppMsg::Navigate(path) if path.starts_with("busqueda:") => {
+                sender.input(AppMsg::RunSavedSearch(path["busqueda:".len()..].to_string()));
+            }
             AppMsg::Navigate(path) if waypoint_core::fs_ops::is_remote_uri(&path) => {
                 sender.input(AppMsg::MountAndOpen(path));
             }
@@ -6552,8 +6582,10 @@ impl SimpleComponent for AppModel {
                             dest = parent.join(format!("{folder_name} ({i}).zip"));
                             i += 1;
                         }
-                let s = sender.clone();
-                let progress = self.start_op_progress(&sender, "Comprimiendo…", &dest.to_string_lossy());
+                self.run_or_queue(&sender, move |me, sender| {
+                    let dest = fs_ops::fresh_path(&dest);
+                    let s = sender.clone();
+                    let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
                 std::thread::spawn(move || {
                     let result = waypoint_core::archive::compress_dir_contents(&source, &dest.to_string_lossy(), Some(&progress))
                         .map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
@@ -6561,6 +6593,7 @@ impl SimpleComponent for AppModel {
                         let _ = std::fs::remove_file(&dest);
                     }
                     s.input(AppMsg::CompressDone(result));
+                });
                 });
             }
         }
@@ -6584,8 +6617,10 @@ impl SimpleComponent for AppModel {
                 };
                 let unique_name = fs_ops::unique_create_name(&self.current_path, &format!("{base_name}.zip"));
                 let dest = std::path::Path::new(&self.current_path).join(unique_name);
-                let s = sender.clone();
-                let progress = self.start_op_progress(&sender, "Comprimiendo…", &dest.to_string_lossy());
+                self.run_or_queue(&sender, move |me, sender| {
+                    let dest = fs_ops::fresh_path(&dest);
+                    let s = sender.clone();
+                    let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
                 std::thread::spawn(move || {
                     let result = waypoint_core::archive::compress_paths(&paths, &dest.to_string_lossy(), Some(&progress)).map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
                     if result.is_err() {
@@ -6593,11 +6628,13 @@ impl SimpleComponent for AppModel {
                     }
                     s.input(AppMsg::CompressDone(result));
                 });
+                });
             }
             AppMsg::CompressDone(result) => {
                 // Apaga el indicador de "Comprimiendo…" que prendió
                 // BackgroundCompress/ContextCompress.
                 self.finish_op_progress();
+                self.next_queued();
                 match result {
                     Ok(name) => sender.input(AppMsg::ShowNotice(format!("Comprimido en '{name}'"))),
                     Err(e) if e == "Cancelado" => sender.input(AppMsg::ShowNotice("Compresión cancelada".to_string())),
@@ -6607,6 +6644,7 @@ impl SimpleComponent for AppModel {
             AppMsg::ExtractDone(result) => {
                 // Apaga el indicador de "Extrayendo…".
                 self.finish_op_progress();
+                self.next_queued();
                 match result {
                     Ok(dest) => {
                         let folder_name = std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(dest);
@@ -6688,6 +6726,64 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ToggleSearchRecursive => {
                 self.search_recursive = !self.search_recursive;
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
+            }
+            AppMsg::SaveSearchPrompt => {
+                let q = self.search_query.trim().to_string();
+                if q.is_empty() || self.mode != Mode::Folder {
+                    return;
+                }
+                let me = waypoint_core::saved_searches::SavedSearch {
+                    id: String::new(),
+                    name: q.clone(),
+                    query: q.clone(),
+                    folder: self.current_path.clone(),
+                    recursive: self.search_recursive,
+                    content: self.search_content,
+                    global: self.search_global,
+                    ftype: self.filter_type,
+                    fsize: self.filter_size,
+                    fdate: self.filter_date,
+                };
+                let sidebar = self.sidebar.sender().clone();
+                let s = sender.clone();
+                dialogs::prompt_text(&self.window, crate::i18n::tr("Guardar búsqueda"), crate::i18n::tr("Nombre de la búsqueda"), &q, move |name| {
+                    let mut item = me.clone();
+                    if !name.trim().is_empty() {
+                        item.name = name.trim().to_string();
+                    }
+                    match waypoint_core::saved_searches::add(item) {
+                        Ok(_) => {
+                            let _ = sidebar.send(sidebar::SidebarMsg::Refresh);
+                            s.input(AppMsg::ShowNotice("Búsqueda guardada en la barra lateral".to_string()));
+                        }
+                        Err(e) => s.input(AppMsg::ServiceFailed(format!("No se pudo guardar la búsqueda: {e}"))),
+                    }
+                });
+            }
+            AppMsg::RunSavedSearch(id) => {
+                let Some(ss) = waypoint_core::saved_searches::get(&id) else { return };
+                if !std::path::Path::new(&ss.folder).is_dir() {
+                    sender.input(AppMsg::ServiceFailed("La carpeta de esa búsqueda ya no existe".to_string()));
+                    return;
+                }
+                self.search_recursive = ss.recursive;
+                self.search_content = ss.content;
+                self.search_global = ss.global;
+                self.filter_type = ss.ftype;
+                self.filter_size = ss.fsize;
+                self.filter_date = ss.fdate;
+                if self.mode != Mode::Folder || self.current_path != ss.folder {
+                    self.navigate(ss.folder.clone(), &sender);
+                }
+                self.search_query = ss.query.clone();
+                self.search_entry_widget.set_text(&ss.query);
+                let folder = ss.folder.clone();
+                self.load(&folder, &sender);
+            }
+            AppMsg::ToggleSearchGlobal => {
+                self.search_global = !self.search_global;
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
             }
@@ -7149,14 +7245,17 @@ impl SimpleComponent for AppModel {
                 };
                 let unique_name = fs_ops::unique_create_name(&self.current_path, &format!("{base_name}.zip"));
                 let dest = std::path::Path::new(&self.current_path).join(unique_name);
-                let s = sender.clone();
-                let progress = self.start_op_progress(&sender, "Comprimiendo…", &dest.to_string_lossy());
+                self.run_or_queue(&sender, move |me, sender| {
+                    let dest = fs_ops::fresh_path(&dest);
+                    let s = sender.clone();
+                    let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
                 std::thread::spawn(move || {
                     let result = waypoint_core::archive::compress_paths(&paths, &dest.to_string_lossy(), Some(&progress)).map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
                     if result.is_err() {
                         let _ = std::fs::remove_file(&dest);
                     }
                     s.input(AppMsg::CompressDone(result));
+                });
                 });
             }
             AppMsg::ContextShareEmail => {
@@ -7748,11 +7847,12 @@ impl SimpleComponent for AppModel {
                 }
             }
             AppMsg::PerformPasteReal(mode, plan, dest) => {
+                self.run_or_queue(&sender, move |me, sender| {
                 let had_overwrite = plan.iter().any(|(_, m)| *m == fs_ops::ConflictMode::Overwrite);
-                self.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
-                self.busy_flag.set(true);
+                me.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
+                me.busy_flag.set(true);
                 let progress = std::sync::Arc::new(fs_ops::OpProgress::default());
-                self.op_progress = Some(progress.clone());
+                me.op_progress = Some(progress.clone());
                 // Repinta la barra ~7 veces por segundo mientras dure.
                 {
                     let s = sender.clone();
@@ -7773,6 +7873,7 @@ impl SimpleComponent for AppModel {
                     };
                     s.input(AppMsg::PasteRealDone(result, mode, had_overwrite));
                 });
+                });
             }
             AppMsg::PasteRealDone(result, mode, had_overwrite) => {
                 self.op_progress = None;
@@ -7783,6 +7884,7 @@ impl SimpleComponent for AppModel {
                 }
                 self.busy_label = None;
                 self.busy_flag.set(false);
+                self.next_queued();
                 match result {
                     Err(e) => self.error = Some(format!("No se pudo pegar: {e}")),
                     Ok(pairs) => {
@@ -8865,6 +8967,7 @@ impl AppModel {
         let search_query = self.search_query.clone();
         let search_recursive = self.search_recursive;
         let search_content = self.search_content;
+        let search_global = self.search_global && fs_ops::plocate_available();
         let show_hidden = self.show_hidden;
         self.search_cancel_gen.store(gen, std::sync::atomic::Ordering::Relaxed);
         let cancel_gen = self.search_cancel_gen.clone();
@@ -8883,6 +8986,24 @@ impl AppModel {
             } else {
                 let cancel = cancel_gen.clone();
                 let batch_sender = s.clone();
+                if search_global {
+                    let result = fs_ops::search_indexed(
+                        search_query,
+                        show_hidden,
+                        move || cancel.load(std::sync::atomic::Ordering::Relaxed) != gen,
+                        |batch| batch_sender.input(AppMsg::DirLoadBatch(gen, batch)),
+                    );
+                    match result {
+                        Ok(truncated) => {
+                            let age = fs_ops::plocate_age_secs().map(|a| if a < 3600 { format!("{} min", a / 60) } else { format!("{} h", a / 3600) });
+                            let note = truncated.then(|| "Hay más de 3000 resultados, mostrando los primeros. Probá con una búsqueda más específica.".to_string());
+                            s.input(AppMsg::DirLoadDone(gen, path_owned, Ok(note)));
+                            s.input(AppMsg::ShowNotice(format!("Búsqueda en todo el equipo: índice actualizado hace {}, no incluye lo creado después", age.unwrap_or_else(|| "?".into()))));
+                        }
+                        Err(e) => s.input(AppMsg::DirLoadDone(gen, path_owned, Err(e))),
+                    }
+                    return;
+                }
                 let result = fs_ops::search_dir_progressive(
                     path_owned.clone(),
                     search_query,
@@ -9030,6 +9151,7 @@ impl AppModel {
             return; // resultado viejo — se navegó a otro lado mientras tanto
         }
         self.loading = false;
+        a11y::label_icon_buttons(&self.window);
         self.refresh_info_panel();
         // Bug real encontrado (pedido real: "Vídeos... se actualiza en la
         // barra de dirección y en la pestaña... pero no cambia nada en la
@@ -9468,6 +9590,7 @@ impl AppModel {
             installed_apps: self.show_installed_apps,
             search_recursive: self.search_recursive,
             search_content: self.search_content,
+            search_global: self.search_global,
             cols: self.column_pref.get(),
             sort_field: Some(self.sort_field),
             sort_ascending: self.sort_ascending,
@@ -9503,6 +9626,28 @@ impl AppModel {
         progress
     }
 
+    /// Hace la operación ya si no hay otra en curso; si la hay, queda en cola y arranca sola
+    /// cuando la anterior termina.
+    fn run_or_queue(&mut self, sender: &ComponentSender<Self>, job: impl FnOnce(&mut AppModel, &ComponentSender<AppModel>) + 'static) {
+        if self.op_progress.is_none() {
+            job(self, sender);
+        } else {
+            self.op_queue.push_back(Box::new(job));
+            sender.input(AppMsg::ShowNotice(format!("En cola: {} operación(es) esperando", self.op_queue.len())));
+        }
+    }
+
+    /// Arranca la siguiente operación en cola, si hay y no hay otra corriendo.
+    fn next_queued(&mut self) {
+        if self.op_progress.is_some() {
+            return;
+        }
+        if let Some(job) = self.op_queue.pop_front() {
+            let s = self.op_sender.clone();
+            job(self, &s);
+        }
+    }
+
     fn finish_op_progress(&mut self) {
         self.op_progress = None;
         taskbar::set_progress(None);
@@ -9511,10 +9656,12 @@ impl AppModel {
     }
 
     fn start_extract(&mut self, archive_path: String, sender: &ComponentSender<Self>) {
-        let s = sender.clone();
-        let progress = self.start_op_progress(sender, "Extrayendo…", &archive_path);
-        std::thread::spawn(move || {
-            s.input(AppMsg::ExtractDone(waypoint_core::archive::extract_archive_here(archive_path, Some(&progress))));
+        self.run_or_queue(sender, move |me, sender| {
+            let s = sender.clone();
+            let progress = me.start_op_progress(sender, "Extrayendo…", &archive_path);
+            std::thread::spawn(move || {
+                s.input(AppMsg::ExtractDone(waypoint_core::archive::extract_archive_here(archive_path, Some(&progress))));
+            });
         });
     }
 
@@ -9523,7 +9670,10 @@ impl AppModel {
         let Some(p) = &self.op_progress else { return String::new() };
         let done = p.done.load(std::sync::atomic::Ordering::Relaxed);
         let total = p.total.load(std::sync::atomic::Ordering::Relaxed);
-        let verb = self.busy_label.clone().unwrap_or_else(|| "Trabajando…".to_string());
+        let mut verb = self.busy_label.clone().unwrap_or_else(|| "Trabajando…".to_string());
+        if !self.op_queue.is_empty() {
+            verb = format!("{verb} (+{} en cola)", self.op_queue.len());
+        }
         let name = p.current.lock().map(|c| c.clone()).unwrap_or_default();
         if p.percent_mode.load(std::sync::atomic::Ordering::Relaxed) {
             return format!("{verb} {done}% · {name}");

@@ -2018,6 +2018,94 @@ pub fn search_dir_progressive(
     Ok(truncated.load(Ordering::Relaxed))
 }
 
+/// Si `dest` ya existe, devuelve la misma ruta con " 2", " 3"... antes de la extensión.
+pub fn fresh_path(dest: &Path) -> std::path::PathBuf {
+    if !dest.exists() {
+        return dest.to_path_buf();
+    }
+    let parent = dest.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+    let name = dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    Path::new(&parent).join(unique_create_name(&parent, &name))
+}
+
+/// ¿Está `plocate` (índice de todos los archivos del equipo) instalado y con su base de datos?
+pub fn plocate_available() -> bool {
+    Path::new("/usr/bin/plocate").exists() && Path::new("/var/lib/plocate/plocate.db").exists()
+}
+
+/// Hace cuántos segundos se actualizó por última vez el índice de plocate.
+pub fn plocate_age_secs() -> Option<u64> {
+    std::fs::metadata("/var/lib/plocate/plocate.db").ok()?.modified().ok()?.elapsed().ok().map(|d| d.as_secs())
+}
+
+/// Búsqueda en TODO el equipo con el índice de `plocate` (instantánea; no ve lo creado después de
+/// su última actualización). Solo por nombre. Misma entrega en tandas que `search_dir_progressive`.
+pub fn search_indexed(
+    query: String,
+    include_hidden: bool,
+    is_cancelled: impl Fn() -> bool,
+    mut on_batch: impl FnMut(Vec<EntryMeta>),
+) -> Result<bool, String> {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    let terms = parse_search_terms(&query);
+    if terms.is_empty() {
+        return Ok(false);
+    }
+    let mut cmd = Command::new("plocate");
+    cmd.args(["-i", "-b", "-e", "-l", "20000"]);
+    for w in query.split_whitespace() {
+        if w.contains('*') || w.contains('?') {
+            cmd.arg(format!("*{w}*"));
+        } else {
+            cmd.arg(w);
+        }
+    }
+    cmd.stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = cmd.spawn().map_err(|e| format!("no se pudo usar plocate: {e}"))?;
+    let stdout = child.stdout.take().ok_or("plocate sin salida")?;
+    let hidden_set = crate::hidden::hidden_set();
+    let dirs = crate::user_dirs::get_user_dirs();
+    let mut batch: Vec<EntryMeta> = Vec::new();
+    let mut found = 0usize;
+    let mut truncated = false;
+    let mut last_flush = std::time::Instant::now();
+    for line in BufReader::new(stdout).lines() {
+        if is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(false);
+        }
+        let Ok(line) = line else { continue };
+        let path = Path::new(&line);
+        if !include_hidden && path.components().any(|c| c.as_os_str().to_string_lossy().starts_with('.')) {
+            continue;
+        }
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if !name_matches(&terms, &fold_search(&name), &mut None) {
+            continue;
+        }
+        if found >= SEARCH_RESULT_LIMIT {
+            truncated = true;
+            break;
+        }
+        if let Some(m) = build_entry(path, &hidden_set, &dirs) {
+            found += 1;
+            batch.push(m);
+            if batch.len() >= 40 || last_flush.elapsed() >= std::time::Duration::from_millis(250) {
+                on_batch(std::mem::take(&mut batch));
+                last_flush = std::time::Instant::now();
+            }
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    if !batch.is_empty() {
+        on_batch(batch);
+    }
+    Ok(truncated)
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct DriveInfo {
     pub mount_point: String,

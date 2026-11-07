@@ -550,3 +550,10 @@ Sistema de archivos	File system
 F7	F7
 {} líneas	{} lines
 … el documento sigue, esto es solo el principio.	… the document continues, this is only the beginning.
+En todo el equipo	Everywhere on this computer
+Busca por nombre en todo el equipo con el índice de plocate (instantáneo, pero no ve lo creado hace poco)	Searches names across the whole computer using the plocate index (instant, but misses recently created files)
+Guardar búsqueda	Save search
+Nombre de la búsqueda	Search name
+Guardar esta búsqueda en la barra lateral	Save this search in the sidebar
+Quitar esta búsqueda	Remove this search
+Búsquedas	Searches

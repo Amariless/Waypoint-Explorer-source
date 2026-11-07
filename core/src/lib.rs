@@ -30,6 +30,7 @@ pub mod recents;
 pub mod relations;
 pub mod richdoc;
 pub mod service_menus;
+pub mod saved_searches;
 pub mod share;
 pub mod sidecar;
 pub mod tags;

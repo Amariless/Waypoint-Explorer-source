@@ -82,6 +82,7 @@ fn unmounted_removable_volumes() -> Vec<(String, String)> {
 
 /// Prefijo del "camino" de la fila "Conectar a servidor…" (no es una ruta real).
 const CONNECT_PREFIX: &str = "connect:";
+const SEARCH_PREFIX: &str = "busqueda:";
 
 /// Lugares de red ya montados (smb, sftp, ftp...): (nombre, carpeta donde GVfs los deja ver).
 fn network_mounts() -> Vec<(String, String)> {
@@ -169,6 +170,8 @@ pub enum SidebarMsg {
     ClickedTrash,
     Refresh,
     RemoveBookmark(String),
+    /// Quitar una búsqueda guardada (su id).
+    RemoveSavedSearch(String),
     /// (id arrastrado, id del marcador sobre el que se soltó) — ver
     /// add_removable_row/BOOKMARK_DRAG_PREFIX.
     ReorderBookmark(String, String),
@@ -272,6 +275,10 @@ impl SimpleComponent for SidebarModel {
                 } else {
                     let _ = sender.output(SidebarOutput::Navigate(path));
                 }
+            }
+            SidebarMsg::RemoveSavedSearch(id) => {
+                waypoint_core::saved_searches::remove(&id);
+                self.rebuild(&sender);
             }
             SidebarMsg::MountVolume(id) => {
                 let Some(volume) = find_volume(&id) else { return };
@@ -916,6 +923,19 @@ impl SidebarModel {
                     dot.set_margin_start(4);
                     dot.set_margin_end(4);
                     inner.prepend(&dot);
+                }
+            }
+        }
+        // Búsquedas guardadas: clic = repetir esa búsqueda; la cruz la quita.
+        let saved = waypoint_core::saved_searches::list();
+        if !saved.is_empty() && !add_section_title("Búsquedas") {
+            for s in saved {
+                let row = add_row(&s.name, "system-search-symbolic", format!("{SEARCH_PREFIX}{}", s.id), None, None);
+                if let Some(inner) = row.child().and_downcast::<gtk::Box>().and_then(|outer| outer.first_child()).and_downcast::<gtk::Box>() {
+                    let del = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["flat", "circular"]).tooltip_text(crate::i18n::tr("Quitar esta búsqueda")).valign(gtk::Align::Center).build();
+                    let (sd, id) = (sender.clone(), s.id.clone());
+                    del.connect_clicked(move |_| sd.input(SidebarMsg::RemoveSavedSearch(id.clone())));
+                    inner.append(&del);
                 }
             }
         }

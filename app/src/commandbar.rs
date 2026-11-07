@@ -21,6 +21,7 @@ pub struct BarState {
     pub installed_apps: bool,
     pub search_recursive: bool,
     pub search_content: bool,
+    pub search_global: bool,
     pub cols: (bool, bool, bool),
     pub sort_field: Option<SortField>,
     pub sort_ascending: bool,
@@ -61,6 +62,7 @@ pub struct CommandBar {
     installed: gtk::Switch,
     recursive: gtk::Switch,
     content: gtk::Switch,
+    global: gtk::Switch,
     cols: [gtk::Switch; 3],
     split: gtk::Switch,
     info: gtk::Switch,
@@ -381,6 +383,11 @@ impl CommandBar {
         let p_search = sub(crate::i18n::tr("Buscar"), "system-search-symbolic", "search", &b);
         let recursive = check(&p_search, &syncing, sender, "En subcarpetas", || AppMsg::ToggleSearchRecursive);
         let content = check(&p_search, &syncing, sender, "También en el contenido", || AppMsg::ToggleSearchContent);
+        let global = check(&p_search, &syncing, sender, crate::i18n::tr("En todo el equipo"), || AppMsg::ToggleSearchGlobal);
+        global.set_tooltip_text(Some(crate::i18n::tr("Busca por nombre en todo el equipo con el índice de plocate (instantáneo, pero no ve lo creado hace poco)")));
+        if let Some(row) = global.parent() {
+            row.set_visible(waypoint_core::fs_ops::plocate_available());
+        }
 
         let p_cols = sub(crate::i18n::tr("Columnas (vista de lista)"), "view-list-symbolic", "cols", &b);
         let c0 = check(&p_cols, &syncing, sender, "Modificado", || AppMsg::ToggleColModified);
@@ -432,6 +439,7 @@ impl CommandBar {
             installed,
             recursive,
             content,
+            global,
             cols: [c0, c1, c2],
             split,
             info,
@@ -462,6 +470,7 @@ impl CommandBar {
         self.simple.set_active(st.simple_mode);
         self.installed.set_active(st.installed_apps);
         self.recursive.set_active(st.search_recursive);
+        self.global.set_active(st.search_global);
         self.content.set_active(st.search_content);
         self.cols[0].set_active(st.cols.0);
         self.cols[1].set_active(st.cols.1);
