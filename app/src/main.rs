@@ -4007,7 +4007,7 @@ impl SimpleComponent for AppModel {
                                 #[name(grid_scroller_apps)]
                                 gtk::ScrolledWindow {
                                     set_vexpand: true,
-                                    set_hscrollbar_policy: gtk::PolicyType::Never,
+                                    set_hscrollbar_policy: gtk::PolicyType::External,
                                     set_visible: false,
 
                                     #[name(grid_apps_box)]

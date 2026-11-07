@@ -1012,8 +1012,9 @@ impl FileList {
         if view.is::<gtk::GridView>() {
             let l = list.clone();
             let last = Cell::new(0);
-            view.add_tick_callback(move |v, _| {
-                let w = v.width();
+            let l2 = list.clone();
+            view.add_tick_callback(move |_, _| {
+                let w = l2.avail_width();
                 if w != last.get() {
                     last.set(w);
                     l.fit_columns();
@@ -1423,23 +1424,31 @@ impl FileList {
     /// Cambia el tamaño de los íconos y repinta las filas armadas.
     /// Máximo de columnas de la grilla según el ancho actual: lo justo para que
     /// quepan (más un par de sobra), nunca el tope de 64 fijo.
+    /// Ancho que de verdad hay para la grilla: el de la ventana con scroll que la contiene (no el de la
+    /// grilla, que con un mínimo grande se ensancha sola y dejaba archivos fuera de la ventana al achicarla).
+    fn avail_width(&self) -> i32 {
+        let Some(v) = self.0.view.downcast_ref::<gtk::GridView>() else { return 0 };
+        let Some(sw) = v.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() else { return v.width() };
+        let bar = if sw.vscrollbar().is_visible() { sw.vscrollbar().width() } else { 0 };
+        sw.width() - v.margin_start() - v.margin_end() - bar
+    }
+
     fn fit_columns(&self) {
         let Some(v) = self.0.view.downcast_ref::<gtk::GridView>() else { return };
-        let w = v.width();
+        let w = self.avail_width();
         if w <= 0 {
             return;
         }
         // Cada celda ocupa siempre lo mismo (ícono + aire); al agrandar la ventana lo que crece es la
-        // cantidad de columnas, no el ancho de cada una. GTK reparte el sobrante entre las celdas, por
-        // eso mínimo y máximo van iguales: así la cuenta la fijamos nosotros.
+        // cantidad de columnas, no el ancho de cada una. GTK ya arma tantas columnas como entran según el
+        // ancho pedido por la celda; el máximo solo evita que arme celdas de más. NO se toca el mínimo de
+        // columnas: un mínimo mayor al que cabe ensancha la grilla y deja archivos fuera de la ventana.
         let cell = grid_cell_width(self.0.icon_size.get()) + 4;
         let cols = (w / cell).clamp(1, 64) as u32;
         if v.max_columns() != cols {
             v.set_max_columns(cols);
         }
-        if v.min_columns() != cols {
-            v.set_min_columns(cols);
-        }
+
     }
 
     pub fn set_icon_size(&self, size: i32) {
