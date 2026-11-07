@@ -234,6 +234,11 @@ fn set_picture_file(pic: &gtk::Picture, path: Option<&str>) {
 /// Ancho del nombre en la grilla, en caracteres (ver entry_row/grid_entry_row).
 const GRID_NAME_CHARS: i32 = 14;
 
+/// Ancho de una celda de la grilla: el ícono más un poco de aire, y lo que pide el nombre.
+fn grid_cell_width(icon_size: i32) -> i32 {
+    (icon_size + 40).max(112)
+}
+
 fn lbl(css: &[&str]) -> gtk::Label {
     let l = gtk::Label::new(None);
     for c in css {
@@ -401,7 +406,7 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
         let pic = (icon_size - 10).max(12);
         icon.set_size_request(pic, pic);
         if shared.kind == Kind::Grid {
-            entry_row.set_width_request((icon_size + 64).max(112));
+            entry_row.set_width_request(grid_cell_width(icon_size));
             name_label.set_label(" ");
         }
     }
@@ -902,7 +907,7 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
         } else {
             state.entry_row.set_orientation(gtk::Orientation::Vertical);
             state.entry_row.set_spacing(4);
-            state.entry_row.set_width_request((icon_size + 64).max(112));
+            state.entry_row.set_width_request(grid_cell_width(icon_size));
             state.name_label.set_wrap(true);
             state.name_label.set_lines(3);
             state.name_label.set_halign(gtk::Align::Center);
@@ -1001,6 +1006,20 @@ impl FileList {
         if let Some(adj) = view.downcast_ref::<gtk::GridView>().and_then(|v| v.hadjustment()) {
             let l = list.clone();
             adj.connect_notify_local(Some("page-size"), move |_, _| l.fit_columns());
+        }
+        // El ancho de la grilla cambia al maximizar o mover el divisor del panel lateral sin que el
+        // ajuste horizontal avise: se vigila el ancho en cada cuadro (barato, solo compara).
+        if view.is::<gtk::GridView>() {
+            let l = list.clone();
+            let last = Cell::new(0);
+            view.add_tick_callback(move |v, _| {
+                let w = v.width();
+                if w != last.get() {
+                    last.set(w);
+                    l.fit_columns();
+                }
+                glib::ControlFlow::Continue
+            });
         }
 
         {
@@ -1410,10 +1429,16 @@ impl FileList {
         if w <= 0 {
             return;
         }
-        let cell = (self.0.icon_size.get() + 64).max(112);
-        let cols = ((w / cell) + 2).clamp(2, 64) as u32;
+        // Cada celda ocupa siempre lo mismo (ícono + aire); al agrandar la ventana lo que crece es la
+        // cantidad de columnas, no el ancho de cada una. GTK reparte el sobrante entre las celdas, por
+        // eso mínimo y máximo van iguales: así la cuenta la fijamos nosotros.
+        let cell = grid_cell_width(self.0.icon_size.get()) + 4;
+        let cols = (w / cell).clamp(1, 64) as u32;
         if v.max_columns() != cols {
             v.set_max_columns(cols);
+        }
+        if v.min_columns() != cols {
+            v.set_min_columns(cols);
         }
     }
 
