@@ -4281,6 +4281,7 @@ impl SimpleComponent for AppModel {
         let dirs = waypoint_core::user_dirs::get_user_dirs();
         let home = dirs.home.clone();
         let startup_prefs = preferences::load();
+        format::set_date_format(&startup_prefs.date_format);
         vlist::set_compact(startup_prefs.compact_grid);
         vlist::set_extra(&startup_prefs.extra_column, !startup_prefs.extra_column.is_empty());
         // Vaciado automático de la papelera por antigüedad (en segundo plano).
@@ -7972,6 +7973,11 @@ impl SimpleComponent for AppModel {
                 self.sidebar.emit(sidebar::SidebarMsg::RecentsPrefChanged);
                 self.list_widget.set_single_click(p.single_click_open);
                 self.grid_list.set_single_click(p.single_click_open);
+                let old_date = format::date_format_id();
+                format::set_date_format(&p.date_format);
+                if format::date_format_id() != old_date {
+                    self.populate_active_factory(true);
+                }
                 if self.folders_first != p.folders_first {
                     self.folders_first = p.folders_first;
                     self.sort_groups();

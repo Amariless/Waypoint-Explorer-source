@@ -21,6 +21,24 @@ pub fn human_size(bytes: u64) -> String {
     }
 }
 
+/// Formato de fecha elegido en Preferencias: 0 = día/mes/año, 1 = ISO, 2 = mes/día/año (12 h), 3 = relativo.
+static DATE_FORMAT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub fn set_date_format(code: &str) {
+    let n = match code {
+        "iso" => 1,
+        "mdy" => 2,
+        "rel" => 3,
+        _ => 0,
+    };
+    DATE_FORMAT.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Número del formato vigente (entra en la clave de las filas para que se repinten al cambiarlo).
+pub fn date_format_id() -> u8 {
+    DATE_FORMAT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Fecha corta para la columna "Modificado" — sin dependencia de chrono
 /// (no la trae esta crate), alcanza con glib (ya viene con gtk4-rs).
 pub fn format_modified(unix_ms: i64) -> String {
@@ -28,11 +46,27 @@ pub fn format_modified(unix_ms: i64) -> String {
         return String::new();
     }
     let secs = unix_ms / 1000;
-    gtk::glib::DateTime::from_unix_local(secs)
-        .ok()
-        .and_then(|d| d.format("%d/%m/%Y %H:%M").ok())
-        .map(|s| s.to_string())
-        .unwrap_or_default()
+    let Ok(d) = gtk::glib::DateTime::from_unix_local(secs) else { return String::new() };
+    let fmt = |f: &str| d.format(f).map(|s| s.to_string()).unwrap_or_default();
+    match date_format_id() {
+        1 => fmt("%Y-%m-%d %H:%M"),
+        2 => fmt("%m/%d/%Y %I:%M %p"),
+        3 => {
+            let today = gtk::glib::DateTime::now_local().ok();
+            let days_ago = today.map(|t| {
+                let (a, b) = (t.ymd(), d.ymd());
+                let jd = |(y, m, dd): (i32, i32, i32)| gtk::glib::DateTime::from_local(y, m, dd, 0, 0, 0.0).map(|x| x.to_unix() / 86400).unwrap_or(0);
+                jd(a) - jd(b)
+            });
+            match days_ago {
+                Some(0) => format!("{} {}", crate::i18n::tr("Hoy"), fmt("%H:%M")),
+                Some(1) => format!("{} {}", crate::i18n::tr("Ayer"), fmt("%H:%M")),
+                Some(2..=6) => format!("{} {}", fmt("%A"), fmt("%H:%M")),
+                _ => fmt("%d/%m/%Y %H:%M"),
+            }
+        }
+        _ => fmt("%d/%m/%Y %H:%M"),
+    }
 }
 
 /// Fecha larga para Propiedades ("—" cuando no hay dato).

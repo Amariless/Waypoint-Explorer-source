@@ -69,7 +69,7 @@ impl RowData {
     /// nada. La parte antes del \u{1} es la ruta (identidad de la fila).
     fn key(&self, icon_size: i32) -> String {
         let e = &self.entry;
-        format!("{}\u{1}{}|{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}", e.path, e.modified, e.size, self.secondary_count, self.cut, icon_size, compact(), extra_now(), e.icon_path, e.inner_icon_path, e.note, self.subpath, e.tags)
+        format!("{}\u{1}{}|{}|{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}", e.path, e.modified, e.size, self.secondary_count, self.cut, icon_size, compact(), crate::format::date_format_id(), extra_now(), e.icon_path, e.inner_icon_path, e.note, self.subpath, e.tags)
     }
 }
 

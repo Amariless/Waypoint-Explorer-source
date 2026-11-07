@@ -117,6 +117,9 @@ pub struct AppPrefs {
     /// Secciones del panel lateral que no se muestran (por su nombre: Unidades, Etiquetas, Búsquedas, Red).
     #[serde(default)]
     pub sidebar_hidden: Vec<String>,
+    /// Formato de fecha: "" (día/mes/año), iso, mdy o rel.
+    #[serde(default)]
+    pub date_format: String,
     /// Qué muestra la columna extra de la lista: "", created, permissions, owner, path o dimensions.
     #[serde(default)]
     pub extra_column: String,

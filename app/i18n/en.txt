@@ -602,3 +602,8 @@ PERMISOS	PERMISSIONS
 PROPIETARIO	OWNER
 RUTA	PATH
 DIMENSIONES	DIMENSIONS
+Hoy	Today
+Ayer	Yesterday
+Relativa	Relative
+Formato de fecha	Date format
+Cómo se escribe la fecha de la columna Modificado. Relativa muestra Hoy y Ayer.	How the date in the Modified column is written. Relative shows Today and Yesterday.
