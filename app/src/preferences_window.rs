@@ -368,6 +368,18 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 Rc::new(move |v| update_prefs(&notify, |p| p.date_format = if v == "dmy" { String::new() } else { v.to_string() }))
             },
         );
+        let density_seg = segmented(
+            match prefs.density.as_str() {
+                "compact" => "compact",
+                "roomy" => "roomy",
+                _ => "normal",
+            },
+            &[("Compacta", "compact"), ("Normal", "normal"), ("Amplia", "roomy")],
+            {
+                let notify = notify.clone();
+                Rc::new(move |v| update_prefs(&notify, |p| p.density = if v == "normal" { String::new() } else { v.to_string() }))
+            },
+        );
         let folder_view_sw = switch_for(prefs.remember_folder_view, {
             let notify = notify.clone();
             move |v| update_prefs(&notify, |p| p.remember_folder_view = v)
@@ -378,6 +390,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 setting_row(crate::i18n::tr("Preguntar al soltar desde otras apps"), crate::i18n::tr("Al soltar archivos que vienen del escritorio u otra aplicación, ofrece Mover aquí o Copiar aquí. Con Ctrl apretado siempre copia sin preguntar."), &ask_drop_sw),
                 setting_row(crate::i18n::tr("Abrir con un clic"), crate::i18n::tr("Un clic abre carpetas y archivos (como en KDE por defecto). Apagado: doble clic. Ctrl o Shift + clic siguen seleccionando."), &single_click_sw),
                 setting_row(crate::i18n::tr("Recordar la vista por carpeta"), crate::i18n::tr("Cada carpeta conserva su lista o grilla, su orden y su zoom. Apagado: la vista es la misma en todas."), &folder_view_sw),
+                setting_row(crate::i18n::tr("Densidad de la lista"), crate::i18n::tr("Alto de cada fila en la vista de lista: compacta entran más archivos, amplia es más cómoda para tocar."), &density_seg),
                 setting_row(crate::i18n::tr("Formato de fecha"), crate::i18n::tr("Cómo se escribe la fecha de la columna Modificado. Relativa muestra Hoy y Ayer."), &date_seg),
                 setting_row(crate::i18n::tr("Verificar las copias"), crate::i18n::tr("Al terminar de copiar, compara cada archivo con el original (suma SHA-256) y avisa si algo no coincide. Tarda más; útil para discos externos."), &verify_sw),
                 setting_row(crate::i18n::tr("Vaciar la papelera sola"), crate::i18n::tr("Al abrir la app se borra para siempre lo que lleva en la papelera más que este tiempo."), &trash_seg),

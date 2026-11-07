@@ -607,3 +607,7 @@ Ayer	Yesterday
 Relativa	Relative
 Formato de fecha	Date format
 Cómo se escribe la fecha de la columna Modificado. Relativa muestra Hoy y Ayer.	How the date in the Modified column is written. Relative shows Today and Yesterday.
+Densidad de la lista	List density
+Compacta	Compact
+Amplia	Roomy
+Alto de cada fila en la vista de lista: compacta entran más archivos, amplia es más cómoda para tocar.	Height of each row in list view: compact fits more files, roomy is easier to tap.

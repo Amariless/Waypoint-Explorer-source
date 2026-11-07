@@ -532,6 +532,8 @@ const APP_CSS: &str = "
             border-box del widget. Mismos números que los margins que
             reemplazan, para no mover ni un píxel el layout. */
             .entry-row-cell { padding: 4px 8px; }
+            .density-compact .entry-row-cell { padding: 0px 8px; }
+            .density-roomy .entry-row-cell { padding: 9px 8px; }
             .grid-entry-cell { padding: 8px; }
             gridview > child { margin: 3px; }
             /* Las listas virtualizadas traen fondo propio (color 'view' del tema): se saca, el fondo es el de la ventana. */
@@ -4883,6 +4885,7 @@ impl SimpleComponent for AppModel {
             let r = root.clone();
             gtk::glib::idle_add_local_once(move || a11y::label_icon_buttons(&r));
         }
+        Self::apply_density(&root.clone().upcast(), &startup_prefs.density);
         // Barra espaciadora = vista previa. Va en fase Capture: si no, la lista se la queda
         // (Espacio alterna la selección del archivo con foco y lo deselecciona). No se toma
         // cuando se está escribiendo en un cuadro de texto.
@@ -7973,6 +7976,7 @@ impl SimpleComponent for AppModel {
                 self.sidebar.emit(sidebar::SidebarMsg::RecentsPrefChanged);
                 self.list_widget.set_single_click(p.single_click_open);
                 self.grid_list.set_single_click(p.single_click_open);
+                Self::apply_density(self.window.upcast_ref(), &p.density);
                 let old_date = format::date_format_id();
                 format::set_date_format(&p.date_format);
                 if format::date_format_id() != old_date {
@@ -9298,6 +9302,17 @@ impl AppModel {
                 eprintln!("[timing] tanda: repoblado {:?} (a los {:?})", t_r.elapsed(), self.load_started.elapsed());
             }
             self.last_batch_render = std::time::Instant::now();
+        }
+    }
+
+    /// Alto de las filas de la lista: "compact", "roomy" o el normal (cadena vacía).
+    fn apply_density(window: &gtk::Widget, code: &str) {
+        window.remove_css_class("density-compact");
+        window.remove_css_class("density-roomy");
+        match code {
+            "compact" => window.add_css_class("density-compact"),
+            "roomy" => window.add_css_class("density-roomy"),
+            _ => {}
         }
     }
 
