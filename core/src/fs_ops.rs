@@ -1636,6 +1636,85 @@ pub fn list_trash() -> Result<Vec<TrashEntry>, String> {
         .collect())
 }
 
+/// Carpetas de papelera existentes: la de la carpeta personal y la de cada disco montado
+/// (`.Trash-UID` o `.Trash/UID`, spec freedesktop).
+fn trash_roots() -> Vec<std::path::PathBuf> {
+    let mut roots = Vec::new();
+    let data = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()).map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share")));
+    if let Some(d) = data {
+        roots.push(d.join("Trash"));
+    }
+    let uid = std::fs::metadata("/proc/self").map(|m| std::os::unix::fs::MetadataExt::uid(&m)).unwrap_or(1000);
+    if let Ok(mounts) = std::fs::read_to_string("/proc/mounts") {
+        for line in mounts.lines() {
+            let Some(mp) = line.split_whitespace().nth(1) else { continue };
+            if mp.starts_with("/proc") || mp.starts_with("/sys") || mp.starts_with("/dev") || mp.starts_with("/run") {
+                continue;
+            }
+            let mp = mp.replace("\\040", " ");
+            for t in [format!("{mp}/.Trash-{uid}"), format!("{mp}/.Trash/{uid}")] {
+                let t = std::path::PathBuf::from(t);
+                if t.join("files").is_dir() {
+                    roots.push(t);
+                }
+            }
+        }
+    }
+    roots.dedup();
+    roots
+}
+
+/// Decodifica el %XX de los nombres de `directorysizes`.
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+/// Quita de `directorysizes` (cache de tamaños de carpetas de la papelera) las líneas de
+/// carpetas que ya no están en `files/`. La biblioteca de papelera borra los archivos pero no
+/// ese cache, y otras herramientas (widgets de escritorio, el propio Dolphin) lo suman y
+/// muestran gigas de una papelera que ya está vacía. Devuelve cuántas líneas quitó.
+pub fn prune_trash_directorysizes() -> usize {
+    let mut removed = 0;
+    for root in trash_roots() {
+        let path = root.join("directorysizes");
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let files = root.join("files");
+        let mut keep = Vec::new();
+        for line in text.lines() {
+            let mut parts = line.splitn(3, ' ');
+            let (_, _, name) = (parts.next(), parts.next(), parts.next());
+            let Some(name) = name else { continue };
+            if files.join(percent_decode(name)).symlink_metadata().is_ok() {
+                keep.push(line);
+            } else {
+                removed += 1;
+            }
+        }
+        if keep.len() != text.lines().count() {
+            let tmp = root.join("directorysizes.tmp");
+            let body = if keep.is_empty() { String::new() } else { keep.join("\n") + "\n" };
+            if std::fs::write(&tmp, body).is_ok() && std::fs::rename(&tmp, &path).is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
+    }
+    removed
+}
+
 /// Restaura un ítem. Si la carpeta donde estaba ya no existe, la vuelve a crear.
 /// Devuelve `true` cuando hubo que recrearla.
 pub fn restore_trash_item(name: String, original_path: String) -> Result<bool, String> {
@@ -1655,6 +1734,7 @@ pub fn restore_trash_item(name: String, original_path: String) -> Result<bool, S
         std::fs::create_dir_all(&original_path).map_err(|e| format!("no se pudo recrear la carpeta original: {e}"))?;
     }
     trash::os_limited::restore_all(matches).map_err(|e| format!("{e:?}"))?;
+    prune_trash_directorysizes();
     Ok(recreated)
 }
 
@@ -1670,6 +1750,7 @@ pub fn purge_trash_older_than(days: u32) -> Result<usize, String> {
     let n = old.len();
     if n > 0 {
         trash::os_limited::purge_all(old).map_err(|e| format!("{e:?}"))?;
+        prune_trash_directorysizes();
     }
     Ok(n)
 }
@@ -1697,15 +1778,20 @@ pub fn delete_trash_items_forever(items: Vec<(String, String)>) -> Result<(), St
     if matches.is_empty() {
         return Err("No se encontraron los ítems en la papelera".into());
     }
-    trash::os_limited::purge_all(matches).map_err(|e| format!("{e:?}"))
+    let r = trash::os_limited::purge_all(matches).map_err(|e| format!("{e:?}"));
+    prune_trash_directorysizes();
+    r
 }
 
 pub fn empty_trash() -> Result<(), String> {
     let items = trash::os_limited::list().map_err(|e| e.to_string())?;
     if items.is_empty() {
+        prune_trash_directorysizes();
         return Ok(());
     }
-    trash::os_limited::purge_all(items).map_err(|e| format!("{e:?}"))
+    let r = trash::os_limited::purge_all(items).map_err(|e| format!("{e:?}"));
+    prune_trash_directorysizes();
+    r
 }
 
 /// true para extensiones que son inequívocamente "para correr", no "para
@@ -2857,4 +2943,12 @@ mod pause_tests {
         assert!(prog.paused_ms.load(std::sync::atomic::Ordering::Relaxed) >= 300);
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn percent_decode_basico() {
+        assert_eq!(percent_decode("a%20b%C3%A1"), "a bá");
+        assert_eq!(percent_decode("100%"), "100%");
+        assert_eq!(percent_decode("x%zz"), "x%zz");
+    }
 }
+

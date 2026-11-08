@@ -3017,6 +3017,13 @@ impl SimpleComponent for AppModel {
         vlist::set_compact(startup_prefs.compact_grid);
         vlist::set_extra(&startup_prefs.extra_column, !startup_prefs.extra_column.is_empty());
         grouping::set(grouping::GroupBy::from_code(&startup_prefs.group_by));
+        // Limpia el cache de tamaños de la papelera (queda con carpetas que ya no están).
+        std::thread::spawn(|| {
+            let n = fs_ops::prune_trash_directorysizes();
+            if n > 0 {
+                eprintln!("waypoint: papelera: {n} líneas viejas quitadas de directorysizes");
+            }
+        });
         // Vaciado automático de la papelera por antigüedad (en segundo plano).
         if startup_prefs.trash_auto_empty_days > 0 {
             let days = startup_prefs.trash_auto_empty_days;
