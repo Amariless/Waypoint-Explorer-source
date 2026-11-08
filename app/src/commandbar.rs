@@ -252,14 +252,10 @@ impl CommandBar {
         new_btn.add_css_class("cmd-primary");
         let pop = gtk::Popover::new();
         let b = popover_box();
-        action(&pop, &b, sender, crate::i18n::tr("Carpeta"), "folder-new-symbolic", || AppMsg::NewFolder);
-        b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        action(&pop, &b, sender, crate::i18n::tr("Documento de texto"), "text-x-generic-symbolic", || AppMsg::NewFile);
-        action(&pop, &b, sender, crate::i18n::tr("Markdown"), "text-x-generic-symbolic", || AppMsg::NewFileWithName("Documento nuevo.md"));
-        action(&pop, &b, sender, crate::i18n::tr("Página HTML"), "text-html-symbolic", || AppMsg::NewFileWithName("Página nueva.html"));
-        action(&pop, &b, sender, crate::i18n::tr("Datos JSON"), "text-x-generic-symbolic", || AppMsg::NewFileWithName("Datos nuevos.json"));
-        action(&pop, &b, sender, crate::i18n::tr("Script de shell"), "utilities-terminal-symbolic", || AppMsg::NewFileWithName("Script nuevo.sh"));
-        action(&pop, &b, sender, crate::i18n::tr("Script de Python"), "utilities-terminal-symbolic", || AppMsg::NewFileWithName("Script nuevo.py"));
+        {
+            let pop_close = pop.clone();
+            crate::helpers::new_items_menu(&b, sender, Rc::new(move || crate::helpers::popdown_tree(&pop_close)));
+        }
         pop.set_child(Some(&b));
         new_btn.set_popover(Some(&pop));
         root.append(&new_btn);

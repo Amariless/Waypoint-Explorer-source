@@ -5,20 +5,64 @@ pub(crate) const SYSTEM_ROOT_DIRS: &[&str] = &[
     "bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "lost+found", "proc", "root", "run", "sbin", "srv", "sys", "usr", "var", "sysroot", "efi",
 ];
 
+thread_local! {
+    /// Todos los submenús con apertura al pasar el mouse (para cerrar los hermanos antes de abrir uno).
+    static HOVER_SUBMENUS: RefCell<Vec<gtk::glib::WeakRef<gtk::Popover>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Cierra un popover y, antes, todos los popovers anidados que cuelguen de él (de adentro hacia
+/// afuera). Cerrar primero al padre deja un popup hijo huérfano y el compositor corta la
+/// ventana ("Tried to unmap the parent of a popup").
+pub(crate) fn popdown_tree(pop: &gtk::Popover) {
+    fn walk(w: &gtk::Widget) {
+        let mut c = w.first_child();
+        while let Some(child) = c {
+            walk(&child);
+            if let Some(p) = child.downcast_ref::<gtk::Popover>() {
+                p.popdown();
+            }
+            c = child.next_sibling();
+        }
+    }
+    if let Some(child) = pop.child() {
+        walk(&child);
+    }
+    pop.popdown();
+}
+
 pub(crate) fn wire_hover_open_submenu(trigger: &impl IsA<gtk::Widget>, submenu: &gtk::Popover) {
     const HOVER_OPEN_DELAY_MS: u64 = 350;
+    HOVER_SUBMENUS.with(|l| l.borrow_mut().push(submenu.downgrade()));
     let hover = gtk::EventControllerMotion::new();
     let hover_gen: Rc<Cell<u32>> = Rc::new(Cell::new(0));
     {
         let submenu = submenu.clone();
         let hover_gen = hover_gen.clone();
+        let trigger = trigger.clone().upcast::<gtk::Widget>();
         hover.connect_enter(move |_, _, _| {
             let my_gen = hover_gen.get().wrapping_add(1);
             hover_gen.set(my_gen);
             let submenu = submenu.clone();
             let hover_gen = hover_gen.clone();
+            let trigger = trigger.clone();
             gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(HOVER_OPEN_DELAY_MS), move || {
-                if hover_gen.get() == my_gen {
+                if hover_gen.get() != my_gen {
+                    return;
+                }
+                // Abrir un submenú mientras otro hermano sigue abierto deja al nuevo popup con un
+                // padre que no es el de más arriba: error de protocolo y la app queda congelada.
+                // Se cierran antes los demás submenús abiertos que no contienen a este disparador.
+                let others: Vec<gtk::Popover> = HOVER_SUBMENUS.with(|l| {
+                    let mut l = l.borrow_mut();
+                    l.retain(|w| w.upgrade().is_some());
+                    l.iter().filter_map(|w| w.upgrade()).collect()
+                });
+                for other in others {
+                    if other != submenu && other.is_visible() && !trigger.is_ancestor(&other) {
+                        popdown_tree(&other);
+                    }
+                }
+                if !submenu.is_visible() {
                     submenu.popup();
                 }
             });
@@ -384,4 +428,92 @@ pub(crate) fn restore_config_home(previous: Option<std::ffi::OsString>) {
             std::env::set_var("XDG_CONFIG_HOME", prev);
         }
     }
+}
+
+
+fn menu_button(label: &str, icon: &str) -> gtk::Button {
+    let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    inner.append(&gtk::Image::from_icon_name(icon));
+    let lbl = gtk::Label::new(Some(label));
+    lbl.set_halign(gtk::Align::Start);
+    lbl.set_hexpand(true);
+    inner.append(&lbl);
+    let btn = gtk::Button::new();
+    btn.set_child(Some(&inner));
+    btn.add_css_class("flat");
+    btn.set_halign(gtk::Align::Fill);
+    btn
+}
+
+/// Contenido del menú "Nuevo" (carpeta, tipos de archivo y "Desde plantilla"): lo comparten el
+/// botón "+ Nuevo" de la barra y el submenú "Nuevo" del clic derecho en vacío, para que no
+/// vuelvan a diferir. `close` cierra el menú completo (de adentro hacia afuera).
+pub(crate) fn new_items_menu(into: &gtk::Box, sender: &ComponentSender<AppModel>, close: Rc<dyn Fn()>) {
+    let items: [(&str, &str, AppMsg); 7] = [
+        ("Carpeta", "folder-new", AppMsg::NewFolder),
+        ("Documento de texto", "text-x-generic", AppMsg::NewFile),
+        ("Documento Markdown", "text-markdown", AppMsg::NewFileWithName("Documento nuevo.md")),
+        ("Página web (HTML)", "text-html", AppMsg::NewFileWithName("Página nueva.html")),
+        ("Datos JSON", "application-json", AppMsg::NewFileWithName("Datos nuevos.json")),
+        ("Script de shell", "text-x-script", AppMsg::NewFileWithName("Script nuevo.sh")),
+        ("Script de Python", "text-x-python", AppMsg::NewFileWithName("Script nuevo.py")),
+    ];
+    for (label, icon, msg) in items {
+        let btn = menu_button(crate::i18n::tr(label), icon);
+        let (s, close) = (sender.clone(), close.clone());
+        btn.connect_clicked(move |_| {
+            close();
+            s.input(msg.clone());
+        });
+        into.append(&btn);
+    }
+    into.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    // "Desde plantilla ▸": submenú que se vuelve a llenar cada vez que se abre (las plantillas cambian).
+    let tmpl_btn = menu_button(crate::i18n::tr("Desde plantilla"), "text-x-generic-template");
+    tmpl_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
+    into.append(&tmpl_btn);
+    let tmpl_submenu = gtk::Popover::new();
+    tmpl_submenu.set_parent(&tmpl_btn);
+    tmpl_submenu.set_position(gtk::PositionType::Right);
+    let tmpl_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    tmpl_box.set_margin_all(4);
+    tmpl_submenu.set_child(Some(&tmpl_box));
+    {
+        let (tmpl_box, s) = (tmpl_box.clone(), sender.clone());
+        tmpl_submenu.connect_show(move |_| {
+            while let Some(c) = tmpl_box.first_child() {
+                tmpl_box.remove(&c);
+            }
+            let dir = waypoint_core::user_dirs::get_or_create_templates_dir();
+            let items: Vec<_> = fs_ops::list_dir(dir).map(|v| v.into_iter().filter(|e| !e.is_dir).collect()).unwrap_or_default();
+            if items.is_empty() {
+                let lbl = gtk::Label::new(Some(crate::i18n::tr("Todavía no hay plantillas. Agregá una desde Propiedades de cualquier archivo.")));
+                lbl.add_css_class("dim-label");
+                lbl.set_wrap(true);
+                lbl.set_max_width_chars(28);
+                lbl.set_margin_all(8);
+                tmpl_box.append(&lbl);
+                return;
+            }
+            for item in items {
+                let btn = gtk::Button::builder().build();
+                let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                let (ctype, _) = gtk::gio::content_type_guess(Some(&item.name), &[]);
+                inner.append(&gtk::Image::from_gicon(&gtk::gio::content_type_get_icon(&ctype)));
+                let lbl = gtk::Label::new(Some(&item.name));
+                lbl.set_halign(gtk::Align::Start);
+                lbl.set_hexpand(true);
+                inner.append(&lbl);
+                btn.set_child(Some(&inner));
+                btn.add_css_class("flat");
+                let (s, tp, name, close) = (s.clone(), item.path.clone(), item.name.clone(), close.clone());
+                btn.connect_clicked(move |_| {
+                    close();
+                    s.input(AppMsg::PerformNewFromTemplate(tp.clone(), name.clone()));
+                });
+                tmpl_box.append(&btn);
+            }
+        });
+    }
+    wire_hover_open_submenu(&tmpl_btn, &tmpl_submenu);
 }

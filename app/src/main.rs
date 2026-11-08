@@ -4124,74 +4124,11 @@ impl SimpleComponent for AppModel {
             new_submenu.set_position(gtk::PositionType::Right);
             let new_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
             new_box.set_margin_all(4);
-            let new_folder_btn = mk_into(&new_box, crate::i18n::tr("Carpeta"), "folder-new");
-            // Pedido real: "las opciones de nuevo son decepcionantes".
-            // Tipos de texto plano comunes con su ícono real; Word/Excel
-            // y demás binarios salen del submenú de plantillas (un
-            // archivo vacío con esa extensión no abriría en nada).
-            let new_text_btn = mk_into(&new_box, crate::i18n::tr("Documento de texto"), "text-x-generic");
-            let new_md_btn = mk_into(&new_box, crate::i18n::tr("Documento Markdown"), "text-markdown");
-            let new_html_btn = mk_into(&new_box, crate::i18n::tr("Página web (HTML)"), "text-html");
-            let new_json_btn = mk_into(&new_box, crate::i18n::tr("Datos JSON"), "application-json");
-            let new_sh_btn = mk_into(&new_box, crate::i18n::tr("Script de shell"), "text-x-script");
-            let new_py_btn = mk_into(&new_box, crate::i18n::tr("Script de Python"), "text-x-python");
-            new_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-            // "Desde plantilla ▸" como submenú desplegable de este mismo
-            // menú, con el ícono real de cada tipo; se vuelve a llenar
-            // cada vez que se abre (las plantillas cambian).
-            let tmpl_btn = mk_into(&new_box, crate::i18n::tr("Desde plantilla"), "text-x-generic-template");
-            tmpl_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
-            let tmpl_submenu = gtk::Popover::new();
-            tmpl_submenu.set_parent(&tmpl_btn);
-            tmpl_submenu.set_position(gtk::PositionType::Right);
-            let tmpl_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            tmpl_box.set_margin_all(4);
-            tmpl_submenu.set_child(Some(&tmpl_box));
+            // Mismo contenido que el "+ Nuevo" de la barra de herramientas (helpers::new_items_menu).
             {
-                let tmpl_box = tmpl_box.clone();
-                let s = sender.clone();
                 let bg_pop = model.background_popover.clone();
-                let new_pop = new_submenu.clone();
-                let tmpl_pop = tmpl_submenu.clone();
-                tmpl_submenu.connect_show(move |_| {
-                    while let Some(c) = tmpl_box.first_child() {
-                        tmpl_box.remove(&c);
-                    }
-                    let dir = waypoint_core::user_dirs::get_or_create_templates_dir();
-                    let items: Vec<_> = fs_ops::list_dir(dir).map(|v| v.into_iter().filter(|e| !e.is_dir).collect()).unwrap_or_default();
-                    if items.is_empty() {
-                        let lbl = gtk::Label::new(Some(crate::i18n::tr("Todavía no hay plantillas. Agregá una desde Propiedades de cualquier archivo.")));
-                        lbl.add_css_class("dim-label");
-                        lbl.set_wrap(true);
-                        lbl.set_max_width_chars(28);
-                        lbl.set_margin_all(8);
-                        tmpl_box.append(&lbl);
-                        return;
-                    }
-                    for item in items {
-                        let btn = gtk::Button::builder().build();
-                        let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                        let (ctype, _) = gtk::gio::content_type_guess(Some(&item.name), &[]);
-                        inner.append(&gtk::Image::from_gicon(&gtk::gio::content_type_get_icon(&ctype)));
-                        let lbl = gtk::Label::new(Some(&item.name));
-                        lbl.set_halign(gtk::Align::Start);
-                        lbl.set_hexpand(true);
-                        inner.append(&lbl);
-                        btn.set_child(Some(&inner));
-                        btn.add_css_class("flat");
-                        let (s, tp, name) = (s.clone(), item.path.clone(), item.name.clone());
-                        let (bg_pop, new_pop, tmpl_pop) = (bg_pop.clone(), new_pop.clone(), tmpl_pop.clone());
-                        btn.connect_clicked(move |_| {
-                            tmpl_pop.popdown();
-                            new_pop.popdown();
-                            bg_pop.popdown();
-                            s.input(AppMsg::PerformNewFromTemplate(tp.clone(), name.clone()));
-                        });
-                        tmpl_box.append(&btn);
-                    }
-                });
+                helpers::new_items_menu(&new_box, &sender, Rc::new(move || popdown_tree(&bg_pop)));
             }
-            wire_hover_open_submenu(&tmpl_btn, &tmpl_submenu);
             new_submenu.set_child(Some(&new_box));
             wire_hover_open_submenu(&new_btn, &new_submenu);
 
@@ -4228,13 +4165,6 @@ impl SimpleComponent for AppModel {
             bg_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
             let props_btn = mk(crate::i18n::tr("Propiedades"), "document-properties-symbolic");
             for (btn, msg) in [
-                (&new_folder_btn, AppMsg::NewFolder),
-                (&new_text_btn, AppMsg::NewFile),
-                (&new_md_btn, AppMsg::NewFileWithName("Documento nuevo.md")),
-                (&new_html_btn, AppMsg::NewFileWithName("Página nueva.html")),
-                (&new_json_btn, AppMsg::NewFileWithName("Datos nuevos.json")),
-                (&new_sh_btn, AppMsg::NewFileWithName("Script nuevo.sh")),
-                (&new_py_btn, AppMsg::NewFileWithName("Script nuevo.py")),
                 (&sort_name_btn, AppMsg::SetSort(SortField::Name)),
                 (&sort_mod_btn, AppMsg::SetSort(SortField::Modified)),
                 (&sort_kind_btn, AppMsg::SetSort(SortField::Kind)),
@@ -4252,9 +4182,9 @@ impl SimpleComponent for AppModel {
                 let sort_submenu_ref = sort_submenu.clone();
                 let s = sender.clone();
                 btn.connect_clicked(move |_| {
-                    popover_ref.popdown();
                     new_submenu_ref.popdown();
                     sort_submenu_ref.popdown();
+                    popdown_tree(&popover_ref);
                     s.input(msg.clone());
                 });
             }
@@ -4492,7 +4422,7 @@ impl SimpleComponent for AppModel {
             let popover_ref = model.context_popover.clone();
             let s = sender.clone();
             btn.connect_clicked(move |_| {
-                popover_ref.popdown();
+                popdown_tree(&popover_ref);
                 s.input(msg.clone());
             });
         }
@@ -4501,7 +4431,7 @@ impl SimpleComponent for AppModel {
         // dejaba el submenú abierto, flotando solo, al elegir una opción.
         for btn in [&share_mail_btn, &share_bt_btn, &share_kde_btn] {
             let submenu = share_submenu.clone();
-            btn.connect_clicked(move |_| submenu.popdown());
+            btn.connect_clicked(move |_| popdown_tree(&submenu));
         }
 
         if startup_maximized {
