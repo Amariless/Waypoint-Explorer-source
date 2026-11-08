@@ -317,3 +317,71 @@ pub(crate) fn perform_undo(action: UndoAction) -> Result<UndoAction, String> {
         }
     }
 }
+
+
+/// Que la app no herede el CSS de usuario de GTK (`~/.config/gtk-4.0/gtk.css`).
+///
+/// Temas y shells de escritorio (Darkly, Caelestia, kde-gtk-config...) escriben ahi hojas de
+/// estilo enormes que GTK carga en TODAS las apps con prioridad de usuario y pisan botones,
+/// listas, deslizadores, colores de seleccion y espaciados. GTK lee ese archivo una sola vez, al
+/// crear sus ajustes, desde `g_get_user_config_dir()`. Entonces, antes de iniciar GTK, se apunta
+/// `XDG_CONFIG_HOME` a una carpeta propia que es un espejo por enlaces simbolicos de la real
+/// (todo se sigue viendo igual) salvo `gtk-4.0/gtk.css` y los CSS que este importa. Apenas GTK
+/// leyo sus ajustes se devuelve la variable de entorno original, para que los programas que
+/// lance la app (xdg-mime, otras apps) no vean la carpeta espejo.
+/// Para volver al comportamiento anterior: `WAYPOINT_USER_CSS=1`.
+pub(crate) fn isolate_gtk_user_css() -> Option<std::ffi::OsString> {
+    use std::os::unix::fs::symlink;
+    use std::path::{Path, PathBuf};
+    if std::env::var_os("WAYPOINT_USER_CSS").is_some() {
+        return None;
+    }
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let real = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    let cache = std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(".cache"));
+    let fake = cache.join("waypoint-explorer").join("gtk-config");
+    // Entradas de gtk-4.0 que NO se reflejan: el CSS de usuario y lo que ese CSS importa.
+    let blocked = |name: &str| name.ends_with(".css") || name.contains("darkly");
+    let mirror = |from: &Path, to: &Path, skip: &dyn Fn(&str) -> bool| -> std::io::Result<()> {
+        std::fs::create_dir_all(to)?;
+        let mut wanted: Vec<std::ffi::OsString> = Vec::new();
+        for e in std::fs::read_dir(from)?.flatten() {
+            let name = e.file_name();
+            if skip(&name.to_string_lossy()) {
+                continue;
+            }
+            let link = to.join(&name);
+            let target = e.path();
+            if std::fs::read_link(&link).ok().as_deref() != Some(target.as_path()) {
+                let _ = std::fs::remove_file(&link);
+                symlink(&target, &link)?;
+            }
+            wanted.push(name);
+        }
+        // Enlaces viejos de cosas que ya no existen.
+        for e in std::fs::read_dir(to)?.flatten() {
+            if !wanted.contains(&e.file_name()) && e.file_type().map(|t| t.is_symlink()).unwrap_or(false) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+        Ok(())
+    };
+    let ok = mirror(&real, &fake, &|n| n == "gtk-4.0").is_ok() && mirror(&real.join("gtk-4.0"), &fake.join("gtk-4.0"), &blocked).is_ok();
+    if !ok {
+        return None;
+    }
+    let previous = std::env::var_os("XDG_CONFIG_HOME").unwrap_or_default();
+    std::env::set_var("XDG_CONFIG_HOME", &fake);
+    Some(previous)
+}
+
+/// Deshace `isolate_gtk_user_css` una vez que GTK ya leyo sus ajustes.
+pub(crate) fn restore_config_home(previous: Option<std::ffi::OsString>) {
+    if let Some(prev) = previous {
+        if prev.is_empty() {
+            std::env::remove_var("XDG_CONFIG_HOME");
+        } else {
+            std::env::set_var("XDG_CONFIG_HOME", prev);
+        }
+    }
+}

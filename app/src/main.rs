@@ -7010,6 +7010,16 @@ fn main() {
         let args: Vec<String> = std::env::args().collect();
         std::process::exit(launcher.run_with_args(&args).value());
     }
+    // El CSS de usuario de GTK (temas, shells de escritorio) no debe tocar el aspecto de la app.
+    let config_home_before = helpers::isolate_gtk_user_css();
+    if config_home_before.is_some() {
+        let _ = gtk::init();
+        let _ = gtk::Settings::default(); // GTK lee sus ajustes (y el CSS de usuario) al crearlos
+        if std::env::var_os("WAYPOINT_DEBUG_USERCSS").is_some() {
+            eprintln!("user_config_dir = {:?}", gtk::glib::user_config_dir());
+        }
+        helpers::restore_config_home(config_home_before);
+    }
     // Una sola instancia: el primer lanzamiento es el dueño; los siguientes (Meta+E, el ícono, una
     // carpeta pasada por argumento) le mandan su línea de comandos y el dueño abre otra ventana.
     let gtk_app = gtk::Application::builder().application_id("com.waypoint.explorer").flags(gtk::gio::ApplicationFlags::HANDLES_COMMAND_LINE).build();
