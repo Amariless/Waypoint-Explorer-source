@@ -3709,7 +3709,7 @@ impl SimpleComponent for AppModel {
             });
             static DBUS_STARTED: std::sync::Once = std::sync::Once::new();
             DBUS_STARTED.call_once(|| {
-                dbus_filemanager::start(move |paths, select| {
+                dbus_filemanager::set_handler(move |paths, select| {
                     WINDOW_SENDERS.with(|list| {
                         let list = list.borrow();
                         let target = list.iter().find(|(w, _)| w.is_active()).or_else(|| list.last());
@@ -6947,6 +6947,8 @@ fn main() {
         let args: Vec<String> = std::env::args().collect();
         std::process::exit(launcher.run_with_args(&args).value());
     }
+    // Atender FileManager1 antes de tocar GTK (ver dbus_filemanager::start_early).
+    dbus_filemanager::start_early();
     // El CSS de usuario de GTK (temas, shells de escritorio) no debe tocar el aspecto de la app.
     let config_home_before = helpers::isolate_gtk_user_css();
     if config_home_before.is_some() {

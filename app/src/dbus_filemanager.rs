@@ -30,41 +30,79 @@ const XML: &str = r#"
   </interface>
 </node>"#;
 
-/// `on_show(rutas, seleccionar)`: abrir cada ruta en una pestaña nueva;
-/// `seleccionar` = true cuando son archivos (ShowItems) y hay que dejarlos
-/// resaltados en su carpeta.
-pub fn start(on_show: impl Fn(Vec<String>, bool) + 'static) {
-    let on_show = std::rc::Rc::new(on_show);
-    gio::bus_own_name(
-        gio::BusType::Session,
-        "org.freedesktop.FileManager1",
-        gio::BusNameOwnerFlags::NONE,
-        move |connection, _name| {
-            let Ok(info) = gio::DBusNodeInfo::for_xml(XML) else { return };
-            let Some(iface) = info.lookup_interface(INTERFACE) else { return };
-            let on_show = on_show.clone();
-            let _ = connection
-                .register_object(OBJECT_PATH, &iface)
-                .method_call(move |_conn, _sender, _path, _iface, method, params, invocation| {
-                    let (uris, _startup): (Vec<String>, String) = match params.get() {
-                        Some(v) => v,
-                        None => {
-                            invocation.return_dbus_error("org.freedesktop.DBus.Error.InvalidArgs", "Argumentos inválidos");
-                            return;
-                        }
-                    };
-                    let paths: Vec<String> = uris.iter().filter_map(|u| gio::File::for_uri(u).path()).map(|p| p.to_string_lossy().to_string()).collect();
-                    match method {
-                        "ShowFolders" => on_show(paths, false),
-                        // ShowItemProperties se trata igual que ShowItems: lleva al archivo.
-                        "ShowItems" | "ShowItemProperties" => on_show(paths, true),
-                        _ => {}
-                    }
-                    invocation.return_value(None);
-                })
-                .build();
-        },
-        |_connection, _name| {},
-        |_connection, _name| {},
-    );
+type ShowHandler = std::rc::Rc<dyn Fn(Vec<String>, bool)>;
+
+thread_local! {
+    /// Quien abre las rutas (hilo principal); None hasta que existe la primera ventana.
+    static HANDLER: std::cell::RefCell<Option<ShowHandler>> = const { std::cell::RefCell::new(None) };
+    /// Pedidos que llegaron antes de que hubiera ventana.
+    static PENDING: std::cell::RefCell<Vec<(Vec<String>, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Corre en el hilo principal.
+fn dispatch(paths: Vec<String>, select: bool) {
+    let handler = HANDLER.with(|h| h.borrow().clone());
+    match handler {
+        Some(f) => f(paths, select),
+        None => PENDING.with(|p| p.borrow_mut().push((paths, select))),
+    }
+}
+
+/// Registra quién abre las rutas (`rutas`, `seleccionar`: true cuando son archivos de ShowItems
+/// y hay que dejarlos resaltados) y entrega lo que llegó antes de tener ventana.
+pub fn set_handler(on_show: impl Fn(Vec<String>, bool) + 'static) {
+    HANDLER.with(|h| *h.borrow_mut() = Some(std::rc::Rc::new(on_show)));
+    let pending: Vec<_> = PENDING.with(|p| p.borrow_mut().drain(..).collect());
+    for (paths, select) in pending {
+        dispatch(paths, select);
+    }
+}
+
+/// Pide el nombre D-Bus y atiende las llamadas desde un HILO PROPIO, antes de iniciar GTK.
+/// Así la respuesta no depende del hilo principal: el portal de escritorio llama a
+/// `ShowItems` de forma síncrona (activando esta app) y, si la app tarda en contestar mientras
+/// ella misma le pide cosas al portal al arrancar, ambos se esperan 25 s (la app tardaba casi
+/// un minuto en abrir y los Meta+E se acumulaban). Se contesta de inmediato y el pedido se
+/// entrega al hilo principal.
+pub fn start_early() {
+    let _ = std::thread::Builder::new().name("filemanager1".into()).spawn(|| {
+        let ctx = gtk::glib::MainContext::new();
+        let _ = ctx.with_thread_default(|| {
+            gio::bus_own_name(
+                gio::BusType::Session,
+                "org.freedesktop.FileManager1",
+                gio::BusNameOwnerFlags::NONE,
+                move |connection, _name| {
+                    let Ok(info) = gio::DBusNodeInfo::for_xml(XML) else { return };
+                    let Some(iface) = info.lookup_interface(INTERFACE) else { return };
+                    let _ = connection
+                        .register_object(OBJECT_PATH, &iface)
+                        .method_call(move |_conn, _sender, _path, _iface, method, params, invocation| {
+                            let (uris, _startup): (Vec<String>, String) = match params.get() {
+                                Some(v) => v,
+                                None => {
+                                    invocation.return_dbus_error("org.freedesktop.DBus.Error.InvalidArgs", "Argumentos inválidos");
+                                    return;
+                                }
+                            };
+                            let paths: Vec<String> = uris.iter().filter_map(|u| gio::File::for_uri(u).path()).map(|p| p.to_string_lossy().to_string()).collect();
+                            let select = match method {
+                                "ShowFolders" => Some(false),
+                                // ShowItemProperties se trata igual que ShowItems: lleva al archivo.
+                                "ShowItems" | "ShowItemProperties" => Some(true),
+                                _ => None,
+                            };
+                            invocation.return_value(None);
+                            if let Some(select) = select {
+                                gtk::glib::MainContext::default().invoke(move || dispatch(paths, select));
+                            }
+                        })
+                        .build();
+                },
+                |_connection, _name| {},
+                |_connection, _name| {},
+            );
+            gtk::glib::MainLoop::new(Some(&ctx), false).run();
+        });
+    });
 }
