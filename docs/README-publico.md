@@ -13,7 +13,10 @@ Este repositorio solo contiene los ejecutables. En la pestaña **Releases** est�
 - Vista de lista y de grilla, con zoom usando Ctrl y la rueda del mouse. Cada carpeta puede recordar su propia vista, orden y zoom.
 - Pantalla dividida con dos paneles independientes.
 - Barra de ruta con migas de pan que se puede editar escribiendo o pegando una ruta.
-- Barra lateral con carpetas del usuario, marcadores y unidades montadas.
+- Barra lateral con carpetas del usuario, favoritos, marcadores, etiquetas, carpetas recientes, unidades montadas y lugares de red. Las secciones se pueden reordenar y esconder.
+- Panel de carpetas en árbol (F7) y panel de información con vista previa y datos del archivo (F11).
+- Conexión a servidores sftp, ftp, smb y webdav, y apertura de carpetas como administrador.
+- Vista compacta, y agrupar por tipo, fecha o tamaño.
 - Búsqueda por nombre y por contenido, en la carpeta actual o en subcarpetas, con filtros de tipo, tamaño y fecha, y en todo el equipo si tienes `plocate`. Ignora mayúsculas y acentos, acepta varias palabras y comodines como `*.png`. Las búsquedas se pueden guardar en la barra lateral.
 
 **Archivos**
@@ -24,7 +27,10 @@ Este repositorio solo contiene los ejecutables. En la pestaña **Releases** est�
 - Renombrado en el mismo lugar, renombrado en lote y deshacer de la última acción.
 - Selección múltiple con Ctrl, Shift y arrastrando sobre el espacio vacío, también mientras se desplaza la lista.
 - Comprimidos (zip, 7z, tar y otros) que se recorren como carpetas.
-- Detección de carpetas sin permiso, marcadas con un candado.
+- Detección de carpetas sin permiso, marcadas con un candado. Los enlaces simbólicos llevan una flecha sobre el ícono.
+- Etiquetas de color (también compatibles con otras aplicaciones del escritorio), "Enviar a...", "Abrir con" con las aplicaciones recientes y comparación de dos archivos o dos carpetas.
+- Si un archivo tiene en el nombre caracteres que no son válidos (pasa con zips viejos o discos de Windows), el clic derecho ofrece "Corregir nombre".
+- Copias que se pueden pausar, cola de operaciones y verificación opcional de lo copiado.
 
 **Organización**
 - Notas en cualquier archivo o carpeta.
@@ -38,9 +44,10 @@ Este repositorio solo contiene los ejecutables. En la pestaña **Releases** est�
 - Miniaturas de imágenes, videos, documentos (PDF y similares), portadas de audio y archivos de Blender.
 - Imágenes AVIF, WebP, HEIC, SVG, RAW de cámara y muchos otros formatos, si están instaladas las herramientas opcionales.
 - Vista previa rápida con la barra espaciadora: imágenes, video (clic para pausar), música con reproductor, PDF por páginas, documentos (docx, odt, xlsx, pptx, rtf, markdown, csv) con su formato y código con colores según el lenguaje.
-- Propiedades en pestañas: general, permisos, sumas de verificación y detalles propios de cada tipo de archivo.
+- Propiedades en pestañas: general, permisos (también para todo el contenido de una carpeta, con los permisos extendidos si los hay), sumas de verificación y detalles propios de cada tipo de archivo. Con varios elementos seleccionados muestra el total.
 
 **Herramientas**
+- Atajos de teclado para casi todo (F1 muestra la lista), por ejemplo Ctrl+N para una ventana nueva y Ctrl+Mayús+C para copiar la ruta.
 - Buscador de archivos duplicados.
 - Analizador de espacio en disco.
 - Abrir una terminal en la carpeta actual.

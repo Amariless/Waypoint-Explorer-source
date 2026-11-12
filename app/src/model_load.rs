@@ -87,8 +87,12 @@ impl AppModel {
         self.load_gen += 1;
         let gen = self.load_gen;
         self.loading = true;
+        // Un error de la operación que acaba de terminar (pegar, borrar...) tiene que sobrevivir a la
+        // recarga de la misma carpeta; solo se borra al ir a otra carpeta o al refrescar a mano.
+        if path != self.current_path {
+            self.error = None;
+        }
         self.current_path = path.to_string();
-        self.error = None;
         // Al salir de Descargas la grilla tiene que volver YA a su scroller
         // virtualizado (antes del listado nuevo, no después): metida en el panel
         // de apps no virtualiza y una carpeta grande armaba todas sus celdas de

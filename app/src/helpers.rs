@@ -548,3 +548,15 @@ pub fn set_scrollable_menu(pop: &gtk::Popover, content: &impl IsA<gtk::Widget>) 
     });
     pop.set_child(Some(&sw));
 }
+
+/// Saca el " (os error 13)" que Rust agrega a los errores del sistema: no le dice nada al usuario.
+pub fn friendly_error(msg: &str) -> String {
+    let mut out = msg.to_string();
+    while let Some(i) = out.find(" (os error ") {
+        match out[i..].find(')') {
+            Some(j) => out.replace_range(i..i + j + 1, ""),
+            None => break,
+        }
+    }
+    out
+}

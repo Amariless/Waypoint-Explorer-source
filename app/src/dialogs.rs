@@ -1016,6 +1016,10 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
         let mode = u32::from_str_radix(props.mode_octal.trim(), 8).unwrap_or(0o644);
         body.append(&row("Dueño", format!("{} : {}", props.owner, props.group)));
         body.append(&row("Modo", format!("{:o}", mode & 0o7777)));
+        // Permisos extendidos (ACL), solo lectura y solo si el elemento los tiene.
+        if let Some(acl) = fs_ops::acl_extra(&props.path) {
+            body.append(&row("ACL", acl));
+        }
         body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         let perms_grid = gtk::Grid::new();
         perms_grid.set_row_spacing(8);
@@ -1035,6 +1039,10 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
             }
         }
         body.append(&perms_grid);
+        let recursive_check = gtk::CheckButton::with_label(crate::i18n::tr("Aplicar también a todo el contenido"));
+        recursive_check.set_margin_top(8);
+        recursive_check.set_visible(props.is_dir);
+        body.append(&recursive_check);
         let save_perms_btn = gtk::Button::with_label(crate::i18n::tr("Guardar permisos"));
         save_perms_btn.set_halign(gtk::Align::Start);
         save_perms_btn.set_margin_top(8);
@@ -1048,7 +1056,12 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
                         new_mode |= bit;
                     }
                 }
-                match fs_ops::set_permissions(path.clone(), format!("{new_mode:o}")) {
+                let result = if recursive_check.is_active() {
+                    fs_ops::set_permissions_recursive(&path, &format!("{new_mode:o}")).map(|_| ())
+                } else {
+                    fs_ops::set_permissions(path.clone(), format!("{new_mode:o}"))
+                };
+                match result {
                     Ok(()) => btn.set_label(crate::i18n::tr("Guardado ✓")),
                     Err(e) => btn.set_label(&crate::i18n::tr_dyn(&format!("Error: {e}"))),
                 }

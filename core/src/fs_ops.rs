@@ -765,6 +765,47 @@ pub fn set_permissions(path: String, mode_octal: String) -> Result<(), String> {
     fs::set_permissions(&path, fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())
 }
 
+/// Igual que `set_permissions` y además aplica el cambio a todo lo que hay adentro de una
+/// carpeta. Las subcarpetas reciben el modo tal cual; los archivos reciben los bits de
+/// lectura/escritura nuevos pero conservan su propio bit de ejecución (para no sacarle el
+/// "ejecutable" a los scripts). Los enlaces simbólicos no se tocan. Devuelve cuántos cambió.
+pub fn set_permissions_recursive(path: &str, mode_octal: &str) -> Result<usize, String> {
+    let mode = u32::from_str_radix(mode_octal.trim(), 8).map_err(|_| "Modo octal inválido".to_string())?;
+    fn walk(p: &Path, mode: u32, count: &mut usize) -> Result<(), String> {
+        let meta = fs::symlink_metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        if meta.file_type().is_symlink() {
+            return Ok(());
+        }
+        let new_mode = if meta.is_dir() { mode } else { (mode & 0o666) | (meta.permissions().mode() & 0o111) };
+        fs::set_permissions(p, fs::Permissions::from_mode(new_mode)).map_err(|e| format!("{}: {e}", p.display()))?;
+        *count += 1;
+        if meta.is_dir() {
+            for entry in fs::read_dir(p).map_err(|e| format!("{}: {e}", p.display()))?.flatten() {
+                walk(&entry.path(), mode, count)?;
+            }
+        }
+        Ok(())
+    }
+    let mut count = 0;
+    walk(Path::new(path), mode, &mut count)?;
+    Ok(count)
+}
+
+/// Permisos extendidos (ACL) de un elemento, solo si tiene entradas más allá de dueño/grupo/otros.
+/// Usa `getfacl`; sin él (o sin ACL) devuelve None.
+pub fn acl_extra(path: &str) -> Option<String> {
+    let out = std::process::Command::new("getfacl").args(["-p", "--omit-header", "--", path]).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let extended = text.lines().any(|l| {
+        let l = l.trim();
+        (l.starts_with("user:") || l.starts_with("group:")) && !l.starts_with("user::") && !l.starts_with("group::")
+    });
+    extended.then(|| text.lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join("\n"))
+}
+
 pub fn rename_path(path: String, new_name: String) -> Result<String, String> {
     // Validar el nombre ANTES de nada: sin esto, "a/b" hacía parent.join()
     // y MOVÍA el archivo a una subcarpeta en vez de dar error, y ""/".."
@@ -2626,6 +2667,22 @@ mod tests {
         let new_path = fix_invalid_name(&shown).unwrap();
         assert!(new_path.ends_with("mañana.txt"), "{new_path}");
         assert!(Path::new(&new_path).exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn permisos_recursivos_conservan_ejecutable() {
+        let dir = std::env::temp_dir().join(format!("wp-perm-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::write(dir.join("a.txt"), b"x").unwrap();
+        fs::write(dir.join("sub/run.sh"), b"x").unwrap();
+        fs::set_permissions(dir.join("sub/run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+        let n = set_permissions_recursive(dir.to_str().unwrap(), "700").unwrap();
+        assert_eq!(n, 4);
+        assert_eq!(fs::metadata(dir.join("a.txt")).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(dir.join("sub/run.sh")).unwrap().permissions().mode() & 0o777, 0o711);
+        assert_eq!(fs::metadata(dir.join("sub")).unwrap().permissions().mode() & 0o777, 0o700);
         let _ = fs::remove_dir_all(&dir);
     }
 

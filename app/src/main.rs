@@ -2034,7 +2034,7 @@ impl SimpleComponent for AppModel {
                             },
                             gtk::Label {
                                 #[watch]
-                                set_label: &i18n::tr_dyn(model.error.as_deref().unwrap_or("")),
+                                set_label: &helpers::friendly_error(&i18n::tr_dyn(model.error.as_deref().unwrap_or(""))),
                                 set_wrap: true,
                                 set_halign: gtk::Align::Start,
                                 set_hexpand: true,
@@ -4973,6 +4973,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::Refresh => {
                 let path = self.current_path.clone();
+                self.error = None;
                 self.load(&path, &sender);
             }
             AppMsg::PopulateActiveFactory => {

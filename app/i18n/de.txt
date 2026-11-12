@@ -796,3 +796,5 @@ Refrescar	Aktualisieren
 Deshacer	Rückgängig
 Vista	Ansicht
 Mostrar/ocultar ocultos	Versteckte Dateien ein-/ausblenden
+Aplicar también a todo el contenido	Auch auf den gesamten Inhalt anwenden
+ACL	ACL
