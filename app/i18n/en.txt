@@ -800,3 +800,16 @@ Acerca de Waypoint Explorer	About Waypoint Explorer
 Explorador de archivos para Linux, hecho con GTK4.	File manager for Linux, built with GTK4.
 Descargas y novedades	Downloads and news
 Corregir nombre	Fix name
+Nueva ventana	New window
+Copiar la ruta (texto)	Copy the path (text)
+Rutas copiadas	Paths copied
+Ruta copiada	Path copied
+Retroceso  /  Alt + ↑	Backspace  /  Alt + ↑
+Alt + Inicio	Alt + Home
+Supr	Del
+Shift + Supr	Shift + Del
+Espacio	Space
+Refrescar	Refresh
+Deshacer	Undo
+Vista	View
+Mostrar/ocultar ocultos	Show/hide hidden files

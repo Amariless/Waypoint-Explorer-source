@@ -783,3 +783,16 @@ Acerca de Waypoint Explorer	Sobre o Waypoint Explorer
 Explorador de archivos para Linux, hecho con GTK4.	Gerenciador de arquivos para Linux, feito com GTK4.
 Descargas y novedades	Downloads e novidades
 Corregir nombre	Corrigir nome
+Nueva ventana	Nova janela
+Copiar la ruta (texto)	Copiar o caminho (texto)
+Rutas copiadas	Caminhos copiados
+Ruta copiada	Caminho copiado
+Retroceso  /  Alt + ↑	Backspace  /  Alt + ↑
+Alt + Inicio	Alt + Home
+Supr	Del
+Shift + Supr	Shift + Del
+Espacio	Espaço
+Refrescar	Atualizar
+Deshacer	Desfazer
+Vista	Exibição
+Mostrar/ocultar ocultos	Mostrar/ocultar arquivos ocultos

@@ -926,6 +926,8 @@ enum AppMsg {
     OpenDefaultAppSettings,
     OpenShortcuts,
     OpenAbout,
+    NewWindow,
+    CopyPath,
     QuickGo,
     OpenRulesManager,
     OpenDevUpdater,
@@ -1268,6 +1270,8 @@ impl SimpleComponent for AppModel {
                         (Key::Delete, ..) => Some(AppMsg::DeleteSelected),
                         (Key::F2, ..) => Some(AppMsg::RenameSelected),
                         (Key::c, true, false, false) => Some(AppMsg::CopySelected),
+                        (Key::c, true, true, false) => Some(AppMsg::CopyPath),
+                        (Key::n, true, false, false) => Some(AppMsg::NewWindow),
                         (Key::x, true, false, false) => Some(AppMsg::CutSelected),
                         (Key::v, true, false, false) => Some(AppMsg::Paste),
                         (Key::h, true, false, false) => Some(AppMsg::ToggleHidden),
@@ -6478,6 +6482,18 @@ impl SimpleComponent for AppModel {
                 preferences::show_default_app_settings(&self.window);
             }
             AppMsg::OpenAbout => dialogs::show_about(&self.window),
+            AppMsg::NewWindow => {
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = std::process::Command::new(exe).arg(&self.current_path).spawn();
+                }
+            }
+            AppMsg::CopyPath => {
+                // La ruta de lo seleccionado (una por línea) o, sin selección, la de la carpeta actual.
+                let sel = self.selected_entries();
+                let text = if sel.is_empty() { self.current_path.clone() } else { sel.iter().map(|e| e.path.clone()).collect::<Vec<_>>().join("\n") };
+                gtk::prelude::WidgetExt::display(&self.window).clipboard().set_text(&text);
+                sender.input(AppMsg::ShowNotice(i18n::tr_dyn(if sel.len() > 1 { "Rutas copiadas" } else { "Ruta copiada" })));
+            }
             AppMsg::OpenShortcuts => {
                 dialogs::show_shortcuts(&self.window);
             }

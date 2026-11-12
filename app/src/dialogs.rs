@@ -654,6 +654,8 @@ pub fn show_shortcuts(parent: &gtk::Window) {
                 ("Ctrl + Shift + Z  /  Ctrl + Y", "Rehacer"),
                 ("Ctrl + P", "Ir a carpeta (búsqueda rápida)"),
                 ("Ctrl + Shift + N", "Nueva carpeta"),
+                ("Ctrl + N", "Nueva ventana"),
+                ("Ctrl + Shift + C", "Copiar la ruta (texto)"),
                 ("Espacio", "Vista previa rápida"),
                 ("F11", "Panel de información"),
                 ("F7", "Panel de carpetas (árbol)"),
@@ -670,7 +672,7 @@ pub fn show_shortcuts(parent: &gtk::Window) {
     ];
 
     for (title, shortcuts) in groups {
-        let heading = gtk::Label::builder().label(*title).halign(gtk::Align::Start).css_classes(["heading"]).build();
+        let heading = gtk::Label::builder().label(crate::i18n::tr_dyn(title)).halign(gtk::Align::Start).css_classes(["heading"]).build();
         list.append(&heading);
         let group_list = gtk::ListBox::new();
         group_list.set_selection_mode(gtk::SelectionMode::None);
@@ -678,10 +680,10 @@ pub fn show_shortcuts(parent: &gtk::Window) {
         for (keys, desc) in *shortcuts {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
             row.set_margin_all(8);
-            let keys_lbl = gtk::Label::new(Some(keys));
+            let keys_lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(keys)));
             keys_lbl.add_css_class("tabular-data");
             keys_lbl.set_halign(gtk::Align::Start);
-            let desc_lbl = gtk::Label::new(Some(desc));
+            let desc_lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(desc)));
             desc_lbl.set_halign(gtk::Align::End);
             desc_lbl.set_hexpand(true);
             desc_lbl.add_css_class("dim-label");
