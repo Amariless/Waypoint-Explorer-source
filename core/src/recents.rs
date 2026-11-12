@@ -28,7 +28,7 @@ fn now_ms() -> i64 {
 /// Anota una visita. Ignora lo que no es una carpeta real (rutas virtuales de
 /// comprimidos, la papelera, la raíz).
 pub fn record_visit(path: &str) {
-    if path.is_empty() || path == "/" || path.starts_with("Papelera") || !std::path::Path::new(path).is_dir() {
+    if path.is_empty() || path == "/" || path.starts_with("Papelera") || std::fs::read_dir(path).is_err() {
         return;
     }
     let mut list = store().lock().unwrap();
@@ -44,7 +44,7 @@ pub fn recent_folders(n: usize, exclude: &[String]) -> Vec<String> {
     let list = store().lock().unwrap();
     list.iter()
         .map(|v| v.path.clone())
-        .filter(|p| !exclude.contains(p) && std::path::Path::new(p).is_dir())
+        .filter(|p| !exclude.contains(p) && std::fs::read_dir(p).is_ok())
         .take(n)
         .collect()
 }

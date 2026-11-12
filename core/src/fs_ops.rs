@@ -2329,6 +2329,34 @@ pub fn fresh_path(dest: &Path) -> std::path::PathBuf {
     Path::new(&parent).join(unique_create_name(&parent, &name))
 }
 
+/// ¿El nombre de este elemento tiene bytes que no son UTF-8 válido? La lista los muestra con
+/// el carácter de reemplazo (U+FFFD) y, como las rutas de la app son texto, no se pueden abrir
+/// ni renombrar con ese nombre; `fix_invalid_name` lo arregla en disco.
+pub fn has_invalid_name(path: &str) -> bool {
+    path.contains('\u{FFFD}')
+}
+
+/// Renombra un elemento cuyo nombre no es UTF-8 válido (viejos zip, discos de Windows, etc.).
+/// Los bytes se leen como Latin-1, que es lo habitual en esos casos; si el resultado choca con
+/// otro nombre se numera. Devuelve la ruta nueva.
+pub fn fix_invalid_name(path: &str) -> Result<String, String> {
+    use std::os::unix::ffi::OsStrExt;
+    let p = Path::new(path);
+    let parent = p.parent().ok_or("Ruta sin carpeta")?;
+    let wanted = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let found = fs::read_dir(parent)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy() == wanted)
+        .ok_or("No se encontró el elemento (¿cambió la carpeta?)")?;
+    let bytes = found.file_name();
+    let fixed: String = bytes.as_bytes().iter().map(|&b| b as char).filter(|c| !c.is_control()).collect();
+    let fixed = if fixed.trim().is_empty() { "sin nombre".to_string() } else { fixed };
+    let dest = unique_dest(parent, &fixed);
+    fs::rename(found.path(), &dest).map_err(|e| e.to_string())?;
+    Ok(dest.to_string_lossy().to_string())
+}
+
 /// ¿Está `plocate` (índice de todos los archivos del equipo) instalado y con su base de datos?
 pub fn plocate_available() -> bool {
     Path::new("/usr/bin/plocate").exists() && Path::new("/var/lib/plocate/plocate.db").exists()
@@ -2560,7 +2588,7 @@ pub fn list_drives() -> Result<Vec<DriveInfo>, String> {
     Ok(out)
 }
 
-fn disk_space(path: &str) -> (u64, u64) {
+pub fn disk_space(path: &str) -> (u64, u64) {
     use std::mem::MaybeUninit;
     // Un punto de montaje con un byte nulo en el medio no debería pasar
     // nunca en la práctica (las rutas de Linux no lo permiten) — pero
@@ -2584,6 +2612,22 @@ fn disk_space(path: &str) -> (u64, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corregir_nombre_no_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = std::env::temp_dir().join(format!("wp-badname-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let raw = std::ffi::OsStr::from_bytes(b"ma\xf1ana.txt");
+        fs::write(dir.join(raw), b"x").unwrap();
+        let shown = dir.join(raw).to_string_lossy().to_string();
+        assert!(has_invalid_name(&shown));
+        let new_path = fix_invalid_name(&shown).unwrap();
+        assert!(new_path.ends_with("mañana.txt"), "{new_path}");
+        assert!(Path::new(&new_path).exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn orden_natural_de_nombres() {

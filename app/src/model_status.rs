@@ -164,6 +164,33 @@ impl AppModel {
     /// que se ven en el listado. El tamaño recursivo se calcula aparte en
     /// background (ver recursive_total_size/load()) — mientras no está
     /// listo, se avisa en vez de mostrar un número que todavía no es real.
+    /// Texto de la barra de estado ya traducido, con el espacio libre del disco al final
+    /// (se consulta como mucho una vez cada 5 s por carpeta: statvfs en un montaje de red
+    /// lento no debe frenar cada repintado).
+    pub(crate) fn status_label_text(&self) -> String {
+        let base = crate::i18n::tr_dyn(&self.status_text());
+        let path = &self.current_path;
+        if self.mode == Mode::Trash || !path.starts_with('/') || waypoint_core::archive::parse_virtual_path(path).is_some() {
+            return base;
+        }
+        thread_local! {
+            static CACHE: std::cell::RefCell<(String, Option<std::time::Instant>, u64)> = const { std::cell::RefCell::new((String::new(), None, 0)) };
+        }
+        let free = CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            let fresh = c.0 == *path && c.1.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(5));
+            if !fresh {
+                let (total, free) = waypoint_core::fs_ops::disk_space(path);
+                *c = (path.clone(), Some(std::time::Instant::now()), if total == 0 { 0 } else { free });
+            }
+            c.2
+        });
+        if free == 0 {
+            return base;
+        }
+        format!("{base} · {}", crate::i18n::tr_dyn(&format!("{} libres", format::human_size(free))))
+    }
+
     pub(crate) fn status_text(&self) -> String {
         // Modo Papelera — conteo y peso de lo que hay en la papelera
         // (pedido real: "deja la barra inferior que da info sobre la

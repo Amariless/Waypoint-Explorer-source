@@ -789,3 +789,14 @@ De 1 a 100 MB	1 to 100 MB
 De 100 MB a 1 GB	100 MB to 1 GB
 Subir opción	Move option up
 Bajar opción	Move option down
+{} libres	{} free
+Enlace a carpeta	Link to folder
+Enlace a archivo	Link to file
+{} elementos	{} items
+{} elementos ({} archivos, {} carpetas)	{} items ({} files, {} folders)
+Elementos	Items
+Varias carpetas	Several folders
+Acerca de Waypoint Explorer	About Waypoint Explorer
+Explorador de archivos para Linux, hecho con GTK4.	File manager for Linux, built with GTK4.
+Descargas y novedades	Downloads and news
+Corregir nombre	Fix name

@@ -176,7 +176,7 @@ impl InfoPanel {
         self.body.append(&name);
 
         let mut rows: Vec<(String, String)> = Vec::new();
-        rows.push(("Tipo".into(), if e.is_dir { crate::i18n::tr("Carpeta").to_string() } else if mime.is_empty() { ext.to_uppercase() } else { mime.clone() }));
+        rows.push(("Tipo".into(), if e.is_dir || mime.is_empty() { if e.is_dir { crate::entry_row::kind_description(e) } else { ext.to_uppercase() } } else { crate::entry_row::kind_description(e) }));
         if !e.is_dir {
             rows.push(("Tamaño".into(), human_size(e.size)));
         }

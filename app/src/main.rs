@@ -278,6 +278,7 @@ struct AppModel {
     context_new_tab_btn: gtk::Button,
     // "Extraer" solo se ofrece sobre comprimidos (se decide en ContextMenuAt).
     context_extract_btn: gtk::Button,
+    context_fixname_btn: gtk::Button,
     context_compare_btn: gtk::Button,
     context_fav_btn: gtk::Button,
     /// Opciones del menú contextual que el usuario puede esconder desde Preferencias (id, botón).
@@ -892,6 +893,7 @@ enum AppMsg {
     DebugTriggerRename(usize),
     ContextAddBookmark,
     ContextExtract,
+    ContextFixName,
     ExtractSelected,
     CompressSelected,
     /// 0 correo, 1 Bluetooth, 2 KDE Connect — sobre lo seleccionado.
@@ -923,6 +925,7 @@ enum AppMsg {
     SetWindowButtonStyle(String),
     OpenDefaultAppSettings,
     OpenShortcuts,
+    OpenAbout,
     QuickGo,
     OpenRulesManager,
     OpenDevUpdater,
@@ -2946,7 +2949,7 @@ impl SimpleComponent for AppModel {
 
                         gtk::Label {
                             #[watch]
-                            set_label: &i18n::tr_dyn(&model.status_text()),
+                            set_label: &model.status_label_text(),
                             add_css_class: "tabular-data",
                             set_halign: gtk::Align::Start,
                             set_hexpand: true,
@@ -3275,6 +3278,7 @@ impl SimpleComponent for AppModel {
             context_group: Vec::new(),
             context_menu_box: gtk::Box::new(gtk::Orientation::Vertical, 0),
             context_order_anchor: gtk::Button::new(),
+            context_fixname_btn: gtk::Button::new(),
             context_extract_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver extract_btn
             service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             bg_service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
@@ -4195,14 +4199,14 @@ impl SimpleComponent for AppModel {
                     s.input(msg.clone());
                 });
             }
-            model.background_popover.set_child(Some(&bg_box));
+            helpers::set_scrollable_menu(&model.background_popover, &bg_box);
         }
         let menu_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
         menu_box.set_margin_top(4);
         menu_box.set_margin_bottom(4);
         menu_box.set_margin_start(4);
         menu_box.set_margin_end(4);
-        model.context_popover.set_child(Some(&menu_box));
+        helpers::set_scrollable_menu(&model.context_popover, &menu_box);
         // Se llena/vacía en cada ContextMenuAt con "Abrir también: X" por
         // cada archivo agrupado con el que se clickeó (ver
         // self.groups) — vacío (no ocupa nada) cuando no hay nada
@@ -4264,6 +4268,9 @@ impl SimpleComponent for AppModel {
         let shortcut_btn = mk_item("Crear acceso directo", "insert-link-symbolic", &[]);
         let extract_btn = mk_item("Extraer", "archive-extract-symbolic", &[]);
         model.context_extract_btn = extract_btn.clone();
+        // Solo para nombres con bytes que no son UTF-8 (ver fs_ops::fix_invalid_name).
+        let fixname_btn = mk_item("Corregir nombre", "dialog-warning-symbolic", &[]);
+        model.context_fixname_btn = fixname_btn.clone();
         // Pedido real (revisión de comodidad): "no se puede comprimir
         // una selección de archivos, solo la carpeta entera desde el
         // menú de fondo".
@@ -4297,6 +4304,7 @@ impl SimpleComponent for AppModel {
         menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         // Extraer y Comparar solo aparecen según la selección: van primero. El resto se
         // puede reordenar desde Preferencias (apply_context_order).
+        menu_box.append(&fixname_btn);
         menu_box.append(&extract_btn);
         menu_box.append(&compare_btn);
         for b in [&bookmark_btn, &shortcut_btn, &compress_btn, &compress_opts_btn, &tag_btn, &fav_btn, &send_to_btn, &share_btn] {
@@ -4417,6 +4425,7 @@ impl SimpleComponent for AppModel {
             (&bookmark_btn, AppMsg::ContextAddBookmark),
             (&shortcut_btn, AppMsg::ContextCreateShortcut),
             (&extract_btn, AppMsg::ContextExtract),
+            (&fixname_btn, AppMsg::ContextFixName),
             (&compress_btn, AppMsg::ContextCompress),
             (&compress_opts_btn, AppMsg::ContextCompressOptions),
             (&compare_btn, AppMsg::CompareSelected),
@@ -4879,6 +4888,7 @@ impl SimpleComponent for AppModel {
                 self.context_extract_btn.set_visible(
                     self.groups.get(idx as usize).is_some_and(|g| !g.primary.is_dir && waypoint_core::archive::is_archive_extension(&g.primary.path)),
                 );
+                self.context_fixname_btn.set_visible(self.groups.get(idx as usize).is_some_and(|g| fs_ops::has_invalid_name(&g.primary.path)));
                 self.context_compare_btn.set_visible(self.selected_entries().len() == 2);
                 if let Some(g) = self.groups.get(idx as usize) {
                     let label = if waypoint_core::favorites::contains(&g.primary.path) { "Quitar de favoritos" } else { "Agregar a favoritos" };
@@ -5000,6 +5010,12 @@ impl SimpleComponent for AppModel {
                 }
             }
             AppMsg::PropertiesSelected => {
+                // Varios elementos: propiedades de la selección entera.
+                let sel = self.selected_entries();
+                if sel.len() > 1 && self.current_path != "Papelera" {
+                    dialogs::show_multi_properties(&self.window, sel);
+                    return;
+                }
                 // Con selección: sus propiedades; sin nada seleccionado: las de la carpeta actual.
                 let path = self.selected_entries().first().map(|e| e.path.clone()).unwrap_or_else(|| self.current_path.clone());
                 if path != "Papelera" {
@@ -5255,6 +5271,11 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ContextProperties => {
                 if let Some(entry) = self.context_entry() {
+                    let sel = self.selected_entries();
+                    if sel.len() > 1 && sel.iter().any(|e| e.path == entry.path) {
+                        dialogs::show_multi_properties(&self.window, sel);
+                        return;
+                    }
                     self.show_properties(entry.path, &sender);
                 }
             }
@@ -6111,6 +6132,14 @@ impl SimpleComponent for AppModel {
                     }
                 }
             }
+            AppMsg::ContextFixName => {
+                if let Some(entry) = self.context_entry() {
+                    match fs_ops::fix_invalid_name(&entry.path) {
+                        Ok(_) => sender.input(AppMsg::Refresh),
+                        Err(e) => self.error = Some(e),
+                    }
+                }
+            }
             AppMsg::ContextExtract => {
                 if let Some(entry) = self.context_entry() {
                     self.start_extract(entry.path, &sender);
@@ -6448,6 +6477,7 @@ impl SimpleComponent for AppModel {
             AppMsg::OpenDefaultAppSettings => {
                 preferences::show_default_app_settings(&self.window);
             }
+            AppMsg::OpenAbout => dialogs::show_about(&self.window),
             AppMsg::OpenShortcuts => {
                 dialogs::show_shortcuts(&self.window);
             }

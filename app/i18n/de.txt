@@ -772,3 +772,14 @@ De 1 a 100 MB	1 bis 100 MB
 De 100 MB a 1 GB	100 MB bis 1 GB
 Subir opción	Option nach oben
 Bajar opción	Option nach unten
+{} libres	{} frei
+Enlace a carpeta	Link auf Ordner
+Enlace a archivo	Link auf Datei
+{} elementos	{} Elemente
+{} elementos ({} archivos, {} carpetas)	{} Elemente ({} Dateien, {} Ordner)
+Elementos	Elemente
+Varias carpetas	Mehrere Ordner
+Acerca de Waypoint Explorer	Über Waypoint Explorer
+Explorador de archivos para Linux, hecho con GTK4.	Dateimanager für Linux, mit GTK4 gebaut.
+Descargas y novedades	Downloads und Neuigkeiten
+Corregir nombre	Namen korrigieren

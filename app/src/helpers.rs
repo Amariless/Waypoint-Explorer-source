@@ -517,3 +517,34 @@ pub(crate) fn new_items_menu(into: &gtk::Box, sender: &ComponentSender<AppModel>
     }
     wire_hover_open_submenu(&tmpl_btn, &tmpl_submenu);
 }
+
+/// Pone `content` como menú del popover dentro de un área con desplazamiento cuyo alto máximo
+/// sigue el de la ventana: con ventanas bajas un menú largo ya no queda cortado abajo.
+pub fn set_scrollable_menu(pop: &gtk::Popover, content: &impl IsA<gtk::Widget>) {
+    let sw = gtk::ScrolledWindow::new();
+    sw.set_hscrollbar_policy(gtk::PolicyType::Never);
+    sw.set_propagate_natural_height(true);
+    sw.set_propagate_natural_width(true);
+    sw.set_child(Some(content));
+    let sw2 = sw.clone();
+    pop.connect_show(move |p| {
+        let Some(win) = p.root().and_then(|r| r.downcast::<gtk::Window>().ok()) else { return };
+        // Lugar libre arriba y abajo del punto donde se abrió: el menú va del lado con más
+        // espacio y, si aun así no cabe, se desplaza.
+        let (below, above) = match (p.parent(), p.pointing_to()) {
+            (Some(parent), (true, rect)) => {
+                let y = parent.compute_point(&win, &gtk::graphene::Point::new(rect.x() as f32, rect.y() as f32)).map(|pt| pt.y() as i32).unwrap_or(0);
+                (win.height() - y - rect.height() - 24, y - 24)
+            }
+            _ => (win.height() - 80, win.height() - 80),
+        };
+        if below >= above {
+            p.set_position(gtk::PositionType::Bottom);
+            sw2.set_max_content_height(below.max(160));
+        } else {
+            p.set_position(gtk::PositionType::Top);
+            sw2.set_max_content_height(above.max(160));
+        }
+    });
+    pop.set_child(Some(&sw));
+}

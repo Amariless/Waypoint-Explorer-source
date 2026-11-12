@@ -53,17 +53,54 @@ pub fn icon_chip_class(entry: &EntryMeta) -> &'static str {
     }
 }
 
-/// "Carpeta" o "Archivo EXT" — mismo criterio simple que la columna
-/// "Tipo" de Windows Explorer, sin ir a resolver la descripción larga del
-/// mimetype (eso ya se ve en Propiedades si hace falta).
+/// Texto corto de la columna "Tipo": "Carpeta", "Archivo EXT" o "Enlace a ..."
+/// (la descripción larga del sistema sale en `kind_description`).
 pub fn kind_label(entry: &EntryMeta) -> String {
+    if entry.is_symlink {
+        return crate::i18n::tr("Enlace").to_string();
+    }
     if entry.is_dir {
         return crate::i18n::tr("Carpeta").to_string();
+    }
+    let lower = entry.name.to_lowercase();
+    for compound in [".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tar.lz4"] {
+        if lower.ends_with(compound) {
+            return crate::i18n::trf("Archivo {}", &[&compound[1..].to_uppercase()]);
+        }
     }
     match &entry.extension {
         Some(ext) if !ext.is_empty() => crate::i18n::trf("Archivo {}", &[&ext.to_uppercase()]),
         _ => crate::i18n::tr("Archivo").to_string(),
     }
+}
+
+/// Descripción larga del tipo según el sistema ("Documento de texto sin formato",
+/// "Imagen PNG"...), en el idioma de la sesión. Sin tipo conocido cae en `kind_label`.
+pub fn kind_description(entry: &EntryMeta) -> String {
+    if entry.is_symlink {
+        return if entry.is_dir { crate::i18n::tr("Enlace a carpeta").to_string() } else { crate::i18n::tr("Enlace a archivo").to_string() };
+    }
+    if entry.is_dir {
+        return kind_label(entry);
+    }
+    match entry.mime.as_deref() {
+        Some(m) if !m.is_empty() && m != "application/octet-stream" => mime_description(m).unwrap_or_else(|| kind_label(entry)),
+        _ => kind_label(entry),
+    }
+}
+
+/// Descripción del sistema para un tipo MIME (shared-mime-info vía GIO).
+pub fn mime_description(mime: &str) -> Option<String> {
+    let d = gtk::gio::content_type_get_description(mime).to_string();
+    if d.is_empty() || d == mime {
+        return None;
+    }
+    // GIO la entrega en minúscula en varios idiomas ("documento de texto sin formato").
+    let mut chars = d.chars();
+    Some(match chars.next() {
+        Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
+        None => d,
+    })
 }
 
 /// Fecha corta para la columna "Modificado" — vive en format.rs (compartido).

@@ -215,7 +215,7 @@ pub(crate) const APP_CSS: &str = "
             window.prefs-window { background-color: @waypoint_paper; }
             .prefs-nav-box { background-color: @waypoint_surface2; border-right: 1px solid @waypoint_hair; }
             .prefs-nav { background-color: transparent; }
-            .prefs-nav row { border-radius: 0; padding: 9px 16px; border-left: 3px solid transparent; }
+            .prefs-nav row { border-radius: 0; padding: 9px 16px; border-left: 3px solid transparent; background-color: transparent; background-image: none; }
             .prefs-nav row:hover { background-color: alpha(currentColor, 0.06); }
             .prefs-nav row:selected { background-color: alpha(@waypoint_accent, 0.14); border-left-color: @waypoint_accent; color: inherit; }
             .prefs-nav row:selected label { font-weight: 600; }
@@ -223,9 +223,9 @@ pub(crate) const APP_CSS: &str = "
             /* Interruptores, checks y campos de texto de la app. */
             switch {
                 min-width: 40px; min-height: 22px; border-radius: 999px; border: none; box-shadow: none; outline: none;
-                background-image: none; background-color: alpha(currentColor, 0.30); padding: 0;
+                background-image: none; background-color: mix(@waypoint_paper, #808080, 0.45); padding: 0;
             }
-            switch:checked { background-color: @waypoint_accent; }
+            switch:checked { background-image: none; background-color: @waypoint_accent; }
             switch slider {
                 min-width: 16px; min-height: 16px; margin: 3px; border-radius: 999px; border: none;
                 background-image: none; background-color: #FFFFFF; box-shadow: 0 1px 2px alpha(#000000, 0.35);
@@ -339,7 +339,8 @@ pub(crate) const APP_CSS: &str = "
             .tab-scroll-btn { min-width: 20px; min-height: 20px; padding: 0 4px; border-radius: 6px; margin: 0 1px; }
             .tab-hidden-count { font-size: 0.83em; font-weight: 700; color: @waypoint_accent; }
             .tab-indicator { background-color: @waypoint_accent; border-radius: 2px 2px 0 0; }
-            .tab-pill.active-tab label { font-weight: bold; }
+            .tab-pill label { opacity: 0.72; }
+            .tab-pill.active-tab label, .tab-pill:hover label { opacity: 1; }
             /* Rectángulo de selección 'por goma elástica' (arrastrar
             desde una zona vacía) — semitransparente, con el color de
             acento, para que se note pero sin tapar lo que hay debajo. */

@@ -479,9 +479,28 @@ impl CommandBar {
         action(&pop, &p_bar, sender, crate::i18n::tr("Volver a una sola barra"), "view-restore-symbolic", || AppMsg::ToggleTwoRowLayout);
 
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        action(&pop, &b, sender, crate::i18n::tr("Atajos de teclado…"), "help-about-symbolic", || AppMsg::OpenShortcuts);
+        action(&pop, &b, sender, crate::i18n::tr("Atajos de teclado…"), "input-keyboard-symbolic", || AppMsg::OpenShortcuts);
         action(&pop, &b, sender, crate::i18n::tr("Preferencias…"), "preferences-system-symbolic", || AppMsg::OpenPreferencesWindow);
-        pop.set_child(Some(&b));
+        action(&pop, &b, sender, crate::i18n::tr("Acerca de Waypoint Explorer"), "help-about-symbolic", || AppMsg::OpenAbout);
+        // Con ventanas bajas el menú no cabe: se envuelve en un área con desplazamiento cuyo
+        // alto máximo se ajusta a la ventana cada vez que se abre.
+        let menu_scroll = gtk::ScrolledWindow::new();
+        menu_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+        menu_scroll.set_propagate_natural_height(true);
+        menu_scroll.set_propagate_natural_width(true);
+        menu_scroll.set_child(Some(&b));
+        {
+            let more_w = more.clone();
+            let ms = menu_scroll.clone();
+            pop.connect_show(move |_| {
+                if let Some(win) = more_w.root().and_then(|r| r.downcast::<gtk::Window>().ok()) {
+                    let bottom = more_w.compute_bounds(&win).map(|b| (b.y() + b.height()) as i32).unwrap_or(120);
+                    let avail = (win.height() - bottom - 70).max(160);
+                    ms.set_max_content_height(avail);
+                }
+            });
+        }
+        pop.set_child(Some(&menu_scroll));
         more.set_popover(Some(&pop));
         root.append(&more);
 

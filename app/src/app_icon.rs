@@ -28,3 +28,8 @@ pub fn install_taskbar_icon_best_effort() {
         let _ = std::fs::write(&dest, ICON_BYTES);
     }
 }
+
+/// El ícono de la app como imagen (para el diálogo "Acerca de"), sin depender del tema de íconos.
+pub fn logo_texture() -> Option<gtk::gdk::Texture> {
+    gtk::gdk::Texture::from_bytes(&gtk::glib::Bytes::from_static(ICON_BYTES)).ok()
+}

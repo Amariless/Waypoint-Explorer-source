@@ -164,6 +164,7 @@ struct RowState {
     tag_box: gtk::Box,
     tag_sig: RefCell<String>,
     lock: gtk::Image,
+    link: gtk::Image,
     name_label: gtk::Label,
     cut_chip: Option<gtk::Label>,
     date: Option<gtk::Label>,
@@ -341,6 +342,12 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
     lock.set_halign(gtk::Align::End);
     lock.set_valign(gtk::Align::End);
     overlay.add_overlay(&lock);
+    // Flechita de enlace simbólico (abajo a la izquierda; el candado va a la derecha).
+    let link = gtk::Image::from_icon_name("emblem-symbolic-link");
+    link.set_halign(gtk::Align::Start);
+    link.set_valign(gtk::Align::End);
+    link.set_visible(false);
+    overlay.add_overlay(&link);
     chip.append(&overlay);
     let (name_label, cut_chip, date, kind, size);
     let mut extra: Option<gtk::Label> = None;
@@ -684,6 +691,7 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
         tag_box,
         tag_sig: RefCell::new(String::new()),
         lock,
+        link,
         name_label,
         cut_chip,
         date,
@@ -763,7 +771,7 @@ fn tooltip_markup(d: &RowData) -> String {
         lines.push(format!("<span alpha='70%'>{}</span>", esc(&e.path)));
     }
     let meta = std::fs::symlink_metadata(&e.path).ok();
-    lines.push(format!("Tipo: {}", esc(&entry_row::kind_label(e))));
+    lines.push(format!("Tipo: {}", esc(&entry_row::kind_description(e))));
     if e.is_dir {
         if e.accessible {
             let mut n = 0usize;
@@ -918,7 +926,22 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
         state.lock.set_pixel_size((icon_size / 2).clamp(10, 32));
     }
 
-    let shown_name = e.name.strip_suffix(".desktop").unwrap_or(&e.name);
+    state.link.set_visible(e.is_symlink);
+    if e.is_symlink {
+        state.link.set_pixel_size((icon_size / 2).clamp(10, 32));
+    }
+
+    // Un salto de línea o tabulación dentro del nombre rompería la fila: se muestra como espacio.
+    let shown_owned;
+    let shown_name = {
+        let n = e.name.strip_suffix(".desktop").unwrap_or(&e.name);
+        if n.contains(['\n', '\r', '\t']) {
+            shown_owned = n.replace(['\n', '\r', '\t'], " ");
+            shown_owned.as_str()
+        } else {
+            n
+        }
+    };
     match (&d.subpath, grid) {
         (Some(sub), false) => {
             state.name_label.set_markup(&format!("{}  <span alpha='55%' size='small'>{}</span>", gtk::glib::markup_escape_text(shown_name), gtk::glib::markup_escape_text(sub)));

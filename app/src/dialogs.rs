@@ -558,6 +558,26 @@ pub fn alert(parent: &gtk::Window, title: &str, message: &str) {
 /// criterio que el resto de los comentarios "pedido real" de este repo)
 /// agrupada por tema, mismo estilo visual (boxed-list) que el resto de
 /// diálogos de esta app.
+/// "Acerca de": versión, fecha de la build, descripción y dónde bajar las novedades.
+pub fn show_about(parent: &gtk::Window) {
+    let build = crate::updater::current_build();
+    let date = if build > 0 { crate::format::format_ts(build as i64 * 1000) } else { String::new() };
+    let about = gtk::AboutDialog::builder()
+        .transient_for(parent)
+        .modal(true)
+        .program_name("Waypoint Explorer")
+        .version(format!("{} (build {}, {})", env!("CARGO_PKG_VERSION"), build, date))
+        .comments(crate::i18n::tr("Explorador de archivos para Linux, hecho con GTK4."))
+        .website(format!("https://github.com/{}", crate::updater::DEPLOY_REPO))
+        .website_label(crate::i18n::tr("Descargas y novedades"))
+        .build();
+    if let Some(logo) = crate::app_icon::logo_texture() {
+        about.set_logo(Some(&logo));
+    }
+    about.present();
+    GtkWindowExt::set_focus(&about, gtk::Widget::NONE);
+}
+
 pub fn show_shortcuts(parent: &gtk::Window) {
     let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").title(crate::i18n::tr("Atajos de teclado")).default_width(420).default_height(520).build();
     // Bug real reportado: "la ventana se puede aplastar mucho, haciendo
@@ -684,6 +704,90 @@ pub fn show_shortcuts(parent: &gtk::Window) {
 /// Detalles (metadatos propios de cada tipo de archivo), con barra de título
 /// propia. Lo lento (tamaño recursivo, ffprobe/exiv2/pdfinfo, hashes) corre
 /// en hilos aparte con el mismo patrón canal + sondeo del resto de la app.
+/// Propiedades de una selección de varios elementos: cuántos son, de qué tipo, dónde están y
+/// cuánto pesan en total (las carpetas se miden por dentro, en un hilo aparte).
+pub fn show_multi_properties(parent: &gtk::Window, entries: Vec<fs_ops::EntryMeta>) {
+    let win = modal_window(parent, &crate::i18n::tr_dyn(&format!("{} elementos", entries.len())));
+    win.set_default_width(440);
+    win.set_resizable(true);
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    body.set_margin_all(16);
+    let row = |label: &str, value: &str| -> gtk::Label {
+        let r = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let l = gtk::Label::new(Some(&crate::i18n::tr_dyn(label)));
+        l.set_width_chars(12);
+        l.set_xalign(0.0);
+        l.set_valign(gtk::Align::Start);
+        l.add_css_class("dim-label");
+        let v = gtk::Label::new(Some(value));
+        v.set_xalign(0.0);
+        v.set_hexpand(true);
+        v.set_wrap(true);
+        v.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        v.set_selectable(true);
+        v.set_focusable(false);
+        r.append(&l);
+        r.append(&v);
+        body.append(&r);
+        v
+    };
+    let dirs = entries.iter().filter(|e| e.is_dir).count();
+    let files = entries.len() - dirs;
+    row("Elementos", &crate::i18n::tr_dyn(&format!("{} elementos ({} archivos, {} carpetas)", entries.len(), files, dirs)));
+    // Ubicación común, o "Varias carpetas".
+    let parents: std::collections::BTreeSet<String> = entries.iter().map(|e| std::path::Path::new(&e.path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default()).collect();
+    let place = if parents.len() == 1 { parents.into_iter().next().unwrap_or_default() } else { crate::i18n::tr("Varias carpetas").to_string() };
+    row("Ubicación", &place);
+    // Tipo: el de todos si coincide; si no, un resumen con los más comunes.
+    let mut kinds: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for e in &entries {
+        *kinds.entry(crate::entry_row::kind_description(e)).or_default() += 1;
+    }
+    let kind_text = if kinds.len() == 1 {
+        kinds.keys().next().cloned().unwrap_or_default()
+    } else {
+        let mut v: Vec<(&String, &usize)> = kinds.iter().collect();
+        v.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+        let mut t = v.iter().take(4).map(|(k, n)| format!("{k} ({n})")).collect::<Vec<_>>().join(", ");
+        if v.len() > 4 {
+            t.push_str(", …");
+        }
+        t
+    };
+    row("Tipo", &kind_text);
+    let size_lbl = row("Tamaño", &crate::i18n::tr("Calculando…"));
+    if let Some(newest) = entries.iter().map(|e| e.modified).max() {
+        row("Modificado", &format_ts(newest));
+    }
+    // Suma en un hilo: los archivos sueltos pesan lo que dicen; las carpetas, todo lo de adentro.
+    let (tx, rx) = std::sync::mpsc::channel::<u64>();
+    let items: Vec<(String, bool, u64)> = entries.iter().map(|e| (e.path.clone(), e.is_dir, e.size)).collect();
+    std::thread::spawn(move || {
+        let total: u64 = items.iter().map(|(p, is_dir, size)| if *is_dir { fs_ops::dir_size_recursive(p) } else { *size }).sum();
+        let _ = tx.send(total);
+    });
+    gtk::glib::source::timeout_add_local(std::time::Duration::from_millis(150), move || match rx.try_recv() {
+        Ok(total) => {
+            size_lbl.set_label(&if total >= 1024 { format!("{} ({} bytes)", human_size(total), total) } else { human_size(total) });
+            gtk::glib::ControlFlow::Break
+        }
+        Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+            size_lbl.set_label(crate::i18n::tr("No se pudo calcular"));
+            gtk::glib::ControlFlow::Break
+        }
+    });
+    let close = gtk::Button::with_label(crate::i18n::tr("Cerrar"));
+    close.set_halign(gtk::Align::End);
+    {
+        let win = win.clone();
+        close.connect_clicked(move |_| win.close());
+    }
+    body.append(&close);
+    win.set_child(Some(&body));
+    win.present();
+}
+
 pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl Fn() + 'static) {
     let win = modal_window(parent, &props.name);
     win.set_default_width(480);
@@ -735,7 +839,17 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
     // ---------------- General ----------------
     {
         let body = page();
-        let kind = if props.is_dir { crate::i18n::tr("Carpeta").to_string() } else { props.mime.clone().unwrap_or_else(|| crate::i18n::tr("Desconocido").to_string()) };
+        let kind = if props.is_dir {
+            crate::i18n::tr("Carpeta").to_string()
+        } else {
+            match props.mime.clone() {
+                Some(m) => match crate::entry_row::mime_description(&m) {
+                    Some(d) => format!("{d} ({m})"),
+                    None => m,
+                },
+                None => crate::i18n::tr("Desconocido").to_string(),
+            }
+        };
         body.append(&row("Nombre", props.name.clone()));
         body.append(&row("Ubicación", props.path.clone()));
         body.append(&row("Tipo", kind));
@@ -771,7 +885,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
         // Para una carpeta, `props.size` es el tamaño de su tabla de
         // entradas (4096 típico), no el de lo de adentro: el tamaño real
         // (recursivo) se calcula en un hilo y actualiza esta fila.
-        let size_row = row("Tamaño", if props.is_dir { "Calculando…".to_string() } else { format!("{} ({})", human_size(props.size), props.size_on_disk_note) });
+        let size_row = row("Tamaño", if props.is_dir { "Calculando…".to_string() } else { if props.size >= 1024 { format!("{} ({} bytes)", human_size(props.size), props.size) } else { human_size(props.size) } });
         body.append(&size_row);
         if props.is_dir {
             if let Some(size_label) = size_row.last_child().and_then(|w| w.downcast::<gtk::Label>().ok()) {
