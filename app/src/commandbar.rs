@@ -256,6 +256,9 @@ impl CommandBar {
             let pop_close = pop.clone();
             crate::helpers::new_items_menu(&b, sender, Rc::new(move || crate::helpers::popdown_tree(&pop_close)));
         }
+        // Alineado al borde izquierdo del botón: centrado se salía de la ventana por la izquierda
+        // y se cortaban los íconos del menú.
+        pop.set_halign(gtk::Align::Start);
         pop.set_child(Some(&b));
         new_btn.set_popover(Some(&pop));
         root.append(&new_btn);

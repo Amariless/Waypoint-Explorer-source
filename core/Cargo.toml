@@ -2,6 +2,8 @@
 name = "waypoint-core"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
+authors = ["Amariless"]
 
 # Lógica de sistema de archivos SIN nada de Tauri — la idea es que esta
 # misma crate la pueda usar tanto la app GTK4/relm4 nueva (native/app) como,

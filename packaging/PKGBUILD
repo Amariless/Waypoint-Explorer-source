@@ -8,7 +8,7 @@ pkgrel=1
 pkgdesc='Explorador de archivos para KDE/GTK con notas, etiquetas, vista previa y vista simple de Descargas'
 arch=('x86_64')
 url='https://github.com/Amariless/waypoint-explorer-releases'
-license=('custom')
+license=('MIT')
 depends=('gtk4' 'gstreamer' 'gst-plugins-base' 'gst-plugins-good' 'p7zip')
 optdepends=(
   'poppler: vista previa y miniaturas de PDF (pdftoppm, pdfinfo)'
@@ -27,6 +27,7 @@ sha256sums=('SKIP')
 
 package() {
   install -Dm755 "$srcdir/waypoint-explorer" "$pkgdir/usr/bin/waypoint-explorer"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   for size in 32x32 128x128 256x256 512x512; do
     install -Dm644 "$srcdir/icons/$size.png" "$pkgdir/usr/share/icons/hicolor/$size/apps/waypoint-explorer.png"
   done

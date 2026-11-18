@@ -176,7 +176,7 @@ impl AppModel {
                 let label_text = if path == &home {
                     crate::i18n::tr("Inicio").to_string()
                 } else {
-                    match path.strip_prefix("etiqueta:") { Some(t) => format!("{}: {}", crate::i18n::tr("Etiqueta"), crate::i18n::tr_dyn(t)), None => std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone()) }
+                    match path.strip_prefix("etiqueta:") { Some(t) => format!("{}: {}", crate::i18n::tr("Etiqueta"), crate::i18n::tr_dyn(t)), None => crate::helpers::path_title(path) }
                 };
                 if let Some(select_lbl) = Self::tab_label(&pill) {
                     select_lbl.set_label(&label_text);
@@ -211,7 +211,7 @@ impl AppModel {
             let label_text = if path == &home {
                 crate::i18n::tr("Inicio").to_string()
             } else {
-                match path.strip_prefix("etiqueta:") { Some(t) => format!("{}: {}", crate::i18n::tr("Etiqueta"), crate::i18n::tr_dyn(t)), None => std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone()) }
+                match path.strip_prefix("etiqueta:") { Some(t) => format!("{}: {}", crate::i18n::tr("Etiqueta"), crate::i18n::tr_dyn(t)), None => crate::helpers::path_title(path) }
             };
 
             // "Pastilla" propia (ver el CSS .tab-pill en init()) en vez de

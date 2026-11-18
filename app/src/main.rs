@@ -4762,7 +4762,7 @@ impl SimpleComponent for AppModel {
                     } else if path.trim_start_matches('/') == "Papelera" {
                         crate::i18n::tr("Papelera").to_string()
                     } else {
-                        match path.strip_prefix("etiqueta:") { Some(t) => format!("{}: {}", crate::i18n::tr("Etiqueta"), crate::i18n::tr_dyn(t)), None => std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone()) }
+                        match path.strip_prefix("etiqueta:") { Some(t) => format!("{}: {}", crate::i18n::tr("Etiqueta"), crate::i18n::tr_dyn(t)), None => crate::helpers::path_title(path) }
                     };
                     let btn = gtk::Button::with_label(&name);
                     btn.add_css_class("flat");

@@ -139,3 +139,9 @@ El script compila en release, arma `waypoint-explorer-linux-x86_64.tar.gz`
 ## Roadmap
 
 Ver [ROADMAP.md](ROADMAP.md).
+
+## Licencia
+
+MIT, libre y gratuita (ver [LICENSE](LICENSE)). Si lo bifurcas o redistribuyes hay que
+conservar el aviso de copyright y dar crédito visible a "Waypoint Explorer, de Amariless"
+(detalle en [CREDITOS.md](CREDITOS.md)).

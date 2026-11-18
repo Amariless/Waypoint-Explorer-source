@@ -60,6 +60,9 @@ pub fn load<T: DeserializeOwned + Default>(filename: &str) -> T {
         // caer en Default() en silencio total.
         Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
             eprintln!("waypoint: '{filename}' no se pudo parsear ({e}), se usan los valores por defecto");
+            // El próximo guardado pisaría el archivo roto con uno vacío: se deja una copia al lado
+            // (`<nombre>.corrupto`) para que los datos se puedan rescatar a mano.
+            let _ = fs::write(path.with_extension("json.corrupto"), &text);
             T::default()
         }),
         Err(_) => T::default(),

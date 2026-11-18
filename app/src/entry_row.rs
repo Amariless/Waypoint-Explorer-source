@@ -83,6 +83,12 @@ pub fn kind_description(entry: &EntryMeta) -> String {
     if entry.is_dir {
         return kind_label(entry);
     }
+    // Primero el tipo que deduce el sistema por el nombre (shared-mime-info: ".sh" es
+    // application/x-shellscript); si no sirve, el tipo guardado en la entrada.
+    let (guessed, _) = gtk::gio::content_type_guess(Some(entry.name.as_str()), &[]);
+    if let Some(d) = mime_description(guessed.as_str()) {
+        return d;
+    }
     match entry.mime.as_deref() {
         Some(m) if !m.is_empty() && m != "application/octet-stream" => mime_description(m).unwrap_or_else(|| kind_label(entry)),
         _ => kind_label(entry),
@@ -92,7 +98,7 @@ pub fn kind_description(entry: &EntryMeta) -> String {
 /// Descripción del sistema para un tipo MIME (shared-mime-info vía GIO).
 pub fn mime_description(mime: &str) -> Option<String> {
     let d = gtk::gio::content_type_get_description(mime).to_string();
-    if d.is_empty() || d == mime {
+    if d.is_empty() || d.contains(mime) || mime == "application/octet-stream" {
         return None;
     }
     // GIO la entrega en minúscula en varios idiomas ("documento de texto sin formato").

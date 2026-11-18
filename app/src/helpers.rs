@@ -469,7 +469,7 @@ pub(crate) fn new_items_menu(into: &gtk::Box, sender: &ComponentSender<AppModel>
     }
     into.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     // "Desde plantilla ▸": submenú que se vuelve a llenar cada vez que se abre (las plantillas cambian).
-    let tmpl_btn = menu_button(crate::i18n::tr("Desde plantilla"), "text-x-generic-template");
+    let tmpl_btn = menu_button(crate::i18n::tr("Desde plantilla"), "document-new");
     tmpl_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
     into.append(&tmpl_btn);
     let tmpl_submenu = gtk::Popover::new();
@@ -559,4 +559,11 @@ pub fn friendly_error(msg: &str) -> String {
         }
     }
     out
+}
+
+/// Nombre corto de una ubicación para títulos (pestañas, ventana): la última carpeta, o el
+/// nombre del comprimido cuando se está en su raíz (la ruta interna termina en "!").
+pub fn path_title(path: &str) -> String {
+    let p = path.trim_end_matches('/').trim_end_matches('!');
+    std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string())
 }

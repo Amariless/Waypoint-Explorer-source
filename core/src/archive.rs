@@ -419,7 +419,8 @@ fn list_raw_entries(archive_path: &str) -> Result<Vec<RawEntry>, String> {
                     // resolver la zona horaria del sistema para esto.
                     if let Some(whole) = value.split('.').next() {
                         if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(whole, "%Y-%m-%d %H:%M:%S") {
-                            modified_ms = dt.and_utc().timestamp_millis();
+                            // 7z imprime la hora en la zona horaria local (no en UTC).
+                            modified_ms = chrono::TimeZone::from_local_datetime(&chrono::Local, &dt).earliest().map(|d| d.timestamp_millis()).unwrap_or_else(|| dt.and_utc().timestamp_millis());
                         }
                     }
                 }

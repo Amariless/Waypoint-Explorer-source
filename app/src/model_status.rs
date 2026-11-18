@@ -10,7 +10,7 @@ impl AppModel {
         let name = if self.current_path == home {
             crate::i18n::tr("Inicio").to_string()
         } else {
-            std::path::Path::new(&self.current_path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| self.current_path.clone())
+            crate::helpers::path_title(&self.current_path)
         };
         format!("Buscar en {name}")
     }

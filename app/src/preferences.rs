@@ -31,6 +31,7 @@ pub fn context_order(saved: &[String]) -> Vec<&'static str> {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
 pub struct AppPrefs {
     /// "system" | "light" | "dark"
     pub theme: String,
@@ -239,7 +240,9 @@ pub fn load() -> AppPrefs {
     // vieja de este mismo archivo), no el caso "no hay archivo". Sin
     // este chequeo, un usuario nuevo arrancaría con orden descendente,
     // columnas ocultas y una ventana de 0x0 la primera vez.
-    let is_first_run = !sidecar::data_dir().join(FILE).exists();
+    // Un archivo que existe pero está roto también se trata como primer arranque: con todo en
+    // 0/false la ventana salía sin columnas y sin tamaño.
+    let is_first_run = std::fs::read_to_string(sidecar::data_dir().join(FILE)).map(|t| serde_json::from_str::<AppPrefs>(&t).is_err()).unwrap_or(true);
     let mut p: AppPrefs = sidecar::load(FILE);
     if p.theme.is_empty() {
         p.theme = "system".to_string();

@@ -570,6 +570,9 @@ pub fn show_about(parent: &gtk::Window) {
         .comments(crate::i18n::tr("Explorador de archivos para Linux, hecho con GTK4."))
         .website(format!("https://github.com/{}", crate::updater::DEPLOY_REPO))
         .website_label(crate::i18n::tr("Descargas y novedades"))
+        .authors(vec!["Amariless".to_string()])
+        .copyright("© 2026 Amariless")
+        .license_type(gtk::License::MitX11)
         .build();
     if let Some(logo) = crate::app_icon::logo_texture() {
         about.set_logo(Some(&logo));
@@ -844,12 +847,16 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
         let kind = if props.is_dir {
             crate::i18n::tr("Carpeta").to_string()
         } else {
-            match props.mime.clone() {
-                Some(m) => match crate::entry_row::mime_description(&m) {
-                    Some(d) => format!("{d} ({m})"),
-                    None => m,
+            let (guessed, _) = gtk::gio::content_type_guess(Some(props.name.as_str()), &[]);
+            match crate::entry_row::mime_description(guessed.as_str()) {
+                Some(d) => format!("{d} ({guessed})"),
+                None => match props.mime.clone() {
+                    Some(m) => match crate::entry_row::mime_description(&m) {
+                        Some(d) => format!("{d} ({m})"),
+                        None => m,
+                    },
+                    None => crate::i18n::tr("Desconocido").to_string(),
                 },
-                None => crate::i18n::tr("Desconocido").to_string(),
             }
         };
         body.append(&row("Nombre", props.name.clone()));

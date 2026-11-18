@@ -106,6 +106,10 @@ Desde la carpeta extraída:
 
 Los datos de la app (notas, marcadores, preferencias) quedan en `~/.local/share/waypoint-explorer`. Podés borrar esa carpeta si no los querés conservar.
 
+## Licencia
+
+Waypoint Explorer es software libre y gratuito, con licencia MIT (archivo `LICENSE`). Puedes usarlo, modificarlo y compartirlo. Si haces un fork o reutilizas parte del código, debes conservar el aviso de derechos de autor y dar crédito al proyecto original, con un enlace a este repositorio. Los detalles están en `CREDITOS.md`.
+
 ## Problemas y sugerencias
 
 Se pueden abrir desde la pestaña **Issues** de este repositorio.
