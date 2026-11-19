@@ -91,6 +91,14 @@ pub fn install(info: &ReleaseInfo) -> Result<PathBuf, String> {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755));
     }
+    // Prueba de humo: si el binario nuevo no arranca en este equipo (otra versión de glibc o de
+    // GTK, archivo dañado), se descarta y se conserva el que ya funciona.
+    let smoke = Command::new(&staged).arg("--version").output();
+    if !smoke.map(|o| o.status.success()).unwrap_or(false) {
+        let _ = std::fs::remove_file(&staged);
+        let _ = std::fs::remove_dir_all(&work);
+        return Err("La versión nueva no arranca en este equipo (bibliotecas del sistema más viejas). Se conserva la actual.".to_string());
+    }
     std::fs::rename(&staged, &target).map_err(|e| format!("No se pudo reemplazar el binario: {e}"))?;
     let _ = std::fs::remove_dir_all(&work);
     Ok(target)

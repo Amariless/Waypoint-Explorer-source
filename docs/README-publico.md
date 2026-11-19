@@ -56,14 +56,15 @@ Este repositorio solo contiene los ejecutables. En la pestaña **Releases** est�
 
 ## Requisitos
 
-- Linux de 64 bits con GTK 4.10 o más nuevo.
-- Compilado en CachyOS (Arch). En distribuciones más antiguas puede no arrancar por la versión de las bibliotecas del sistema.
+- Linux de 64 bits con GTK 4.12 o más nuevo y glibc 2.39 o más nueva. Eso incluye Arch y derivadas (CachyOS, Manjaro, EndeavourOS), Ubuntu 24.04 y posteriores, Linux Mint 22, Debian 13, Fedora 40 y posteriores y openSUSE Tumbleweed. En distribuciones más viejas (Ubuntu 22.04, Debian 12) no arranca por la versión de las bibliotecas del sistema.
+- Funciona en Wayland y en X11, con cualquier escritorio que tenga GTK 4. Los íconos usan el tema del sistema (KDE, GNOME y otros).
+- Meta+E como atajo global solo se puede asignar en KDE Plasma; en otros escritorios se asigna a mano desde la configuración de atajos del sistema.
 
 Herramientas opcionales. Si faltan, la función correspondiente simplemente no aparece:
 
 | Herramienta | Para qué sirve |
 |---|---|
-| `p7zip` (`7z`) | Recorrer y modificar comprimidos |
+| `p7zip` o `7zip` (`7z`, `7zz`, `7za`) | Recorrer y modificar comprimidos |
 | `ffmpeg`, `ffmpegthumbnailer` | Miniaturas de video y de formatos de imagen poco comunes |
 | `imagemagick` | Miniaturas de PSD, TIFF, RAW y otros |
 | `librsvg` (`rsvg-convert`) | Miniaturas de SVG |

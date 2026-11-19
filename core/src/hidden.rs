@@ -20,12 +20,12 @@ fn persist(set: &HashSet<String>) {
 /// Copia usada por fs_ops al listar un directorio entero (evita lockear por
 /// cada entrada).
 pub fn hidden_set() -> HashSet<String> {
-    store().lock().unwrap().clone()
+    store().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub fn set_app_hidden(path: String, hidden: bool) -> Result<(), String> {
     let key = sidecar::canon_key(&path);
-    let mut set = store().lock().unwrap();
+    let mut set = store().lock().unwrap_or_else(|e| e.into_inner());
     if hidden {
         set.insert(key);
     } else {
@@ -36,7 +36,7 @@ pub fn set_app_hidden(path: String, hidden: bool) -> Result<(), String> {
 }
 
 pub fn migrate_key(old_key: &str, new_key: &str) {
-    let mut set = store().lock().unwrap();
+    let mut set = store().lock().unwrap_or_else(|e| e.into_inner());
     if set.remove(old_key) {
         set.insert(new_key.to_string());
         persist(&set);

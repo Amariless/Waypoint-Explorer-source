@@ -119,11 +119,11 @@ fn persist(list: &Vec<RelationRule>) {
 }
 
 pub fn list_relation_rules() -> Vec<RelationRule> {
-    store().lock().unwrap().clone()
+    store().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub fn save_relation_rule(rule: RelationRule) -> Result<(), String> {
-    let mut list = store().lock().unwrap();
+    let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(existing) = list.iter_mut().find(|r| r.id == rule.id) {
         *existing = rule;
     } else {
@@ -134,7 +134,7 @@ pub fn save_relation_rule(rule: RelationRule) -> Result<(), String> {
 }
 
 pub fn delete_relation_rule(id: String) -> Result<(), String> {
-    let mut list = store().lock().unwrap();
+    let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     list.retain(|r| r.id != id);
     persist(&list);
     Ok(())

@@ -573,22 +573,46 @@ pub fn open_with_many(exec: String, file_paths: &[String]) -> Result<(), String>
 
 /// "Buscar otra aplicación..." — el usuario elige un ejecutable a mano
 /// (no listado como app instalada) y se lo pasa el archivo como argumento.
-/// Paquete pacman dueño de un .desktop, si lo hay — usado para armar el
-/// comando de desinstalación real en vez de adivinar.
+/// Gestor de paquetes que instaló un archivo y el comando (sin sudo) para quitarlo.
+fn owning_package(path: &str) -> Option<(String, String)> {
+    let run = |bin: &str, args: &[&str]| -> Option<String> {
+        let out = std::process::Command::new(bin).args(args).output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let t = String::from_utf8_lossy(&out.stdout).lines().next()?.trim().to_string();
+        if t.is_empty() { None } else { Some(t) }
+    };
+    // Arch y derivadas
+    if let Some(p) = run("pacman", &["-Qoq", path]) {
+        return Some((p.clone(), format!("sudo pacman -Rns {p}")));
+    }
+    // Debian, Ubuntu, Mint...: "paquete[:arq]: /ruta"
+    if let Some(line) = run("dpkg", &["-S", path]) {
+        if let Some((pkg, _)) = line.split_once(": ") {
+            let pkg = pkg.split(':').next().unwrap_or(pkg).trim().to_string();
+            if !pkg.is_empty() {
+                return Some((pkg.clone(), format!("sudo apt remove {pkg}")));
+            }
+        }
+    }
+    // Fedora, openSUSE...
+    if let Some(p) = run("rpm", &["-qf", "--qf", "%{NAME}", path]) {
+        let tool = if std::process::Command::new("dnf").arg("--version").output().is_ok() {
+            "sudo dnf remove"
+        } else if std::process::Command::new("zypper").arg("--version").output().is_ok() {
+            "sudo zypper remove"
+        } else {
+            "sudo rpm -e"
+        };
+        return Some((p.clone(), format!("{tool} {p}")));
+    }
+    None
+}
+
+/// Paquete (de cualquier gestor) dueño de un .desktop, si lo hay.
 pub fn get_owning_package(desktop_path: String) -> Option<String> {
-    let output = std::process::Command::new("pacman")
-        .args(["-Qoq", &desktop_path])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let name = String::from_utf8_lossy(&output.stdout).lines().next()?.trim().to_string();
-    if name.is_empty() {
-        None
-    } else {
-        Some(name)
-    }
+    owning_package(&desktop_path).map(|(p, _)| p)
 }
 
 /// Desinstala una app. Nunca corre nada con privilegios por su cuenta:
@@ -615,8 +639,8 @@ pub fn uninstall_app(id: String, is_flatpak: bool) -> Result<String, String> {
     // un override local (renombrada/ícono cambiado), ese .desktop vive en
     // ~/.local/share/applications y pacman jamás es "dueño" de él.
     let desktop_path = find_system_desktop(&id).ok_or("No se encontró la app")?;
-    let package = get_owning_package(desktop_path.to_string_lossy().to_string())
-        .ok_or("No encontré qué paquete pacman la instaló, desinstalala a mano.")?;
+    let (package, remove_cmd) = owning_package(&desktop_path.to_string_lossy())
+        .ok_or("No encontré qué paquete la instaló (pacman, apt o rpm), desinstalala a mano.")?;
     // pacman -Rns solo borra el .desktop del paquete real — si la app tenía
     // un override local (renombrada/ícono cambiado desde esta misma app),
     // ese archivo en ~/.local/share/applications sobrevive y queda como una
@@ -626,14 +650,14 @@ pub fn uninstall_app(id: String, is_flatpak: bool) -> Result<String, String> {
     // paquete — no antes, la desinstalación real todavía no pasó cuando
     // esta función vuelve (el usuario recién va a confirmar en la
     // terminal que se abre).
-    let mut cmd = format!("sudo pacman -Rns {package}");
+    let mut cmd = remove_cmd.clone();
     let override_path = user_app_dir().join(&id);
     if override_path.exists() {
         cmd.push_str(&format!(
-            " && rm -f {} && kbuildsycoca6",
+            " && rm -f {}; kbuildsycoca6 2>/dev/null",
             crate::terminal::shell_quote(&override_path.to_string_lossy())
         ));
     }
     crate::terminal::open_terminal_with_command(&cmd)?;
-    Ok(format!("Abrí una terminal con 'sudo pacman -Rns {package}', confirmá ahí con tu contraseña."))
+    Ok(format!("Abrí una terminal con '{remove_cmd}' ({package}), confirmá ahí con tu contraseña."))
 }

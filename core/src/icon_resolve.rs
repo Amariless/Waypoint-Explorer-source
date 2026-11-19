@@ -23,10 +23,10 @@ fn theme_override() -> &'static Mutex<Option<String>> {
 /// Tema de íconos que pide la propia app (claro/oscuro) en vez del de KDE.
 /// `None` vuelve al de KDE. Vacía el caché de rutas ya resueltas.
 pub fn set_theme_override(theme: Option<String>) {
-    let mut cur = theme_override().lock().unwrap();
+    let mut cur = theme_override().lock().unwrap_or_else(|e| e.into_inner());
     if *cur != theme {
         *cur = theme;
-        cache().lock().unwrap().clear();
+        cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 }
 
@@ -36,30 +36,92 @@ pub fn system_theme() -> String {
 }
 
 fn active_theme() -> String {
-    if let Some(t) = theme_override().lock().unwrap().clone() {
+    if let Some(t) = theme_override().lock().unwrap_or_else(|e| e.into_inner()).clone() {
         return t;
     }
     system_theme_inner()
 }
 
-fn system_theme_inner() -> String {
-    let home = std::env::var("HOME").unwrap_or_default();
-    if let Ok(content) = std::fs::read_to_string(format!("{home}/.config/kdeglobals")) {
-        let mut in_icons = false;
-        for line in content.lines() {
-            let line = line.trim();
-            if line.starts_with('[') {
-                in_icons = line == "[Icons]";
-                continue;
-            }
-            if in_icons {
-                if let Some(v) = line.strip_prefix("Theme=") {
-                    return v.trim().to_string();
+fn config_home() -> String {
+    std::env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("{}/.config", std::env::var("HOME").unwrap_or_default()))
+}
+
+/// Lee `clave=valor` dentro de una sección de un .ini/.conf simple.
+fn ini_value(path: &str, section: &str, key: &str) -> Option<String> {
+    let content = std::fs::read_to_string(path).ok()?;
+    let mut in_section = false;
+    for line in content.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_section = line == section;
+            continue;
+        }
+        if in_section {
+            if let Some(rest) = line.strip_prefix(key) {
+                if let Some(v) = rest.trim_start().strip_prefix('=') {
+                    let v = v.trim().trim_matches('\'').trim_matches('"');
+                    if !v.is_empty() {
+                        return Some(v.to_string());
+                    }
                 }
             }
         }
     }
-    "breeze".to_string()
+    None
+}
+
+/// ¿Hay un tema de íconos con ese nombre instalado de verdad?
+fn theme_installed(name: &str) -> bool {
+    if name.is_empty() || name.contains('/') {
+        return false;
+    }
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut dirs = vec![format!("{home}/.icons"), format!("{home}/.local/share/icons")];
+    let data_dirs = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
+    let data_dirs = if data_dirs.is_empty() { "/usr/local/share:/usr/share".to_string() } else { data_dirs };
+    dirs.extend(data_dirs.split(':').filter(|d| !d.is_empty()).map(|d| format!("{d}/icons")));
+    dirs.push("/usr/share/pixmaps".to_string());
+    dirs.iter().any(|d| std::path::Path::new(d).join(name).join("index.theme").is_file())
+}
+
+/// Tema de íconos del sistema, sea cual sea el escritorio: KDE (kdeglobals),
+/// ajustes de GTK (settings.ini) o GNOME (gsettings). Solo devuelve uno que
+/// exista instalado; si ninguno, el primero conocido que haya, y al final
+/// hicolor (el de la especificación, siempre presente).
+fn system_theme_inner() -> String {
+    static CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CACHE.get_or_init(detect_system_theme).clone()
+}
+
+fn detect_system_theme() -> String {
+    let cfg = config_home();
+    let mut candidates: Vec<String> = Vec::new();
+    if let Some(v) = ini_value(&format!("{cfg}/kdeglobals"), "[Icons]", "Theme") {
+        candidates.push(v);
+    }
+    for ver in ["gtk-4.0", "gtk-3.0"] {
+        if let Some(v) = ini_value(&format!("{cfg}/{ver}/settings.ini"), "[Settings]", "gtk-icon-theme-name") {
+            candidates.push(v);
+        }
+    }
+    if let Ok(out) = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "icon-theme"])
+        .stderr(std::process::Stdio::null())
+        .output()
+    {
+        let v = String::from_utf8_lossy(&out.stdout).trim().trim_matches('\'').to_string();
+        if out.status.success() && !v.is_empty() {
+            candidates.push(v);
+        }
+    }
+    candidates.extend(["breeze", "Adwaita", "Papirus", "elementary", "Yaru", "Mint-Y", "hicolor"].map(String::from));
+    candidates
+        .into_iter()
+        .find(|c| theme_installed(c))
+        .unwrap_or_else(|| "hicolor".to_string())
 }
 
 /// Devuelve la ruta a un archivo de ícono de verdad, o None si ni el tema
@@ -74,7 +136,7 @@ pub fn resolve(icon_name: &str, size: u16) -> Option<String> {
         return Some(icon_name.to_string());
     }
     let key = format!("{icon_name}@{size}");
-    if let Some(hit) = cache().lock().unwrap().get(&key) {
+    if let Some(hit) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return hit.clone();
     }
     let theme = active_theme();
@@ -82,9 +144,14 @@ pub fn resolve(icon_name: &str, size: u16) -> Option<String> {
         .with_size(size)
         .with_theme(&theme)
         .find()
-        .or_else(|| freedesktop_icons::lookup(icon_name).with_size(size).with_theme("hicolor").find())
+        .or_else(|| {
+            ["Adwaita", "breeze", "hicolor"]
+                .iter()
+                .filter(|t| **t != theme && theme_installed(t))
+                .find_map(|t| freedesktop_icons::lookup(icon_name).with_size(size).with_theme(t).find())
+        })
         .map(|p| p.to_string_lossy().to_string());
-    cache().lock().unwrap().insert(key, found.clone());
+    cache().lock().unwrap_or_else(|e| e.into_inner()).insert(key, found.clone());
     found
 }
 

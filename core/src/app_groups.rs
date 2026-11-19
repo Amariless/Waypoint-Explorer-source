@@ -26,7 +26,7 @@ fn persist(list: &Vec<AppGroupDef>) {
 }
 
 pub fn list_app_groups() -> Vec<AppGroupDef> {
-    store().lock().unwrap().clone()
+    store().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub fn create_app_group(name: String) -> AppGroupDef {
@@ -35,14 +35,14 @@ pub fn create_app_group(name: String) -> AppGroupDef {
         name,
         app_ids: Vec::new(),
     };
-    let mut list = store().lock().unwrap();
+    let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     list.push(group.clone());
     persist(&list);
     group
 }
 
 pub fn rename_app_group(id: String, name: String) -> Result<(), String> {
-    let mut list = store().lock().unwrap();
+    let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     let group = list.iter_mut().find(|g| g.id == id).ok_or("Grupo no encontrado")?;
     group.name = name;
     persist(&list);
@@ -50,14 +50,14 @@ pub fn rename_app_group(id: String, name: String) -> Result<(), String> {
 }
 
 pub fn delete_app_group(id: String) -> Result<(), String> {
-    let mut list = store().lock().unwrap();
+    let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     list.retain(|g| g.id != id);
     persist(&list);
     Ok(())
 }
 
 pub fn set_app_in_group(group_id: String, app_id: String, included: bool) -> Result<(), String> {
-    let mut list = store().lock().unwrap();
+    let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     let group = list.iter_mut().find(|g| g.id == group_id).ok_or("Grupo no encontrado")?;
     if included {
         if !group.app_ids.contains(&app_id) {

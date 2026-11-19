@@ -19,6 +19,20 @@ fn archive_base_name(path: &Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or(name)
 }
 
+/// Nombre del ejecutable de 7-Zip disponible: según la distribución se llama
+/// `7z` (p7zip), `7zz` (7zip oficial, Debian 13/Ubuntu 24.04+), `7za` o `7zr`
+/// (estos dos sin soporte de rar). Si no hay ninguno, `7z` y el error dice qué instalar.
+fn seven_zip_binary() -> &'static str {
+    static BIN: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    BIN.get_or_init(|| {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        ["7z", "7zz", "7za", "7zr"]
+            .into_iter()
+            .find(|b| std::env::split_paths(&path).any(|d| d.join(b).is_file()))
+            .unwrap_or("7z")
+    })
+}
+
 /// Base de todos los Command de 7z — con `LC_ALL=C`: los nombres de campo
 /// del listado `-slt` (Path/Folder/Size/...) que se parsean literalmente
 /// acá no están garantizados bajo otro locale, y así los mensajes de error
@@ -27,7 +41,7 @@ fn archive_base_name(path: &Path) -> String {
 /// `?` como comodines por defecto — borrar/extraer la entrada "100*.txt"
 /// se llevaba TODAS las que matchearan el patrón, no solo esa.
 fn seven_zip() -> std::process::Command {
-    let mut cmd = std::process::Command::new("7z");
+    let mut cmd = std::process::Command::new(seven_zip_binary());
     cmd.env("LC_ALL", "C");
     cmd
 }
@@ -40,7 +54,7 @@ fn run_7z(mut cmd: std::process::Command, progress: Option<&crate::fs_ops::OpPro
     use std::sync::atomic::Ordering;
     cmd.arg("-bso0").arg("-bsp1");
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| format!("No se pudo ejecutar 7z (¿está instalado 'p7zip'?): {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| format!("No se pudo ejecutar 7z (instalá 'p7zip' o '7zip'): {e}"))?;
     if let Some(p) = progress {
         p.percent_mode.store(true, Ordering::Relaxed);
         p.total.store(100, Ordering::Relaxed);
@@ -386,7 +400,7 @@ fn list_raw_entries(archive_path: &str) -> Result<Vec<RawEntry>, String> {
     let output = seven_zip()
         .args(["l", "-slt", archive_path])
         .output()
-        .map_err(|e| format!("No se pudo ejecutar 7z (¿está instalado 'p7zip'?): {e}"))?;
+        .map_err(|e| format!("No se pudo ejecutar 7z (instalá 'p7zip' o '7zip'): {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("7z no pudo listar el archivo: {}", stderr.trim()));
@@ -559,7 +573,7 @@ pub fn extract_entries(archive_path: &str, internal_paths: &[String], dest_dir: 
         .arg("-y")
         .args(internal_paths)
         .output()
-        .map_err(|e| format!("No se pudo ejecutar 7z (¿está instalado 'p7zip'?): {e}"))?;
+        .map_err(|e| format!("No se pudo ejecutar 7z (instalá 'p7zip' o '7zip'): {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("7z no pudo extraer: {}", stderr.trim()));
@@ -690,7 +704,7 @@ pub fn add_entries(archive_path: &str, sources: &[String], internal_dest_dir: &s
         .args(&rel_paths)
         .current_dir(&staging)
         .output()
-        .map_err(|e| format!("No se pudo ejecutar 7z (¿está instalado 'p7zip'?): {e}"))?;
+        .map_err(|e| format!("No se pudo ejecutar 7z (instalá 'p7zip' o '7zip'): {e}"))?;
 
     let _ = std::fs::remove_dir_all(&staging);
 
@@ -723,7 +737,7 @@ pub fn delete_entries(archive_path: &str, internal_paths: &[String]) -> Result<(
         // igual que "Eliminar" en cualquier explorador de archivos común.
         .arg("-r")
         .output()
-        .map_err(|e| format!("No se pudo ejecutar 7z (¿está instalado 'p7zip'?): {e}"))?;
+        .map_err(|e| format!("No se pudo ejecutar 7z (instalá 'p7zip' o '7zip'): {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("7z no pudo borrar del comprimido: {}", stderr.trim()));
@@ -745,7 +759,7 @@ pub fn rename_entry(archive_path: &str, old_internal: &str, new_internal: &str) 
         .arg(old_internal)
         .arg(new_internal)
         .output()
-        .map_err(|e| format!("No se pudo ejecutar 7z (¿está instalado 'p7zip'?): {e}"))?;
+        .map_err(|e| format!("No se pudo ejecutar 7z (instalá 'p7zip' o '7zip'): {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("7z no pudo renombrar adentro del comprimido: {}", stderr.trim()));

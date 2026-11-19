@@ -31,7 +31,7 @@ pub fn record_visit(path: &str) {
     if path.is_empty() || path == "/" || path.starts_with("Papelera") || std::fs::read_dir(path).is_err() {
         return;
     }
-    let mut list = store().lock().unwrap();
+    let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     list.retain(|v| v.path != path);
     list.insert(0, Visit { path: path.to_string(), last_ms: now_ms() });
     list.truncate(MAX_KEPT);
@@ -41,7 +41,7 @@ pub fn record_visit(path: &str) {
 /// Las `n` carpetas más recientes que todavía existen, sin las de `exclude`
 /// (las que ya tienen su propia fila fija en la barra lateral).
 pub fn recent_folders(n: usize, exclude: &[String]) -> Vec<String> {
-    let list = store().lock().unwrap();
+    let list = store().lock().unwrap_or_else(|e| e.into_inner());
     list.iter()
         .map(|v| v.path.clone())
         .filter(|p| !exclude.contains(p) && std::fs::read_dir(p).is_ok())

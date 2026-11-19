@@ -32,7 +32,7 @@ fn state() -> &'static Mutex<WatchState> {
 /// (de hecho, cambiar de ruta YA recreaba y tiraba el watcher viejo — no
 /// hay watcher leak por navegar, se reemplaza solo).
 fn install_watcher(st: &Mutex<WatchState>, path: String, on_changed: impl Fn(String) + Send + 'static) -> Result<(), String> {
-    let mut st = st.lock().unwrap();
+    let mut st = st.lock().unwrap_or_else(|e| e.into_inner());
     let watch_path = path.clone();
     let mut watcher: RecommendedWatcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if res.is_ok() {
@@ -54,7 +54,7 @@ pub fn watch_dir(path: String, on_changed: impl Fn(String) + Send + 'static) -> 
 }
 
 pub fn unwatch_dir() {
-    let mut st = state().lock().unwrap();
+    let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
     st.watcher = None;
     st.path = None;
 }
@@ -79,7 +79,7 @@ pub fn watch_dir_secondary(path: String, on_changed: impl Fn(String) + Send + 's
 }
 
 pub fn unwatch_dir_secondary() {
-    let mut st = state_secondary().lock().unwrap();
+    let mut st = state_secondary().lock().unwrap_or_else(|e| e.into_inner());
     st.watcher = None;
     st.path = None;
 }

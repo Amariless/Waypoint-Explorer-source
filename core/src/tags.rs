@@ -34,7 +34,7 @@ fn persist(map: &HashMap<String, Vec<String>>) {
 
 /// Usado desde fs_ops al armar cada EntryMeta.
 pub fn get_tags_sync(key: &str) -> Vec<String> {
-    store().lock().unwrap().get(key).cloned().unwrap_or_default()
+    store().lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned().unwrap_or_default()
 }
 
 /// Enciende o apaga una etiqueta en varios archivos a la vez: si TODOS ya la tienen se la saca,
@@ -43,7 +43,7 @@ pub fn toggle_tag(paths: &[String], tag: &str) {
     if color_of(tag).is_none() || paths.is_empty() {
         return;
     }
-    let mut map = store().lock().unwrap();
+    let mut map = store().lock().unwrap_or_else(|e| e.into_inner());
     let keys: Vec<String> = paths.iter().map(|p| sidecar::canon_key(p)).collect();
     let all_have = keys.iter().all(|k| map.get(k).is_some_and(|t| t.iter().any(|x| x == tag)));
     for (key, path) in keys.iter().zip(paths) {
@@ -62,7 +62,7 @@ pub fn toggle_tag(paths: &[String], tag: &str) {
 }
 
 pub fn clear_tags(paths: &[String]) {
-    let mut map = store().lock().unwrap();
+    let mut map = store().lock().unwrap_or_else(|e| e.into_inner());
     for p in paths {
         map.remove(&sidecar::canon_key(p));
         write_xattr(p, &[]);
@@ -72,7 +72,7 @@ pub fn clear_tags(paths: &[String]) {
 
 /// Archivos con esa etiqueta que todavía existen (y limpia del registro los que ya no).
 pub fn paths_with_tag(tag: &str) -> Vec<String> {
-    let mut map = store().lock().unwrap();
+    let mut map = store().lock().unwrap_or_else(|e| e.into_inner());
     let mut gone = Vec::new();
     let mut found = Vec::new();
     for (k, tags) in map.iter() {
@@ -96,12 +96,12 @@ pub fn paths_with_tag(tag: &str) -> Vec<String> {
 
 /// Cuántos archivos tiene cada etiqueta (para la barra lateral).
 pub fn counts() -> Vec<(&'static str, &'static str, usize)> {
-    let map = store().lock().unwrap();
+    let map = store().lock().unwrap_or_else(|e| e.into_inner());
     TAGS.iter().map(|(n, c)| (*n, *c, map.values().filter(|t| t.iter().any(|x| x == n)).count())).collect()
 }
 
 pub fn migrate_key(old_key: &str, new_key: &str) {
-    let mut map = store().lock().unwrap();
+    let mut map = store().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(v) = map.remove(old_key) {
         map.insert(new_key.to_string(), v);
         persist(&map);

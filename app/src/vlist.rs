@@ -51,12 +51,12 @@ static EXTRA_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 pub const EXTRA_WIDTH: i32 = 150;
 
 pub fn set_extra(kind: &str, shown: bool) {
-    *EXTRA_KIND.lock().unwrap() = kind.to_string();
+    *EXTRA_KIND.lock().unwrap_or_else(|e| e.into_inner()) = kind.to_string();
     EXTRA_SHOWN.store(shown, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn extra_now() -> Option<String> {
-    let k = EXTRA_KIND.lock().unwrap().clone();
+    let k = EXTRA_KIND.lock().unwrap_or_else(|e| e.into_inner()).clone();
     (!k.is_empty() && EXTRA_SHOWN.load(std::sync::atomic::Ordering::Relaxed)).then_some(k)
 }
 

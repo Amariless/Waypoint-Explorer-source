@@ -18,7 +18,7 @@ fn persist(map: &HashMap<String, String>) {
 
 /// Usado desde fs_ops al armar cada EntryMeta — sin pasar por IPC.
 pub fn get_note_sync(key: &str) -> Option<String> {
-    store().lock().unwrap().get(key).cloned()
+    store().lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned()
 }
 
 pub fn get_note(path: String) -> Option<String> {
@@ -28,7 +28,7 @@ pub fn get_note(path: String) -> Option<String> {
 
 pub fn set_note(path: String, text: String) -> Result<(), String> {
     let key = sidecar::canon_key(&path);
-    let mut map = store().lock().unwrap();
+    let mut map = store().lock().unwrap_or_else(|e| e.into_inner());
     if text.trim().is_empty() {
         map.remove(&key);
     } else {
@@ -40,14 +40,14 @@ pub fn set_note(path: String, text: String) -> Result<(), String> {
 
 pub fn delete_note(path: String) -> Result<(), String> {
     let key = sidecar::canon_key(&path);
-    let mut map = store().lock().unwrap();
+    let mut map = store().lock().unwrap_or_else(|e| e.into_inner());
     map.remove(&key);
     persist(&map);
     Ok(())
 }
 
 pub fn migrate_key(old_key: &str, new_key: &str) {
-    let mut map = store().lock().unwrap();
+    let mut map = store().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(v) = map.remove(old_key) {
         map.insert(new_key.to_string(), v);
         persist(&map);

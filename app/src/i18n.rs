@@ -54,21 +54,33 @@ fn table_for(code: &str) -> Option<&'static HashMap<&'static str, &'static str>>
     }
 }
 
-/// Idioma del sistema (LANG / LC_MESSAGES) si la app lo tiene; si no, español.
+/// Idioma del sistema (LANGUAGE / LC_ALL / LC_MESSAGES / LANG, en ese orden, ignorando las vacías
+/// y "C"/"POSIX") si la app lo tiene; si no, inglés.
 pub fn detect() -> &'static str {
-    let raw = std::env::var("LC_ALL").or_else(|_| std::env::var("LC_MESSAGES")).or_else(|_| std::env::var("LANG")).unwrap_or_default();
-    let code = raw.split(['_', '.', '@']).next().unwrap_or("").to_lowercase();
-    LANGUAGES.iter().find(|(c, _)| *c == code).map(|(c, _)| *c).unwrap_or(if code.is_empty() || code == "c" || code == "posix" { "en" } else { "en" })
+    for var in ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"] {
+        let Ok(raw) = std::env::var(var) else { continue };
+        // LANGUAGE puede ser una lista "es:en"; se mira cada una.
+        for part in raw.split(':') {
+            let code = part.split(['_', '.', '@']).next().unwrap_or("").to_lowercase();
+            if code.is_empty() || code == "c" || code == "posix" {
+                continue;
+            }
+            if let Some((c, _)) = LANGUAGES.iter().find(|(c, _)| *c == code) {
+                return c;
+            }
+        }
+    }
+    "en"
 }
 
 /// `pref` es "auto" o un código de LANGUAGES.
 pub fn init(pref: &str) {
     let code = if pref == "auto" || pref.is_empty() { detect() } else { LANGUAGES.iter().find(|(c, _)| *c == pref).map(|(c, _)| *c).unwrap_or("es") };
-    *current().lock().unwrap() = code;
+    *current().lock().unwrap_or_else(|e| e.into_inner()) = code;
 }
 
 pub fn tr(s: &'static str) -> &'static str {
-    let code = *current().lock().unwrap();
+    let code = *current().lock().unwrap_or_else(|e| e.into_inner());
     if code == "es" {
         return s;
     }
@@ -88,7 +100,7 @@ pub fn trf(template: &'static str, args: &[&str]) -> String {
 /// Traduce un texto ya armado con format!: busca la frase exacta y, si no, una
 /// plantilla con huecos `{}` (las partes variables se copian tal cual, en orden).
 pub fn tr_dyn(text: &str) -> String {
-    let code = *current().lock().unwrap();
+    let code = *current().lock().unwrap_or_else(|e| e.into_inner());
     if code == "es" {
         return text.to_string();
     }

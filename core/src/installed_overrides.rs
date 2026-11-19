@@ -20,11 +20,11 @@ fn store() -> &'static Mutex<HashMap<String, String>> {
 }
 
 pub fn get(path: &str) -> Option<String> {
-    store().lock().unwrap().get(path).cloned()
+    store().lock().unwrap_or_else(|e| e.into_inner()).get(path).cloned()
 }
 
 pub fn set(path: String, name: String) -> Result<(), String> {
-    let mut map = store().lock().unwrap();
+    let mut map = store().lock().unwrap_or_else(|e| e.into_inner());
     map.insert(path, name);
     sidecar::save(FILE, &*map).map_err(|e| e.to_string())
 }

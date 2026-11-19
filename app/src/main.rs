@@ -6976,6 +6976,12 @@ fn main() {
     }
     // Lo corre install.sh después de instalar: pasa todo lo que dejó la app
     // cuando se llamaba "Explorador" (datos, cachés, predeterminado, Meta+E).
+    // `--version`: sin abrir nada. El actualizador lo usa para comprobar que el binario nuevo
+    // arranca en este equipo (bibliotecas, glibc) antes de reemplazar el que funciona.
+    if std::env::args().any(|a| a == "--version") {
+        println!("waypoint-explorer build {}", updater::current_build());
+        return;
+    }
     if std::env::args().any(|a| a == "--migrate-legacy") {
         let _ = waypoint_core::sidecar::data_dir();
         waypoint_core::icon_resolve::migrate_legacy_cache_dirs();
@@ -6993,6 +6999,11 @@ fn main() {
             .build();
         let args: Vec<String> = std::env::args().collect();
         std::process::exit(launcher.run_with_args(&args).value());
+    }
+    // Sin pantalla (ssh sin -X, TTY, servicio) GTK no arranca: decirlo claro en vez de un panic.
+    if gtk::init().is_err() {
+        eprintln!("Waypoint Explorer necesita una sesion grafica (Wayland o X11): no se encontro pantalla (DISPLAY/WAYLAND_DISPLAY).");
+        std::process::exit(1);
     }
     // Atender FileManager1 antes de tocar GTK (ver dbus_filemanager::start_early).
     dbus_filemanager::start_early();

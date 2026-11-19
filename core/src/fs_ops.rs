@@ -1234,6 +1234,22 @@ fn copy_recursive(from: &Path, to: &Path, prog: Option<&OpProgress>) -> std::io:
         }
         return Ok(());
     }
+    if !ft.is_dir() && !ft.is_file() {
+        // Nodo especial (FIFO, socket, dispositivo): abrirlo para leer se queda colgado
+        // (FIFO) o falla (socket), y un dispositivo como /dev/zero no termina nunca.
+        // Como `cp -r`, el FIFO se recrea vacío; los demás se omiten (no hay contenido que copiar).
+        use std::os::unix::fs::FileTypeExt;
+        if ft.is_fifo() {
+            let c = std::ffi::CString::new(to.as_os_str().as_encoded_bytes()).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+            if unsafe { libc::mkfifo(c.as_ptr(), 0o644) } != 0 {
+                let e = std::io::Error::last_os_error();
+                if e.kind() != std::io::ErrorKind::AlreadyExists {
+                    return Err(e);
+                }
+            }
+        }
+        return Ok(());
+    }
     if ft.is_dir() {
         fs::create_dir_all(to)?;
         for entry in fs::read_dir(from)?.flatten() {
@@ -1852,6 +1868,10 @@ fn is_directly_launchable_binary(path: &std::path::Path) -> bool {
 /// Los .sh quedan afuera por política (ver is_directly_launchable_binary).
 fn has_executable_magic(path: &std::path::Path) -> bool {
     use std::io::Read;
+    // Solo archivos normales: abrir un FIFO para leer se queda esperando para siempre.
+    if !std::fs::metadata(path).map(|m| m.is_file()).unwrap_or(false) {
+        return false;
+    }
     let Ok(mut f) = std::fs::File::open(path) else { return false };
     let mut buf = [0u8; 4];
     if f.read_exact(&mut buf).is_err() {
@@ -3020,6 +3040,23 @@ mod verify_tests {
 
 #[cfg(test)]
 mod pause_tests {
+    #[test]
+    fn copiar_carpeta_con_fifo_y_socket_no_se_cuelga() {
+        let base = std::env::temp_dir().join(format!("wp-fifo-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("src")).unwrap();
+        fs::write(base.join("src/a.txt"), "hola").unwrap();
+        let c = std::ffi::CString::new(base.join("src/tuberia").as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o644) }, 0);
+        let _sock = std::os::unix::net::UnixListener::bind(base.join("src/sock")).unwrap();
+        copy_recursive(&base.join("src"), &base.join("dst"), None).unwrap();
+        assert_eq!(fs::read_to_string(base.join("dst/a.txt")).unwrap(), "hola");
+        use std::os::unix::fs::FileTypeExt;
+        assert!(fs::symlink_metadata(base.join("dst/tuberia")).unwrap().file_type().is_fifo());
+        assert!(!base.join("dst/sock").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
     use super::*;
     use std::sync::Arc;
 

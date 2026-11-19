@@ -27,7 +27,7 @@ fn persist(list: &Vec<Bookmark>) {
 }
 
 pub fn list_bookmarks() -> Vec<Bookmark> {
-    store().lock().unwrap().clone()
+    store().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub fn add_bookmark(name: String, path: String) -> Result<Bookmark, String> {
@@ -37,14 +37,14 @@ pub fn add_bookmark(name: String, path: String) -> Result<Bookmark, String> {
         path,
         icon: String::new(),
     };
-    let mut list = store().lock().unwrap();
+    let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     list.push(bm.clone());
     persist(&list);
     Ok(bm)
 }
 
 pub fn remove_bookmark(id: String) -> Result<(), String> {
-    let mut list = store().lock().unwrap();
+    let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     list.retain(|b| b.id != id);
     persist(&list);
     Ok(())
@@ -56,7 +56,7 @@ pub fn rename_bookmark(id: &str, name: String) -> Result<(), String> {
     if name.is_empty() {
         return Err("El nombre no puede estar vacío".to_string());
     }
-    let mut list = store().lock().unwrap();
+    let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     let Some(b) = list.iter_mut().find(|b| b.id == id) else {
         return Err("Marcador no encontrado".to_string());
     };
@@ -67,7 +67,7 @@ pub fn rename_bookmark(id: &str, name: String) -> Result<(), String> {
 
 /// Elige el ícono del marcador (vacío = el de carpeta de siempre).
 pub fn set_bookmark_icon(id: &str, icon: &str) -> Result<(), String> {
-    let mut list = store().lock().unwrap();
+    let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     let Some(b) = list.iter_mut().find(|b| b.id == id) else {
         return Err("Marcador no encontrado".to_string());
     };
@@ -87,7 +87,7 @@ pub fn reorder_bookmark_before(dragged_id: &str, target_id: &str) -> Result<(), 
     if dragged_id == target_id {
         return Ok(());
     }
-    let mut list = store().lock().unwrap();
+    let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     let Some(from) = list.iter().position(|b| b.id == dragged_id) else {
         return Err("Marcador no encontrado".to_string());
     };
@@ -99,7 +99,7 @@ pub fn reorder_bookmark_before(dragged_id: &str, target_id: &str) -> Result<(), 
 }
 
 pub fn migrate_key(old_key: &str, new_key: &str) {
-    let mut list = store().lock().unwrap();
+    let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
     let mut changed = false;
     for b in list.iter_mut() {
         if sidecar::canon_key(&b.path) == old_key {
