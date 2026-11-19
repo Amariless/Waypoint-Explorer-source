@@ -768,12 +768,17 @@ impl AppModel {
             }
 
             let last_idx = all.len().saturating_sub(1);
+            let nav: Rc<dyn Fn(String)> = {
+                let s = sender.clone();
+                Rc::new(move |p| s.input(AppMsg::Navigate(p)))
+            };
+            self.breadcrumb_host.append(&pathbar::crumb_ellipsis(&all[..last_idx], nav));
             for (i, (label, path)) in all.into_iter().enumerate() {
-                if i > 0 {
+                let sep: Option<gtk::Widget> = (i > 0).then(|| {
                     let sep = gtk::Label::new(Some("/"));
                     sep.add_css_class("crumb-sep");
-                    self.breadcrumb_host.append(&sep);
-                }
+                    sep.upcast()
+                });
                 let btn = gtk::Button::builder().css_classes(["flat", "crumb-btn"]).build();
             // Ellipsize — auditoría UI/UX: un nombre de carpeta largo
             // inflaba SU miga y con ella toda la barra de herramientas
@@ -790,7 +795,7 @@ impl AppModel {
                 }
                 let s = sender.clone();
                 btn.connect_clicked(move |_| s.input(AppMsg::Navigate(path.clone())));
-                self.breadcrumb_host.append(&btn);
+                self.breadcrumb_host.append(&pathbar::crumb_unit(sep, &btn));
             }
             return;
         }
@@ -841,10 +846,11 @@ impl AppModel {
         };
         let mut prev: Option<String> = None;
         let mut last_path = String::new();
+        self.breadcrumb_host.append(&pathbar::crumb_ellipsis(&all[..last_idx], nav.clone()));
         for (i, (label, path)) in all.into_iter().enumerate() {
-            if let Some(parent) = prev.take() {
-                self.breadcrumb_host.append(&pathbar::crumb_separator(parent, Some(label.clone()), self.show_hidden, nav.clone()));
-            }
+            let sep: Option<gtk::Widget> = prev
+                .take()
+                .map(|parent| pathbar::crumb_separator(parent, Some(label.clone()), self.show_hidden, nav.clone()).upcast());
             prev = Some(path.clone());
             last_path = path.clone();
             let btn = gtk::Button::builder().css_classes(["flat", "crumb-btn"]).build();
@@ -865,11 +871,11 @@ impl AppModel {
             let nav_path = path.clone();
             btn.connect_clicked(move |_| s.input(AppMsg::Navigate(nav_path.clone())));
             Self::attach_path_drop(&btn, path.clone(), sender);
-            self.breadcrumb_host.append(&btn);
+            self.breadcrumb_host.append(&pathbar::crumb_unit(sep, &btn));
         }
         // Un "/" final: las subcarpetas de la carpeta donde estás (para entrar sin soltar el teclado/ratón).
         if self.mode == Mode::Folder && std::path::Path::new(&last_path).is_dir() {
-            self.breadcrumb_host.append(&pathbar::crumb_separator(last_path, None, self.show_hidden, nav));
+            self.breadcrumb_host.append(&pathbar::crumb_tail(&pathbar::crumb_separator(last_path, None, self.show_hidden, nav)));
         }
     }
 

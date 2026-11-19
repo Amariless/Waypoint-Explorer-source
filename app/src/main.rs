@@ -3767,6 +3767,7 @@ impl SimpleComponent for AppModel {
         }
         model.headerbar = widgets.headerbar.clone();
         model.breadcrumb_host = widgets.breadcrumb_host.clone();
+        pathbar::install_crumb_fit(&widgets.breadcrumb_host);
         model.path_entry_widget = widgets.path_entry.clone();
         model.search_entry_widget = widgets.search_entry.clone();
         preferences::apply_window_buttons(&model.headerbar, &preferences::load().window_buttons);

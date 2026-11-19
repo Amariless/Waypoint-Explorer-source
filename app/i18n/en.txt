@@ -815,3 +815,4 @@ Vista	View
 Mostrar/ocultar ocultos	Show/hide hidden files
 Aplicar también a todo el contenido	Apply to everything inside as well
 ACL	ACL
+Carpetas anteriores	Previous folders

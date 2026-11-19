@@ -798,3 +798,4 @@ Vista	Affichage
 Mostrar/ocultar ocultos	Afficher/masquer les fichiers cachés
 Aplicar también a todo el contenido	Appliquer aussi à tout le contenu
 ACL	ACL
+Carpetas anteriores	Dossiers précédents

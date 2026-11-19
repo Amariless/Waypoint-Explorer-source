@@ -175,3 +175,182 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+// ───────────────────── migas que se pliegan cuando no caben ─────────────────────
+//
+// Cada miga (con su "/" delante) vive en una caja `crumb-unit`. Si todas no entran en el ancho
+// disponible, las primeras se esconden y aparece un botón "…" (primer hijo, `crumb-ellipsis`) cuyo
+// menú lista las carpetas escondidas. Siempre queda un tramo vacío a la derecha para poder
+// hacer clic y pasar al modo texto.
+
+/// Ancho que se deja libre a la derecha de las migas (zona de clic para escribir/pegar la ruta).
+const CRUMB_FREE_SPACE: i32 = 56;
+/// Ancho reservado para el botón "…".
+const CRUMB_ELLIPSIS_W: i32 = 34;
+
+/// Una miga con el "/" que la antecede (si lo hay) en una sola caja, para poder esconderlas juntas.
+pub fn crumb_unit(sep: Option<gtk::Widget>, btn: &gtk::Button) -> gtk::Box {
+    let unit = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    unit.add_css_class("crumb-unit");
+    if let Some(sep) = sep {
+        unit.append(&sep);
+    }
+    unit.append(btn);
+    unit
+}
+
+/// El "/" final (subcarpetas de la carpeta actual): nunca se esconde.
+pub fn crumb_tail(sep: &gtk::Button) -> gtk::Box {
+    let tail = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    tail.add_css_class("crumb-tail");
+    tail.append(sep);
+    tail
+}
+
+/// Botón "…" con la lista de carpetas anteriores. `ancestors` son todas las migas menos la última,
+/// en orden; `fit_crumbs` decide cuáles de esas filas se ven.
+pub fn crumb_ellipsis(ancestors: &[(String, String)], on_navigate: Rc<dyn Fn(String)>) -> gtk::Button {
+    let btn = gtk::Button::builder().css_classes(["flat", "crumb-btn", "crumb-ellipsis"]).label("…").build();
+    btn.set_tooltip_text(Some(crate::i18n::tr("Carpetas anteriores")));
+    btn.set_visible(false);
+    let popover = gtk::Popover::new();
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    list.set_margin_top(4);
+    list.set_margin_bottom(4);
+    list.set_margin_start(4);
+    list.set_margin_end(4);
+    for (label, path) in ancestors {
+        let item = gtk::Button::builder().css_classes(["flat"]).build();
+        let lbl = gtk::Label::new(Some(label));
+        lbl.set_halign(gtk::Align::Start);
+        lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        lbl.set_max_width_chars(36);
+        item.set_child(Some(&lbl));
+        item.set_tooltip_text(Some(path));
+        let (nav, pop, target) = (on_navigate.clone(), popover.clone(), path.clone());
+        item.connect_clicked(move |_| {
+            pop.popdown();
+            nav(target.clone());
+        });
+        list.append(&item);
+    }
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroll.set_propagate_natural_height(true);
+    scroll.set_propagate_natural_width(true);
+    scroll.set_max_content_height(360);
+    scroll.set_child(Some(&list));
+    popover.set_child(Some(&scroll));
+    popover.set_parent(&btn);
+    popover.set_position(gtk::PositionType::Bottom);
+    btn.connect_clicked(move |_| popover.popup());
+    btn
+}
+
+/// El popover que `crumb_ellipsis` dejó pegado al botón.
+fn ellipsis_popover(btn: &gtk::Widget) -> Option<gtk::Popover> {
+    let mut child = btn.first_child();
+    while let Some(c) = child {
+        if let Ok(p) = c.clone().downcast::<gtk::Popover>() {
+            return Some(p);
+        }
+        child = c.next_sibling();
+    }
+    None
+}
+
+fn has_class(w: &gtk::Widget, class: &str) -> bool {
+    w.has_css_class(class)
+}
+
+/// Esconde las migas de más hasta que el resto entre en el ancho de `host`.
+fn fit_crumbs(host: &gtk::Box) {
+    let mut ellipsis: Option<gtk::Widget> = None;
+    let mut units: Vec<gtk::Widget> = Vec::new();
+    let mut tail: Option<gtk::Widget> = None;
+    let mut child = host.first_child();
+    while let Some(c) = child {
+        child = c.next_sibling();
+        if has_class(&c, "crumb-ellipsis") {
+            ellipsis = Some(c);
+        } else if has_class(&c, "crumb-unit") {
+            units.push(c);
+        } else if has_class(&c, "crumb-tail") {
+            tail = Some(c);
+        }
+    }
+    let Some(ellipsis) = ellipsis else { return };
+    // Todo visible para poder medir los anchos naturales.
+    for u in &units {
+        u.set_visible(true);
+    }
+    ellipsis.set_visible(false);
+    let avail = host.width() - CRUMB_FREE_SPACE;
+    if avail <= 0 || units.len() < 2 {
+        return;
+    }
+    let nat = |w: &gtk::Widget| w.measure(gtk::Orientation::Horizontal, -1).1;
+    let widths: Vec<i32> = units.iter().map(nat).collect();
+    let tail_w = tail.as_ref().map(nat).unwrap_or(0);
+    let spacing = host.spacing();
+    let total: i32 = widths.iter().sum::<i32>() + tail_w + spacing * (units.len() as i32 + 1);
+    if total <= avail {
+        return;
+    }
+    // Desde la última hacia atrás: se conservan las que entran junto al "…" y el "/" final.
+    let mut used = tail_w + CRUMB_ELLIPSIS_W + spacing * 2;
+    let mut first_visible = units.len() - 1;
+    // Se suma primero la última (siempre visible) y luego las anteriores mientras quepan.
+    used += widths[units.len() - 1] + spacing;
+    for i in (0..units.len() - 1).rev() {
+        let need = widths[i] + spacing;
+        if used + need > avail {
+            break;
+        }
+        used += need;
+        first_visible = i;
+    }
+    if first_visible == 0 {
+        return;
+    }
+    for u in units.iter().take(first_visible) {
+        u.set_visible(false);
+    }
+    ellipsis.set_visible(true);
+    // Filas del menú: solo las carpetas que quedaron escondidas.
+    if let Some(list) = ellipsis_popover(&ellipsis)
+        .and_then(|p| p.child())
+        .and_then(|c| c.downcast::<gtk::ScrolledWindow>().ok())
+        .and_then(|sw| sw.child()) // el Viewport que GTK arma solo
+        .and_then(|vp| vp.first_child()) // la lista (Box)
+        .and_then(|list| list.first_child())
+    {
+        let mut row = Some(list);
+        let mut i = 0;
+        while let Some(r) = row {
+            r.set_visible(i < first_visible);
+            row = r.next_sibling();
+            i += 1;
+        }
+    }
+}
+
+/// Engancha el ajuste de migas al tamaño de `host`: se recalcula cuando cambia su ancho o cuando se
+/// rearman las migas (el primer hijo es otro).
+pub fn install_crumb_fit(host: &gtk::Box) {
+    let state: Rc<RefCell<(i32, Option<gtk::Widget>)>> = Rc::new(RefCell::new((0, None)));
+    host.add_tick_callback(move |h, _| {
+        let w = h.width();
+        if w > 0 && h.is_mapped() {
+            let first = h.first_child();
+            let mut st = state.borrow_mut();
+            if st.0 != w || st.1 != first {
+                st.0 = w;
+                st.1 = first;
+                drop(st);
+                fit_crumbs(h);
+            }
+        }
+        gtk::glib::ControlFlow::Continue
+    });
+}

@@ -798,3 +798,4 @@ Vista	Exibição
 Mostrar/ocultar ocultos	Mostrar/ocultar arquivos ocultos
 Aplicar también a todo el contenido	Aplicar também a todo o conteúdo
 ACL	ACL
+Carpetas anteriores	Pastas anteriores
