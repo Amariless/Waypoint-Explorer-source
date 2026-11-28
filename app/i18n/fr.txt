@@ -799,3 +799,8 @@ Mostrar/ocultar ocultos	Afficher/masquer les fichiers cachés
 Aplicar también a todo el contenido	Appliquer aussi à tout le contenu
 ACL	ACL
 Carpetas anteriores	Dossiers précédents
+Hay {} archivos sueltos sin información de origen. Vaciar la papelera también los borra.	Il y a {} fichiers isolés sans information d’origine. Vider la corbeille les supprime aussi.
+Todo lo que hay en la papelera, incluidos {} archivos sueltos que no aparecen en la lista, se va a borrar para siempre. Esto NO se puede deshacer. ¿Continuar?	Tout le contenu de la corbeille, y compris {} fichiers isolés absents de la liste, sera supprimé définitivement. Cette action est irréversible. Continuer ?
+La papelera está vacía	La corbeille est vide
+Nada en la papelera coincide con la búsqueda	Aucun élément de la corbeille ne correspond à la recherche
+Lo que borres aparecerá aquí hasta que la vacíes.	Ce que vous supprimez apparaîtra ici jusqu’à ce que vous la vidiez.

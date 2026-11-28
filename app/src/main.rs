@@ -437,6 +437,10 @@ struct AppModel {
     /// Contador de cambios de selección de la papelera — ver
     /// AppMsg::TrashSelectionChanged.
     trash_sel_gen: u64,
+    /// Archivos sueltos (sin ficha) que hay en la papelera.
+    trash_orphans: usize,
+    /// Columnas de la papelera que entran en el ancho actual (fecha, tipo).
+    trash_columns: trash_row::TrashColumns,
     // Pedido real (revisión a fondo de UX): "buscar siempre es recursivo
     // y la búsqueda por contenido ya existe en el motor pero no está
     // conectada a ningún checkbox" — antes fs_ops::search_dir se llamaba
@@ -725,6 +729,8 @@ enum AppMsg {
     /// fondo) — solo empuja un update del modelo para que el #[watch] de
     /// la barra de estado re-evalúe lo que hay seleccionado AHORA.
     TrashSelectionChanged,
+    /// Cambió el ancho de la vista de papelera.
+    TrashResized(i32),
     GoBack,
     GoForward,
     GoUp,
@@ -1590,72 +1596,6 @@ impl SimpleComponent for AppModel {
                         // todos iban a descubrir el atajo solos, pero el
                         // usuario prefiere la barra de herramientas más
                         // limpia. El atajo Ctrl+Z sigue andando igual.
-
-                        // Pedido real (revisión de comodidad): "la
-                        // papelera no tiene selección múltiple ni borrado
-                        // permanente por ítem" — antes solo existían
-                        // "Restaurar" (fila por fila) y "Vaciar papelera"
-                        // (todo). trash_list ahora está en
-                        // SelectionMode::Multiple (ver #[local_ref]
-                        // trash_list más abajo) — Ctrl/Shift+clic ya
-                        // funcionan solos, GTK se encarga. Sin selección,
-                        // estos dos simplemente no hacen nada (mismo
-                        // criterio "mejor esfuerzo" que el resto de la
-                        // app, no hace falta deshabilitarlos a mano).
-                        // Botones de papelera CON texto corto — auditoría
-                        // UI/UX: tres botones icon-only y destructivos
-                        // juntos no eran descubribles, y "Vaciar papelera"
-                        // junto a "Eliminar para siempre" invitaba al
-                        // dedo gordo. El texto ("Restaurar"/"Borrar"/
-                        // "Vaciar") solo existe en modo papelera, no roba
-                        // espacio al resto de la barra.
-                        gtk::Button {
-                            #[wrap(Some)]
-                            set_child = &gtk::Box {
-                                set_orientation: gtk::Orientation::Horizontal,
-                                set_spacing: 6,
-                                gtk::Image { set_icon_name: Some("edit-undo-symbolic") },
-                                gtk::Label { set_label: crate::i18n::tr("Restaurar") },
-                            },
-                            set_tooltip_text: Some(crate::i18n::tr("Restaurar seleccionados")),
-                            #[watch]
-                            set_visible: model.mode == Mode::Trash,
-                            connect_clicked[sender] => move |_| sender.input(AppMsg::RestoreSelectedTrash),
-                        },
-                        gtk::Button {
-                            #[wrap(Some)]
-                            set_child = &gtk::Box {
-                                set_orientation: gtk::Orientation::Horizontal,
-                                set_spacing: 6,
-                                gtk::Image { set_icon_name: Some("edit-delete-symbolic") },
-                                gtk::Label { set_label: crate::i18n::tr("Borrar") },
-                            },
-                            add_css_class: "destructive-action",
-                            set_tooltip_text: Some(crate::i18n::tr("Eliminar para siempre")),
-                            #[watch]
-                            set_visible: model.mode == Mode::Trash,
-                            connect_clicked[sender] => move |_| sender.input(AppMsg::ConfirmDeleteSelectedTrashForever),
-                        },
-                        // "Vaciar papelera" — pedido real (revisión a
-                        // fondo): no había NINGUNA forma de borrar todo lo
-                        // de la papelera de una, había que restaurar y
-                        // volver a borrar uno por uno. Solo visible en
-                        // modo Papelera — no tiene sentido en ningún otro
-                        // lado.
-                        gtk::Button {
-                            #[wrap(Some)]
-                            set_child = &gtk::Box {
-                                set_orientation: gtk::Orientation::Horizontal,
-                                set_spacing: 6,
-                                gtk::Image { set_icon_name: Some("user-trash-symbolic") },
-                                gtk::Label { set_label: crate::i18n::tr("Vaciar") },
-                            },
-                            add_css_class: "destructive-action",
-                            set_tooltip_text: Some(crate::i18n::tr("Vaciar papelera")),
-                            #[watch]
-                            set_visible: model.mode == Mode::Trash,
-                            connect_clicked[sender] => move |_| sender.input(AppMsg::ConfirmEmptyTrash),
-                        },
 
                         // Alternador Lista/Grilla como "pastilla" visible en
                         // la barra — antes esto SOLO vivía escondido dentro
@@ -2768,12 +2708,9 @@ impl SimpleComponent for AppModel {
                         },
                     },
 
-                    // Papelera — mismas columnas que las pestañas normales
-                    // (pedido real: "ponle las columnas que tienen las
-                    // demás pestañas") + márgenes laterales para poder
-                    // clickear a los lados y deseleccionar. Cabecera sin
-                    // orden ni resize (la papelera usa los mismos anchos
-                    // compartidos, pero no ordena por columna).
+                    // Papelera: barra de acciones propia (Vaciar apartado de Borrar), las mismas
+                    // columnas que la lista y un aviso cuando no hay nada.
+                    #[name(trash_box)]
                     gtk::Box {
                         set_orientation: gtk::Orientation::Vertical,
                         #[watch]
@@ -2781,65 +2718,160 @@ impl SimpleComponent for AppModel {
 
                         gtk::Box {
                             set_orientation: gtk::Orientation::Horizontal,
-                            add_css_class: "toolbar-bar",
-                            set_margin_bottom: 4,
+                            set_spacing: 8,
+                            add_css_class: "trash-actions",
 
-                            gtk::Box { set_width_request: 20 },
-                            gtk::Box { set_width_request: 10 },
-                            gtk::Label { set_label: crate::i18n::tr("NOMBRE"), set_halign: gtk::Align::Start, set_hexpand: true, set_ellipsize: gtk::pango::EllipsizeMode::End, add_css_class: "dim-label", add_css_class: "col-head-label" },
-                            gtk::Box { set_width_request: 6 },
+                            gtk::Button {
+                                #[wrap(Some)]
+                                set_child = &gtk::Box {
+                                    set_orientation: gtk::Orientation::Horizontal,
+                                    set_spacing: 8,
+                                    gtk::Image { set_icon_name: Some("edit-undo-symbolic") },
+                                    gtk::Label { set_label: crate::i18n::tr("Restaurar"), set_ellipsize: gtk::pango::EllipsizeMode::End },
+                                },
+                                set_tooltip_text: Some(crate::i18n::tr("Restaurar seleccionados")),
+                                #[watch]
+                                set_sensitive: !model.trash_entries.widget().selected_rows().is_empty(),
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::RestoreSelectedTrash),
+                            },
+                            gtk::Button {
+                                #[wrap(Some)]
+                                set_child = &gtk::Box {
+                                    set_orientation: gtk::Orientation::Horizontal,
+                                    set_spacing: 8,
+                                    gtk::Image { set_icon_name: Some("edit-delete-symbolic") },
+                                    gtk::Label { set_label: crate::i18n::tr("Borrar"), set_ellipsize: gtk::pango::EllipsizeMode::End },
+                                },
+                                set_tooltip_text: Some(crate::i18n::tr("Eliminar para siempre")),
+                                #[watch]
+                                set_sensitive: !model.trash_entries.widget().selected_rows().is_empty(),
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::ConfirmDeleteSelectedTrashForever),
+                            },
+                            gtk::Box { set_hexpand: true, set_width_request: 24 },
+                            gtk::Button {
+                                #[wrap(Some)]
+                                set_child = &gtk::Box {
+                                    set_orientation: gtk::Orientation::Horizontal,
+                                    set_spacing: 8,
+                                    gtk::Image { set_icon_name: Some("user-trash-symbolic") },
+                                    gtk::Label { set_label: crate::i18n::tr("Vaciar papelera"), set_ellipsize: gtk::pango::EllipsizeMode::End },
+                                },
+                                add_css_class: "destructive-action",
+                                #[watch]
+                                set_sensitive: !model.trash_entries.is_empty() || model.trash_orphans > 0 || !model.search_query.trim().is_empty(),
+                                connect_clicked[sender] => move |_| sender.input(AppMsg::ConfirmEmptyTrash),
+                            },
+                        },
+
+                        gtk::Label {
+                            add_css_class: "trash-note",
+                            set_wrap: true,
+                            set_xalign: 0.0,
+                            #[watch]
+                            set_visible: model.trash_orphans > 0,
+                            #[watch]
+                            set_label: &i18n::tr_dyn(&format!("Hay {} archivos sueltos sin información de origen. Vaciar la papelera también los borra.", model.trash_orphans)),
+                        },
+
+                        gtk::Box {
+                            set_orientation: gtk::Orientation::Horizontal,
+                            add_css_class: "entry-row-cell",
+                            add_css_class: "trash-head",
+                            #[watch]
+                            set_visible: !model.trash_entries.is_empty(),
+
+                            gtk::Label { set_label: crate::i18n::tr("NOMBRE"), set_xalign: 0.0, set_hexpand: true, add_css_class: "dim-label", add_css_class: "col-head-label" },
                             gtk::Label {
-                                set_label: crate::i18n::tr("MODIFICADO"), set_halign: gtk::Align::Start, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
+                                set_label: crate::i18n::tr("MODIFICADO"), set_xalign: 0.0, set_margin_start: 6, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                 #[watch]
                                 set_width_request: model.column_widths.get().0,
+                                #[watch]
+                                set_visible: model.trash_columns.get().0,
                                 add_css_class: "dim-label", add_css_class: "col-head-label",
                             },
-                            gtk::Box { set_width_request: 6 },
                             gtk::Label {
-                                set_label: crate::i18n::tr("TIPO"), set_halign: gtk::Align::Start, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
+                                set_label: crate::i18n::tr("TIPO"), set_xalign: 0.0, set_margin_start: 6, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                 #[watch]
                                 set_width_request: model.column_widths.get().1,
+                                #[watch]
+                                set_visible: model.trash_columns.get().1,
                                 add_css_class: "dim-label", add_css_class: "col-head-label",
                             },
-                            gtk::Box { set_width_request: 6 },
                             gtk::Label {
-                                set_label: crate::i18n::tr("TAMAÑO"), set_halign: gtk::Align::End, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
+                                set_label: crate::i18n::tr("TAMAÑO"), set_xalign: 1.0, set_margin_start: 6, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                 #[watch]
                                 set_width_request: model.column_widths.get().2,
                                 add_css_class: "dim-label", add_css_class: "col-head-label",
                             },
-                            gtk::Box { set_width_request: 6 },
-                            gtk::Box { set_width_request: 30 },
+                            gtk::Box { set_width_request: trash_row::RESTORE_WIDTH + 6 },
                         },
 
-                        gtk::ScrolledWindow {
+                        gtk::Overlay {
                             set_vexpand: true,
 
-                            #[local_ref]
-                            trash_list -> gtk::ListBox {
-                                set_selection_mode: gtk::SelectionMode::Multiple,
-                                // Aire a los costados — "clic a los lados
-                                // para deseleccionar" (pedido real). El
-                                // clic en el fondo lo resuelve el
-                                // GestureClick de más abajo.
-                                set_margin_start: 16,
-                                set_margin_end: 16,
-                                set_margin_top: 8,
-                                set_margin_bottom: 8,
+                            #[wrap(Some)]
+                            set_child = &gtk::ScrolledWindow {
+                                set_vexpand: true,
+                                set_hscrollbar_policy: gtk::PolicyType::Never,
 
-                                add_controller = gtk::GestureClick {
-                                    set_button: 1,
-                                    connect_pressed[sender] => move |gesture, _, _x, y| {
-                                        // Solo si el clic cayó en el FONDO
-                                        // (ninguna fila debajo del punto).
-                                        let Some(list) = gesture.widget().and_then(|w| w.downcast::<gtk::ListBox>().ok()) else { return };
-                                        if list.row_at_y(y as i32).is_none() {
-                                            list.unselect_all();
-                                            sender.input(AppMsg::TrashSelectionChanged);
-                                        }
+                                #[local_ref]
+                                trash_list -> gtk::ListBox {
+                                    set_selection_mode: gtk::SelectionMode::Multiple,
+                                    // Aire a los costados — "clic a los lados
+                                    // para deseleccionar" (pedido real). El
+                                    // clic en el fondo lo resuelve el
+                                    // GestureClick de más abajo.
+                                    set_margin_start: 16,
+                                    set_margin_end: 16,
+                                    set_margin_top: 4,
+                                    set_margin_bottom: 8,
+
+                                    add_controller = gtk::GestureClick {
+                                        set_button: 1,
+                                        connect_pressed[sender] => move |gesture, _, _x, y| {
+                                            // Solo si el clic cayó en el FONDO
+                                            // (ninguna fila debajo del punto).
+                                            let Some(list) = gesture.widget().and_then(|w| w.downcast::<gtk::ListBox>().ok()) else { return };
+                                            if list.row_at_y(y as i32).is_none() {
+                                                list.unselect_all();
+                                                sender.input(AppMsg::TrashSelectionChanged);
+                                            }
+                                        },
                                     },
+                                }
+                            },
+
+                            add_overlay = &gtk::Box {
+                                set_orientation: gtk::Orientation::Vertical,
+                                set_spacing: 10,
+                                set_halign: gtk::Align::Center,
+                                set_valign: gtk::Align::Center,
+                                set_margin_all: 24,
+                                set_can_target: false,
+                                #[watch]
+                                set_visible: model.trash_entries.is_empty(),
+
+                                gtk::Image {
+                                    set_icon_name: Some("user-trash-symbolic"),
+                                    set_pixel_size: 64,
+                                    add_css_class: "dim-label",
                                 },
-                            }
+                                gtk::Label {
+                                    set_wrap: true,
+                                    set_justify: gtk::Justification::Center,
+                                    add_css_class: "trash-empty-title",
+                                    #[watch]
+                                    set_label: crate::i18n::tr(if model.search_query.trim().is_empty() { "La papelera está vacía" } else { "Nada en la papelera coincide con la búsqueda" }),
+                                },
+                                gtk::Label {
+                                    set_label: crate::i18n::tr("Lo que borres aparecerá aquí hasta que la vacíes."),
+                                    set_wrap: true,
+                                    set_justify: gtk::Justification::Center,
+                                    add_css_class: "dim-label",
+                                    #[watch]
+                                    set_visible: model.search_query.trim().is_empty() && model.trash_orphans == 0,
+                                },
+                            },
                         },
                     }
                     }, // cierra el Box de start_child
@@ -3339,6 +3371,8 @@ impl SimpleComponent for AppModel {
             type_ahead_last: None,
             last_activation: None,
             trash_sel_gen: 0,
+            trash_orphans: 0,
+            trash_columns: Default::default(),
             search_recursive: startup_prefs.search_recursive_default,
             filter_type: 0,
             filter_size: 0,
@@ -3682,6 +3716,21 @@ impl SimpleComponent for AppModel {
             });
         }
         model.grid_wrap_box = widgets.grid_wrap_box.clone();
+
+        {
+            // La papelera avisa de cualquier cambio de selección (clic, teclado) y de su ancho.
+            let s = sender.clone();
+            model.trash_entries.widget().connect_selected_rows_changed(move |_| s.input(AppMsg::TrashSelectionChanged));
+            let (s, last) = (sender.clone(), Cell::new(0));
+            widgets.trash_box.add_tick_callback(move |w, _| {
+                let width = w.width();
+                if width > 0 && width != last.get() {
+                    last.set(width);
+                    s.input(AppMsg::TrashResized(width));
+                }
+                gtk::glib::ControlFlow::Continue
+            });
+        }
 
         // La barra de estado ("N elementos seleccionados") se entera de los
         // cambios de selección de las dos vistas.
@@ -4627,7 +4676,11 @@ impl SimpleComponent for AppModel {
                 dialogs::confirm(
                     &self.window,
                     "Vaciar papelera",
-                    "Todo lo que hay en la papelera se va a borrar para siempre. Esto NO se puede deshacer. ¿Continuar?",
+                    &if self.trash_orphans > 0 {
+                        i18n::tr_dyn(&format!("Todo lo que hay en la papelera, incluidos {} archivos sueltos que no aparecen en la lista, se va a borrar para siempre. Esto NO se puede deshacer. ¿Continuar?", self.trash_orphans))
+                    } else {
+                        i18n::tr("Todo lo que hay en la papelera se va a borrar para siempre. Esto NO se puede deshacer. ¿Continuar?").to_string()
+                    },
                     "Vaciar papelera",
                     true,
                     move || s.input(AppMsg::PerformEmptyTrash),
@@ -4711,6 +4764,11 @@ impl SimpleComponent for AppModel {
             AppMsg::EntryActivatedIndex(idx) => {
                 if let Some(entry) = self.groups.get(idx as usize).map(|g| g.primary.clone()) {
                     self.activate_entry(entry, &sender);
+                }
+            }
+            AppMsg::TrashResized(width) => {
+                if self.fit_trash_columns(width) && self.mode == Mode::Trash {
+                    self.reload_trash();
                 }
             }
             AppMsg::TrashSelectionChanged => {

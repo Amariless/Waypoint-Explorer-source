@@ -1842,13 +1842,48 @@ pub fn delete_trash_items_forever(items: Vec<(String, String)>) -> Result<(), St
 
 pub fn empty_trash() -> Result<(), String> {
     let items = trash::os_limited::list().map_err(|e| e.to_string())?;
-    if items.is_empty() {
-        prune_trash_directorysizes();
-        return Ok(());
+    let mut r = if items.is_empty() { Ok(()) } else { trash::os_limited::purge_all(items).map_err(|e| format!("{e:?}")) };
+    // Archivos sueltos sin ficha: no se listan pero ocupan espacio dentro de la papelera.
+    for root in trash_roots() {
+        for orphan in orphans_in(&root) {
+            // Sin seguir enlaces: de un enlace se borra el enlace, nunca su destino.
+            let done = match fs::symlink_metadata(&orphan) {
+                Ok(m) if m.is_dir() => fs::remove_dir_all(&orphan),
+                Ok(_) => fs::remove_file(&orphan),
+                Err(_) => continue,
+            };
+            if let (Err(e), true) = (done, r.is_ok()) {
+                r = Err(format!("{}: {e}", orphan.display()));
+            }
+        }
     }
-    let r = trash::os_limited::purge_all(items).map_err(|e| format!("{e:?}"));
     prune_trash_directorysizes();
     r
+}
+
+/// Archivos que están en `files/` de una papelera sin su ficha en `info/` (quedan así cuando otro
+/// programa o un corte interrumpe un borrado). Si `info/` no se puede leer no se informa ninguno:
+/// si no, todo el contenido parecería suelto.
+fn orphans_in(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    if fs::read_dir(root.join("info")).is_err() {
+        return Vec::new();
+    }
+    let Ok(entries) = fs::read_dir(root.join("files")) else { return Vec::new() };
+    entries
+        .flatten()
+        .filter(|e| {
+            let mut info = e.file_name();
+            info.push(".trashinfo");
+            // Solo cuenta como suelto si la ficha seguro no existe (un error de lectura no basta).
+            matches!(fs::symlink_metadata(root.join("info").join(info)), Err(err) if err.kind() == std::io::ErrorKind::NotFound)
+        })
+        .map(|e| e.path())
+        .collect()
+}
+
+/// Cuántos archivos sueltos (sin ficha) hay entre todas las papeleras.
+pub fn trash_orphan_count() -> usize {
+    trash_roots().iter().map(|r| orphans_in(r).len()).sum()
 }
 
 /// true para extensiones que son inequívocamente "para correr", no "para
@@ -2822,6 +2857,15 @@ mod tests {
         copy_paths(vec![src_dir.join("a.txt").to_string_lossy().to_string()], dest_dir.to_string_lossy().to_string(), ConflictMode::Overwrite).unwrap();
         assert_eq!(fs::read_to_string(dest_dir.join("a.txt")).unwrap(), "contenido nuevo");
         assert!(!dest_dir.join("a 1.txt").exists());
+        purge_trashed_from(&dest_dir);
+    }
+
+    /// Reemplazar manda lo viejo a la papelera: las pruebas no dejan eso acumulado.
+    fn purge_trashed_from(dir: &Path) {
+        if let Ok(items) = trash::os_limited::list() {
+            let own: Vec<_> = items.into_iter().filter(|it| it.original_parent == dir).collect();
+            let _ = trash::os_limited::purge_all(own);
+        }
     }
 
     #[test]
@@ -2850,6 +2894,7 @@ mod tests {
         assert_eq!(fs::read_to_string(dest_dir.join("k.txt")).unwrap(), "viejo");
         assert_eq!(fs::read_to_string(dest_dir.join("k 1.txt")).unwrap(), "NUEVO");
         assert_eq!(fs::read_to_string(dest_dir.join("nuevo.txt")).unwrap(), "NUEVO");
+        purge_trashed_from(&dest_dir);
     }
 
     #[test]
@@ -3040,6 +3085,23 @@ mod verify_tests {
 
 #[cfg(test)]
 mod pause_tests {
+    #[test]
+    fn sueltos_en_la_papelera() {
+        let d = std::env::temp_dir().join(format!("waypoint-orphans-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("files/carpeta")).unwrap();
+        std::fs::write(d.join("files/con-ficha"), "a").unwrap();
+        std::fs::write(d.join("files/suelto"), "b").unwrap();
+        // Sin carpeta info legible no se marca nada.
+        assert!(super::orphans_in(&d).is_empty());
+        std::fs::create_dir_all(d.join("info")).unwrap();
+        std::fs::write(d.join("info/con-ficha.trashinfo"), "").unwrap();
+        let mut names: Vec<_> = super::orphans_in(&d).iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+        names.sort();
+        assert_eq!(names, ["carpeta", "suelto"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn copiar_carpeta_con_fifo_y_socket_no_se_cuelga() {
         let base = std::env::temp_dir().join(format!("wp-fifo-{}", std::process::id()));

@@ -675,6 +675,12 @@ pub(crate) const APP_CSS: &str = "
             angosta que la ventana entera). Sin border-radius/margen acá,
             solo una línea divisoria abajo — mismo criterio que
             .waypoint-headerbar arriba. */
+            /* Papelera: barra de acciones, aviso de archivos sueltos y cabecera de columnas. */
+            .trash-actions { padding: 10px 16px; border-bottom: 1px solid @waypoint_hair; }
+            .trash-actions button { padding: 6px 14px; }
+            .trash-note { padding: 8px 16px; background-color: alpha(#e5a50a, 0.14); border-bottom: 1px solid @waypoint_hair; }
+            .trash-head { margin: 8px 16px 0 16px; }
+            .trash-empty-title { font-size: 1.25em; font-weight: 600; }
             .toolbar-bar {
                 background-color: @waypoint_paper;
                 border-bottom: 1px solid @waypoint_hair;

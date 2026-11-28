@@ -14,15 +14,39 @@ use relm4::prelude::*;
 use crate::entry_row::ColumnWidths;
 use crate::format::{format_modified, human_size};
 
+/// Ancho del botón de restaurar de cada fila (la cabecera reserva lo mismo).
+pub const RESTORE_WIDTH: i32 = 36;
+
+/// Qué columnas opcionales (fecha, tipo) se muestran según el ancho disponible.
+#[derive(Clone)]
+pub struct TrashColumns(std::rc::Rc<std::cell::Cell<(bool, bool)>>);
+
+impl Default for TrashColumns {
+    fn default() -> Self {
+        Self(std::rc::Rc::new(std::cell::Cell::new((true, true))))
+    }
+}
+
+impl TrashColumns {
+    pub fn get(&self) -> (bool, bool) {
+        self.0.get()
+    }
+    pub fn set(&self, v: (bool, bool)) {
+        self.0.set(v)
+    }
+}
+
 /// Todo lo que hace falta para armar una fila de papelera.
 pub struct TrashRowInit {
     pub entry: TrashEntry,
     pub column_widths: ColumnWidths,
+    pub columns: (bool, bool),
 }
 
 pub struct TrashRow {
     pub entry: TrashEntry,
     column_widths: ColumnWidths,
+    columns: (bool, bool),
     deleted_str: String,
     kind_str: String,
     size_str: String,
@@ -148,10 +172,11 @@ impl FactoryComponent for TrashRow {
                 },
             },
 
-            gtk::Box { set_width_request: 6 },
+            gtk::Box { set_width_request: 6, set_visible: self.columns.0 },
             gtk::Label {
                 set_label: &self.deleted_str,
-                set_halign: gtk::Align::Start,
+                set_xalign: 0.0,
+                set_visible: self.columns.0,
                 set_ellipsize: gtk::pango::EllipsizeMode::End,
                 set_max_width_chars: 1,
                 set_width_request: self.column_widths.get().0,
@@ -159,10 +184,11 @@ impl FactoryComponent for TrashRow {
                 add_css_class: "tabular-data",
             },
 
-            gtk::Box { set_width_request: 6 },
+            gtk::Box { set_width_request: 6, set_visible: self.columns.1 },
             gtk::Label {
                 set_label: &self.kind_str,
-                set_halign: gtk::Align::Start,
+                set_xalign: 0.0,
+                set_visible: self.columns.1,
                 set_ellipsize: gtk::pango::EllipsizeMode::End,
                 set_max_width_chars: 1,
                 set_width_request: self.column_widths.get().1,
@@ -173,7 +199,7 @@ impl FactoryComponent for TrashRow {
             gtk::Box { set_width_request: 6 },
             gtk::Label {
                 set_label: &self.size_str,
-                set_halign: gtk::Align::End,
+                set_xalign: 1.0,
                 set_ellipsize: gtk::pango::EllipsizeMode::End,
                 set_max_width_chars: 1,
                 set_width_request: self.column_widths.get().2,
@@ -186,6 +212,8 @@ impl FactoryComponent for TrashRow {
                 set_icon_name: "edit-undo",
                 set_tooltip_text: Some(crate::i18n::tr("Restaurar")),
                 set_valign: gtk::Align::Center,
+                set_width_request: RESTORE_WIDTH,
+                add_css_class: "flat",
                 connect_clicked[sender, entry = self.entry.clone()] => move |_| {
                     let _ = sender.output(TrashRowOutput::Restore(entry.clone()));
                 }
@@ -194,7 +222,7 @@ impl FactoryComponent for TrashRow {
     }
 
     fn init_model(init: Self::Init, _index: &DynamicIndex, _sender: FactorySender<Self>) -> Self {
-        let TrashRowInit { entry, column_widths } = init;
+        let TrashRowInit { entry, column_widths, columns } = init;
         // deleted_at es unix en SEGUNDOS (especificación de la papelera
         // freedesktop) — format_modified espera milisegundos como el resto
         // de las fechas de la app.
@@ -209,6 +237,6 @@ impl FactoryComponent for TrashRow {
                 .unwrap_or_else(|| "Archivo".to_string())
         };
         let size_str = if entry.is_dir { "-".to_string() } else { human_size(entry.size) };
-        Self { entry, column_widths, deleted_str, kind_str, size_str }
+        Self { entry, column_widths, columns, deleted_str, kind_str, size_str }
     }
 }

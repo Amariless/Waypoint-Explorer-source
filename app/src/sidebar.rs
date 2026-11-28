@@ -162,6 +162,8 @@ pub struct SidebarModel {
     // real de rendimiento). rebuild() pinta con la última copia conocida;
     // DataReady la actualiza y repinta si cambió algo.
     trash_count: usize,
+    /// Vigila la papelera personal para que el contador no quede viejo (ver `watch_trash`).
+    _trash_monitor: Option<gtk::gio::FileMonitor>,
     drives: Vec<waypoint_core::fs_ops::DriveInfo>,
     data_gen: std::rc::Rc<std::cell::Cell<u64>>,
     // Mapa "ruta de la fila → botón" para el resaltado de fila activa
@@ -240,6 +242,27 @@ pub enum SidebarMsg {
     DataReady(u64, usize, Vec<waypoint_core::fs_ops::DriveInfo>),
 }
 
+/// Refresca el panel cuando otro programa (o esta app) mete o saca cosas de la papelera. Los
+/// cambios llegan en ráfagas: se agrupan en un solo refresco.
+fn watch_trash(sender: &ComponentSender<SidebarModel>) -> Option<gtk::gio::FileMonitor> {
+    use gtk::prelude::{FileExt, FileMonitorExt};
+    let info = gtk::glib::user_data_dir().join("Trash/info");
+    let monitor = gtk::gio::File::for_path(info).monitor_directory(gtk::gio::FileMonitorFlags::NONE, gtk::gio::Cancellable::NONE).ok()?;
+    let pending = std::rc::Rc::new(std::cell::Cell::new(false));
+    let sender = sender.clone();
+    monitor.connect_changed(move |_, _, _, _| {
+        if pending.replace(true) {
+            return;
+        }
+        let (pending, sender) = (pending.clone(), sender.clone());
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+            pending.set(false);
+            sender.input(SidebarMsg::Refresh);
+        });
+    });
+    Some(monitor)
+}
+
 #[relm4::component(pub)]
 impl SimpleComponent for SidebarModel {
     type Init = UserDirs;
@@ -298,7 +321,7 @@ impl SimpleComponent for SidebarModel {
     fn init(dirs: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         let widgets = view_output!();
         let rows_box = widgets.indicator.parent().and_then(|o| o.downcast::<gtk::Overlay>().ok()).and_then(|o| o.child()).and_then(|c| c.downcast::<gtk::Box>().ok()).expect("la caja de filas de la barra lateral");
-        let mut model = SidebarModel { dirs, rows_box, indicator: widgets.indicator.clone(), ind_top: std::rc::Rc::new(std::cell::Cell::new(f64::NAN)), ind_gen: std::rc::Rc::new(std::cell::Cell::new(0)), current_path: String::new(), trash_count: 0, drives: Vec::new(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new(), shown_recents: Vec::new(), shown_hidden: crate::preferences::load().sidebar_hidden, collapsed: crate::preferences::load().collapsed_sections.into_iter().collect() };
+        let mut model = SidebarModel { dirs, rows_box, indicator: widgets.indicator.clone(), ind_top: std::rc::Rc::new(std::cell::Cell::new(f64::NAN)), ind_gen: std::rc::Rc::new(std::cell::Cell::new(0)), current_path: String::new(), trash_count: 0, _trash_monitor: watch_trash(&sender), drives: Vec::new(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new(), shown_recents: Vec::new(), shown_hidden: crate::preferences::load().sidebar_hidden, collapsed: crate::preferences::load().collapsed_sections.into_iter().collect() };
         model.refresh_data(&sender);
         model.rebuild(&sender);
         // Conectar o quitar un pendrive/disco actualiza la lista de Unidades sola.

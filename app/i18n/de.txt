@@ -799,3 +799,8 @@ Mostrar/ocultar ocultos	Versteckte Dateien ein-/ausblenden
 Aplicar también a todo el contenido	Auch auf den gesamten Inhalt anwenden
 ACL	ACL
 Carpetas anteriores	Vorherige Ordner
+Hay {} archivos sueltos sin información de origen. Vaciar la papelera también los borra.	Es gibt {} lose Dateien ohne Herkunftsangabe. Beim Leeren des Papierkorbs werden sie mitgelöscht.
+Todo lo que hay en la papelera, incluidos {} archivos sueltos que no aparecen en la lista, se va a borrar para siempre. Esto NO se puede deshacer. ¿Continuar?	Alles im Papierkorb, einschließlich {} loser Dateien, die nicht aufgeführt sind, wird endgültig gelöscht. Dies kann NICHT rückgängig gemacht werden. Fortfahren?
+La papelera está vacía	Der Papierkorb ist leer
+Nada en la papelera coincide con la búsqueda	Nichts im Papierkorb entspricht der Suche
+Lo que borres aparecerá aquí hasta que la vacíes.	Gelöschtes erscheint hier, bis Sie den Papierkorb leeren.

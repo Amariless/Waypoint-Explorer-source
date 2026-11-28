@@ -816,3 +816,8 @@ Mostrar/ocultar ocultos	Show/hide hidden files
 Aplicar también a todo el contenido	Apply to everything inside as well
 ACL	ACL
 Carpetas anteriores	Previous folders
+Hay {} archivos sueltos sin información de origen. Vaciar la papelera también los borra.	There are {} stray files with no origin information. Emptying the trash deletes them too.
+Todo lo que hay en la papelera, incluidos {} archivos sueltos que no aparecen en la lista, se va a borrar para siempre. Esto NO se puede deshacer. ¿Continuar?	Everything in the trash, including {} stray files that are not listed, will be permanently deleted. This can NOT be undone. Continue?
+La papelera está vacía	The trash is empty
+Nada en la papelera coincide con la búsqueda	Nothing in the trash matches the search
+Lo que borres aparecerá aquí hasta que la vacíes.	What you delete will show up here until you empty it.

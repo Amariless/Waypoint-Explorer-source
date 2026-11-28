@@ -1009,7 +1009,22 @@ impl AppModel {
         }
     }
 
+    /// Qué columnas de la papelera entran en `width` sin aplastar el nombre. True si cambió algo.
+    pub(crate) fn fit_trash_columns(&mut self, width: i32) -> bool {
+        let (date, kind, size) = self.column_widths.get();
+        // 120 = márgenes, ícono y botón de restaurar; 240 = lo que se le deja al nombre.
+        let fixed = 120 + 240 + size;
+        let show_date = fixed + date <= width;
+        let show_kind = show_date && fixed + date + kind <= width;
+        let old = self.trash_columns.get();
+        self.trash_columns.set((show_date, show_kind));
+        old != (show_date, show_kind)
+    }
+
     pub(crate) fn reload_trash(&mut self) {
+        self.trash_orphans = fs_ops::trash_orphan_count();
+        // El contador del panel lateral tiene que coincidir con lo que se ve acá.
+        self.sidebar.emit(sidebar::SidebarMsg::Refresh);
         let mut guard = self.trash_entries.guard();
         guard.clear();
         match fs_ops::list_trash() {
@@ -1026,9 +1041,10 @@ impl AppModel {
                 // real de por medio, la papelera no es jerárquica.
                 let q = self.search_query.trim().to_lowercase();
                 let column_widths = self.column_widths.clone();
+                let columns = self.trash_columns.get();
                 for item in items {
                     if q.is_empty() || item.name.to_lowercase().contains(&q) {
-                        guard.push_back(trash_row::TrashRowInit { entry: item, column_widths: column_widths.clone() });
+                        guard.push_back(trash_row::TrashRowInit { entry: item, column_widths: column_widths.clone(), columns });
                     }
                 }
             }

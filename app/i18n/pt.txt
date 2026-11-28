@@ -799,3 +799,8 @@ Mostrar/ocultar ocultos	Mostrar/ocultar arquivos ocultos
 Aplicar también a todo el contenido	Aplicar também a todo o conteúdo
 ACL	ACL
 Carpetas anteriores	Pastas anteriores
+Hay {} archivos sueltos sin información de origen. Vaciar la papelera también los borra.	Há {} arquivos soltos sem informação de origem. Esvaziar a lixeira também os apaga.
+Todo lo que hay en la papelera, incluidos {} archivos sueltos que no aparecen en la lista, se va a borrar para siempre. Esto NO se puede deshacer. ¿Continuar?	Tudo na lixeira, incluindo {} arquivos soltos que não aparecem na lista, será apagado para sempre. Isto NÃO pode ser desfeito. Continuar?
+La papelera está vacía	A lixeira está vazia
+Nada en la papelera coincide con la búsqueda	Nada na lixeira corresponde à pesquisa
+Lo que borres aparecerá aquí hasta que la vacíes.	O que você apagar aparecerá aqui até esvaziá-la.
