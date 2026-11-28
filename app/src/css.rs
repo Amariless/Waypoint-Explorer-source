@@ -468,6 +468,14 @@ pub(crate) const APP_CSS: &str = "
             .density-roomy .entry-row-cell { padding: 9px 8px; }
             .grid-entry-cell { padding: 8px; }
             gridview > child { margin: 3px; }
+            /* En las listas de archivos el aire va DENTRO de la caja del archivo, no en la fila que
+            la envuelve: el relleno de la fila no cuenta como archivo y un clic en el borde de lo
+            resaltado deseleccionaba en vez de seleccionar. Mismas medidas totales que antes. */
+            .file-view > row, .file-view > child { padding: 0; }
+            .file-view .entry-row-cell { padding: 7px 8px; }
+            .density-compact .file-view .entry-row-cell { padding: 3px 8px; }
+            .density-roomy .file-view .entry-row-cell { padding: 12px 8px; }
+            .file-view .grid-entry-cell { padding: 11px 8px; }
             /* Las listas virtualizadas traen fondo propio (color 'view' del tema): se saca, el fondo es el de la ventana. */
             listview, gridview, listview > row, gridview > child { background-color: transparent; background-image: none; }
             listview, gridview { background: none; }

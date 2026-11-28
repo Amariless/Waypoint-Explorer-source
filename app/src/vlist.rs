@@ -1056,6 +1056,7 @@ impl FileList {
             }
         };
 
+        view.add_css_class("file-view");
         let icon_size_cell = Rc::new(Cell::new(icon_size));
         let shared = Shared { kind, view: view.clone(), store: store.clone(), selection: selection.clone(), icon_size: icon_size_cell.clone() };
         let states: Rc<RefCell<HashMap<usize, Rc<RowState>>>> = Rc::new(RefCell::new(HashMap::new()));
