@@ -8,6 +8,20 @@ T=/tmp/claude-1000
 W=$T/esc/work
 fail=0; pass=0
 
+# Los clics usan coordenadas fijas de la vista de lista: se fuerzan esas preferencias (en los datos
+# aislados del banco) y al terminar se dejan como estaban.
+PREFS=$T/xdgdata/waypoint-explorer/gtk_app_prefs.json
+mkdir -p "$(dirname "$PREFS")" $T/esc
+[ -f "$PREFS" ] && cp "$PREFS" $T/prefs.antes-de-escenarios
+trap '[ -f $T/prefs.antes-de-escenarios ] && mv $T/prefs.antes-de-escenarios "$PREFS"' EXIT
+python3 -I - "$PREFS" <<'PY'
+import json, os, sys
+p = sys.argv[1]
+d = json.load(open(p)) if os.path.exists(p) else {}
+d.update(view_mode="list", icon_size=20, open_tabs=[], show_hidden=False, group_by="", density="", single_click_open=False, tree_panel=False, info_panel=False)
+json.dump(d, open(p, "w"))
+PY
+
 # Carpeta de trabajo: carpeta/ (con x.txt), a.txt, b.txt, c.txt. En lista, filas a y=183,221,259,297,...
 preparar() {
   rm -rf "$W"; mkdir -p "$W/carpeta"
@@ -17,7 +31,8 @@ preparar() {
   ( nohup $T/vapp.sh "$W" >/dev/null 2>&1 & )
   sleep 5
 }
-cerrar() { pkill -f "[t]arget/debug/waypoint-explorer" 2>/dev/null; sleep 1; }
+# Tambien cierra lo que se haya abierto desde la carpeta de prueba (un editor encima tapa la ventana).
+cerrar() { pkill -f "[t]arget/debug/waypoint-explorer" 2>/dev/null; pkill -f "[c]laude-1000/esc/work/" 2>/dev/null; sleep 1; }
 tecla() { $T/vt.sh key K "$1" 1 K "$1" 0; }
 con_ctrl() { $T/vt.sh key K 29 1 K "$1" 1 K "$1" 0 K 29 0; }
 ok() { if eval "$2"; then echo "  ok   $1"; pass=$((pass+1)); else echo "  FALLA $1"; fail=$((fail+1)); fi; }
