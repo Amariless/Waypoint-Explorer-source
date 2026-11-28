@@ -13,11 +13,11 @@ preparar() {
   rm -rf "$W"; mkdir -p "$W/carpeta"
   for f in a b c; do echo "contenido $f" > "$W/$f.txt"; done
   echo x > "$W/carpeta/x.txt"
-  pkill -x waypoint-explor 2>/dev/null; sleep 1
+  pkill -f "[t]arget/debug/waypoint-explorer" 2>/dev/null; sleep 1
   ( nohup $T/vapp.sh "$W" >/dev/null 2>&1 & )
   sleep 5
 }
-cerrar() { pkill -x waypoint-explor 2>/dev/null; sleep 1; }
+cerrar() { pkill -f "[t]arget/debug/waypoint-explorer" 2>/dev/null; sleep 1; }
 tecla() { $T/vt.sh key K "$1" 1 K "$1" 0; }
 con_ctrl() { $T/vt.sh key K 29 1 K "$1" 1 K "$1" 0 K 29 0; }
 ok() { if eval "$2"; then echo "  ok   $1"; pass=$((pass+1)); else echo "  FALLA $1"; fail=$((fail+1)); fi; }

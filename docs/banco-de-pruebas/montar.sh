@@ -13,7 +13,7 @@ if [ ! -x $D/vinput/vinput ]; then
     && wayland-scanner private-code fake-input.xml fake-input-code.c \
     && gcc -o vinput vinput.c fake-input-code.c $(pkg-config --cflags --libs wayland-client))
 fi
-if ! pgrep -f "[k]win_wayland --virtual" >/dev/null; then
+if ! pgrep -f "[k]win_wayland --virtual.*--socket wl-vtest" >/dev/null; then
   (setsid $D/vk.sh >/dev/null 2>&1 &)
   sleep 4
 fi

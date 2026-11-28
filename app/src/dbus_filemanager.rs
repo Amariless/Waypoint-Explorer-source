@@ -30,31 +30,32 @@ const XML: &str = r#"
   </interface>
 </node>"#;
 
-type ShowHandler = std::rc::Rc<dyn Fn(Vec<String>, bool)>;
+type ShowHandler = std::rc::Rc<dyn Fn(Vec<String>, bool, String)>;
 
 thread_local! {
     /// Quien abre las rutas (hilo principal); None hasta que existe la primera ventana.
     static HANDLER: std::cell::RefCell<Option<ShowHandler>> = const { std::cell::RefCell::new(None) };
     /// Pedidos que llegaron antes de que hubiera ventana.
-    static PENDING: std::cell::RefCell<Vec<(Vec<String>, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static PENDING: std::cell::RefCell<Vec<(Vec<String>, bool, String)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Corre en el hilo principal.
-fn dispatch(paths: Vec<String>, select: bool) {
+fn dispatch(paths: Vec<String>, select: bool, startup: String) {
     let handler = HANDLER.with(|h| h.borrow().clone());
     match handler {
-        Some(f) => f(paths, select),
-        None => PENDING.with(|p| p.borrow_mut().push((paths, select))),
+        Some(f) => f(paths, select, startup),
+        None => PENDING.with(|p| p.borrow_mut().push((paths, select, startup))),
     }
 }
 
 /// Registra quién abre las rutas (`rutas`, `seleccionar`: true cuando son archivos de ShowItems
-/// y hay que dejarlos resaltados) y entrega lo que llegó antes de tener ventana.
-pub fn set_handler(on_show: impl Fn(Vec<String>, bool) + 'static) {
+/// y hay que dejarlos resaltados; y la ficha de activación que mandó la otra app) y entrega lo
+/// que llegó antes de tener ventana.
+pub fn set_handler(on_show: impl Fn(Vec<String>, bool, String) + 'static) {
     HANDLER.with(|h| *h.borrow_mut() = Some(std::rc::Rc::new(on_show)));
     let pending: Vec<_> = PENDING.with(|p| p.borrow_mut().drain(..).collect());
-    for (paths, select) in pending {
-        dispatch(paths, select);
+    for (paths, select, startup) in pending {
+        dispatch(paths, select, startup);
     }
 }
 
@@ -78,7 +79,7 @@ pub fn start_early() {
                     let _ = connection
                         .register_object(OBJECT_PATH, &iface)
                         .method_call(move |_conn, _sender, _path, _iface, method, params, invocation| {
-                            let (uris, _startup): (Vec<String>, String) = match params.get() {
+                            let (uris, startup): (Vec<String>, String) = match params.get() {
                                 Some(v) => v,
                                 None => {
                                     invocation.return_dbus_error("org.freedesktop.DBus.Error.InvalidArgs", "Argumentos inválidos");
@@ -94,7 +95,7 @@ pub fn start_early() {
                             };
                             invocation.return_value(None);
                             if let Some(select) = select {
-                                gtk::glib::MainContext::default().invoke(move || dispatch(paths, select));
+                                gtk::glib::MainContext::default().invoke(move || dispatch(paths, select, startup));
                             }
                         })
                         .build();

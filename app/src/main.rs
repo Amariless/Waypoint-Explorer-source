@@ -24,6 +24,7 @@ mod grouping;
 mod i18n;
 mod icon_theme_dialog;
 mod info_panel;
+mod kwin;
 mod installed_apps;
 mod pathbar;
 mod taskbar;
@@ -952,7 +953,7 @@ enum AppMsg {
     /// Pasó el tiempo de espera del aviso de la otra ventana (nonce): cerrar acá o sacar a ventana nueva.
     TabHandshake(usize, String),
     /// Otra app pidió mostrar rutas (D-Bus FileManager1): pestaña nueva por cada una.
-    ExternalShow(Vec<String>, bool),
+    ExternalShow(Vec<String>, bool, String),
     SwitchTab(usize),
     NextTab,
     PrevTab,
@@ -3708,12 +3709,12 @@ impl SimpleComponent for AppModel {
             });
             static DBUS_STARTED: std::sync::Once = std::sync::Once::new();
             DBUS_STARTED.call_once(|| {
-                dbus_filemanager::set_handler(move |paths, select| {
+                dbus_filemanager::set_handler(move |paths, select, startup| {
                     WINDOW_SENDERS.with(|list| {
                         let list = list.borrow();
                         let target = list.iter().find(|(w, _)| w.is_active()).or_else(|| list.last());
                         if let Some((_, s)) = target {
-                            s.input(AppMsg::ExternalShow(paths, select));
+                            s.input(AppMsg::ExternalShow(paths, select, startup));
                         }
                     });
                 });
@@ -6278,8 +6279,8 @@ impl SimpleComponent for AppModel {
                 self.force_tab_rebuild.set(true);
                 self.load(&path, &sender);
             }
-            AppMsg::ExternalShow(paths, select) => {
-                self.window.present();
+            AppMsg::ExternalShow(paths, select, startup) => {
+                bring_to_front(&self.window, Some(startup.as_str()));
                 for p in paths {
                     if select {
                         sender.input(AppMsg::NavigateInNewTab(p));
@@ -6948,14 +6949,42 @@ fn app_already_running() -> bool {
     .unwrap_or(false)
 }
 
+/// Ficha de activación que deja quien lanza la app (el menú, Meta+E, otra aplicación). Sin ella
+/// el compositor no deja que una ventana salga al frente.
+///
+/// GTK borra esas variables al cargarse (antes de `main`), asi que se leen del entorno original
+/// del proceso.
+fn activation_token_from_env() -> Option<String> {
+    let raw = std::fs::read("/proc/self/environ").ok()?;
+    ["XDG_ACTIVATION_TOKEN=", "DESKTOP_STARTUP_ID="].iter().find_map(|key| {
+        let value = raw.split(|&b| b == 0).find_map(|entry| entry.strip_prefix(key.as_bytes()))?;
+        (!value.is_empty()).then(|| String::from_utf8_lossy(value).into_owned())
+    })
+}
+
+/// Argumento con el que un segundo lanzamiento le pasa su ficha de activación a la instancia abierta.
+const STARTUP_ARG: &str = "--startup-id=";
+
+/// Muestra la ventana y la deja al frente. Con una ficha de activación valida alcanza con GTK; si
+/// quien pidió abrir no mandó ninguna (o ya vencio), la ventana quedaría detrás y se le pide a KWin
+/// que la active.
+fn bring_to_front(window: &gtk::Window, startup_id: Option<&str>) {
+    window.present();
+    // Despues de present(): GTK solo manda la ficha al compositor si la ventana ya existe.
+    if let Some(id) = startup_id.filter(|s| !s.is_empty()) {
+        window.set_startup_id(id);
+    }
+    kwin::bring_forward(window, false);
+}
+
 /// Abre otra ventana en este mismo proceso (lo que pide un segundo lanzamiento de la app).
-fn open_new_window(app: &gtk::Application, start_path: Option<String>) {
+fn open_new_window(app: &gtk::Application, start_path: Option<String>, startup_id: Option<&str>) {
     let connector = relm4::ComponentBuilder::<AppModel>::default().launch(start_path);
     let mut controller = connector.detach();
     let window: gtk::Window = controller.widget().clone().upcast();
     app.add_window(&window);
     controller.detach_runtime();
-    window.present();
+    bring_to_front(&window, startup_id);
 }
 
 fn main() {
@@ -6989,7 +7018,10 @@ fn main() {
             .application_id("com.waypoint.explorer")
             .flags(gtk::gio::ApplicationFlags::IS_LAUNCHER | gtk::gio::ApplicationFlags::HANDLES_COMMAND_LINE)
             .build();
-        let args: Vec<String> = std::env::args().collect();
+        let mut args: Vec<String> = std::env::args().collect();
+        if let Some(token) = activation_token_from_env() {
+            args.push(format!("{STARTUP_ARG}{token}"));
+        }
         std::process::exit(launcher.run_with_args(&args).value());
     }
     // Atender FileManager1 antes de tocar GTK (ver dbus_filemanager::start_early).
@@ -7023,14 +7055,16 @@ fn main() {
                 return 0.into();
             }
             let cwd = cmd.cwd();
-            let path = cmd.arguments().get(1).map(|a| a.to_string_lossy().to_string()).map(|a| {
+            let args: Vec<String> = cmd.arguments().iter().skip(1).map(|a| a.to_string_lossy().to_string()).collect();
+            let token = args.iter().find_map(|a| a.strip_prefix(STARTUP_ARG)).map(str::to_string);
+            let path = args.into_iter().find(|a| !a.starts_with(STARTUP_ARG)).map(|a| {
                 let p = std::path::Path::new(&a);
                 match (&cwd, p.is_relative() && !a.contains("://")) {
                     (Some(c), true) => c.join(p).to_string_lossy().to_string(),
                     _ => a,
                 }
             });
-            open_new_window(app, path.map(|a| fs_ops::normalize_location(&a)));
+            open_new_window(app, path.map(|a| fs_ops::normalize_location(&a)), token.as_deref());
             0.into()
         });
     }
