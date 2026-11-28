@@ -804,3 +804,7 @@ Todo lo que hay en la papelera, incluidos {} archivos sueltos que no aparecen en
 La papelera está vacía	A lixeira está vazia
 Nada en la papelera coincide con la búsqueda	Nada na lixeira corresponde à pesquisa
 Lo que borres aparecerá aquí hasta que la vacíes.	O que você apagar aparecerá aqui até esvaziá-la.
+Paneles	Painéis
+Opciones de búsqueda	Opções de pesquisa
+Botones de la barra de comandos	Botões da barra de comandos
+Desmarca los que no uses.	Desmarque os que você não usa.

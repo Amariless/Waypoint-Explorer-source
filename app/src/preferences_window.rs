@@ -22,6 +22,7 @@ pub struct PrefsCallbacks {
     pub on_set_winbtn: Rc<dyn Fn(String)>,
     pub on_set_startup_folder: Rc<dyn Fn(String)>,
     pub on_set_two_rows: Rc<dyn Fn(bool)>,
+    pub on_toggle_bar_item: Rc<dyn Fn(String)>,
     pub on_prefs_changed: Rc<dyn Fn()>,
     pub on_open_default_app: Rc<dyn Fn()>,
     pub on_open_icon_themes: Rc<dyn Fn()>,
@@ -562,9 +563,24 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 Rc::new(move |v| f(v == "two"))
             },
         );
+        // Qué botones se ven en la barra de comandos.
+        let bar_items = gtk::Grid::new();
+        bar_items.set_column_spacing(18);
+        bar_items.set_row_spacing(4);
+        bar_items.set_valign(gtk::Align::Center);
+        for (i, (id, label)) in crate::commandbar::ITEMS.iter().enumerate() {
+            let check = gtk::CheckButton::with_label(crate::i18n::tr(label));
+            check.set_active(!prefs.command_bar_hidden.iter().any(|h| h == id));
+            let f = cb.on_toggle_bar_item.clone();
+            check.connect_toggled(move |_| f(id.to_string()));
+            bar_items.attach(&check, (i % 2) as i32, (i / 2) as i32, 1, 1);
+        }
         page.append(&group(
             crate::i18n::tr("Barras"),
-            &[setting_row(crate::i18n::tr("Diseño de la barra superior"), "\"Dos filas\" agrega una barra de comandos (Nuevo, copiar, ordenar, ver\u{2026}) bajo la barra de dirección. \"Una sola\" junta todo en una fila.", &layout_seg)],
+            &[
+                setting_row(crate::i18n::tr("Diseño de la barra superior"), "\"Dos filas\" agrega una barra de comandos (Nuevo, copiar, ordenar, ver\u{2026}) bajo la barra de dirección. \"Una sola\" junta todo en una fila.", &layout_seg),
+                setting_row(crate::i18n::tr("Botones de la barra de comandos"), crate::i18n::tr("Desmarca los que no uses."), &bar_items),
+            ],
         ));
         let highlight_seg = segmented(
             match prefs.highlight_style.as_str() {

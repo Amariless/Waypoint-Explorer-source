@@ -804,3 +804,7 @@ Todo lo que hay en la papelera, incluidos {} archivos sueltos que no aparecen en
 La papelera está vacía	Der Papierkorb ist leer
 Nada en la papelera coincide con la búsqueda	Nichts im Papierkorb entspricht der Suche
 Lo que borres aparecerá aquí hasta que la vacíes.	Gelöschtes erscheint hier, bis Sie den Papierkorb leeren.
+Paneles	Bereiche
+Opciones de búsqueda	Suchoptionen
+Botones de la barra de comandos	Schaltflächen der Befehlsleiste
+Desmarca los que no uses.	Entferne das Häkchen bei nicht benötigten.

@@ -804,3 +804,7 @@ Todo lo que hay en la papelera, incluidos {} archivos sueltos que no aparecen en
 La papelera está vacía	La corbeille est vide
 Nada en la papelera coincide con la búsqueda	Aucun élément de la corbeille ne correspond à la recherche
 Lo que borres aparecerá aquí hasta que la vacíes.	Ce que vous supprimez apparaîtra ici jusqu’à ce que vous la vidiez.
+Paneles	Panneaux
+Opciones de búsqueda	Options de recherche
+Botones de la barra de comandos	Boutons de la barre de commandes
+Desmarca los que no uses.	Décochez ceux que vous n’utilisez pas.

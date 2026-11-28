@@ -821,3 +821,7 @@ Todo lo que hay en la papelera, incluidos {} archivos sueltos que no aparecen en
 La papelera está vacía	The trash is empty
 Nada en la papelera coincide con la búsqueda	Nothing in the trash matches the search
 Lo que borres aparecerá aquí hasta que la vacíes.	What you delete will show up here until you empty it.
+Paneles	Panels
+Opciones de búsqueda	Search options
+Botones de la barra de comandos	Command bar buttons
+Desmarca los que no uses.	Uncheck the ones you do not use.

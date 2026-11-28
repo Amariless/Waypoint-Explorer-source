@@ -41,7 +41,7 @@ pub struct BarState {
     pub hidden_items: Vec<String>,
 }
 
-/// Elementos que se pueden esconder desde "Personalizar barra".
+/// Elementos de la barra que se pueden esconder desde Preferencias > Apariencia.
 pub const ITEMS: &[(&str, &str)] = &[
     ("new", "Nuevo"),
     ("cut", "Cortar"),
@@ -84,13 +84,33 @@ pub struct CommandBar {
     asc: gtk::CheckButton,
     desc: gtk::CheckButton,
     view_radios: Vec<(i32, gtk::CheckButton)>,
-    customize: Vec<(String, gtk::Switch)>,
     last: RefCell<Option<BarState>>,
+}
+
+/// Icono de menu con repuesto: varios de estos nombres son de Breeze y otros temas no los traen.
+fn menu_icon(name: &str) -> gtk::Image {
+    let fallback = match name {
+        "view-calendar-symbolic" => "x-office-calendar-symbolic",
+        "view-visible-symbolic" => "view-reveal-symbolic",
+        "view-preview-symbolic" => "view-reveal-symbolic",
+        "view-list-details-symbolic" | "view-list-tree-symbolic" => "view-list-symbolic",
+        "view-split-left-right-symbolic" => "view-dual-symbolic",
+        "view-group-symbolic" => "view-grid-symbolic",
+        "code-context-symbolic" => "text-x-generic-symbolic",
+        "format-text-uppercase-symbolic" => "insert-text-symbolic",
+        "computer-symbolic" => "drive-harddisk-symbolic",
+        "view-filter-symbolic" => "system-search-symbolic",
+        _ => "",
+    };
+    if fallback.is_empty() {
+        return gtk::Image::from_icon_name(name);
+    }
+    gtk::Image::from_gicon(&gtk::gio::ThemedIcon::from_names(&[name, fallback]))
 }
 
 fn menu_item(label: &str, icon: &str) -> gtk::Button {
     let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    content.append(&gtk::Image::from_icon_name(icon));
+    content.append(&menu_icon(icon));
     let lbl = gtk::Label::new(Some(label));
     lbl.set_halign(gtk::Align::Start);
     content.append(&lbl);
@@ -104,7 +124,7 @@ fn menu_item(label: &str, icon: &str) -> gtk::Button {
 /// Devuelve la caja donde van las opciones del panel.
 fn flyout(into: &gtk::Box, title: &str, icon: &str) -> gtk::Box {
     let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    content.append(&gtk::Image::from_icon_name(icon));
+    content.append(&menu_icon(icon));
     let lbl = gtk::Label::new(Some(title));
     lbl.set_halign(gtk::Align::Start);
     lbl.set_hexpand(true);
@@ -158,10 +178,11 @@ fn action(pop: &gtk::Popover, into: &gtk::Box, sender: &ComponentSender<AppModel
 
 /// Fila "texto ........ interruptor" (en vez de una casilla cuadrada): se activa tocando
 /// cualquier parte de la fila.
-fn check(into: &gtk::Box, syncing: &Rc<Cell<bool>>, sender: &ComponentSender<AppModel>, label: &str, msg: impl Fn() -> AppMsg + 'static) -> gtk::Switch {
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+fn check(into: &gtk::Box, syncing: &Rc<Cell<bool>>, sender: &ComponentSender<AppModel>, label: &str, icon: &str, msg: impl Fn() -> AppMsg + 'static) -> gtk::Switch {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     row.add_css_class("menu-switch-row");
-    let lbl = gtk::Label::new(Some(label));
+    row.append(&menu_icon(icon));
+    let lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(label)));
     lbl.set_halign(gtk::Align::Start);
     lbl.set_hexpand(true);
     lbl.set_xalign(0.0);
@@ -169,6 +190,7 @@ fn check(into: &gtk::Box, syncing: &Rc<Cell<bool>>, sender: &ComponentSender<App
     let sw = gtk::Switch::new();
     sw.set_valign(gtk::Align::Center);
     sw.set_focus_on_click(false);
+    sw.set_margin_start(8);
     row.append(&sw);
     let (s, sy) = (sender.clone(), syncing.clone());
     sw.connect_active_notify(move |_| {
@@ -193,8 +215,14 @@ fn check(into: &gtk::Box, syncing: &Rc<Cell<bool>>, sender: &ComponentSender<App
     sw
 }
 
-fn radio(into: &gtk::Box, group: Option<&gtk::CheckButton>, syncing: &Rc<Cell<bool>>, sender: &ComponentSender<AppModel>, label: &str, msg: impl Fn() -> AppMsg + 'static) -> gtk::CheckButton {
-    let c = gtk::CheckButton::with_label(label);
+fn radio(into: &gtk::Box, group: Option<&gtk::CheckButton>, syncing: &Rc<Cell<bool>>, sender: &ComponentSender<AppModel>, label: &str, icon: &str, msg: impl Fn() -> AppMsg + 'static) -> gtk::CheckButton {
+    let c = gtk::CheckButton::new();
+    let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    content.append(&menu_icon(icon));
+    content.append(&gtk::Label::new(Some(&crate::i18n::tr_dyn(label))));
+    content.set_margin_start(4);
+    c.set_child(Some(&content));
+    c.add_css_class("menu-radio");
     if let Some(g) = group {
         c.set_group(Some(g));
     }
@@ -323,16 +351,21 @@ impl CommandBar {
         let b = popover_box();
         let mut sort_radios = Vec::new();
         let mut first: Option<gtk::CheckButton> = None;
-        for (field, label) in [(SortField::Name, "Nombre"), (SortField::Modified, "Fecha de modificación"), (SortField::Kind, "Tipo"), (SortField::Size, "Tamaño")] {
-            let r = radio(&b, first.as_ref(), &syncing, sender, label, move || AppMsg::SetSort(field));
+        for (field, label, icon) in [
+            (SortField::Name, "Nombre", "insert-text-symbolic"),
+            (SortField::Modified, "Fecha de modificación", "view-calendar-symbolic"),
+            (SortField::Kind, "Tipo", "folder-documents-symbolic"),
+            (SortField::Size, "Tamaño", "drive-harddisk-symbolic"),
+        ] {
+            let r = radio(&b, first.as_ref(), &syncing, sender, label, icon, move || AppMsg::SetSort(field));
             if first.is_none() {
                 first = Some(r.clone());
             }
             sort_radios.push((field, r));
         }
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        let asc = radio(&b, None, &syncing, sender, "Ascendente", || AppMsg::SetSortAscending(true));
-        let desc = radio(&b, Some(&asc), &syncing, sender, "Descendente", || AppMsg::SetSortAscending(false));
+        let asc = radio(&b, None, &syncing, sender, "Ascendente", "view-sort-ascending-symbolic", || AppMsg::SetSortAscending(true));
+        let desc = radio(&b, Some(&asc), &syncing, sender, "Descendente", "view-sort-descending-symbolic", || AppMsg::SetSortAscending(false));
         for (_, r) in &sort_radios {
             close_on_pick(r, &pop, &syncing);
         }
@@ -340,12 +373,12 @@ impl CommandBar {
         close_on_pick(&desc, &pop, &syncing);
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         {
-            let l = gtk::Label::new(Some(crate::i18n::tr("Agrupar por")));
-            l.set_halign(gtk::Align::Start);
-            l.add_css_class("dim-label");
-            l.add_css_class("caption");
-            l.set_margin_top(4);
-            b.append(&l);
+            let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            head.set_margin_top(4);
+            head.set_margin_bottom(2);
+            head.append(&menu_icon("view-group-symbolic"));
+            head.append(&gtk::Label::new(Some(crate::i18n::tr("Agrupar por"))));
+            b.append(&head);
         }
         let group_labels: Vec<String> = crate::grouping::OPTIONS.iter().map(|(_, n)| crate::i18n::tr_dyn(n)).collect();
         let group_refs: Vec<&str> = group_labels.iter().map(|s| s.as_str()).collect();
@@ -373,8 +406,14 @@ impl CommandBar {
         let b = popover_box();
         let mut view_radios = Vec::new();
         let mut first: Option<gtk::CheckButton> = None;
-        for (size, label) in [(20, "Lista (detalles)"), (48, "Íconos pequeños"), (64, "Íconos medianos"), (96, "Íconos grandes"), (128, "Íconos extra grandes")] {
-            let r = radio(&b, first.as_ref(), &syncing, sender, label, move || AppMsg::SetIconSize(size));
+        for (size, label, icon) in [
+            (20, "Lista (detalles)", "view-list-symbolic"),
+            (48, "Íconos pequeños", "zoom-out-symbolic"),
+            (64, "Íconos medianos", "zoom-original-symbolic"),
+            (96, "Íconos grandes", "zoom-in-symbolic"),
+            (128, "Íconos extra grandes", "view-fullscreen-symbolic"),
+        ] {
+            let r = radio(&b, first.as_ref(), &syncing, sender, label, icon, move || AppMsg::SetIconSize(size));
             if first.is_none() {
                 first = Some(r.clone());
             }
@@ -384,58 +423,19 @@ impl CommandBar {
             close_on_pick(r, &pop, &syncing);
         }
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        let compact_sw = check(&b, &syncing, sender, crate::i18n::tr("Compacta (nombre al lado)"), || AppMsg::ToggleCompact);
+        let hidden = check(&b, &syncing, sender, "Mostrar ocultos", "view-visible-symbolic", || AppMsg::ToggleHidden);
+        let compact_sw = check(&b, &syncing, sender, "Compacta (nombre al lado)", "view-list-details-symbolic", || AppMsg::ToggleCompact);
         compact_sw.set_tooltip_text(Some(crate::i18n::tr("En las vistas de íconos, pone el nombre al lado del ícono y entran más archivos")));
-        pop.set_child(Some(&b));
-        view_btn.set_popover(Some(&pop));
-        root.append(&view_btn);
-        widgets.push(("view", view_btn.clone().upcast()));
 
-        // ---- "…" (pegado a Ver, separado con una raya)
-        let sep3 = gtk::Separator::new(gtk::Orientation::Vertical);
-        sep3.add_css_class("cmd-sep");
-        root.append(&sep3);
-        let more = gtk::MenuButton::new();
-        more.set_icon_name("view-more-symbolic");
-        more.set_tooltip_text(Some(crate::i18n::tr("Más opciones y ajustes")));
-        more.add_css_class("flat");
-        more.add_css_class("cmd-btn");
-        let pop = gtk::Popover::new();
-        // Página principal: lo más usado y las entradas a los submenús.
-        let b = popover_box();
-        b.set_width_request(250);
-        let hidden = check(&b, &syncing, sender, "Mostrar ocultos", || AppMsg::ToggleHidden);
-        let split = check(&b, &syncing, sender, "Pantalla dividida", || AppMsg::ToggleSplitView);
-        let tree = check(&b, &syncing, sender, crate::i18n::tr("Panel de carpetas"), || AppMsg::ToggleTreePanel);
-        let info = check(&b, &syncing, sender, crate::i18n::tr("Panel de información"), || AppMsg::ToggleInfoPanel);
-        action(&pop, &b, sender, crate::i18n::tr("Vista previa"), "view-reveal-symbolic", || AppMsg::TogglePreview);
-        action(&pop, &b, sender, crate::i18n::tr("Abrir terminal aquí"), "utilities-terminal-symbolic", || AppMsg::BackgroundOpenTerminal);
-        action(&pop, &b, sender, crate::i18n::tr("Propiedades"), "document-properties-symbolic", || AppMsg::PropertiesSelected);
-        b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        let p_panels = flyout(&b, crate::i18n::tr("Paneles"), "view-split-left-right-symbolic");
+        let split = check(&p_panels, &syncing, sender, "Pantalla dividida", "view-split-left-right-symbolic", || AppMsg::ToggleSplitView);
+        let tree = check(&p_panels, &syncing, sender, "Panel de carpetas", "view-list-tree-symbolic", || AppMsg::ToggleTreePanel);
+        let info = check(&p_panels, &syncing, sender, "Panel de información", "dialog-information-symbolic", || AppMsg::ToggleInfoPanel);
 
-        let sub = |title: &str, icon: &str, _page: &'static str, b: &gtk::Box| -> gtk::Box { flyout(b, title, icon) };
-
-        let p_sel = sub(crate::i18n::tr("Selección"), "edit-select-all-symbolic", "sel", &b);
-        action(&pop, &p_sel, sender, crate::i18n::tr("Seleccionar por patrón…"), "edit-select-all-symbolic", || AppMsg::SelectByPatternPrompt);
-        action(&pop, &p_sel, sender, crate::i18n::tr("Invertir selección"), "edit-select-all-symbolic", || AppMsg::InvertSelection);
-
-        let p_search = sub(crate::i18n::tr("Buscar"), "system-search-symbolic", "search", &b);
-        let recursive = check(&p_search, &syncing, sender, "En subcarpetas", || AppMsg::ToggleSearchRecursive);
-        let content = check(&p_search, &syncing, sender, "También en el contenido", || AppMsg::ToggleSearchContent);
-        let case_sw = check(&p_search, &syncing, sender, crate::i18n::tr("Distinguir mayúsculas y acentos"), || AppMsg::ToggleSearchCase);
-        let regex_sw = check(&p_search, &syncing, sender, crate::i18n::tr("Expresión regular"), || AppMsg::ToggleSearchRegex);
-        regex_sw.set_tooltip_text(Some(crate::i18n::tr("El texto de búsqueda es una expresión regular aplicada al nombre (apaga la búsqueda en contenido)")));
-        let global = check(&p_search, &syncing, sender, crate::i18n::tr("En todo el equipo"), || AppMsg::ToggleSearchGlobal);
-        global.set_tooltip_text(Some(crate::i18n::tr("Busca por nombre en todo el equipo con el índice de plocate (instantáneo, pero no ve lo creado hace poco)")));
-        if let Some(row) = global.parent() {
-            row.set_visible(waypoint_core::fs_ops::plocate_available());
-        }
-
-        let p_cols = sub(crate::i18n::tr("Columnas (vista de lista)"), "view-list-symbolic", "cols", &b);
-        let c0 = check(&p_cols, &syncing, sender, "Modificado", || AppMsg::ToggleColModified);
-        let c1 = check(&p_cols, &syncing, sender, "Tipo", || AppMsg::ToggleColKind);
-        let c2 = check(&p_cols, &syncing, sender, "Tamaño", || AppMsg::ToggleColSize);
-
+        let p_cols = flyout(&b, crate::i18n::tr("Columnas (vista de lista)"), "view-list-details-symbolic");
+        let c0 = check(&p_cols, &syncing, sender, "Modificado", "view-calendar-symbolic", || AppMsg::ToggleColModified);
+        let c1 = check(&p_cols, &syncing, sender, "Tipo", "folder-documents-symbolic", || AppMsg::ToggleColKind);
+        let c2 = check(&p_cols, &syncing, sender, "Tamaño", "drive-harddisk-symbolic", || AppMsg::ToggleColSize);
         {
             let l = gtk::Label::new(Some(crate::i18n::tr("Columna extra")));
             l.set_halign(gtk::Align::Start);
@@ -459,51 +459,57 @@ impl CommandBar {
         }
         p_cols.append(&extra_dd);
 
-        let p_apps = sub(crate::i18n::tr("Descargas y aplicaciones"), "folder-download-symbolic", "apps", &b);
-        let simple = check(&p_apps, &syncing, sender, "Vista simple", || AppMsg::ToggleSimpleMode);
+        let p_apps = flyout(&b, crate::i18n::tr("Descargas y aplicaciones"), "folder-download-symbolic");
+        let simple = check(&p_apps, &syncing, sender, "Vista simple", "view-filter-symbolic", || AppMsg::ToggleSimpleMode);
         simple.set_tooltip_text(Some(crate::i18n::tr("Esconde ruido en Descargas")));
-        let installed = check(&p_apps, &syncing, sender, "Apps y juegos instalados", || AppMsg::ToggleInstalledApps);
+        let installed = check(&p_apps, &syncing, sender, "Apps y juegos instalados", "applications-games-symbolic", || AppMsg::ToggleInstalledApps);
         installed.set_tooltip_text(Some(crate::i18n::tr("Muestra las apps y juegos instalados debajo de Descargas")));
+        pop.set_child(Some(&b));
+        view_btn.set_popover(Some(&pop));
+        root.append(&view_btn);
+        widgets.push(("view", view_btn.clone().upcast()));
 
-        let p_tools = sub(crate::i18n::tr("Herramientas"), "applications-utilities-symbolic", "tools", &b);
+        // ---- "…" (pegado a Ver, separado con una raya)
+        let sep3 = gtk::Separator::new(gtk::Orientation::Vertical);
+        sep3.add_css_class("cmd-sep");
+        root.append(&sep3);
+        let more = gtk::MenuButton::new();
+        more.set_icon_name("view-more-symbolic");
+        more.set_tooltip_text(Some(crate::i18n::tr("Más opciones y ajustes")));
+        more.add_css_class("flat");
+        more.add_css_class("cmd-btn");
+        let pop = gtk::Popover::new();
+        // Solo lo que no es de la vista ni está ya en el clic derecho: así entra sin desplazamiento.
+        let b = popover_box();
+        b.set_width_request(230);
+
+        let p_search = flyout(&b, crate::i18n::tr("Opciones de búsqueda"), "system-search-symbolic");
+        let recursive = check(&p_search, &syncing, sender, "En subcarpetas", "folder-symbolic", || AppMsg::ToggleSearchRecursive);
+        let content = check(&p_search, &syncing, sender, "También en el contenido", "text-x-generic-symbolic", || AppMsg::ToggleSearchContent);
+        let case_sw = check(&p_search, &syncing, sender, "Distinguir mayúsculas y acentos", "format-text-uppercase-symbolic", || AppMsg::ToggleSearchCase);
+        let regex_sw = check(&p_search, &syncing, sender, "Expresión regular", "code-context-symbolic", || AppMsg::ToggleSearchRegex);
+        regex_sw.set_tooltip_text(Some(crate::i18n::tr("El texto de búsqueda es una expresión regular aplicada al nombre (apaga la búsqueda en contenido)")));
+        let global = check(&p_search, &syncing, sender, "En todo el equipo", "computer-symbolic", || AppMsg::ToggleSearchGlobal);
+        global.set_tooltip_text(Some(crate::i18n::tr("Busca por nombre en todo el equipo con el índice de plocate (instantáneo, pero no ve lo creado hace poco)")));
+        if let Some(row) = global.parent() {
+            row.set_visible(waypoint_core::fs_ops::plocate_available());
+        }
+
+        let p_tools = flyout(&b, crate::i18n::tr("Herramientas"), "applications-utilities-symbolic");
+        action(&pop, &p_tools, sender, crate::i18n::tr("Vista previa"), "view-preview-symbolic", || AppMsg::TogglePreview);
+        action(&pop, &p_tools, sender, crate::i18n::tr("Seleccionar por patrón…"), "edit-select-all-symbolic", || AppMsg::SelectByPatternPrompt);
+        action(&pop, &p_tools, sender, crate::i18n::tr("Invertir selección"), "object-select-symbolic", || AppMsg::InvertSelection);
+        p_tools.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         action(&pop, &p_tools, sender, crate::i18n::tr("Uso de disco…"), "drive-harddisk-symbolic", || AppMsg::OpenDiskUsage);
         action(&pop, &p_tools, sender, crate::i18n::tr("Archivos duplicados…"), "edit-copy-symbolic", || AppMsg::OpenDuplicates);
         action(&pop, &p_tools, sender, crate::i18n::tr("Reglas de agrupamiento…"), "view-list-symbolic", || AppMsg::OpenRulesManager);
         action(&pop, &p_tools, sender, crate::i18n::tr("Temas de íconos…"), "applications-graphics-symbolic", || AppMsg::OpenIconThemes);
 
-        let p_bar = sub(crate::i18n::tr("Personalizar esta barra"), "preferences-other-symbolic", "bar", &b);
-        let mut customize = Vec::new();
-        for (id, label) in ITEMS {
-            let id = id.to_string();
-            let idc = id.clone();
-            let c = check(&p_bar, &syncing, sender, crate::i18n::tr(label), move || AppMsg::ToggleCommandBarItem(idc.clone()));
-            customize.push((id, c));
-        }
-        action(&pop, &p_bar, sender, crate::i18n::tr("Volver a una sola barra"), "view-restore-symbolic", || AppMsg::ToggleTwoRowLayout);
-
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         action(&pop, &b, sender, crate::i18n::tr("Atajos de teclado…"), "input-keyboard-symbolic", || AppMsg::OpenShortcuts);
         action(&pop, &b, sender, crate::i18n::tr("Preferencias…"), "preferences-system-symbolic", || AppMsg::OpenPreferencesWindow);
         action(&pop, &b, sender, crate::i18n::tr("Acerca de Waypoint Explorer"), "help-about-symbolic", || AppMsg::OpenAbout);
-        // Con ventanas bajas el menú no cabe: se envuelve en un área con desplazamiento cuyo
-        // alto máximo se ajusta a la ventana cada vez que se abre.
-        let menu_scroll = gtk::ScrolledWindow::new();
-        menu_scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
-        menu_scroll.set_propagate_natural_height(true);
-        menu_scroll.set_propagate_natural_width(true);
-        menu_scroll.set_child(Some(&b));
-        {
-            let more_w = more.clone();
-            let ms = menu_scroll.clone();
-            pop.connect_show(move |_| {
-                if let Some(win) = more_w.root().and_then(|r| r.downcast::<gtk::Window>().ok()) {
-                    let bottom = more_w.compute_bounds(&win).map(|b| (b.y() + b.height()) as i32).unwrap_or(120);
-                    let avail = (win.height() - bottom - 70).max(160);
-                    ms.set_max_content_height(avail);
-                }
-            });
-        }
-        pop.set_child(Some(&menu_scroll));
+        pop.set_child(Some(&b));
         more.set_popover(Some(&pop));
         root.append(&more);
 
@@ -537,7 +543,6 @@ impl CommandBar {
             asc,
             desc,
             view_radios,
-            customize,
             last: RefCell::new(None),
         }
     }
@@ -581,9 +586,6 @@ impl CommandBar {
         let current = if !st.grid { 20 } else { [48, 64, 96, 128].into_iter().min_by_key(|s| (s - st.icon_size).abs()).unwrap_or(48) };
         for (size, r) in &self.view_radios {
             r.set_active(*size == current);
-        }
-        for (id, c) in &self.customize {
-            c.set_active(!st.hidden_items.contains(id));
         }
         for (id, w) in &self.widgets {
             w.set_visible(!st.hidden_items.iter().any(|h| h == id));

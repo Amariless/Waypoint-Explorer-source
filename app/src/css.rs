@@ -674,6 +674,9 @@ pub(crate) const APP_CSS: &str = "
             angosta que la ventana entera). Sin border-radius/margen acá,
             solo una línea divisoria abajo — mismo criterio que
             .waypoint-headerbar arriba. */
+            /* Opciones de los menus Ordenar y Ver: mismo aire que el resto de las filas. */
+            .menu-radio { padding: 6px 8px; border-radius: 6px; }
+            .menu-radio:hover { background-color: alpha(currentColor, 0.08); }
             /* Papelera: barra de acciones, aviso de archivos sueltos y cabecera de columnas. */
             .trash-actions { padding: 10px 16px; border-bottom: 1px solid @waypoint_hair; }
             .trash-actions button { padding: 6px 14px; }

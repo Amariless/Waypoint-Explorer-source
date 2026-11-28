@@ -911,7 +911,6 @@ enum AppMsg {
     SetSortAscending(bool),
     ToggleInstalledApps,
     ToggleCommandBarItem(String),
-    ToggleTwoRowLayout,
     SetTwoRowLayout(bool),
     ContextShareEmail,
     ContextShareBluetooth,
@@ -4594,7 +4593,6 @@ impl SimpleComponent for AppModel {
                 p.command_bar_hidden = self.command_bar_hidden.clone();
                 preferences::save(&p);
             }
-            AppMsg::ToggleTwoRowLayout => sender.input(AppMsg::SetTwoRowLayout(!self.two_rows)),
             AppMsg::SetTwoRowLayout(v) => {
                 self.two_rows = v;
                 let mut p = preferences::load();
@@ -6306,6 +6304,10 @@ impl SimpleComponent for AppModel {
                         on_set_winbtn: Rc::new(move |w| s2.input(AppMsg::SetWindowButtonStyle(w))),
                         on_set_startup_folder: Rc::new(move |f| s9.input(AppMsg::SetStartupFolder(f))),
                         on_set_two_rows: Rc::new(move |v| s10.input(AppMsg::SetTwoRowLayout(v))),
+                        on_toggle_bar_item: {
+                            let s = sender.clone();
+                            Rc::new(move |id| s.input(AppMsg::ToggleCommandBarItem(id)))
+                        },
                         on_prefs_changed: Rc::new(move || s11.input(AppMsg::PrefsChanged)),
                         on_open_default_app: Rc::new(move || s3.input(AppMsg::OpenDefaultAppSettings)),
                         on_open_icon_themes: Rc::new(move || s4.input(AppMsg::OpenIconThemes)),
