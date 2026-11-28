@@ -348,24 +348,23 @@ pub(crate) const APP_CSS: &str = "
                 background-color: alpha(@waypoint_accent, 0.25);
                 border: 1px solid @waypoint_accent;
             }
-            /* Banner de error (ver error_revealer en main.rs) — rojo fijo
-            (no el color de acento, que puede ser CUALQUIER cosa según el
-            tema del usuario) para que se lea inequívocamente como error
-            en cualquier tema claro/oscuro. */
-            .error-banner {
-                background-color: alpha(#e01b24, 0.15);
-                border: 1px solid alpha(#e01b24, 0.4);
-                border-radius: 6px;
+            /* Avisos flotantes de abajo (error_revealer / notice_revealer): tarjeta opaca con el
+            icono en un circulo de color. Rojo y verde fijos, no el color de acento del tema. */
+            .toast {
+                background-color: @waypoint_surface2;
+                border: 1px solid @waypoint_hair;
+                border-radius: 14px;
+                padding: 12px 12px 12px 14px;
+                margin: 6px 16px 14px 16px;
+                box-shadow: 0 5px 18px alpha(black, 0.32);
             }
-            .error-banner label { color: #e01b24; }
-            /* Aviso positivo (ver notice_revealer) — verde fijo, mismo
-            criterio que error-banner (no el color de acento del tema). */
-            .notice-banner {
-                background-color: alpha(#26a269, 0.15);
-                border: 1px solid alpha(#26a269, 0.4);
-                border-radius: 6px;
-            }
-            .notice-banner label { color: #26a269; }
+            .toast label { padding: 2px 0; }
+            .toast-icon { padding: 8px; border-radius: 999px; }
+            .toast-error { border-color: alpha(#e01b24, 0.6); }
+            .toast-error .toast-icon { background-color: alpha(#e01b24, 0.18); color: #e8464e; }
+            .toast-ok { border-color: alpha(#26a269, 0.6); }
+            .toast-ok .toast-icon { background-color: alpha(#26a269, 0.18); color: #2cae72; }
+            .toast-close { min-width: 28px; min-height: 28px; padding: 2px; border-radius: 999px; }
             /* Manijas de resize de columna: sin resaltado al pasar el
             mouse (pedido real) — el único indicio es que el cursor
             cambia a una flecha de resize (ver set_cursor_from_name). */

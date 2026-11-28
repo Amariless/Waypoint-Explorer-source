@@ -697,6 +697,7 @@ enum AppMsg {
     // un timer viejo no se lleve puesto un aviso más nuevo.
     ShowNotice(String),
     ClearNoticeGen(u32),
+    DismissNotice,
     Navigate(String),
     OpenTrash,
     // "Vaciar papelera" — ConfirmEmptyTrash pide confirmación (es
@@ -1863,7 +1864,12 @@ impl SimpleComponent for AppModel {
                     set_visible: model.two_rows && model.mode != Mode::Trash,
                 },
 
-                gtk::Paned {
+                // Los avisos (éxito y error) flotan sobre el contenido, abajo al centro.
+                gtk::Overlay {
+                    set_vexpand: true,
+
+                    #[wrap(Some)]
+                    set_child = &gtk::Paned {
                     set_orientation: gtk::Orientation::Horizontal,
                     set_position: 220,
                     // Auditoría: la zona de arrastre de la manija de un
@@ -1946,79 +1952,6 @@ impl SimpleComponent for AppModel {
                     #[wrap(Some)]
                     set_start_child = &gtk::Box {
                         set_orientation: gtk::Orientation::Vertical,
-
-                    // Banner de error — pedido real: "no hay un protocolo
-                    // para cuando una dirección no es válida". self.error
-                    // ya se llenaba en muchos lugares (navegar a una ruta
-                    // que no existe, borrar/mover/renombrar que falla,
-                    // etc.) pero el ÚNICO lugar que lo mostraba antes era
-                    // el texto de la barra de dirección — que se ESCONDE
-                    // apenas se confirma con Enter (Navigate manda
-                    // ExitPathEditMode justo después), así que el mensaje
-                    // quedaba guardado en el modelo pero invisible en la
-                    // práctica casi siempre. Este banner lee model.error
-                    // directo, sin importar el modo/vista, y se cierra a
-                    // mano con la X (DismissError).
-                    #[name(error_revealer)]
-                    gtk::Revealer {
-                        set_transition_type: gtk::RevealerTransitionType::SlideDown,
-                        set_transition_duration: 110,
-                        #[watch]
-                        set_reveal_child: model.error.is_some(),
-                        gtk::Box {
-                            add_css_class: "error-banner",
-                            set_orientation: gtk::Orientation::Horizontal,
-                            set_spacing: 8,
-                            set_margin_all: 8,
-                            gtk::Image {
-                                set_icon_name: Some("dialog-error-symbolic"),
-                            },
-                            gtk::Label {
-                                #[watch]
-                                set_label: &helpers::friendly_error(&i18n::tr_dyn(model.error.as_deref().unwrap_or(""))),
-                                set_wrap: true,
-                                set_halign: gtk::Align::Start,
-                                set_hexpand: true,
-                                set_selectable: true,
-                            },
-                            gtk::Button {
-                                add_css_class: "flat",
-                                set_icon_name: "window-close-symbolic",
-                                connect_clicked[sender] => move |_| sender.input(AppMsg::DismissError),
-                            },
-                        },
-                    },
-
-                    // Aviso positivo de corta duración (ver el campo
-                    // `notice`) — mismo mecanismo que error_revealer de
-                    // arriba, pero se cierra SOLO (ShowNotice arma su
-                    // propio temporizador) y con estilo neutral/positivo
-                    // en vez de rojo. Usado por primera vez en "Extraer"
-                    // (pedido real: "no hay nada de feedback de que un
-                    // archivo comprimido se ha extraído con éxito").
-                    #[name(notice_revealer)]
-                    gtk::Revealer {
-                        set_transition_type: gtk::RevealerTransitionType::SlideDown,
-                        set_transition_duration: 110,
-                        #[watch]
-                        set_reveal_child: model.notice.is_some(),
-                        gtk::Box {
-                            add_css_class: "notice-banner",
-                            set_orientation: gtk::Orientation::Horizontal,
-                            set_spacing: 8,
-                            set_margin_all: 8,
-                            gtk::Image {
-                                set_icon_name: Some("object-select-symbolic"),
-                            },
-                            gtk::Label {
-                                #[watch]
-                                set_label: &i18n::tr_dyn(model.notice.as_deref().unwrap_or("")),
-                                set_wrap: true,
-                                set_halign: gtk::Align::Start,
-                                set_hexpand: true,
-                            },
-                        },
-                    },
 
                     // Filtros de los resultados de búsqueda (tipo, tamaño, fecha).
                     gtk::Revealer {
@@ -2901,6 +2834,88 @@ impl SimpleComponent for AppModel {
                     },
                     }, // cierra el Box del contenido + panel de información
                 }, // cierra el Paned sidebar/contenido (ver comentario grande más arriba)
+
+                    add_overlay = &gtk::Box {
+                        set_orientation: gtk::Orientation::Vertical,
+                        set_halign: gtk::Align::Center,
+                        set_valign: gtk::Align::End,
+
+                        // Aviso de error: lee model.error en cualquier vista y se cierra a mano.
+                        #[name(error_revealer)]
+                        gtk::Revealer {
+                            set_transition_type: gtk::RevealerTransitionType::SlideUp,
+                            set_transition_duration: 140,
+                            #[watch]
+                            set_reveal_child: model.error.is_some(),
+                            gtk::Box {
+                                add_css_class: "toast",
+                                add_css_class: "toast-error",
+                                set_orientation: gtk::Orientation::Horizontal,
+                                set_spacing: 14,
+
+                                gtk::Image {
+                                    set_icon_name: Some("dialog-warning-symbolic"),
+                                    set_valign: gtk::Align::Center,
+                                    add_css_class: "toast-icon",
+                                },
+                                gtk::Label {
+                                    #[watch]
+                                    set_label: &helpers::friendly_error(&i18n::tr_dyn(model.error.as_deref().unwrap_or(""))),
+                                    set_wrap: true,
+                                    set_wrap_mode: gtk::pango::WrapMode::WordChar,
+                                    set_max_width_chars: 64,
+                                    set_xalign: 0.0,
+                                    set_selectable: true,
+                                },
+                                gtk::Button {
+                                    add_css_class: "flat",
+                                    add_css_class: "toast-close",
+                                    set_icon_name: "window-close-symbolic",
+                                    set_valign: gtk::Align::Center,
+                                    set_tooltip_text: Some(crate::i18n::tr("Cerrar")),
+                                    connect_clicked[sender] => move |_| sender.input(AppMsg::DismissError),
+                                },
+                            },
+                        },
+
+                        // Aviso positivo: se cierra solo (ver AppMsg::ShowNotice).
+                        #[name(notice_revealer)]
+                        gtk::Revealer {
+                            set_transition_type: gtk::RevealerTransitionType::SlideUp,
+                            set_transition_duration: 140,
+                            #[watch]
+                            set_reveal_child: model.notice.is_some(),
+                            gtk::Box {
+                                add_css_class: "toast",
+                                add_css_class: "toast-ok",
+                                set_orientation: gtk::Orientation::Horizontal,
+                                set_spacing: 14,
+
+                                gtk::Image {
+                                    set_icon_name: Some("object-select-symbolic"),
+                                    set_valign: gtk::Align::Center,
+                                    add_css_class: "toast-icon",
+                                },
+                                gtk::Label {
+                                    #[watch]
+                                    set_label: &i18n::tr_dyn(model.notice.as_deref().unwrap_or("")),
+                                    set_wrap: true,
+                                    set_wrap_mode: gtk::pango::WrapMode::WordChar,
+                                    set_max_width_chars: 64,
+                                    set_xalign: 0.0,
+                                },
+                                gtk::Button {
+                                    add_css_class: "flat",
+                                    add_css_class: "toast-close",
+                                    set_icon_name: "window-close-symbolic",
+                                    set_valign: gtk::Align::Center,
+                                    set_tooltip_text: Some(crate::i18n::tr("Cerrar")),
+                                    connect_clicked[sender] => move |_| sender.input(AppMsg::DismissNotice),
+                                },
+                            },
+                        },
+                    },
+                },
 
                     // Barra de estado — pedido real: "abajo donde dice
                     // 'N elementos', di la cantidad de archivos, de
@@ -4597,6 +4612,9 @@ impl SimpleComponent for AppModel {
                 gtk::glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || {
                     s.input(AppMsg::ClearNoticeGen(my_gen));
                 });
+            }
+            AppMsg::DismissNotice => {
+                self.notice = None;
             }
             AppMsg::ClearNoticeGen(g) => {
                 if self.notice_gen.get() == g {
