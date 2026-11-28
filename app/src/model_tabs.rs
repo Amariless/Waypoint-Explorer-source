@@ -57,6 +57,56 @@ impl AppModel {
         w.downcast_ref::<gtk::Revealer>().and_then(|r| r.child()).unwrap_or_else(|| w.clone())
     }
 
+    /// Abre otra ventana de este mismo proceso en `path`; con `at_cursor`, bajo el puntero.
+    pub(crate) fn spawn_window(&self, path: &str, at_cursor: bool) {
+        let Some(app) = self.window.application().and_then(|a| a.downcast::<gtk::Application>().ok()) else { return };
+        let path = if path == "Papelera" { "trash:/".to_string() } else { path.to_string() };
+        let path = waypoint_core::fs_ops::normalize_location(&path);
+        gtk::glib::idle_add_local_once(move || open_new_window(&app, Some(path), None, at_cursor));
+    }
+
+    /// Destino para pestañas arrastradas. De esta misma ventana: sobre una pastilla (`at`) la
+    /// reordena y en cualquier otro punto no hace nada (así no cuenta como "soltada afuera"). De
+    /// otra ventana: la agrega acá y le avisa a la de origen que puede cerrarla.
+    pub(crate) fn tab_drop_target(sender: &ComponentSender<Self>, window_id: u64, at: Option<usize>) -> gtk::DropTargetAsync {
+        let target = gtk::DropTargetAsync::new(Some(gtk::gdk::ContentFormats::new(&[dnd::TAB_MIME])), gtk::gdk::DragAction::MOVE);
+        target.connect_accept(|_, _| true);
+        target.connect_drag_enter(|_, _, _, _| gtk::gdk::DragAction::MOVE);
+        target.connect_drag_motion(|_, _, _, _| gtk::gdk::DragAction::MOVE);
+        let sender = sender.clone();
+        target.connect_drop(move |_, drop, _, _| {
+            let drop = drop.clone();
+            let sender = sender.clone();
+            gtk::glib::spawn_future_local(async move {
+                let Ok((stream, _)) = drop.read_future(&[dnd::TAB_MIME], gtk::glib::Priority::DEFAULT).await else {
+                    drop.finish(gtk::gdk::DragAction::empty());
+                    return;
+                };
+                let Ok(bytes) = stream.read_bytes_future(8192, gtk::glib::Priority::DEFAULT).await else {
+                    drop.finish(gtk::gdk::DragAction::empty());
+                    return;
+                };
+                let Some((from_window, from, nonce, path)) = dnd::parse_tab(&String::from_utf8_lossy(&bytes)) else {
+                    drop.finish(gtk::gdk::DragAction::empty());
+                    return;
+                };
+                if from_window == window_id {
+                    sender.input(match at {
+                        Some(to) => AppMsg::ReorderTab(from, to),
+                        None => AppMsg::TabDroppedOnOwnWindow,
+                    });
+                } else {
+                    // Aviso para la ventana de origen: ya la tengo, podés cerrarla.
+                    let _ = std::fs::write(dnd::tab_accept_marker(&nonce), b"ok");
+                    sender.input(AppMsg::AcceptTab(path, at));
+                }
+                drop.finish(gtk::gdk::DragAction::MOVE);
+            });
+            true
+        });
+        target
+    }
+
     /// Ícono de la pestaña: el mismo (con color) que se ve en la lista, no el simbólico gris.
     pub(crate) fn set_tab_icon(img: &gtk::Image, path: &str, home: &str) {
         let name = if path == home {
@@ -132,6 +182,7 @@ impl AppModel {
     }
 
     pub(crate) fn rebuild_tab_bar(&self, sender: &ComponentSender<Self>) {
+        let window_id = self.window_id;
         let home = waypoint_core::user_dirs::get_user_dirs().home;
         *self.tab_paths.borrow_mut() = (0..self.tabs.len()).map(|i| if i == self.active_tab { self.current_path.clone() } else { self.tabs[i].path.clone() }).collect();
         let force_rebuild = self.force_tab_rebuild.replace(false);
@@ -293,7 +344,7 @@ impl AppModel {
                     let Some(device) = g.device() else { return };
                     let Some(surface) = btn_drag.native().and_then(|n| n.surface()) else { return };
                     let nonce = dnd::new_nonce();
-                    let payload = dnd::tab_payload(std::process::id(), i, &nonce, &path);
+                    let payload = dnd::tab_payload(window_id, i, &nonce, &path);
                     // Tipo propio (no texto): así el escritorio u otras apps no lo aceptan
                     // como una nota o un texto suelto.
                     let content = gtk::gdk::ContentProvider::for_bytes(dnd::TAB_MIME, &gtk::glib::Bytes::from(payload.as_bytes()));
@@ -388,45 +439,7 @@ impl AppModel {
             btn.add_controller(drop);
 
             // Pestañas arrastradas (tipo propio, ver dnd::TAB_MIME): reordenar o traerla de otra ventana.
-            {
-                let async_drop = gtk::DropTargetAsync::new(Some(gtk::gdk::ContentFormats::new(&[dnd::TAB_MIME])), gtk::gdk::DragAction::MOVE);
-                async_drop.connect_accept(|_, _| true);
-                async_drop.connect_drag_enter(|_, _, _, _| gtk::gdk::DragAction::MOVE);
-                async_drop.connect_drag_motion(|_, _, _, _| gtk::gdk::DragAction::MOVE);
-                let s7 = sender.clone();
-                let own_pid = std::process::id();
-                async_drop.connect_drop(move |_, drop, _, _| {
-                    let drop = drop.clone();
-                    let s7 = s7.clone();
-                    gtk::glib::spawn_future_local(async move {
-                        let read = drop.read_future(&[dnd::TAB_MIME], gtk::glib::Priority::DEFAULT).await;
-                        let Ok((stream, _)) = read else {
-                            drop.finish(gtk::gdk::DragAction::empty());
-                            return;
-                        };
-                        let Ok(bytes) = stream.read_bytes_future(8192, gtk::glib::Priority::DEFAULT).await else {
-                            drop.finish(gtk::gdk::DragAction::empty());
-                            return;
-                        };
-                        let raw = String::from_utf8_lossy(&bytes).to_string();
-                        match dnd::parse_tab(&raw) {
-                            Some((pid, from, nonce, path)) => {
-                                if pid == own_pid {
-                                    s7.input(AppMsg::ReorderTab(from, i));
-                                } else {
-                                    s7.input(AppMsg::NewTabAt(path));
-                                    // Aviso para la ventana de origen: ya la tengo, podés cerrarla.
-                                    let _ = std::fs::write(dnd::tab_accept_marker(&nonce), b"ok");
-                                }
-                                drop.finish(gtk::gdk::DragAction::MOVE);
-                            }
-                            None => drop.finish(gtk::gdk::DragAction::empty()),
-                        }
-                    });
-                    true
-                });
-                btn.add_controller(async_drop);
-            }
+            btn.add_controller(Self::tab_drop_target(sender, window_id, Some(i)));
 
             // Clic derecho: "arrancar" esta pestaña como ventana nueva de
             // verdad (relanza el binario apuntando a esa carpeta) — no es
@@ -443,7 +456,7 @@ impl AppModel {
             // — un botón de pestaña clickeado muchas veces en una sesión
             // larga acumulaba Popovers huérfanos).
             let tear_popover = gtk::Popover::new();
-            tear_popover.set_parent(&btn);
+            crate::helpers::pin_popover(&tear_popover, &btn);
             let tear_btn = gtk::Button::builder().label(crate::i18n::tr("Abrir en ventana nueva")).css_classes(["flat"]).build();
             let dup_btn = gtk::Button::builder().label(crate::i18n::tr("Duplicar pestaña  Ctrl+D")).css_classes(["flat"]).build();
             let close_btn_menu = gtk::Button::builder().label(crate::i18n::tr("Cerrar pestaña  Ctrl+W")).css_classes(["flat"]).build();
@@ -496,7 +509,7 @@ impl AppModel {
                 let idx = i;
                 tear_btn.connect_clicked(move |_| {
                     popover_ref.popdown();
-                    s3.input(AppMsg::TearOutTab(idx));
+                    s3.input(AppMsg::TearOutTab(idx, false));
                 });
             }
             let gesture = gtk::GestureClick::new();
@@ -702,6 +715,12 @@ impl AppModel {
     // path_entry en su lugar. Enter navega y vuelve a migas; Escape o
     // sacar el foco sin tocar Enter vuelve a migas sin navegar.
     pub(crate) fn rebuild_breadcrumb(&self, sender: &ComponentSender<Self>) {
+        // Recargar la misma carpeta (cambió algo adentro) no rearma las migas: se cerraría el
+        // menú que estuviera abierto.
+        let key = (self.current_path.clone(), self.show_hidden, self.mode == Mode::Folder);
+        if self.crumb_key.replace(Some(key.clone())) == Some(key) && self.breadcrumb_host.first_child().is_some() {
+            return;
+        }
         while let Some(c) = self.breadcrumb_host.first_child() {
             self.breadcrumb_host.remove(&c);
         }

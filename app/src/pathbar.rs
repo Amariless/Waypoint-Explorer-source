@@ -93,7 +93,7 @@ pub fn crumb_separator(parent_path: String, highlight: Option<String>, hidden: b
     let btn = gtk::Button::builder().css_classes(["flat", "crumb-btn", "crumb-sep"]).label("/").build();
     btn.set_tooltip_text(Some(crate::i18n::tr("Carpetas de aquí")));
     let popover = gtk::Popover::new();
-    popover.set_parent(&btn);
+    crate::helpers::pin_popover(&popover, &btn);
     popover.set_position(gtk::PositionType::Bottom);
     // Se dibuja de nuevo en cada apertura (las carpetas pueden haber cambiado).
     {
@@ -241,7 +241,7 @@ pub fn crumb_ellipsis(ancestors: &[(String, String)], on_navigate: Rc<dyn Fn(Str
     scroll.set_max_content_height(360);
     scroll.set_child(Some(&list));
     popover.set_child(Some(&scroll));
-    popover.set_parent(&btn);
+    crate::helpers::pin_popover(&popover, &btn);
     popover.set_position(gtk::PositionType::Bottom);
     btn.connect_clicked(move |_| popover.popup());
     btn

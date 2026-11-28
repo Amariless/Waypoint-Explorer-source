@@ -473,7 +473,7 @@ pub(crate) fn new_items_menu(into: &gtk::Box, sender: &ComponentSender<AppModel>
     tmpl_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
     into.append(&tmpl_btn);
     let tmpl_submenu = gtk::Popover::new();
-    tmpl_submenu.set_parent(&tmpl_btn);
+    pin_popover(&tmpl_submenu, &tmpl_btn);
     tmpl_submenu.set_position(gtk::PositionType::Right);
     let tmpl_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
     tmpl_box.set_margin_all(4);
@@ -566,4 +566,16 @@ pub fn friendly_error(msg: &str) -> String {
 pub fn path_title(path: &str) -> String {
     let p = path.trim_end_matches('/').trim_end_matches('!');
     std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.to_string())
+}
+
+/// Cuelga un popover de un widget que se rearma (migas, pestañas, filas del panel) y lo suelta
+/// cuando ese widget desaparece; sin eso GTK avisa que quedó con hijos y el menú no se libera.
+pub(crate) fn pin_popover(popover: &gtk::Popover, parent: &impl IsA<gtk::Widget>) {
+    use gtk::prelude::*;
+    popover.set_parent(parent);
+    let popover = popover.clone();
+    parent.connect_destroy(move |_| {
+        popover.set_child(gtk::Widget::NONE);
+        popover.unparent();
+    });
 }

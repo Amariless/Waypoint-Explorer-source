@@ -519,6 +519,10 @@ struct AppModel {
     tab_reordered: bool,
     /// La pestaña arrastrada se soltó sobre esta misma ventana (sin reordenar).
     tab_dropped_here: bool,
+    /// Identificador de esta ventana (para saber de dónde viene una pestaña arrastrada).
+    window_id: u64,
+    /// Con qué (carpeta, ocultos, es carpeta) se armaron las migas que se ven.
+    crumb_key: std::cell::RefCell<Option<(String, bool, bool)>>,
     /// Solo para medir (WAYPOINT_DEBUG_TIMING=1): cuándo arrancó la carga en curso.
     load_started: std::time::Instant,
     /// Archivos secundarios que el usuario puso temporalmente como principal de su grupo
@@ -956,6 +960,8 @@ enum AppMsg {
     TabDragEnded(usize, String),
     /// Se soltó una pestaña sobre esta ventana, fuera de una pastilla: no se hace nada.
     TabDroppedOnOwnWindow,
+    /// Una pestaña arrastrada desde otra ventana (ruta, pastilla sobre la que cayó).
+    AcceptTab(String, Option<usize>),
     /// Pasó el tiempo de espera del aviso de la otra ventana (nonce): cerrar acá o sacar a ventana nueva.
     TabHandshake(usize, String),
     /// Otra app pidió mostrar rutas (D-Bus FileManager1): pestaña nueva por cada una.
@@ -967,7 +973,8 @@ enum AppMsg {
     // Ctrl+W — resuelve la pestaña ACTIVA recién en update() (self.active_tab
     // no está a mano en el closure del atajo de teclado, ver arriba).
     CloseActiveTab,
-    TearOutTab(usize),
+    /// Saca la pestaña a una ventana propia; true = soltada con el mouse (la ventana va al cursor).
+    TearOutTab(usize, bool),
     // Carga progresiva (ver fs_ops::list_dir_progressive): tandas chicas
     // a medida que se van resolviendo, en vez de un solo mensaje gigante
     // al final — pedido real: "cárgalos de manera progresiva y en orden".
@@ -3413,6 +3420,8 @@ impl SimpleComponent for AppModel {
             force_tab_rebuild: Rc::new(Cell::new(false)),
             tab_reordered: false,
             tab_dropped_here: false,
+            window_id: dnd::new_window_id(),
+            crumb_key: Default::default(),
             load_started: std::time::Instant::now(),
             swapped_primaries: std::collections::HashSet::new(),
             folders_first: startup_prefs.folders_first,
@@ -3527,25 +3536,12 @@ impl SimpleComponent for AppModel {
         pathbar::install_completion(&widgets.path_entry);
         model.list_widget.set_single_click(startup_prefs.single_click_open);
         model.grid_list.set_single_click(startup_prefs.single_click_open);
-        // Una pestaña soltada sobre cualquier parte de ESTA ventana que no sea una pastilla
-        // no hace nada (y evita que se interprete como "soltada afuera").
-        {
-            let window_drop = gtk::DropTargetAsync::new(Some(gtk::gdk::ContentFormats::new(&[dnd::TAB_MIME])), gtk::gdk::DragAction::MOVE);
-            window_drop.connect_accept(|_, _| true);
-            window_drop.connect_drag_enter(|_, _, _, _| gtk::gdk::DragAction::MOVE);
-            window_drop.connect_drag_motion(|_, _, _, _| gtk::gdk::DragAction::MOVE);
-            let s = sender.clone();
-            window_drop.connect_drop(move |_, drop, _, _| {
-                s.input(AppMsg::TabDroppedOnOwnWindow);
-                drop.finish(gtk::gdk::DragAction::empty());
-                true
-            });
-            // Se engancha al CONTENIDO de la ventana, no a la ventana: el CSS global
-            // `*:drop(active)` deja el fondo transparente y, aplicado a la ventana,
-            // hacía desaparecer el fondo detrás de los archivos mientras se arrastra.
-            if let Some(content) = root.child() {
-                content.add_controller(window_drop);
-            }
+        // Pestañas soltadas fuera de las pastillas: de otra ventana se agregan acá; de esta no
+        // hacen nada. Se engancha al CONTENIDO y a la barra de título, no a la ventana: el CSS
+        // global `*:drop(active)` deja el fondo transparente y, aplicado a la ventana, hacía
+        // desaparecer el fondo detrás de los archivos mientras se arrastra.
+        for area in [root.child(), root.titlebar()].into_iter().flatten() {
+            area.add_controller(Self::tab_drop_target(&sender, model.window_id, None));
         }
         // Reemplaza el Box vacío del struct literal (placeholder, nunca se
         // llegó a mostrar) por el de verdad que armó el view! — no hace
@@ -6358,7 +6354,7 @@ impl SimpleComponent for AppModel {
                 self.load(&path, &sender);
             }
             AppMsg::ExternalShow(paths, select, startup) => {
-                bring_to_front(&self.window, Some(startup.as_str()));
+                bring_to_front(&self.window, Some(startup.as_str()), false);
                 for p in paths {
                     if select {
                         sender.input(AppMsg::NavigateInNewTab(p));
@@ -6419,8 +6415,19 @@ impl SimpleComponent for AppModel {
                         self.window.close();
                     }
                 } else {
-                    sender.input(AppMsg::TearOutTab(idx));
+                    sender.input(AppMsg::TearOutTab(idx, true));
                 }
+            }
+            AppMsg::AcceptTab(path, at) => {
+                self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
+                let at = at.map_or(self.tabs.len(), |i| (i + 1).min(self.tabs.len()));
+                self.tabs.insert(at, TabState { path: path.clone(), back: Vec::new(), forward: Vec::new() });
+                self.active_tab = at;
+                self.back.clear();
+                self.forward.clear();
+                self.force_tab_rebuild.set(true);
+                self.load(&path, &sender);
+                kwin::bring_forward(&self.window, false);
             }
             AppMsg::NavigateInNewTab(path) => {
                 let p = std::path::Path::new(&path);
@@ -6494,7 +6501,7 @@ impl SimpleComponent for AppModel {
                     }
                 }
             }
-            AppMsg::TearOutTab(idx) => {
+            AppMsg::TearOutTab(idx, at_cursor) => {
                 // La carpeta se resuelve ACÁ, no en el closure del botón —
                 // ver el comentario en rebuild_tab_bar: una ruta capturada al
                 // armar la pastilla quedaba vieja si la pestaña navegó
@@ -6508,9 +6515,12 @@ impl SimpleComponent for AppModel {
                 if path.is_empty() {
                     return;
                 }
-                if let Ok(exe) = std::env::current_exe() {
-                    let _ = std::process::Command::new(exe).arg(&path).spawn();
+                // La única pestaña arrastrada afuera: no se duplica, se lleva la ventana ahí.
+                if at_cursor && self.tabs.len() <= 1 {
+                    kwin::move_to_cursor(&self.window);
+                    return;
                 }
+                self.spawn_window(&path, at_cursor);
                 // Si era la única pestaña no hay de dónde "sacarla" — la
                 // ventana nueva queda igual, esta se queda como estaba.
                 if self.tabs.len() > 1 && idx < self.tabs.len() {
@@ -6555,9 +6565,8 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::OpenAbout => dialogs::show_about(&self.window),
             AppMsg::NewWindow => {
-                if let Ok(exe) = std::env::current_exe() {
-                    let _ = std::process::Command::new(exe).arg(&self.current_path).spawn();
-                }
+                let path = self.current_path.clone();
+                self.spawn_window(&path, false);
             }
             AppMsg::CopyPath => {
                 // La ruta de lo seleccionado (una por línea) o, sin selección, la de la carpeta actual.
@@ -7046,23 +7055,23 @@ const STARTUP_ARG: &str = "--startup-id=";
 /// Muestra la ventana y la deja al frente. Con una ficha de activación valida alcanza con GTK; si
 /// quien pidió abrir no mandó ninguna (o ya vencio), la ventana quedaría detrás y se le pide a KWin
 /// que la active.
-fn bring_to_front(window: &gtk::Window, startup_id: Option<&str>) {
+fn bring_to_front(window: &gtk::Window, startup_id: Option<&str>, at_cursor: bool) {
     window.present();
     // Despues de present(): GTK solo manda la ficha al compositor si la ventana ya existe.
     if let Some(id) = startup_id.filter(|s| !s.is_empty()) {
         window.set_startup_id(id);
     }
-    kwin::bring_forward(window, false);
+    kwin::bring_forward(window, at_cursor);
 }
 
 /// Abre otra ventana en este mismo proceso (lo que pide un segundo lanzamiento de la app).
-fn open_new_window(app: &gtk::Application, start_path: Option<String>, startup_id: Option<&str>) {
+fn open_new_window(app: &gtk::Application, start_path: Option<String>, startup_id: Option<&str>, at_cursor: bool) {
     let connector = relm4::ComponentBuilder::<AppModel>::default().launch(start_path);
     let mut controller = connector.detach();
     let window: gtk::Window = controller.widget().clone().upcast();
     app.add_window(&window);
     controller.detach_runtime();
-    bring_to_front(&window, startup_id);
+    bring_to_front(&window, startup_id, at_cursor);
 }
 
 fn main() {
@@ -7142,7 +7151,7 @@ fn main() {
                     _ => a,
                 }
             });
-            open_new_window(app, path.map(|a| fs_ops::normalize_location(&a)), token.as_deref());
+            open_new_window(app, path.map(|a| fs_ops::normalize_location(&a)), token.as_deref(), false);
             0.into()
         });
     }

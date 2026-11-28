@@ -149,7 +149,7 @@ pub fn build_section(
         // (bucle infinito de "Tried to remove non-child", ver CLAUDE.md).
         let flow_wrap = gtk::Box::new(gtk::Orientation::Vertical, 0);
         flow_wrap.append(&flow);
-        context_popover.set_parent(&flow_wrap);
+        crate::helpers::pin_popover(&context_popover, &flow_wrap);
         for item in &group.items {
             let cell = gtk::Box::new(gtk::Orientation::Vertical, 4);
             cell.set_width_request(116);

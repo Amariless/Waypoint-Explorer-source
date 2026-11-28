@@ -28,9 +28,10 @@ fn js_string(s: &str) -> String {
     out
 }
 
-/// Elige la ventana propia con ese título (o la más nueva) y la activa; con `at_cursor` además la
-/// mueve para que la zona de las pestañas quede bajo el puntero, sin salirse de la pantalla.
-fn script(pid: u32, title: &str, at_cursor: bool) -> String {
+/// Elige la ventana propia con ese título (la más nueva; con `prefer_active`, la activa si es una
+/// de ellas) y la activa; con `at_cursor` además la mueve para que la zona de las pestañas quede
+/// bajo el puntero, sin salirse de la pantalla.
+fn script(pid: u32, title: &str, at_cursor: bool, prefer_active: bool) -> String {
     let place = if at_cursor {
         "var p = workspace.cursorPos, g = pick.frameGeometry;
     var out = workspace.screenAt ? workspace.screenAt(p) : null;
@@ -46,7 +47,8 @@ fn script(pid: u32, title: &str, at_cursor: bool) -> String {
         "var all = (workspace.windowList ? workspace.windowList() : workspace.clientList())
     .filter(function (w) {{ return w.pid === {pid} && w.normalWindow; }});
 var named = all.filter(function (w) {{ return w.caption === {title}; }});
-var pick = (named.length ? named : all).pop();
+var act = workspace.activeWindow;
+var pick = ({prefer_active} && named.indexOf(act) >= 0) ? act : (named.length ? named : all).pop();
 if (pick) {{
     {place}
     pick.minimized = false;
@@ -83,6 +85,15 @@ fn run(code: String) {
 /// Un momento después de mostrar la ventana: si no quedó activa le pide a KWin que la active; con
 /// `at_cursor` además la mueve bajo el puntero (en ese caso se hace siempre).
 pub fn bring_forward(window: &gtk::Window, at_cursor: bool) {
+    schedule(window, at_cursor, false);
+}
+
+/// Lleva bajo el puntero una ventana que ya estaba abierta (la que se estaba usando).
+pub fn move_to_cursor(window: &gtk::Window) {
+    schedule(window, true, true);
+}
+
+fn schedule(window: &gtk::Window, at_cursor: bool, prefer_active: bool) {
     use gtk::prelude::GtkWindowExt;
     let delay = if at_cursor { 220 } else { 450 };
     let weak = window.downgrade();
@@ -92,7 +103,7 @@ pub fn bring_forward(window: &gtk::Window, at_cursor: bool) {
             return;
         }
         let title = w.title().map(|t| t.to_string()).unwrap_or_default();
-        run(script(std::process::id(), &title, at_cursor));
+        run(script(std::process::id(), &title, at_cursor, prefer_active));
     });
 }
 

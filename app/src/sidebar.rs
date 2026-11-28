@@ -782,7 +782,7 @@ impl SidebarModel {
             // solo mostraba la ruta; acá se le agrega la pista.
             btn.set_tooltip_text(Some(&format!("{path}\n\nClic derecho para renombrar o quitar este marcador\nArrastrar para reordenar")));
             let popover = gtk::Popover::new();
-            popover.set_parent(&btn);
+            crate::helpers::pin_popover(&popover, &btn);
             let remove_btn = gtk::Button::builder().label(crate::i18n::tr("Quitar marcador")).css_classes(["flat"]).build();
             let pop_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
             let name_entry = gtk::Entry::new();
@@ -884,7 +884,7 @@ impl SidebarModel {
             // Clic derecho en el título: subir o bajar la sección.
             if SECTIONS.contains(&label) {
                 let pop = gtk::Popover::new();
-                pop.set_parent(&header);
+                crate::helpers::pin_popover(&pop, &header);
                 let col = gtk::Box::new(gtk::Orientation::Vertical, 2);
                 for (text, delta) in [(crate::i18n::tr("Subir sección"), -1), (crate::i18n::tr("Bajar sección"), 1)] {
                     let b = gtk::Button::builder().label(text).css_classes(["flat"]).build();
@@ -1026,7 +1026,7 @@ impl SidebarModel {
                             let row = add_row(&name, icon, path.clone(), None, None);
                             row.set_tooltip_text(Some(&format!("{path}\n\n{}", crate::i18n::tr("Clic derecho para quitar de favoritos"))));
                             let pop = gtk::Popover::new();
-                            pop.set_parent(&row);
+                            crate::helpers::pin_popover(&pop, &row);
                             let rm = gtk::Button::builder().label(crate::i18n::tr("Quitar de favoritos")).css_classes(["flat"]).build();
                             {
                                 let (s, pop, path) = (sender.clone(), pop.clone(), path.clone());

@@ -22,28 +22,34 @@ pub fn mark_links(paths: &[String]) -> Vec<String> {
     paths.iter().map(|p| format!("{LINK_MARK}{p}")).collect()
 }
 
-/// Payload de arrastre de una PESTAÑA: `waypoint-tab:<pid>:<índice>:<nonce>:<ruta>`.
+/// Payload de arrastre de una PESTAÑA: `waypoint-tab:<ventana>:<índice>:<nonce>:<ruta>`.
 pub const TAB_PREFIX: &str = "waypoint-tab:";
 /// Tipo de contenido propio de las pestañas arrastradas (no es texto: el escritorio no lo acepta).
 pub const TAB_MIME: &str = "application/x-waypoint-tab";
 
-pub fn tab_payload(pid: u32, idx: usize, nonce: &str, path: &str) -> String {
-    format!("{TAB_PREFIX}{pid}:{idx}:{nonce}:{path}")
+pub fn tab_payload(window: u64, idx: usize, nonce: &str, path: &str) -> String {
+    format!("{TAB_PREFIX}{window}:{idx}:{nonce}:{path}")
+}
+
+/// Identificador de una ventana, distinto aun entre ventanas del mismo proceso.
+pub fn new_window_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    (u64::from(std::process::id()) << 20) | NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 pub fn is_tab_payload(raw: &str) -> bool {
     raw.starts_with(TAB_PREFIX)
 }
 
-/// (pid de la ventana de origen, índice de la pestaña, nonce, ruta) de un payload de pestaña.
-pub fn parse_tab(raw: &str) -> Option<(u32, usize, String, String)> {
+/// (ventana de origen, índice de la pestaña, nonce, ruta) de un payload de pestaña.
+pub fn parse_tab(raw: &str) -> Option<(u64, usize, String, String)> {
     let rest = raw.strip_prefix(TAB_PREFIX)?;
     let mut it = rest.splitn(4, ':');
-    let pid = it.next()?.parse().ok()?;
+    let window = it.next()?.parse().ok()?;
     let idx = it.next()?.parse().ok()?;
     let nonce = it.next()?.to_string();
     let path = it.next()?.to_string();
-    Some((pid, idx, nonce, path))
+    Some((window, idx, nonce, path))
 }
 
 /// Archivo que la ventana DESTINO crea al aceptar una pestaña de otra ventana:
