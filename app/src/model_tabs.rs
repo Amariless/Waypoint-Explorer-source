@@ -57,28 +57,6 @@ impl AppModel {
         w.downcast_ref::<gtk::Revealer>().and_then(|r| r.child()).unwrap_or_else(|| w.clone())
     }
 
-    /// Anima la opacidad de la ventana (aparecer al abrir, desvanecer al cerrar).
-    pub(crate) fn fade_window(win: &gtk::Window, from: f64, to: f64, ms: i64, done: impl Fn() + 'static) {
-        win.set_opacity(from);
-        let start = Cell::new(None::<i64>);
-        win.add_tick_callback(move |w, clock| {
-            let now = clock.frame_time();
-            let t0 = start.get().unwrap_or_else(|| {
-                start.set(Some(now));
-                now
-            });
-            let p = (((now - t0) as f64) / (ms as f64 * 1000.0)).clamp(0.0, 1.0);
-            let eased = 1.0 - (1.0 - p).powi(2);
-            w.set_opacity(from + (to - from) * eased);
-            if p >= 1.0 {
-                done();
-                gtk::glib::ControlFlow::Break
-            } else {
-                gtk::glib::ControlFlow::Continue
-            }
-        });
-    }
-
     /// Ícono de la pestaña: el mismo (con color) que se ve en la lista, no el simbólico gris.
     pub(crate) fn set_tab_icon(img: &gtk::Image, path: &str, home: &str) {
         let name = if path == home {

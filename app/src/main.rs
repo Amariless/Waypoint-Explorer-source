@@ -3110,7 +3110,6 @@ impl SimpleComponent for AppModel {
             // busy_flag todavía en true y mostraría el mismo diálogo de
             // nuevo en bucle.
             let force_close: Rc<Cell<bool>> = Rc::new(Cell::new(false));
-            let fade_out_started: Rc<Cell<bool>> = Rc::new(Cell::new(false));
             root.connect_close_request(move |_| {
                 // Pedido real (revisión de comodidad): "cerrar la
                 // ventana a mitad de una copia la mata en silencio,
@@ -3145,12 +3144,6 @@ impl SimpleComponent for AppModel {
                 p.open_tabs = tabs;
                 p.active_tab_index = active;
                 preferences::save(&p);
-                // Se desvanece antes de cerrar de verdad (el segundo close() ya pasa de largo).
-                if !fade_out_started.replace(true) {
-                    let root_again = root_for_close.clone();
-                    Self::fade_window(&root_for_close, 1.0, 0.0, 110, move || root_again.close());
-                    return gtk::glib::Propagation::Stop;
-                }
                 gtk::glib::Propagation::Proceed
             });
         }
@@ -3636,8 +3629,6 @@ impl SimpleComponent for AppModel {
                 gtk::glib::ControlFlow::Continue
             });
         }
-        // Aparece con un fundido corto al abrirse.
-        Self::fade_window(&root, 0.0, 1.0, 140, || {});
         {
             let r = root.clone();
             gtk::glib::idle_add_local_once(move || a11y::label_icon_buttons(&r));
@@ -7001,17 +6992,19 @@ fn main() {
         let args: Vec<String> = std::env::args().collect();
         std::process::exit(launcher.run_with_args(&args).value());
     }
-    // Sin pantalla (ssh sin -X, TTY, servicio) GTK no arranca: decirlo claro en vez de un panic.
-    if gtk::init().is_err() {
-        eprintln!("Waypoint Explorer necesita una sesion grafica (Wayland o X11): no se encontro pantalla (DISPLAY/WAYLAND_DISPLAY).");
-        std::process::exit(1);
-    }
     // Atender FileManager1 antes de tocar GTK (ver dbus_filemanager::start_early).
     dbus_filemanager::start_early();
     // El CSS de usuario de GTK (temas, shells de escritorio) no debe tocar el aspecto de la app.
     let config_home_before = helpers::isolate_gtk_user_css();
+    // Sin pantalla (ssh sin -X, TTY, servicio) GTK no arranca: decirlo claro en vez de un panic.
+    // Va despues de start_early (si no, el portal y la app se esperan 25 s al abrir) y despues de
+    // aislar el CSS de usuario (el primer gtk::init es el que lo lee).
+    if gtk::init().is_err() {
+        helpers::restore_config_home(config_home_before);
+        eprintln!("Waypoint Explorer necesita una sesion grafica (Wayland o X11): no se encontro pantalla (DISPLAY/WAYLAND_DISPLAY).");
+        std::process::exit(1);
+    }
     if config_home_before.is_some() {
-        let _ = gtk::init();
         let _ = gtk::Settings::default(); // GTK lee sus ajustes (y el CSS de usuario) al crearlos
         if std::env::var_os("WAYPOINT_DEBUG_USERCSS").is_some() {
             eprintln!("user_config_dir = {:?}", gtk::glib::user_config_dir());
