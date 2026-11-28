@@ -566,10 +566,9 @@ impl AppModel {
             const CHROME_W: i32 = 14;
             const CHROME_H: i32 = 4;
             // Geometría de la caja. Lista: una sola línea del ancho de la columna Nombre (sin
-            // envolver: si el nombre es más largo, se desplaza). Grilla: del ancho de la celda
-            // (un poco más) centrada sobre ella, así un nombre largo ocupa pocos renglones
-            // en vez de una columnita angosta; el alto sale de medir el texto con Pango y
-            // la caja nunca se sale de la vista.
+            // envolver: si el nombre es más largo, se desplaza). Grilla: exactamente del ancho
+            // del recuadro de selección del archivo y encima de él; el alto sale de medir el
+            // texto con Pango y la caja nunca se sale de la vista.
             let is_grid = view_mode == ViewMode::Grid;
             let (ov_w, ov_h) = (overlay.width(), overlay.height());
             let (cell_x, cell_w) = if is_grid {
@@ -580,17 +579,17 @@ impl AppModel {
                     }
                     w = p;
                 }
-                if w.parent().is_some_and(|p| p.is::<gtk::GridView>()) {
-                    let (cx, _) = w.translate_coordinates(&overlay, 0.0, 0.0).unwrap_or((x, 0.0));
-                    (cx as i32, w.width())
-                } else {
-                    (x as i32, label.width())
+                // `compute_bounds` incluye borde y relleno: es lo que se ve pintado al
+                // seleccionar (`width()` es solo el contenido).
+                match w.parent().is_some_and(|p| p.is::<gtk::GridView>()).then(|| w.compute_bounds(&overlay)).flatten() {
+                    Some(b) => (b.x().round() as i32, b.width().round() as i32),
+                    None => (x as i32, label.width()),
                 }
             } else {
                 (x as i32, label.width())
             };
             let box_w = if is_grid {
-                (cell_w + 16).max(label.width() + 4 + CHROME_W).min((ov_w - 8).max(60))
+                cell_w.max(60)
             } else {
                 // Lista: si el nombre es más largo que la columna, la caja se estira hacia la
                 // derecha (tapa las otras columnas mientras se edita) hasta que entre entero.
@@ -628,7 +627,7 @@ impl AppModel {
             let box_h = fit_height();
             let text_h = box_h - CHROME_H;
             let center_off = ((label.height() - text_h) / 2).max(0);
-            let want_x = if is_grid { (cell_x + cell_w / 2 - box_w / 2).clamp(4, (ov_w - box_w - 4).max(4)) } else { x as i32 - (CHROME_W / 2) };
+            let want_x = if is_grid { (cell_x + cell_w / 2 - box_w / 2).clamp(0, (ov_w - box_w).max(0)) } else { x as i32 - (CHROME_W / 2) };
             let want_y = (y as i32 + center_off - CHROME_H / 2).min(ov_h - box_h - 4).max(0);
             rename_scroller.set_size_request(box_w, -1);
             rename_scroller.set_margin_start(want_x);
@@ -661,7 +660,7 @@ impl AppModel {
                             }
                         }
                         if let Some((ax, ay)) = w.translate_coordinates(&ov, 0.0, 0.0) {
-                            let (dx, dy) = (want_x + 0 - ax as i32, want_y - ay as i32);
+                            let (dx, dy) = (want_x - ax as i32, want_y - ay as i32);
                             if dx != 0 || dy != 0 {
                                 w.set_margin_start(w.margin_start() + dx);
                                 w.set_margin_top(w.margin_top() + dy);
