@@ -15,12 +15,14 @@ mod model_status;
 mod model_tabs;
 mod app_icon;
 mod commandbar;
+mod context_menu;
 mod dbus_filemanager;
 mod dnd;
 mod dialogs;
 mod entry_row;
 mod format;
 mod grouping;
+mod heightcap;
 mod i18n;
 mod icon_theme_dialog;
 mod info_panel;
@@ -271,26 +273,12 @@ struct AppModel {
     back_menu: gtk::Popover,
     fwd_menu: gtk::Popover,
     context_idx: Option<i32>,
-    secondary_menu_host: gtk::Box,
-    // "Abrir en pestaña nueva" solo tiene sentido para carpetas — se
-    // esconde/muestra a mano en ContextMenuAt según el tipo de la fila
-    // clickeada (este menú se arma una sola vez en init(), no hay
-    // #[watch] reactivo posible acá como en el view! declarativo).
-    context_new_tab_btn: gtk::Button,
-    // "Extraer" solo se ofrece sobre comprimidos (se decide en ContextMenuAt).
-    context_extract_btn: gtk::Button,
-    context_fixname_btn: gtk::Button,
-    context_compare_btn: gtk::Button,
-    context_fav_btn: gtk::Button,
-    /// Opciones del menú contextual que el usuario puede esconder desde Preferencias (id, botón).
-    context_optional: Vec<(&'static str, gtk::Button)>,
-    context_group: Vec<(&'static str, gtk::Button)>,
-    context_menu_box: gtk::Box,
-    context_order_anchor: gtk::Button,
-    context_reveal_btn: gtk::Button,
-    // Acciones de los menús de servicio de KDE (ver core/service_menus.rs): se
-    // rellenan en cada clic derecho según lo seleccionado (o la carpeta actual).
-    service_host: gtk::Box,
+    /// Opciones del menú de clic derecho sobre archivos (se adaptan a lo clicado).
+    context_menu: context_menu::ContextMenu,
+    /// Destino de un «Pegar dentro» en curso (None = la carpeta actual).
+    paste_dest: Option<String>,
+    // Acciones de los menús de servicio de KDE (ver core/service_menus.rs) del menú de
+    // fondo; se rellenan en cada clic derecho según la carpeta actual.
     bg_service_host: gtk::Box,
     // Se reconstruye cada vez ("Abrir con…" depende del mimetype de CADA
     // entrada) pero el Popover en sí es el mismo de siempre — evita ir
@@ -394,6 +382,8 @@ struct AppModel {
     /// Carpeta para la que la sección de apps está armada (o armándose); None = sin sección.
     /// Si no cambia, recargar la carpeta (un archivo nuevo, el watcher) no toca la sección.
     installed_apps_for: Option<String>,
+    /// Lo encontrado en la última búsqueda de apps y juegos.
+    installed_apps_cache: Option<waypoint_core::downloads_view::SimpleView>,
     // Ver el comentario grande en smooth_repopulate — token compartido
     // para que un repoblado NUEVO (que oculta la lista de nuevo) no se
     // pise con la revelación programada de uno VIEJO que ya quedó
@@ -746,6 +736,12 @@ enum AppMsg {
     SwapPrimary(String),
     ContextOpen,
     ContextOpenInNewTab,
+    ContextOpenInWindow,
+    ContextOpenInSplit,
+    NavigateSplit(String),
+    ContextOpenTerminal,
+    ContextPasteInto,
+    ContextSetWallpaper,
     ContextRevealInFolder,
     ContextDelete,
     Refresh,
@@ -954,6 +950,15 @@ enum AppMsg {
     /// "Abrir ubicación del archivo": pestaña nueva en la carpeta contenedora,
     /// con el archivo seleccionado.
     NavigateInNewTab(String),
+    /// Pestaña nueva sin salir de donde estás (clic con la rueda).
+    NewTabBackground(String),
+    /// Tecla de menú o Shift+F10: el menú contextual de lo seleccionado.
+    KeyboardMenu,
+    OpenWindowAt(String),
+    OpenTerminalAt(String),
+    /// Copia ese texto (una ruta) al portapapeles.
+    CopyText(String),
+    PropertiesOf(String),
     /// Arrastre de pestañas: mover la pestaña `from` a la posición `to`.
     ReorderTab(usize, usize),
     /// Terminó un arrastre de la pestaña `idx`; `moved` = otro destino la aceptó (hay que cerrarla acá).
@@ -1023,6 +1028,8 @@ enum AppMsg {
     // Resultado del escaneo en background de "apps y juegos instalados"
     // (vista simple) — ver refresh_installed_apps/installed_apps_gen.
     InstalledAppsReady(u64, waypoint_core::downloads_view::SimpleView),
+    /// Se renombró o quitó una app: volver a buscar.
+    InstalledAppsChanged,
     PerformRenamePopover(String),
     // Escape o clic afuera mientras se edita el nombre in-line — antes
     // esto lo resolvía gratis el autohide del Popover.
@@ -1283,6 +1290,7 @@ impl SimpleComponent for AppModel {
                         (Key::Delete, _, true, false) => Some(AppMsg::DeleteSelectedPermanent),
                         (Key::Delete, ..) => Some(AppMsg::DeleteSelected),
                         (Key::F2, ..) => Some(AppMsg::RenameSelected),
+                        (Key::Menu, ..) | (Key::F10, false, true, false) => Some(AppMsg::KeyboardMenu),
                         (Key::c, true, false, false) => Some(AppMsg::CopySelected),
                         (Key::c, true, true, false) => Some(AppMsg::CopyPath),
                         (Key::n, true, false, false) => Some(AppMsg::NewWindow),
@@ -3211,6 +3219,12 @@ impl SimpleComponent for AppModel {
                 SidebarOutput::DropFailed(e) => AppMsg::DropMoveDone(Err(e)),
                 SidebarOutput::Error(e) => AppMsg::ServiceFailed(e),
                 SidebarOutput::ConnectServer => AppMsg::ConnectServer,
+                SidebarOutput::NewTab(p) => AppMsg::NewTabBackground(p),
+                SidebarOutput::NewWindow(p) => AppMsg::OpenWindowAt(p),
+                SidebarOutput::OpenTerminal(p) => AppMsg::OpenTerminalAt(p),
+                SidebarOutput::CopyPath(p) => AppMsg::CopyText(p),
+                SidebarOutput::Properties(p) => AppMsg::PropertiesOf(p),
+                SidebarOutput::EmptyTrash => AppMsg::ConfirmEmptyTrash,
             });
 
         // .forward (no .detach) en las dos — necesario para que soltar un
@@ -3238,6 +3252,7 @@ impl SimpleComponent for AppModel {
                         let _ = s_out.send(match out {
                             vlist::RowOutput::Refresh => AppMsg::Refresh,
                             vlist::RowOutput::OpenFolder(p) => AppMsg::Navigate(p),
+                            vlist::RowOutput::NewTab(p) => AppMsg::NewTabBackground(p),
                             vlist::RowOutput::Error(e) => AppMsg::DropMoveDone(Err(e)),
                         });
                     }),
@@ -3261,6 +3276,7 @@ impl SimpleComponent for AppModel {
                         let _ = s_out.send(match out {
                             vlist::RowOutput::Refresh => AppMsg::Refresh,
                             vlist::RowOutput::OpenFolder(p) => AppMsg::Navigate(p),
+                            vlist::RowOutput::NewTab(p) => AppMsg::NewTabBackground(p),
                             vlist::RowOutput::Error(e) => AppMsg::DropMoveDone(Err(e)),
                         });
                     }),
@@ -3284,7 +3300,10 @@ impl SimpleComponent for AppModel {
 
         // Vista simple compartida — el panel dividido aplica el mismo
         // filtro de ruido que el principal (ver split_pane.rs).
-        let split_pane_controller = SplitPaneModel::builder().launch(home.clone()).detach();
+        let split_pane_controller = SplitPaneModel::builder().launch(home.clone()).forward(sender.input_sender(), |out| match out {
+                split_pane::SplitPaneOutput::Open(p) => AppMsg::Navigate(p),
+                split_pane::SplitPaneOutput::NewTab(p) => AppMsg::NewTabBackground(p),
+            });
         split_pane_controller.emit(split_pane::SplitPaneMsg::SetSimpleMode(startup_prefs.simple_mode));
         split_pane_controller.emit(split_pane::SplitPaneMsg::SetViewGrid(startup_prefs.view_mode == "grid"));
         // Puente del desarme de la goma nativa de la grilla (ver el
@@ -3316,22 +3335,12 @@ impl SimpleComponent for AppModel {
             path_entry_widget: gtk::Entry::new(), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
             search_entry_widget: gtk::SearchEntry::new(), // ídem
             path_edit_mode: false,
+            context_menu: context_menu::ContextMenu::new(&context_popover, &sender),
+            paste_dest: None,
             context_popover,
             back_menu: gtk::Popover::new(),
             fwd_menu: gtk::Popover::new(),
             context_idx: None,
-            secondary_menu_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
-            context_new_tab_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver comentario cerca de new_tab_btn
-            context_reveal_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver reveal_btn
-            context_compare_btn: gtk::Button::new(),
-            context_fav_btn: gtk::Button::new(),
-            context_optional: Vec::new(),
-            context_group: Vec::new(),
-            context_menu_box: gtk::Box::new(gtk::Orientation::Vertical, 0),
-            context_order_anchor: gtk::Button::new(),
-            context_fixname_btn: gtk::Button::new(),
-            context_extract_btn: gtk::Button::new(), // placeholder — reemplazado abajo, ver extract_btn
-            service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             bg_service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             open_with_popover,
             background_popover,
@@ -3373,6 +3382,7 @@ impl SimpleComponent for AppModel {
             installed_apps_host_grid: gtk::Box::new(gtk::Orientation::Vertical, 0),
             installed_apps_gen: 0,
             installed_apps_for: None,
+            installed_apps_cache: None,
             clipboard: None,
             undo_stack: Vec::new(),
             info_panel: {
@@ -3543,12 +3553,13 @@ impl SimpleComponent for AppModel {
         for area in [root.child(), root.titlebar()].into_iter().flatten() {
             area.add_controller(Self::tab_drop_target(&sender, model.window_id, None));
         }
-        // Reemplaza el Box vacío del struct literal (placeholder, nunca se
-        // llegó a mostrar) por el de verdad que armó el view! — no hace
-        // falta recalcular la sección de instalados de nuevo: arranca en
-        // Inicio con vista simple apagada, así que no habría nada que
-        // mostrar todavía de cualquier forma.
+        // Reemplaza el Box vacío del struct literal (placeholder) por el de verdad que armó el
+        // view!. Si la app arrancó directamente en Descargas, la sección de apps se armó sobre
+        // el placeholder: hay que armarla de nuevo sobre los widgets reales.
         model.installed_apps_host_grid = widgets.installed_apps_host_grid.clone();
+        if model.installed_apps_for.is_some() {
+            model.populate_installed_apps_sections(&sender);
+        }
         model.tab_bar_host = widgets.tab_bar_host.clone();
         model.tab_indicator = widgets.tab_indicator.clone();
         // Ancho máximo de las pestañas: casi hasta los botones de la ventana, dejando un
@@ -4040,6 +4051,48 @@ impl SimpleComponent for AppModel {
         model.rename_entry.set_top_margin(0);
         model.rename_entry.set_bottom_margin(0);
         model.list_overlay.add_overlay(&model.rename_scroller);
+        // El editor de nombre no se desplaza mientras el texto entra entero: así no puede
+        // quedar corrido mostrando un espacio en blanco debajo. Tampoco rebota ni pinta las
+        // sombras de "hay más abajo".
+        model.rename_scroller.add_css_class("rename-scroller");
+        model.rename_scroller.set_kinetic_scrolling(false);
+        {
+            let (editor, scroller) = (model.rename_entry.clone(), model.rename_scroller.clone());
+            {
+                // Igual en horizontal (vista de lista).
+                let editor = editor.clone();
+                scroller.hadjustment().connect_value_changed(move |adj| {
+                    if adj.value() > 0.0 {
+                        let end = editor.iter_location(&editor.buffer().end_iter());
+                        if f64::from(end.x() + end.width()) + 8.0 <= adj.page_size() {
+                            adj.set_value(0.0);
+                        }
+                    }
+                });
+            }
+            let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
+            wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
+            wheel.connect_scroll(move |_, _, _| {
+                let end = editor.iter_location(&editor.buffer().end_iter());
+                if f64::from(end.y() + end.height()) <= scroller.vadjustment().page_size() + 1.0 {
+                    gtk::glib::Propagation::Stop
+                } else {
+                    gtk::glib::Propagation::Proceed
+                }
+            });
+            model.rename_scroller.add_controller(wheel);
+        }
+        {
+            let editor = model.rename_entry.clone();
+            model.rename_scroller.vadjustment().connect_value_changed(move |adj| {
+                if adj.value() > 0.0 {
+                    let end = editor.iter_location(&editor.buffer().end_iter());
+                    if f64::from(end.y() + end.height()) <= adj.page_size() + 1.0 {
+                        adj.set_value(0.0);
+                    }
+                }
+            });
+        }
 
         // Confirmar con Enter (TextView no tiene "activate" como el Entry
         // viejo) — Enter confirmaba antes, sigue confirmando ahora.
@@ -4089,7 +4142,7 @@ impl SimpleComponent for AppModel {
                     // Ciclo: 0 nombre → 1 extensión → 2 todo → 0...
                     let next = (sel_state.get() + 1) % 3;
                     sel_state.set(next);
-                    rename_select(&entry_state.buffer(), next);
+                    rename_select(&entry_state.buffer(), next, entry_state.has_css_class("renaming-folder"));
                     return gtk::glib::Propagation::Stop;
                 }
                 gtk::glib::Propagation::Proceed
@@ -4185,37 +4238,23 @@ impl SimpleComponent for AppModel {
             // hover retrasado que "Compartir" en el menú de archivo (ver
             // wire_hover_open_submenu).
             let new_btn = mk(crate::i18n::tr("Nuevo"), "list-add");
-            new_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
-            let new_submenu = gtk::Popover::new();
-            new_submenu.set_parent(&new_btn);
-            new_submenu.set_position(gtk::PositionType::Right);
-            let new_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            new_box.set_margin_all(4);
+            let (new_submenu, new_box) = submenu_item(&new_btn);
             // Mismo contenido que el "+ Nuevo" de la barra de herramientas (helpers::new_items_menu).
             {
                 let bg_pop = model.background_popover.clone();
                 helpers::new_items_menu(&new_box, &sender, Rc::new(move || popdown_tree(&bg_pop)));
             }
-            new_submenu.set_child(Some(&new_box));
-            wire_hover_open_submenu(&new_btn, &new_submenu);
 
             // "Ordenar por ▸" — la barra de herramientas YA tiene su
             // propio desplegable de ordenamiento (con marcas de cuál está
             // activo); este es solo un atajo más a mano, clic derecho en
             // vacío sin tener que ir hasta la barra.
             let sort_btn = mk(crate::i18n::tr("Ordenar por"), "view-sort-ascending-symbolic");
-            sort_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
-            let sort_submenu = gtk::Popover::new();
-            sort_submenu.set_parent(&sort_btn);
-            sort_submenu.set_position(gtk::PositionType::Right);
-            let sort_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            sort_box.set_margin_all(4);
+            let (sort_submenu, sort_box) = submenu_item(&sort_btn);
             let sort_name_btn = mk_into(&sort_box, crate::i18n::tr("Nombre"), "sort-name-symbolic");
             let sort_mod_btn = mk_into(&sort_box, crate::i18n::tr("Modificado"), "document-open-recent-symbolic");
             let sort_kind_btn = mk_into(&sort_box, crate::i18n::tr("Tipo"), "text-x-generic-symbolic");
             let sort_size_btn = mk_into(&sort_box, crate::i18n::tr("Tamaño"), "drive-harddisk-symbolic");
-            sort_submenu.set_child(Some(&sort_box));
-            wire_hover_open_submenu(&sort_btn, &sort_submenu);
 
             bg_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
             // Espacio que liberó el submenú "Nuevo" de arriba — pedido
@@ -4225,6 +4264,7 @@ impl SimpleComponent for AppModel {
             let terminal_btn = mk(crate::i18n::tr("Abrir terminal aquí"), "utilities-terminal-symbolic");
             let admin_btn = mk(crate::i18n::tr("Abrir como administrador"), "security-high-symbolic");
             let compress_btn = mk(crate::i18n::tr("Comprimir carpeta"), "package-x-generic-symbolic");
+            bg_box.add_css_class("context-menu");
             bg_box.append(&model.bg_service_host);
             bg_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
             let paste_btn = mk(crate::i18n::tr("Pegar"), "edit-paste");
@@ -4257,254 +4297,7 @@ impl SimpleComponent for AppModel {
             }
             helpers::set_scrollable_menu(&model.background_popover, &bg_box);
         }
-        let menu_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        menu_box.set_margin_top(4);
-        menu_box.set_margin_bottom(4);
-        menu_box.set_margin_start(4);
-        menu_box.set_margin_end(4);
-        helpers::set_scrollable_menu(&model.context_popover, &menu_box);
-        // Se llena/vacía en cada ContextMenuAt con "Abrir también: X" por
-        // cada archivo agrupado con el que se clickeó (ver
-        // self.groups) — vacío (no ocupa nada) cuando no hay nada
-        // agrupado con esa fila.
-        menu_box.append(&model.secondary_menu_host);
-        // Sin separador fijo acá — pedido real: "al darle clic derecho a
-        // un archivo, parece haber un separador arriba del primer
-        // elemento, lo cual no tiene sentido". secondary_menu_host está
-        // vacío la gran mayoría de las veces (nada agrupado con esta
-        // fila), así que un separador fijo justo debajo quedaba "arriba
-        // de todo", sin nada real por encima. Ahora fill_secondary_menu
-        // agrega su PROPIO separador de cierre, solo cuando de verdad
-        // puso algo ahí.
-
-        // Ícono + texto para cada ítem — pedido real: antes ninguno tenía
-        // ícono. Nombres de ícono estándar de freedesktop/Breeze; si
-        // alguno no existiera en un tema puntual, GTK deja el espacio
-        // vacío al lado del texto en vez de romper nada.
-        let mk_item = |label: &str, icon: &str, css: &[&str]| {
-            let btn = gtk::Button::builder().build();
-            let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            inner.append(&gtk::Image::from_icon_name(icon));
-            let lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(label)));
-            lbl.set_halign(gtk::Align::Start);
-            lbl.set_hexpand(true);
-            inner.append(&lbl);
-            btn.set_child(Some(&inner));
-            btn.add_css_class("flat");
-            for c in css {
-                btn.add_css_class(c);
-            }
-            btn.set_halign(gtk::Align::Fill);
-            btn
-        };
-        // Recortado — pedido real: "sobran las opciones de: Copiar ruta,
-        // Duplicar aquí, ejecutar en la consola, cambiar ícono (ese
-        // ponlo en propiedades)". Cambiar ícono vive ahora en el diálogo
-        // de Propiedades (ver dialogs::show_properties). "aquí" fuera de
-        // los nombres que ya eran la única opción de su tipo (acceso
-        // directo, extraer) — no hace falta aclarar dónde si no hay otra
-        // alternativa en el menú.
-        let open_btn = mk_item("Abrir", "document-open-symbolic", &[]);
-        // Pedido real (revisión a fondo de UX): "no hay 'abrir en pestaña
-        // nueva'". Solo tiene sentido para carpetas — su visibilidad se
-        // decide a mano en ContextMenuAt (este menú se arma UNA sola vez
-        // acá, no hay #[watch] reactivo posible como en el view!
-        // declarativo).
-        let new_tab_btn = mk_item("Abrir en pestaña nueva", "tab-new-symbolic", &[]);
-        model.context_new_tab_btn = new_tab_btn.clone();
-        // Solo mientras se muestran resultados de una búsqueda: salta a la carpeta
-        // real del resultado, con el archivo seleccionado.
-        let reveal_btn = mk_item("Mostrar en su carpeta", "folder-open-symbolic", &[]);
-        model.context_reveal_btn = reveal_btn.clone();
-        let open_with_btn = mk_item("Abrir con…", "system-run-symbolic", &[]);
-        let copy_btn = mk_item("Copiar", "edit-copy-symbolic", &[]);
-        let cut_btn = mk_item("Cortar", "edit-cut-symbolic", &[]);
-        let rename_btn = mk_item("Renombrar", "document-edit-symbolic", &[]);
-        let bookmark_btn = mk_item("Agregar a marcadores", "bookmark-new-symbolic", &[]);
-        let shortcut_btn = mk_item("Crear acceso directo", "insert-link-symbolic", &[]);
-        let extract_btn = mk_item("Extraer", "archive-extract-symbolic", &[]);
-        model.context_extract_btn = extract_btn.clone();
-        // Solo para nombres con bytes que no son UTF-8 (ver fs_ops::fix_invalid_name).
-        let fixname_btn = mk_item("Corregir nombre", "dialog-warning-symbolic", &[]);
-        model.context_fixname_btn = fixname_btn.clone();
-        // Pedido real (revisión de comodidad): "no se puede comprimir
-        // una selección de archivos, solo la carpeta entera desde el
-        // menú de fondo".
-        let compress_btn = mk_item("Comprimir", "package-x-generic-symbolic", &[]);
-        let compare_btn = mk_item("Comparar", "view-split-left-right-symbolic", &[]);
-        model.context_compare_btn = compare_btn.clone();
-        let compress_opts_btn = mk_item("Comprimir con opciones…", "package-x-generic-symbolic", &[]);
-        let share_btn = mk_item("Compartir", "send-to-symbolic", &[]);
-        let send_to_btn = mk_item("Enviar a…", "go-next-symbolic", &[]);
-        let fav_btn = mk_item("Agregar a favoritos", "starred-symbolic", &[]);
-        model.context_fav_btn = fav_btn.clone();
-        let tag_btn = mk_item("Etiquetas", "tag-symbolic", &[]);
-        tag_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
-        // Flecha de "esto abre un submenú" — mismo ícono que usan los
-        // expansores de GTK.
-        share_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
-        let props_btn = mk_item("Propiedades", "document-properties-symbolic", &[]);
-        let delete_btn = mk_item("Eliminar", "user-trash-symbolic", &["destructive-action"]);
-        // Agrupado con separadores — pedido real: "usa separadores para
-        // ordenar mejor eso". Abrir | Cortar/Copiar/Renombrar | el resto
-        // de acciones secundarias | Propiedades | Eliminar (aparte, es
-        // destructiva).
-        menu_box.append(&open_btn);
-        menu_box.append(&new_tab_btn);
-        menu_box.append(&reveal_btn);
-        menu_box.append(&open_with_btn);
-        menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        menu_box.append(&cut_btn);
-        menu_box.append(&copy_btn);
-        menu_box.append(&rename_btn);
-        menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        // Extraer y Comparar solo aparecen según la selección: van primero. El resto se
-        // puede reordenar desde Preferencias (apply_context_order).
-        menu_box.append(&fixname_btn);
-        menu_box.append(&extract_btn);
-        menu_box.append(&compare_btn);
-        for b in [&bookmark_btn, &shortcut_btn, &compress_btn, &compress_opts_btn, &tag_btn, &fav_btn, &send_to_btn, &share_btn] {
-            menu_box.append(b);
-        }
-        model.context_menu_box = menu_box.clone();
-        model.context_order_anchor = compare_btn.clone();
-        model.context_group = vec![
-            ("bookmark", bookmark_btn.clone()),
-            ("shortcut", shortcut_btn.clone()),
-            ("compress", compress_btn.clone()),
-            ("compressopts", compress_opts_btn.clone()),
-            ("tags", tag_btn.clone()),
-            ("favorite", fav_btn.clone()),
-            ("sendto", send_to_btn.clone()),
-            ("share", share_btn.clone()),
-        ];
-        model.context_optional = vec![
-            ("openwith", open_with_btn.clone()),
-            ("bookmark", bookmark_btn.clone()),
-            ("shortcut", shortcut_btn.clone()),
-            ("compress", compress_btn.clone()),
-            ("compressopts", compress_opts_btn.clone()),
-            ("tags", tag_btn.clone()),
-            ("share", share_btn.clone()),
-            ("sendto", send_to_btn.clone()),
-            ("favorite", fav_btn.clone()),
-        ];
-        model.apply_context_hidden(&startup_prefs.context_hidden);
-        model.apply_context_order(&startup_prefs.context_order);
-        menu_box.append(&model.service_host);
-        menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        menu_box.append(&props_btn);
-        menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        menu_box.append(&delete_btn);
-
-        // "Compartir" ya no son tres ítems sueltos — un solo botón que al
-        // pasar el mouse por encima abre un submenú de verdad al costado
-        // (pedido real: "pon todas las opciones de compartir dentro de
-        // uno solo llamado 'compartir' y que poner el mouse encima saque
-        // una pestaña extra"). Popover anidado dentro de context_popover
-        // — mismo patrón que cualquier menú con submenús.
-        let share_submenu = gtk::Popover::new();
-        share_submenu.set_parent(&share_btn);
-        share_submenu.set_position(gtk::PositionType::Right);
-        let share_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        share_box.set_margin_all(4);
-        let share_mail_btn = mk_item("Compartir por correo", "mail-send-symbolic", &[]);
-        let share_bt_btn = mk_item("Compartir por Bluetooth", "bluetooth-symbolic", &[]);
-        let share_kde_btn = mk_item("Compartir con KDE Connect…", "smartphone-symbolic", &[]);
-        for b in [&share_mail_btn, &share_bt_btn, &share_kde_btn] {
-            share_box.append(b);
-        }
-        share_submenu.set_child(Some(&share_box));
-        // Pedido real: "los desplegables que requieren poner el mouse
-        // encima son demasiado sensibles, deberían de esperar a que el
-        // mouse esté por encima de ellos por un momento antes de abrirse
-        // solos" — antes se abría en el instante mismo de entrar
-        // (connect_enter directo), así que pasar el mouse DE PASADA
-        // (yendo hacia otro ítem del menú, sin intención real de entrar a
-        // "Compartir") ya lo disparaba. Ver wire_hover_open_submenu.
-        wire_hover_open_submenu(&share_btn, &share_submenu);
-
-        // Etiquetas de color: un submenú con las siete y "Quitar etiquetas".
-        let tag_submenu = gtk::Popover::new();
-        tag_submenu.set_parent(&tag_btn);
-        tag_submenu.set_position(gtk::PositionType::Right);
-        let tag_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        tag_box.set_margin_all(4);
-        for (name, _) in waypoint_core::tags::TAGS {
-            let b = gtk::Button::new();
-            b.add_css_class("flat");
-            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-            dot.add_css_class("tag-dot");
-            dot.add_css_class(&format!("tag-{name}"));
-            dot.set_valign(gtk::Align::Center);
-            row.append(&dot);
-            let l = gtk::Label::new(Some(crate::i18n::tr_dyn(name).as_str()));
-            l.set_halign(gtk::Align::Start);
-            row.append(&l);
-            b.set_child(Some(&row));
-            let (pop, sub, s) = (model.context_popover.clone(), tag_submenu.clone(), sender.clone());
-            b.connect_clicked(move |_| {
-                sub.popdown();
-                pop.popdown();
-                s.input(AppMsg::ContextToggleTag(name));
-            });
-            tag_box.append(&b);
-        }
-        tag_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        {
-            let b = mk_item("Quitar etiquetas", "edit-clear-symbolic", &[]);
-            let (pop, sub, s) = (model.context_popover.clone(), tag_submenu.clone(), sender.clone());
-            b.connect_clicked(move |_| {
-                sub.popdown();
-                pop.popdown();
-                s.input(AppMsg::ContextClearTags);
-            });
-            tag_box.append(&b);
-        }
-        tag_submenu.set_child(Some(&tag_box));
-        wire_hover_open_submenu(&tag_btn, &tag_submenu);
-
-        // Cada botón: cerrar el popover y mandar el mensaje que le toca —
-        // se repite el mismo par de líneas a propósito (clonar popover+
-        // sender por botón), es más claro que armar un helper genérico acá.
-        for (btn, msg) in [
-            (&open_btn, AppMsg::ContextOpen),
-            (&new_tab_btn, AppMsg::ContextOpenInNewTab),
-            (&reveal_btn, AppMsg::ContextRevealInFolder),
-            (&open_with_btn, AppMsg::ContextOpenWith),
-            (&send_to_btn, AppMsg::ContextSendTo),
-            (&fav_btn, AppMsg::ContextToggleFavorite),
-            (&copy_btn, AppMsg::ContextCopy),
-            (&cut_btn, AppMsg::ContextCut),
-            (&rename_btn, AppMsg::ContextRename),
-            (&bookmark_btn, AppMsg::ContextAddBookmark),
-            (&shortcut_btn, AppMsg::ContextCreateShortcut),
-            (&extract_btn, AppMsg::ContextExtract),
-            (&fixname_btn, AppMsg::ContextFixName),
-            (&compress_btn, AppMsg::ContextCompress),
-            (&compress_opts_btn, AppMsg::ContextCompressOptions),
-            (&compare_btn, AppMsg::CompareSelected),
-            (&share_mail_btn, AppMsg::ContextShareEmail),
-            (&share_bt_btn, AppMsg::ContextShareBluetooth),
-            (&share_kde_btn, AppMsg::ContextShareKdeConnect),
-            (&props_btn, AppMsg::ContextProperties),
-            (&delete_btn, AppMsg::ContextDelete),
-        ] {
-            let popover_ref = model.context_popover.clone();
-            let s = sender.clone();
-            btn.connect_clicked(move |_| {
-                popdown_tree(&popover_ref);
-                s.input(msg.clone());
-            });
-        }
-        // Los tres de "Compartir" viven en share_submenu, no directo en
-        // context_popover — cerrar SOLO el de afuera (el bucle de arriba)
-        // dejaba el submenú abierto, flotando solo, al elegir una opción.
-        for btn in [&share_mail_btn, &share_bt_btn, &share_kde_btn] {
-            let submenu = share_submenu.clone();
-            btn.connect_clicked(move |_| popdown_tree(&submenu));
-        }
+        model.context_menu.set_prefs(&startup_prefs.context_hidden, &startup_prefs.context_order);
 
         if startup_maximized {
             root.maximize();
@@ -4946,22 +4739,10 @@ impl SimpleComponent for AppModel {
                     .iter()
                     .map(|e| waypoint_core::service_menus::Target { path: e.path.clone(), is_dir: e.is_dir, mime: e.mime.clone() })
                     .collect();
-                self.fill_service_host(&self.service_host, &self.context_popover, targets, &sender);
-                self.context_new_tab_btn.set_visible(self.groups.get(idx as usize).is_some_and(|g| g.primary.is_dir));
-                self.context_reveal_btn.set_visible(
-                    !self.search_query.trim().is_empty()
-                        && self.groups.get(idx as usize).is_some_and(|g| std::path::Path::new(&g.primary.path).parent().is_some_and(|p| p != std::path::Path::new(&self.current_path))),
-                );
-                self.context_extract_btn.set_visible(
-                    self.groups.get(idx as usize).is_some_and(|g| !g.primary.is_dir && waypoint_core::archive::is_archive_extension(&g.primary.path)),
-                );
-                self.context_fixname_btn.set_visible(self.groups.get(idx as usize).is_some_and(|g| fs_ops::has_invalid_name(&g.primary.path)));
-                self.context_compare_btn.set_visible(self.selected_entries().len() == 2);
-                if let Some(g) = self.groups.get(idx as usize) {
-                    let label = if waypoint_core::favorites::contains(&g.primary.path) { "Quitar de favoritos" } else { "Agregar a favoritos" };
-                    if let Some(lbl) = self.context_fav_btn.child().and_downcast::<gtk::Box>().and_then(|b| b.last_child()).and_downcast::<gtk::Label>() {
-                        lbl.set_label(&crate::i18n::tr_dyn(label));
-                    }
+                let actions = self.service_buttons(&self.context_popover, targets, &sender);
+                self.context_menu.set_services(actions);
+                if let Some(target) = self.menu_target(idx) {
+                    self.context_menu.adapt(&target);
                 }
                 self.reparent_popover_to_active_view(&self.context_popover.clone());
                 // wx/wy ya están en espacio de la envoltorio (padre del popover).
@@ -4983,7 +4764,11 @@ impl SimpleComponent for AppModel {
                 self.load(&cur, &sender);
             }
             AppMsg::OpenSecondary(path) => {
-                let _ = fs_ops::open_path(path);
+                if let Some(entry) = self.groups.iter().flat_map(|g| g.secondary.iter()).find(|e| e.path == path).cloned() {
+                    self.activate_entry(entry, &sender);
+                } else {
+                    let _ = fs_ops::open_path(path);
+                }
             }
             AppMsg::BackgroundMenuAt(x, y) => {
                 // Coordenadas en espacio de la Box ENVOLTORIO (el nuevo padre
@@ -4996,21 +4781,13 @@ impl SimpleComponent for AppModel {
                 self.background_pos = (wx, wy);
                 let here = waypoint_core::service_menus::Target { path: self.current_path.clone(), is_dir: true, mime: None };
                 let targets = if self.mode == Mode::Folder && std::path::Path::new(&self.current_path).is_dir() { vec![here] } else { Vec::new() };
-                self.fill_service_host(&self.bg_service_host, &self.background_popover, targets, &sender);
+                self.fill_background_services(targets, &sender);
                 self.reparent_popover_to_active_view(&self.background_popover.clone());
                 let rect = gtk::gdk::Rectangle::new(wx as i32, wy as i32, 1, 1);
                 self.background_popover.set_pointing_to(Some(&rect));
                 self.background_popover.popup();
             }
-            AppMsg::ContextOpen => {
-                if let Some(entry) = self.context_entry() {
-                    if entry.is_dir {
-                        self.navigate(entry.path, &sender);
-                    } else {
-                        let _ = fs_ops::open_path(entry.path);
-                    }
-                }
-            }
+            AppMsg::ContextOpen => self.open_context(&sender),
             AppMsg::ContextRevealInFolder => {
                 if let Some(entry) = self.context_entry() {
                     // Navigate con la ruta de un archivo entra a su carpeta y lo deja seleccionado.
@@ -5018,10 +4795,44 @@ impl SimpleComponent for AppModel {
                 }
             }
             AppMsg::ContextOpenInNewTab => {
-                if let Some(entry) = self.context_entry() {
-                    if entry.is_dir {
-                        sender.input(AppMsg::NewTabAt(entry.path));
+                if let Some(path) = self.context_browsable() {
+                    sender.input(AppMsg::NewTabAt(path));
+                }
+            }
+            AppMsg::ContextOpenInWindow => {
+                if let Some(path) = self.context_browsable() {
+                    self.spawn_window(&path, false);
+                }
+            }
+            AppMsg::ContextOpenInSplit => {
+                if let Some(path) = self.context_browsable() {
+                    if !self.split_view {
+                        sender.input(AppMsg::ToggleSplitView);
+                        // Después de abrir el panel (que arranca en la carpeta actual).
+                        let s = sender.clone();
+                        gtk::glib::idle_add_local_once(move || s.input(AppMsg::NavigateSplit(path)));
+                    } else {
+                        self.split_pane.emit(split_pane::SplitPaneMsg::Navigate(path));
                     }
+                }
+            }
+            AppMsg::NavigateSplit(path) => self.split_pane.emit(split_pane::SplitPaneMsg::Navigate(path)),
+            AppMsg::ContextOpenTerminal => {
+                if let Some(entry) = self.context_entry() {
+                    if let Err(e) = waypoint_core::terminal::open_terminal(entry.path) {
+                        self.error = Some(format!("No se pudo abrir una terminal: {e}"));
+                    }
+                }
+            }
+            AppMsg::ContextPasteInto => {
+                if let Some(entry) = self.context_entry() {
+                    self.paste_dest = Some(entry.path);
+                    self.start_paste(&sender);
+                }
+            }
+            AppMsg::ContextSetWallpaper => {
+                if let Some(entry) = self.context_entry() {
+                    self.set_wallpaper(entry.path, &sender);
                 }
             }
             AppMsg::ContextDelete => {
@@ -5227,7 +5038,7 @@ impl SimpleComponent for AppModel {
                 self.rename_entry.set_visible(false);
                 self.rename_scroller.set_visible(false);
                 if let Some(lbl) = self.rename_hidden_label.borrow_mut().take() {
-                    lbl.set_visible(true);
+                    lbl.set_opacity(1.0);
                 }
                 self.renaming_path = None;
             }
@@ -5236,10 +5047,11 @@ impl SimpleComponent for AppModel {
                 self.rename_entry.set_visible(false);
                 self.rename_scroller.set_visible(false);
                 if let Some(lbl) = self.rename_hidden_label.borrow_mut().take() {
-                    lbl.set_visible(true);
+                    lbl.set_opacity(1.0);
                 }
                 let Some(path) = self.renaming_path.take() else { return };
-                if new_name.trim().is_empty() {
+                let unchanged = std::path::Path::new(&path).file_name().is_some_and(|n| n.to_string_lossy() == new_name.as_str());
+                if new_name.trim().is_empty() || unchanged {
                     return;
                 }
                 // Pedido real: "pida confirmación al cambiarle la
@@ -5485,11 +5297,7 @@ impl SimpleComponent for AppModel {
                 if paths.is_empty() {
                     return;
                 }
-                let base_name = if paths.len() == 1 {
-                    std::path::Path::new(&paths[0]).file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Comprimido".to_string())
-                } else {
-                    "Comprimido".to_string()
-                };
+                let base_name = compress_base_name(&paths);
                 let unique_name = fs_ops::unique_create_name(&self.current_path, &format!("{base_name}.zip"));
                 let dest = std::path::Path::new(&self.current_path).join(unique_name);
                 let qlabel = format!("Comprimir: {}", std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
@@ -5529,11 +5337,7 @@ impl SimpleComponent for AppModel {
                 if paths.is_empty() {
                     return;
                 }
-                let base_name = if paths.len() == 1 {
-                    std::path::Path::new(&paths[0]).file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Comprimido".to_string())
-                } else {
-                    "Comprimido".to_string()
-                };
+                let base_name = compress_base_name(&paths);
                 let s = sender.clone();
                 dialogs::compress_options(&self.window, &base_name, move |name, opts| s.input(AppMsg::CompressWith(paths.clone(), name, opts)));
             }
@@ -5600,7 +5404,7 @@ impl SimpleComponent for AppModel {
                 if let Some(entry) = self.context_entry() {
                     let s = sender.clone();
                     let dest_dir = self.current_path.clone();
-                    dialogs::prompt_text(&self.window, "Crear acceso directo", "Nombre:", &entry.name, move |name| {
+                    dialogs::prompt_file_name(&self.window, "Crear acceso directo", "Nombre:", &entry.name, entry.is_dir, move |name| {
                         let _ = waypoint_core::apps::create_shortcut(entry.path.clone(), name, dest_dir.clone());
                         s.input(AppMsg::Refresh);
                     });
@@ -6018,8 +5822,14 @@ impl SimpleComponent for AppModel {
                 }
             }
             AppMsg::InstalledAppsReady(gen, view) => {
-                if gen == self.installed_apps_gen {
-                    self.populate_installed_apps_sections(&view, &sender);
+                if gen == self.installed_apps_gen && self.installed_apps_cache.as_ref() != Some(&view) {
+                    self.installed_apps_cache = Some(view);
+                    self.populate_installed_apps_sections(&sender);
+                }
+            }
+            AppMsg::InstalledAppsChanged => {
+                if self.installed_apps_for.is_some() {
+                    self.scan_installed_apps(&sender);
                 }
             }
             AppMsg::ToggleSplitView => {
@@ -6181,7 +5991,14 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::OpenWithApp(exec, path) => {
                 self.open_with_popover.popdown();
-                if let Err(e) = waypoint_core::apps::open_with(exec, path) {
+                // Con varios archivos seleccionados (y el clicado entre ellos) se abren todos.
+                let selected: Vec<String> = self.selected_entries().into_iter().map(|e| e.path).collect();
+                let result = if selected.len() > 1 && selected.contains(&path) {
+                    waypoint_core::apps::open_with_many(exec, &selected)
+                } else {
+                    waypoint_core::apps::open_with(exec, path)
+                };
+                if let Err(e) = result {
                     self.error = Some(format!("No se pudo abrir con esa app: {e}"));
                 }
             }
@@ -6224,11 +6041,7 @@ impl SimpleComponent for AppModel {
                 if paths.is_empty() {
                     return;
                 }
-                let base_name = if paths.len() == 1 {
-                    std::path::Path::new(&paths[0]).file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Comprimido".to_string())
-                } else {
-                    "Comprimido".to_string()
-                };
+                let base_name = compress_base_name(&paths);
                 let unique_name = fs_ops::unique_create_name(&self.current_path, &format!("{base_name}.zip"));
                 let dest = std::path::Path::new(&self.current_path).join(unique_name);
                 let qlabel = format!("Comprimir: {}", std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
@@ -6440,6 +6253,43 @@ impl SimpleComponent for AppModel {
                 }
                 sender.input(AppMsg::NewTabAt(path));
             }
+            AppMsg::KeyboardMenu => {
+                if self.current_path != "Papelera" {
+                    let list = match self.view_mode {
+                        ViewMode::List => &self.list_widget,
+                        ViewMode::Grid => &self.grid_list,
+                    };
+                    match list.selected_indices().first().map(|&i| i as i32) {
+                        Some(i) => {
+                            let at = list.item_anchor(i);
+                            if at.is_none() {
+                                list.scroll_to_index(i);
+                            }
+                            let (x, y) = at.unwrap_or((40.0, 40.0));
+                            sender.input(AppMsg::ContextMenuAt(i, x, y));
+                        }
+                        None => sender.input(AppMsg::BackgroundMenuAt(list.widget().width() as f64 / 2.0, 40.0)),
+                    }
+                }
+            }
+            AppMsg::NewTabBackground(path) => {
+                self.tabs.push(TabState { path, back: Vec::new(), forward: Vec::new() });
+                let mut paths: Vec<String> = self.tabs.iter().map(|t| t.path.clone()).collect();
+                paths[self.active_tab] = self.current_path.clone();
+                *self.open_tabs_snapshot.borrow_mut() = (paths, self.active_tab);
+                self.rebuild_tab_bar(&sender);
+            }
+            AppMsg::OpenWindowAt(path) => self.spawn_window(&path, false),
+            AppMsg::OpenTerminalAt(path) => {
+                if let Err(e) = waypoint_core::terminal::open_terminal(path) {
+                    self.error = Some(format!("No se pudo abrir una terminal: {e}"));
+                }
+            }
+            AppMsg::CopyText(text) => {
+                gtk::prelude::WidgetExt::display(&self.window).clipboard().set_text(&text);
+                sender.input(AppMsg::ShowNotice(i18n::tr_dyn("Ruta copiada")));
+            }
+            AppMsg::PropertiesOf(path) => self.show_properties(path, &sender),
             AppMsg::NewTabAt(path) => {
                 self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
                 self.tabs.push(TabState { path: path.clone(), back: Vec::new(), forward: Vec::new() });
@@ -6667,19 +6517,8 @@ impl SimpleComponent for AppModel {
                 }
             }
             AppMsg::Paste => {
-                // El portapapeles del sistema manda (lo que se copió afuera
-                // o en otra ventana); si no hay archivos ahí, vale el interno
-                // (rutas dentro de comprimidos, que no son archivos reales).
-                let internal_virtual = self.clipboard.as_ref().is_some_and(|(_, ps)| ps.iter().any(|p| waypoint_core::archive::parse_virtual_path(p).is_some()));
-                if internal_virtual {
-                    sender.input(AppMsg::PasteInternal);
-                } else {
-                    let s = sender.clone();
-                    sysclip::read(move |found| match found {
-                        Some((cut, paths)) => s.input(AppMsg::PasteFromSystem(cut, paths)),
-                        None => s.input(AppMsg::PasteInternal),
-                    });
-                }
+                self.paste_dest = None;
+                self.start_paste(&sender);
             }
             AppMsg::PasteFromSystem(cut, paths) => {
                 self.clipboard = Some((if cut { ClipMode::Cut } else { ClipMode::Copy }, paths));
@@ -6687,7 +6526,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::PasteInternal => {
                 if let Some((mode, paths)) = self.clipboard.clone() {
-                    let dest = self.current_path.clone();
+                    let dest = self.paste_dest.take().unwrap_or_else(|| self.current_path.clone());
                     let dest_virtual = waypoint_core::archive::parse_virtual_path(&dest);
                     let src_virtual = paths.first().and_then(|p| waypoint_core::archive::parse_virtual_path(p));
 
@@ -6853,8 +6692,7 @@ impl SimpleComponent for AppModel {
                 self.list_widget.set_single_click(p.single_click_open);
                 self.grid_list.set_single_click(p.single_click_open);
                 Self::apply_density(self.window.upcast_ref(), &p.density);
-                self.apply_context_hidden(&p.context_hidden);
-                self.apply_context_order(&p.context_order);
+                self.context_menu.set_prefs(&p.context_hidden, &p.context_order);
                 let thumbs_changed = self.thumb_policy != (p.thumbnails_off, p.thumb_max_mb);
                 if thumbs_changed {
                     self.thumb_policy = (p.thumbnails_off, p.thumb_max_mb);
@@ -6976,31 +6814,6 @@ impl SimpleComponent for AppModel {
     }
 }
 
-
-// Función libre (no método) A PROPÓSITO — así se puede volver a llamar a
-// sí misma después de lanzar/eliminar una app instalada sin pelear con el
-// límite de Rust de que un closure no puede capturarse a sí mismo sin
-// vueltas (Rc<RefCell<Option<Rc<dyn Fn()>>>>, ver el comentario grande en
-// icon_theme_dialog.rs para el mismo problema resuelto distinto). Una
-// función común y corriente sí puede llamarse a sí misma por nombre.
-fn rebuild_installed_section(host: &gtk::Box, window: &gtk::Window, on_navigate: impl Fn(String) + Clone + 'static) {
-    while let Some(c) = host.first_child() {
-        host.remove(&c);
-    }
-    let view = waypoint_core::downloads_view::get_simple_view();
-    let host2 = host.clone();
-    let window2 = window.clone();
-    let on_navigate2 = on_navigate.clone();
-    let section = installed_apps::build_section(
-        window,
-        &view.installed,
-        move || {
-            rebuild_installed_section(&host2, &window2, on_navigate2.clone());
-        },
-        on_navigate,
-    );
-    host.append(&section);
-}
 
 /// Solo con WAYPOINT_DEBUG_TIMING=1: milisegundos desde que arrancó el proceso.
 fn startup_mark(label: &str) {

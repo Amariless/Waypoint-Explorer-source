@@ -808,3 +808,24 @@ Paneles	Bereiche
 Opciones de búsqueda	Suchoptionen
 Botones de la barra de comandos	Schaltflächen der Befehlsleiste
 Desmarca los que no uses.	Entferne das Häkchen bei nicht benötigten.
+A otro lugar…	An einen anderen Ort…
+Agregar a	Hinzufügen zu
+Archivos agrupados	Gruppierte Dateien
+Buscando apps y juegos…	Apps und Spiele werden gesucht…
+En el panel dividido	Im geteilten Bereich
+En un .zip	In eine .zip
+En una terminal	In einem Terminal
+En ventana nueva	In neuem Fenster
+Enviar y compartir	Senden und teilen
+Extraer aquí	Hier entpacken
+Fondo de pantalla cambiado	Hintergrundbild geändert
+Mostrar como principal: {}	Als Hauptdatei anzeigen: {}
+Más acciones	Weitere Aktionen
+Más formas de abrir	Weitere Öffnen-Optionen
+No se pudo cambiar el fondo de pantalla	Hintergrundbild konnte nicht geändert werden
+Pegar dentro	Hinein einfügen
+Son demasiados elementos para abrir de una vez (máximo {}).	Zu viele Elemente, um sie auf einmal zu öffnen (maximal {}).
+Clic con la rueda en una carpeta	Mittelklick auf einen Ordner
+Abrirla en una pestaña nueva	In neuem Tab öffnen
+Abrir en una terminal	In einem Terminal öffnen
+Copiar ruta	Pfad kopieren

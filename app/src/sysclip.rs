@@ -46,6 +46,14 @@ pub fn clear() {
 
 /// Lee los archivos del portapapeles del sistema (`cut`, rutas) y le
 /// pasa el resultado a `done` en el hilo de GTK; `None` si no hay archivos.
+/// Hay archivos en el portapapeles del sistema (se ve por los formatos, sin leerlos).
+pub fn has_files() -> bool {
+    gdk::Display::default().is_some_and(|d| {
+        let f = d.clipboard().formats();
+        f.contain_mime_type(MIME_URIS) || f.contain_mime_type(MIME_GNOME)
+    })
+}
+
 pub fn read(done: impl FnOnce(Option<(bool, Vec<String>)>) + 'static) {
     glib::spawn_future_local(async move { done(read_files().await) });
 }

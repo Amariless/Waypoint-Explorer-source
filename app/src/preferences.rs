@@ -10,7 +10,7 @@ use std::rc::Rc;
 const FILE: &str = "gtk_app_prefs.json";
 
 /// Opciones del menú contextual que se pueden reordenar, en su orden de fábrica.
-pub const CONTEXT_ORDERABLE: [&str; 8] = ["bookmark", "shortcut", "compress", "compressopts", "tags", "favorite", "sendto", "share"];
+pub const CONTEXT_ORDERABLE: [&str; 8] = ["compress", "compressopts", "favorite", "bookmark", "shortcut", "tags", "sendto", "share"];
 
 /// Orden efectivo: lo guardado (sin repetidos ni desconocidos) y al final lo que falte.
 pub fn context_order(saved: &[String]) -> Vec<&'static str> {

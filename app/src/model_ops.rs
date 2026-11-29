@@ -164,58 +164,126 @@ impl AppModel {
         });
     }
 
-    /// "Abrir también: X" por cada archivo agrupado con la fila `idx`
-    /// (ver relations.rs/compute_groups) — vacío si esa fila no tiene
-    /// nada agrupado, tope de 5 para no reventar el menú si algún día
-    /// hay una regla rara que agrupe 30 archivos.
+    /// Llena el submenú "Archivos agrupados" con lo que cuelga de la fila `idx` (ver
+    /// relations.rs/compute_groups); tope de 5 por si alguna regla agrupa muchísimos.
     pub(crate) fn fill_secondary_menu(&self, idx: i32, sender: &ComponentSender<Self>) {
-        while let Some(c) = self.secondary_menu_host.first_child() {
-            self.secondary_menu_host.remove(&c);
+        let host = self.context_menu.grouped_box();
+        while let Some(c) = host.first_child() {
+            host.remove(&c);
         }
         let Some(group) = self.groups.get(idx as usize) else { return };
+        let entry = |label: &str, msg: AppMsg| {
+            let btn = gtk::Button::builder().label(label).css_classes(["flat"]).build();
+            btn.set_halign(gtk::Align::Fill);
+            if let Some(l) = btn.child().and_downcast::<gtk::Label>() {
+                l.set_halign(gtk::Align::Start);
+                l.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+                l.set_max_width_chars(48);
+            }
+            let (popover, s) = (self.context_popover.clone(), sender.clone());
+            btn.connect_clicked(move |_| {
+                popdown_tree(&popover);
+                s.input(msg.clone());
+            });
+            host.append(&btn);
+        };
         // Si este grupo ya tiene un principal intercambiado, ofrecer volver al original.
         if self.swapped_primaries.contains(&group.primary.path) {
-            let btn = gtk::Button::builder().label(crate::i18n::tr("Volver al archivo principal original")).css_classes(["flat"]).build();
-            btn.set_halign(gtk::Align::Fill);
-            btn.child().unwrap().set_halign(gtk::Align::Start);
-            let s = sender.clone();
-            let popover_ref = self.context_popover.clone();
-            let path = group.primary.path.clone();
-            btn.connect_clicked(move |_| {
-                popover_ref.popdown();
-                s.input(AppMsg::SwapPrimary(path.clone()));
-            });
-            self.secondary_menu_host.append(&btn);
+            entry(crate::i18n::tr("Volver al archivo principal original"), AppMsg::SwapPrimary(group.primary.path.clone()));
         }
         for sec in group.secondary.iter().take(5) {
-            let swap_btn = gtk::Button::builder().label(format!("Mostrar como principal: {}", sec.name)).css_classes(["flat"]).build();
-            swap_btn.set_halign(gtk::Align::Fill);
-            swap_btn.child().unwrap().set_halign(gtk::Align::Start);
-            {
-                let s = sender.clone();
-                let popover_ref = self.context_popover.clone();
-                let path = sec.path.clone();
-                swap_btn.connect_clicked(move |_| {
-                    popover_ref.popdown();
-                    s.input(AppMsg::SwapPrimary(path.clone()));
-                });
+            entry(&crate::i18n::tr_dyn(&format!("Abrir también: {}", sec.name)), AppMsg::OpenSecondary(sec.path.clone()));
+            entry(&crate::i18n::tr_dyn(&format!("Mostrar como principal: {}", sec.name)), AppMsg::SwapPrimary(sec.path.clone()));
+        }
+    }
+
+    /// Qué se clicó, para adaptar el menú.
+    pub(crate) fn menu_target(&self, idx: i32) -> Option<context_menu::Target> {
+        let group = self.groups.get(idx as usize)?;
+        let entry = &group.primary;
+        let selected = self.selected_entries();
+        let in_selection = selected.iter().any(|e| e.path == entry.path);
+        let count = if in_selection { selected.len() } else { 1 };
+        let path = std::path::Path::new(&entry.path);
+        Some(context_menu::Target {
+            is_dir: entry.is_dir,
+            is_archive: !entry.is_dir && waypoint_core::archive::is_archive_extension(&entry.path),
+            is_image: !entry.is_dir && entry.mime.as_deref().is_some_and(|m| m.starts_with("image/")),
+            inside_archive: waypoint_core::archive::parse_virtual_path(&entry.path).is_some(),
+            count,
+            all_files: if in_selection { selected.iter().all(|e| !e.is_dir) } else { !entry.is_dir },
+            favorite: waypoint_core::favorites::contains(&entry.path),
+            elsewhere: !self.search_query.trim().is_empty() && path.parent().is_some_and(|p| p != std::path::Path::new(&self.current_path)),
+            invalid_name: fs_ops::has_invalid_name(&entry.path),
+            grouped: !group.secondary.is_empty() || self.swapped_primaries.contains(&entry.path),
+            can_paste: self.clipboard.is_some() || sysclip::has_files(),
+        })
+    }
+
+    /// Ruta navegable de lo clicado: la carpeta, o la raíz del comprimido.
+    pub(crate) fn context_browsable(&self) -> Option<String> {
+        let entry = self.context_entry()?;
+        if entry.is_dir {
+            Some(entry.path)
+        } else if waypoint_core::archive::is_archive_extension(&entry.path) {
+            Some(waypoint_core::archive::make_virtual_root(&entry.path))
+        } else {
+            None
+        }
+    }
+
+    /// "Abrir" del menú: lo clicado igual que con doble clic; con varios seleccionados, los
+    /// archivos se abren todos y las carpetas van a pestañas nuevas.
+    pub(crate) fn open_context(&mut self, sender: &ComponentSender<Self>) {
+        const MANY: usize = 12;
+        let Some(entry) = self.context_entry() else { return };
+        let selected = self.selected_entries();
+        if selected.len() > 1 && selected.iter().any(|e| e.path == entry.path) {
+            if selected.len() > MANY {
+                self.error = Some(format!("Son demasiados elementos para abrir de una vez (máximo {MANY})."));
+                return;
             }
-            self.secondary_menu_host.append(&swap_btn);
-            let btn = gtk::Button::builder().label(format!("Abrir también: {}", sec.name)).css_classes(["flat"]).build();
-            btn.set_halign(gtk::Align::Fill);
-            btn.child().unwrap().set_halign(gtk::Align::Start);
+            for e in selected {
+                if e.is_dir {
+                    sender.input(AppMsg::NewTabAt(e.path));
+                } else if waypoint_core::archive::is_archive_extension(&e.path) && waypoint_core::archive::parse_virtual_path(&e.path).is_none() {
+                    sender.input(AppMsg::NewTabAt(waypoint_core::archive::make_virtual_root(&e.path)));
+                } else {
+                    self.activate_entry(e, sender);
+                }
+            }
+        } else {
+            // El clic derecho no cuenta para el filtro de doble activación.
+            self.last_activation = None;
+            self.activate_entry(entry, sender);
+        }
+    }
+
+    /// «Pegar»: manda el portapapeles del sistema (lo copiado afuera o en otra ventana); sin
+    /// archivos ahí, vale el interno (rutas dentro de comprimidos, que no son archivos reales).
+    pub(crate) fn start_paste(&mut self, sender: &ComponentSender<Self>) {
+        let internal_virtual = self.clipboard.as_ref().is_some_and(|(_, ps)| ps.iter().any(|p| waypoint_core::archive::parse_virtual_path(p).is_some()));
+        if internal_virtual {
+            sender.input(AppMsg::PasteInternal);
+        } else {
             let s = sender.clone();
-            let popover_ref = self.context_popover.clone();
-            let path = sec.path.clone();
-            btn.connect_clicked(move |_| {
-                popover_ref.popdown();
-                s.input(AppMsg::OpenSecondary(path.clone()));
+            sysclip::read(move |found| match found {
+                Some((cut, paths)) => s.input(AppMsg::PasteFromSystem(cut, paths)),
+                None => s.input(AppMsg::PasteInternal),
             });
-            self.secondary_menu_host.append(&btn);
         }
-        if !group.secondary.is_empty() {
-            self.secondary_menu_host.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        }
+    }
+
+    pub(crate) fn set_wallpaper(&mut self, path: String, sender: &ComponentSender<Self>) {
+        let s = sender.clone();
+        std::thread::spawn(move || {
+            let ok = std::process::Command::new("plasma-apply-wallpaperimage").arg(&path).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|st| st.success());
+            s.input(if ok {
+                AppMsg::ShowNotice("Fondo de pantalla cambiado".to_string())
+            } else {
+                AppMsg::ServiceFailed("No se pudo cambiar el fondo de pantalla".to_string())
+            });
+        });
     }
 
     /// Mismo criterio que selected_paths_cascaded pero para el menú
@@ -380,8 +448,16 @@ impl AppModel {
                 }
             }
         }
+        // El renombrado sigue seleccionado, salvo que ya se haya hecho clic en otra cosa.
+        let stays_selected = {
+            let selected = self.selected_entries();
+            selected.is_empty() || selected.iter().any(|e| e.path == path)
+        };
         match rename_path_maybe_virtual(path.clone(), new_name) {
             Ok(new_path) => {
+                if stays_selected {
+                    self.pending_select_after_load = Some(new_path.clone());
+                }
                 for (sec_path, sec_new_name) in related {
                     let _ = fs_ops::rename_path(sec_path, sec_new_name);
                 }
@@ -424,19 +500,25 @@ impl AppModel {
         self.rename_entry.set_buffer(Some(&gtk::TextBuffer::new(None)));
         self.rename_entry.set_size_request(-1, -1);
         self.rename_entry.buffer().set_text(&entry.name);
-        // Justificación del texto como el Label que reemplaza: centrado en
-        // grilla, izquierda en lista (los Labels lo tienen así en las
-        // factories).
-        {
-            let buf = self.rename_entry.buffer();
-            buf.remove_all_tags(&buf.start_iter(), &buf.end_iter());
-            if self.view_mode == ViewMode::Grid {
-                let tag = buf.tag_table().lookup("rename-center").unwrap_or_else(|| {
-                    buf.create_tag(Some("rename-center"), &[("justification", &gtk::Justification::Center)])
-                        .expect("tag recién creado existe")
-                });
-                buf.apply_tag(&tag, &buf.start_iter(), &buf.end_iter());
+        // Justificación del texto como el Label que reemplaza: centrado en grilla, izquierda
+        // en lista. Va en el editor (no en una etiqueta sobre el texto) para que siga valiendo
+        // cuando se reemplaza todo el nombre pegando otro.
+        self.rename_entry.set_justification(if self.view_mode == ViewMode::Grid { gtk::Justification::Center } else { gtk::Justification::Left });
+        // Un nombre es una sola línea: lo pegado o arrastrado pierde saltos de línea y
+        // tabulaciones antes de entrar (dejaban un renglón en blanco y desplazamiento).
+        self.rename_entry.buffer().connect_insert_text(|buf, iter, text| {
+            if text.chars().any(helpers::breaks_file_name) {
+                buf.stop_signal_emission_by_name("insert-text");
+                let clean = helpers::clean_pasted_name(text);
+                if !clean.is_empty() {
+                    buf.insert(iter, &clean);
+                }
             }
+        });
+        if entry.is_dir {
+            self.rename_entry.add_css_class("renaming-folder");
+        } else {
+            self.rename_entry.remove_css_class("renaming-folder");
         }
 
         self.reparent_rename_entry_to_active_view();
@@ -588,87 +670,138 @@ impl AppModel {
             } else {
                 (x as i32, label.width())
             };
-            let box_w = if is_grid {
-                cell_w.max(60)
-            } else {
-                // Lista: si el nombre es más largo que la columna, la caja se estira hacia la
-                // derecha (tapa las otras columnas mientras se edita) hasta que entre entero.
-                let buf = rename_entry.buffer();
-                let text = buf.text(&buf.start_iter(), &buf.end_iter(), false);
-                let probe = gtk::pango::Layout::new(&rename_entry.pango_context());
-                probe.set_text(&text);
-                let want = probe.pixel_size().0 + CHROME_W + 24;
-                want.clamp(label.width() + 4 + CHROME_W, ((ov_w as f64 - x) as i32 - 12).max(label.width() + 4 + CHROME_W))
+            // Ancho de la caja. Grilla: el del recuadro del archivo. Lista: el de la columna
+            // y, si el nombre es más largo, se estira hacia la derecha (tapa las otras
+            // columnas mientras se edita) hasta que entre entero.
+            let list_min = label.width() + 4 + CHROME_W;
+            let list_max = ((ov_w as f64 - x) as i32 - 12).max(list_min);
+            let width_for = {
+                let rename_entry = rename_entry.clone();
+                move || {
+                    if is_grid {
+                        return cell_w.max(60);
+                    }
+                    let buf = rename_entry.buffer();
+                    let text = buf.text(&buf.start_iter(), &buf.end_iter(), false);
+                    let probe = gtk::pango::Layout::new(&rename_entry.pango_context());
+                    probe.set_text(&text);
+                    (probe.pixel_size().0 + CHROME_W + 24).clamp(list_min, list_max)
+                }
             };
+            let box_w = width_for();
             let wrap_w = box_w - CHROME_W;
             rename_entry.set_wrap_mode(if is_grid { gtk::WrapMode::WordChar } else { gtk::WrapMode::None });
             rename_scroller.set_policy(if is_grid { gtk::PolicyType::Never } else { gtk::PolicyType::External }, gtk::PolicyType::External);
-            let fit_height = {
-                let rename_entry = rename_entry.clone();
-                let rename_scroller = rename_scroller.clone();
-                move || {
-                    let buf = rename_entry.buffer();
-                    let text = buf.text(&buf.start_iter(), &buf.end_iter(), false);
-                    let ctx = rename_entry.pango_context();
-                    let layout = gtk::pango::Layout::new(&ctx);
-                    // 2 px de margen: el TextView envuelve un poco antes que Pango a secas, y
-                    // una línea de más cortada es peor que un renglón de aire.
-                    layout.set_width(if is_grid { (wrap_w - 2) * gtk::pango::SCALE } else { -1 });
-                    layout.set_wrap(gtk::pango::WrapMode::WordChar);
-                    layout.set_text(&text);
-                    let h = layout.pixel_size().1 + CHROME_H;
+            // Alto máximo: la vista. Solo un nombre más alto que eso se desplaza.
+            let max_h = (ov_h - 8).max(40);
+            // Donde quiere estar la caja; si crece hasta pasarse por abajo, sube.
+            let home_y = Rc::new(Cell::new(0i32));
+            let shift_y = Rc::new(Cell::new(0i32));
+            let set_height = {
+                let (rename_scroller, home_y, shift_y) = (rename_scroller.clone(), home_y.clone(), shift_y.clone());
+                move |h: i32| {
+                    let h = h.min(max_h);
                     // Orden: GTK rechaza un mínimo mayor que el máximo vigente.
                     rename_scroller.set_max_content_height(-1);
                     rename_scroller.set_min_content_height(h);
                     rename_scroller.set_max_content_height(h);
-                    h
+                    rename_scroller.set_margin_top(home_y.get().min(ov_h - h - 4).max(0) + shift_y.get());
+                    if h < max_h {
+                        rename_scroller.vadjustment().set_value(0.0);
+                    }
                 }
             };
-            let box_h = fit_height();
+            // Estimación inmediata con Pango (antes de que el editor reparta el texto).
+            let estimate = {
+                let rename_entry = rename_entry.clone();
+                move || {
+                    let buf = rename_entry.buffer();
+                    let text = buf.text(&buf.start_iter(), &buf.end_iter(), false);
+                    let layout = gtk::pango::Layout::new(&rename_entry.pango_context());
+                    // 2 px de margen: el TextView envuelve un poco antes que Pango a secas.
+                    layout.set_width(if is_grid { (wrap_w - 2) * gtk::pango::SCALE } else { -1 });
+                    layout.set_wrap(gtk::pango::WrapMode::WordChar);
+                    layout.set_text(&text);
+                    layout.pixel_size().1 + CHROME_H
+                }
+            };
+            // Alto real según cómo repartió el texto el editor: ni se corta ni sobra aire.
+            let settle = {
+                let (rename_entry, set_height) = (rename_entry.clone(), set_height.clone());
+                move || {
+                    let end = rename_entry.iter_location(&rename_entry.buffer().end_iter());
+                    if end.height() > 0 {
+                        set_height(end.y() + end.height() + CHROME_H);
+                    }
+                    // Lista: si el nombre entra entero, que no quede corrido de lado.
+                    if !is_grid && end.x() + end.width() + 8 <= rename_entry.width() {
+                        if let Some(adj) = rename_entry.hadjustment() {
+                            adj.set_value(0.0);
+                        }
+                    }
+                }
+            };
+            let box_h = estimate().min(max_h);
             let text_h = box_h - CHROME_H;
             let center_off = ((label.height() - text_h) / 2).max(0);
             let want_x = if is_grid { (cell_x + cell_w / 2 - box_w / 2).clamp(0, (ov_w - box_w).max(0)) } else { x as i32 - (CHROME_W / 2) };
             let want_y = (y as i32 + center_off - CHROME_H / 2).min(ov_h - box_h - 4).max(0);
+            home_y.set(want_y);
             rename_scroller.set_size_request(box_w, -1);
             rename_scroller.set_margin_start(want_x);
-            rename_scroller.set_margin_top(want_y);
+            set_height(box_h);
             rename_entry.buffer().connect_changed({
-                let fit_height = fit_height.clone();
+                let (rename_scroller, width_for, estimate, set_height, settle) = (rename_scroller.clone(), width_for.clone(), estimate.clone(), set_height.clone(), settle.clone());
+                let pending = Rc::new(Cell::new(false));
                 move |_| {
-                    fit_height();
+                    if !is_grid {
+                        rename_scroller.set_size_request(width_for(), -1);
+                    }
+                    set_height(estimate());
+                    if pending.replace(true) {
+                        return;
+                    }
+                    let (pending, settle, frames) = (pending.clone(), settle.clone(), Cell::new(0u8));
+                    rename_scroller.add_tick_callback(move |_, _| {
+                        frames.set(frames.get() + 1);
+                        if frames.get() < 2 {
+                            return gtk::glib::ControlFlow::Continue;
+                        }
+                        pending.set(false);
+                        settle();
+                        gtk::glib::ControlFlow::Break
+                    });
                 }
             });
             rename_scroller.set_visible(true);
             rename_entry.set_visible(true);
-            // Si el cromo real difiere de lo calculado, se corrige en el cuadro siguiente
-            // (el margen no es siempre igual a donde cae el widget).
+            // En el cuadro siguiente, ya con el ancho asignado, se ajusta el alto al real y se
+            // corrige la posición (el margen no es siempre igual a donde cae el widget).
             {
-                let (sc, ov, re) = (rename_scroller.clone(), overlay.clone(), rename_entry.clone());
-                let once = std::cell::Cell::new(false);
+                let (sc, ov, settle, shift_y) = (rename_scroller.clone(), overlay.clone(), settle.clone(), shift_y.clone());
+                let frames = Cell::new(0u8);
                 sc.add_tick_callback(move |w, _| {
-                    if once.replace(true) {
-                        // Con el ancho ya asignado, el TextView sabe cuántos renglones ocupa de
-                        // verdad: si son más que los medidos, se agranda la caja (nunca se corta).
-                        if is_grid {
-                            let buf = re.buffer();
-                            let r = re.iter_location(&buf.end_iter());
-                            let actual = r.y() + r.height() + CHROME_H;
-                            if actual > w.min_content_height() {
-                                w.set_max_content_height(-1);
-                                w.set_min_content_height(actual);
-                                w.set_max_content_height(actual);
+                    frames.set(frames.get() + 1);
+                    match frames.get() {
+                        1 => gtk::glib::ControlFlow::Continue,
+                        2 => {
+                            if let Some((ax, ay)) = w.translate_coordinates(&ov, 0.0, 0.0) {
+                                let (dx, dy) = (want_x - ax as i32, w.margin_top() - ay as i32);
+                                if dx != 0 {
+                                    w.set_margin_start(w.margin_start() + dx);
+                                }
+                                if dy != 0 {
+                                    shift_y.set(dy);
+                                    w.set_margin_top(w.margin_top() + dy);
+                                }
                             }
+                            gtk::glib::ControlFlow::Continue
                         }
-                        if let Some((ax, ay)) = w.translate_coordinates(&ov, 0.0, 0.0) {
-                            let (dx, dy) = (want_x - ax as i32, want_y - ay as i32);
-                            if dx != 0 || dy != 0 {
-                                w.set_margin_start(w.margin_start() + dx);
-                                w.set_margin_top(w.margin_top() + dy);
-                            }
+                        _ => {
+                            settle();
+                            gtk::glib::ControlFlow::Break
                         }
-                        return gtk::glib::ControlFlow::Break;
                     }
-                    gtk::glib::ControlFlow::Continue
                 });
             }
             rename_entry.grab_focus();
@@ -676,13 +809,13 @@ impl AppModel {
             // después de mostrar/enfocar (mismo orden que dialogs::prompt_
             // text); los estados siguientes los avanza el EventControllerKey
             // del Entry (init()).
-            // Oculta el Label original mientras el Entry lo reemplaza —
-            // en nombres de 2-3 renglones, las líneas debajo de la caja de
-            // una línea seguían mostrando el nombre viejo (bug reportado).
+            // Oculta el Label original mientras el editor lo reemplaza: en nombres de 2-3
+            // renglones las líneas de abajo seguían mostrando el nombre viejo. Transparente y
+            // no escondido, porque escondido las columnas de la fila se corrían.
             // Se restaura en CancelRename/PerformRenamePopover.
-            label.set_visible(false);
+            label.set_opacity(0.0);
             *rename_hidden_label.borrow_mut() = Some(label.upcast());
-            rename_select(&rename_entry.buffer(), sel_state.get());
+            rename_select(&rename_entry.buffer(), sel_state.get(), rename_entry.has_css_class("renaming-folder"));
             if std::env::var("WAYPOINT_DEBUG_MENU").is_ok() {
                 let re = rename_entry.clone();
                 let ov = overlay.clone();

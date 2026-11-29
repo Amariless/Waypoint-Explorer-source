@@ -417,17 +417,12 @@ impl AppModel {
 
     /// Rellena `host` con las acciones de los menús de servicio de KDE que aplican a
     /// `targets` (vacío si no hay ninguna), con un separador arriba.
-    pub(crate) fn fill_service_host(&self, host: &gtk::Box, popover: &gtk::Popover, targets: Vec<waypoint_core::service_menus::Target>, sender: &ComponentSender<Self>) {
-        while let Some(c) = host.first_child() {
-            host.remove(&c);
-        }
+    /// Botones de los menús de servicio de KDE que aplican a `targets`.
+    pub(crate) fn service_buttons(&self, popover: &gtk::Popover, targets: Vec<waypoint_core::service_menus::Target>, sender: &ComponentSender<Self>) -> Vec<gtk::Button> {
         let actions = waypoint_core::service_menus::actions_for(&targets);
-        if actions.is_empty() {
-            return;
-        }
-        host.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         let paths: Vec<String> = targets.iter().map(|t| t.path.clone()).collect();
         let cwd = if self.mode == Mode::Folder { self.current_path.clone() } else { "/".to_string() };
+        let mut out = Vec::new();
         for action in actions {
             let btn = gtk::Button::builder().css_classes(["flat"]).build();
             let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -441,17 +436,52 @@ impl AppModel {
             let lbl = gtk::Label::new(Some(&text));
             lbl.set_halign(gtk::Align::Start);
             lbl.set_hexpand(true);
+            lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            lbl.set_max_width_chars(40);
             inner.append(&lbl);
             btn.set_child(Some(&inner));
             btn.set_halign(gtk::Align::Fill);
             let (popover, paths, cwd, s) = (popover.clone(), paths.clone(), cwd.clone(), sender.clone());
             btn.connect_clicked(move |_| {
-                popover.popdown();
+                popdown_tree(&popover);
                 if let Err(e) = waypoint_core::service_menus::run(&action, &paths, &cwd) {
                     s.input(AppMsg::ServiceFailed(e));
                 }
             });
-            host.append(&btn);
+            out.push(btn);
+        }
+        out
+    }
+
+    /// Acciones de servicio del menú de fondo: hasta dos a la vista, más en un submenú.
+    pub(crate) fn fill_background_services(&self, targets: Vec<waypoint_core::service_menus::Target>, sender: &ComponentSender<Self>) {
+        let host = &self.bg_service_host;
+        while let Some(c) = host.first_child() {
+            host.remove(&c);
+        }
+        let buttons = self.service_buttons(&self.background_popover, targets, sender);
+        if buttons.is_empty() {
+            return;
+        }
+        host.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        if buttons.len() <= 2 {
+            for b in &buttons {
+                host.append(b);
+            }
+            return;
+        }
+        let more = gtk::Button::builder().css_classes(["flat"]).build();
+        let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        inner.append(&gtk::Image::from_icon_name("view-more-symbolic"));
+        let lbl = gtk::Label::new(Some(crate::i18n::tr("Más acciones")));
+        lbl.set_halign(gtk::Align::Start);
+        lbl.set_hexpand(true);
+        inner.append(&lbl);
+        more.set_child(Some(&inner));
+        host.append(&more);
+        let (_, items) = submenu_item(&more);
+        for b in &buttons {
+            items.append(b);
         }
     }
 

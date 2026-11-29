@@ -808,3 +808,24 @@ Paneles	Painéis
 Opciones de búsqueda	Opções de pesquisa
 Botones de la barra de comandos	Botões da barra de comandos
 Desmarca los que no uses.	Desmarque os que você não usa.
+A otro lugar…	Para outro lugar…
+Agregar a	Adicionar a
+Archivos agrupados	Arquivos agrupados
+Buscando apps y juegos…	Procurando apps e jogos…
+En el panel dividido	No painel dividido
+En un .zip	Em um .zip
+En una terminal	Em um terminal
+En ventana nueva	Em uma nova janela
+Enviar y compartir	Enviar e compartilhar
+Extraer aquí	Extrair aqui
+Fondo de pantalla cambiado	Papel de parede alterado
+Mostrar como principal: {}	Mostrar como principal: {}
+Más acciones	Mais ações
+Más formas de abrir	Mais formas de abrir
+No se pudo cambiar el fondo de pantalla	Não foi possível alterar o papel de parede
+Pegar dentro	Colar dentro
+Son demasiados elementos para abrir de una vez (máximo {}).	Itens demais para abrir de uma vez (máximo {}).
+Clic con la rueda en una carpeta	Clique com o botão do meio em uma pasta
+Abrirla en una pestaña nueva	Abri-la em uma nova aba
+Abrir en una terminal	Abrir em um terminal
+Copiar ruta	Copiar caminho

@@ -4,7 +4,7 @@
 // doble clic lanza, clic derecho ofrece Abrir/Abrir ubicación/Eliminar.
 // Widget puro (sin factory de relm4): se reconstruye entero cada vez que
 // hace falta, como sidebar.rs.
-use waypoint_core::downloads_view::{self, AppGroup};
+use waypoint_core::downloads_view::{self, AppGroup, InstalledItem};
 use gtk::prelude::*;
 use relm4::RelmWidgetExt;
 
@@ -28,9 +28,29 @@ thread_local! {
     static TOP_SECTION_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// Fichas que se arman de una vez; el resto aparece a medida que se baja.
+const BATCH: usize = 24;
+
+thread_local! {
+    /// Íconos ya leídos (a tamaño de ficha): volver a Descargas no los decodifica de nuevo.
+    static ICONS: std::cell::RefCell<std::collections::HashMap<String, Option<gtk::gdk::Texture>>> = Default::default();
+}
+
+fn icon_texture(path: &str) -> Option<gtk::gdk::Texture> {
+    if let Some(found) = ICONS.with(|c| c.borrow().get(path).cloned()) {
+        return found;
+    }
+    // El doble de la caja de 48: nítido también con escala de pantalla.
+    let texture = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(path, 96, 96, true).ok().map(|p| gtk::gdk::Texture::for_pixbuf(&p));
+    ICONS.with(|c| c.borrow_mut().insert(path.to_string(), texture.clone()));
+    texture
+}
+
+/// La sección "Apps y juegos instalados". Con `groups` en None (todavía buscando) sale al
+/// instante con su título; las fichas se arman recién con la sección abierta y de a tandas.
 pub fn build_section(
     window: &gtk::Window,
-    groups: &[AppGroup],
+    groups: Option<&[AppGroup]>,
     on_changed: impl Fn() + 'static + Clone,
     on_navigate: impl Fn(String) + 'static + Clone,
 ) -> gtk::Box {
@@ -44,7 +64,7 @@ pub fn build_section(
     // por eso las categorías no contraían (bug real reportado).
     section.add_css_class("installed-apps-section");
 
-    if groups.iter().all(|g| g.items.is_empty()) {
+    if groups.is_some_and(|g| g.iter().all(|g| g.items.is_empty())) {
         return section;
     }
 
@@ -86,10 +106,20 @@ pub fn build_section(
         top_header.add_controller(click);
     }
 
-    for group in groups {
-        if group.items.is_empty() {
-            continue;
-        }
+    let Some(groups) = groups else {
+        let searching = gtk::Label::builder().label(crate::i18n::tr("Buscando apps y juegos…")).halign(gtk::Align::Center).css_classes(["dim-label"]).build();
+        body.append(&searching);
+        return section;
+    };
+    let groups_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    body.append(&groups_box);
+    // Marca el final de lo armado: cuando está por verse, se agrega la tanda siguiente.
+    let tail = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    tail.set_height_request(1);
+    body.append(&tail);
+
+    let window = window.clone();
+    let start_group = move |group: &AppGroup| -> Box<dyn Fn(&InstalledItem)> {
         // Encabezado de categoría clicable — contrae/expande la fila de
         // íconos de abajo (Revealer) y gira el chevron. Pedido real:
         // "permite hacer clic en dicha categoría para que se contraiga,
@@ -103,7 +133,7 @@ pub fn build_section(
         header.append(&chevron);
         header.append(&cat_icon);
         header.append(&cat_label);
-        body.append(&header);
+        groups_box.append(&header);
 
         let flow = gtk::FlowBox::new();
         flow.set_selection_mode(gtk::SelectionMode::None);
@@ -150,7 +180,24 @@ pub fn build_section(
         let flow_wrap = gtk::Box::new(gtk::Orientation::Vertical, 0);
         flow_wrap.append(&flow);
         crate::helpers::pin_popover(&context_popover, &flow_wrap);
-        for item in &group.items {
+        let revealer = gtk::Revealer::new();
+        revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+        revealer.set_transition_duration(110);
+        revealer.set_reveal_child(true);
+        revealer.set_child(Some(&flow_wrap));
+        groups_box.append(&revealer);
+
+        let click = gtk::GestureClick::new();
+        click.connect_pressed(move |_, _, _, _| {
+            let now_open = !revealer.reveals_child();
+            revealer.set_reveal_child(now_open);
+            chevron.set_icon_name(Some(if now_open { "pan-down-symbolic" } else { "pan-end-symbolic" }));
+        });
+        header.add_controller(click);
+
+        let (window, on_changed, on_navigate) = (window.clone(), on_changed.clone(), on_navigate.clone());
+        let group = AppGroup { source: group.source.clone(), items: Vec::new() };
+        Box::new(move |item: &InstalledItem| {
             let cell = gtk::Box::new(gtk::Orientation::Vertical, 4);
             cell.set_width_request(116);
             // Misma técnica que sidebar.rs/entry_row.rs: los íconos de
@@ -167,9 +214,18 @@ pub fn build_section(
                 fixed.set_width_request(48);
                 fixed.set_height_request(48);
                 overlay.set_child(Some(&fixed));
-                match &item.icon_path {
-                    Some(p) => {
-                        let pic = gtk::Picture::for_filename(std::path::Path::new(p));
+                // Sin ícono propio (o con uno que ya no está): el genérico de programa, buscado
+                // también en los temas de respaldo para no mostrar el cuadro roto.
+                let texture = item.icon_path.as_deref().and_then(icon_texture).or_else(|| {
+                    ["application-default-icon", "application-x-executable"]
+                        .iter()
+                        .find_map(|n| waypoint_core::icon_resolve::resolve_app_icon(n, 128))
+                        .as_deref()
+                        .and_then(icon_texture)
+                });
+                match texture {
+                    Some(texture) => {
+                        let pic = gtk::Picture::for_paintable(&texture);
                         pic.set_content_fit(gtk::ContentFit::Contain);
                         pic.set_can_shrink(true);
                         pic.set_halign(gtk::Align::Fill);
@@ -507,51 +563,69 @@ pub fn build_section(
             cell.add_controller(gesture);
 
             flow.insert(&cell, -1);
-        }
+        })
+    };
 
-        let revealer = gtk::Revealer::new();
-        revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
-        revealer.set_transition_duration(110);
-        revealer.set_reveal_child(true);
-        revealer.set_child(Some(&flow_wrap));
-        body.append(&revealer);
-
-        let click = gtk::GestureClick::new();
-        click.connect_pressed(move |_, _, _, _| {
-            let now_open = !revealer.reveals_child();
-            revealer.set_reveal_child(now_open);
-            chevron.set_icon_name(Some(if now_open { "pan-down-symbolic" } else { "pan-end-symbolic" }));
-        });
-        header.add_controller(click);
-
-        // DIAGNÓSTICO temporal (WAYPOINT_DEBUG_MENU=1): a los 3s de
-        // construida la sección abre el menú programáticamente y a los
-        // +800ms loguea si de verdad quedó visible — separa "el Popover no
-        // puede abrirse en este contexto" de "el gesto nunca dispara".
-        if std::env::var("WAYPOINT_DEBUG_MENU").is_ok() {
-            let popover = context_popover.clone();
-            let source = group.source.clone();
-            let path = group.items.first().map(|i| i.path.clone()).unwrap_or_default();
-            let app_id = group.items.first().and_then(|i| i.app_id.clone());
-            let test_menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            test_menu.append(&gtk::Label::new(Some(&format!("prueba: {source}"))));
-            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(3000), move || {
-                popover.set_child(Some(&test_menu));
-                popover.popup();
-                let p2 = popover.clone();
-                let (source, path, app_id) = (source, path, app_id);
-                gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(800), move || {
-                    eprintln!(
-                        "[menu-debug] grupo={source} path={path} app_id={:?} visible={} mapped={} has_parent={}",
-                        app_id,
-                        p2.is_visible(),
-                        p2.is_mapped(),
-                        p2.parent().is_some()
-                    );
-                    p2.popdown();
-                });
-            });
-        }
-    }
+    fill_on_demand(&section, &top_revealer, &tail, groups.to_vec(), start_group);
     section
+}
+
+/// Agrega las fichas de a tandas: la primera al abrirse la sección y las siguientes cuando el
+/// final de lo ya armado se acerca a la parte visible.
+fn fill_on_demand(
+    section: &gtk::Box,
+    revealer: &gtk::Revealer,
+    tail: &gtk::Box,
+    groups: Vec<AppGroup>,
+    start_group: impl Fn(&AppGroup) -> Box<dyn Fn(&InstalledItem)> + 'static,
+) {
+    let mut group = 0usize;
+    let mut item = 0usize;
+    let mut add: Option<Box<dyn Fn(&InstalledItem)>> = None;
+    let mut next_batch = move || -> bool {
+        let mut built = 0;
+        while built < BATCH {
+            let Some(g) = groups.get(group) else { return false };
+            if item >= g.items.len() {
+                group += 1;
+                item = 0;
+                add = None;
+                continue;
+            }
+            let add = add.get_or_insert_with(|| start_group(g));
+            add(&g.items[item]);
+            item += 1;
+            built += 1;
+        }
+        true
+    };
+    let (section, revealer, tail) = (section.downgrade(), revealer.downgrade(), tail.downgrade());
+    let mut first = true;
+    let mut tick = move || -> gtk::glib::ControlFlow {
+        let (Some(_), Some(revealer), Some(tail)) = (section.upgrade(), revealer.upgrade(), tail.upgrade()) else { return gtk::glib::ControlFlow::Break };
+        if !revealer.reveals_child() {
+            return gtk::glib::ControlFlow::Continue;
+        }
+        if !first {
+            // ¿El final de lo armado está a menos de una pantalla de verse?
+            let Some(scroller) = tail.ancestor(gtk::ScrolledWindow::static_type()) else { return gtk::glib::ControlFlow::Continue };
+            if !tail.is_mapped() {
+                return gtk::glib::ControlFlow::Continue;
+            }
+            let near = tail.compute_bounds(&scroller).is_some_and(|b| f64::from(b.y()) < f64::from(scroller.height()) + 250.0);
+            if !near {
+                return gtk::glib::ControlFlow::Continue;
+            }
+        }
+        first = false;
+        if next_batch() {
+            gtk::glib::ControlFlow::Continue
+        } else {
+            gtk::glib::ControlFlow::Break
+        }
+    };
+    // La primera tanda sale ya; las demás se revisan varias veces por segundo.
+    if tick() == gtk::glib::ControlFlow::Continue {
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(60), tick);
+    }
 }

@@ -179,12 +179,14 @@ pub struct SidebarModel {
     /// se recuerda entre sesiones (preferences::AppPrefs::collapsed_sections).
     collapsed: std::collections::HashSet<String>,
     indicator: gtk::Box,
+    /// Número del último pedido de mover la barrita (ver update_indicator).
+    ind_request: std::rc::Rc<std::cell::Cell<u32>>,
     /// Posición vertical actual de la barrita (NAN = todavía no se posicionó).
     ind_top: std::rc::Rc<std::cell::Cell<f64>>,
     ind_gen: std::rc::Rc<std::cell::Cell<u32>>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum SidebarOutput {
     Navigate(String),
     OpenTrash,
@@ -201,6 +203,13 @@ pub enum SidebarOutput {
     Error(String),
     /// "Conectar a servidor…" (la fila de la sección Red).
     ConnectServer,
+    /// Clic con la rueda o "Abrir en pestaña nueva" del menú de un lugar.
+    NewTab(String),
+    NewWindow(String),
+    OpenTerminal(String),
+    CopyPath(String),
+    Properties(String),
+    EmptyTrash,
 }
 
 #[derive(Debug)]
@@ -240,6 +249,80 @@ pub enum SidebarMsg {
     /// refresh_data) — el u64 es la generación que lo pidió, para
     /// descartar respuestas viejas si entremedio se pidió otra.
     DataReady(u64, usize, Vec<waypoint_core::fs_ops::DriveInfo>),
+}
+
+fn menu_item(label: &str, icon: &str) -> gtk::Button {
+    let btn = gtk::Button::builder().css_classes(["flat"]).build();
+    let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    inner.append(&gtk::Image::from_icon_name(icon));
+    inner.append(&gtk::Label::new(Some(crate::i18n::tr_dyn(label).as_str())));
+    btn.set_child(Some(&inner));
+    btn
+}
+
+fn close_menu(widget: &impl IsA<gtk::Widget>) {
+    if let Some(p) = widget.ancestor(gtk::Popover::static_type()).and_downcast::<gtk::Popover>() {
+        p.popdown();
+    }
+}
+
+/// Entrada de menú que solo avisa a la ventana principal.
+fn output_item(label: &str, icon: &str, out: SidebarOutput, sender: &ComponentSender<SidebarModel>) -> gtk::Button {
+    let btn = menu_item(label, icon);
+    let s = sender.clone();
+    btn.connect_clicked(move |b| {
+        close_menu(b);
+        let _ = s.output(out.clone());
+    });
+    btn
+}
+
+/// Clic derecho sobre la fila muestra `content`.
+fn attach_popover(row: &gtk::Button, content: &gtk::Box) {
+    let popover = gtk::Popover::new();
+    popover.set_has_arrow(false);
+    popover.set_position(gtk::PositionType::Right);
+    content.add_css_class("context-menu");
+    popover.set_child(Some(content));
+    crate::helpers::pin_popover(&popover, row);
+    let gesture = gtk::GestureClick::new();
+    gesture.set_button(3);
+    gesture.connect_pressed(move |g, _, _, _| {
+        g.set_state(gtk::EventSequenceState::Claimed);
+        popover.popup();
+    });
+    row.add_controller(gesture);
+    row.add_css_class("has-menu");
+}
+
+/// Menú de un lugar del panel: abrirlo de otras formas, copiar su ruta, propiedades y, debajo,
+/// lo propio de la fila (`extra`).
+fn place_menu(row: &gtk::Button, path: &str, extra: Option<gtk::Widget>, sender: &ComponentSender<SidebarModel>) {
+    let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let is_dir = std::path::Path::new(path).is_dir();
+    col.append(&output_item("Abrir en pestaña nueva", "tab-new-symbolic", SidebarOutput::NewTab(path.to_string()), sender));
+    if is_dir {
+        col.append(&output_item("Abrir en ventana nueva", "window-new-symbolic", SidebarOutput::NewWindow(path.to_string()), sender));
+        col.append(&output_item("Abrir en una terminal", "utilities-terminal-symbolic", SidebarOutput::OpenTerminal(path.to_string()), sender));
+    }
+    col.append(&output_item("Copiar ruta", "edit-copy-symbolic", SidebarOutput::CopyPath(path.to_string()), sender));
+    col.append(&output_item("Propiedades", "document-properties-symbolic", SidebarOutput::Properties(path.to_string()), sender));
+    if let Some(extra) = extra {
+        col.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        col.append(&extra);
+    }
+    attach_popover(row, &col);
+}
+
+/// Clic con la rueda: pestaña nueva, sin salir de donde estás.
+fn on_middle_click(row: &gtk::Button, out: SidebarOutput, sender: &ComponentSender<SidebarModel>) {
+    let gesture = gtk::GestureClick::new();
+    gesture.set_button(2);
+    let s = sender.clone();
+    gesture.connect_released(move |_, _, _, _| {
+        let _ = s.output(out.clone());
+    });
+    row.add_controller(gesture);
 }
 
 /// Refresca el panel cuando otro programa (o esta app) mete o saca cosas de la papelera. Los
@@ -321,7 +404,7 @@ impl SimpleComponent for SidebarModel {
     fn init(dirs: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         let widgets = view_output!();
         let rows_box = widgets.indicator.parent().and_then(|o| o.downcast::<gtk::Overlay>().ok()).and_then(|o| o.child()).and_then(|c| c.downcast::<gtk::Box>().ok()).expect("la caja de filas de la barra lateral");
-        let mut model = SidebarModel { dirs, rows_box, indicator: widgets.indicator.clone(), ind_top: std::rc::Rc::new(std::cell::Cell::new(f64::NAN)), ind_gen: std::rc::Rc::new(std::cell::Cell::new(0)), current_path: String::new(), trash_count: 0, _trash_monitor: watch_trash(&sender), drives: Vec::new(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new(), shown_recents: Vec::new(), shown_hidden: crate::preferences::load().sidebar_hidden, collapsed: crate::preferences::load().collapsed_sections.into_iter().collect() };
+        let mut model = SidebarModel { dirs, rows_box, indicator: widgets.indicator.clone(), ind_top: std::rc::Rc::new(std::cell::Cell::new(f64::NAN)), ind_gen: std::rc::Rc::new(std::cell::Cell::new(0)), ind_request: Default::default(), current_path: String::new(), trash_count: 0, _trash_monitor: watch_trash(&sender), drives: Vec::new(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new(), shown_recents: Vec::new(), shown_hidden: crate::preferences::load().sidebar_hidden, collapsed: crate::preferences::load().collapsed_sections.into_iter().collect() };
         model.refresh_data(&sender);
         model.rebuild(&sender);
         // Conectar o quitar un pendrive/disco actualiza la lista de Unidades sola.
@@ -488,6 +571,9 @@ impl SimpleComponent for SidebarModel {
     }
 }
 
+/// (último pedido, el mío): un paso de la animación solo sigue si coinciden.
+type Ticket = (std::rc::Rc<std::cell::Cell<u32>>, u32);
+
 impl SidebarModel {
     /// Conteo de papelera + unidades, en un HILO DE FONDO — síncrono en el
     /// hilo de GTK congelaba la ventana un instante en cada rebuild (ver el
@@ -507,26 +593,34 @@ impl SidebarModel {
     /// creadas todavía no tienen tamaño asignado: si hace falta se reintenta unos cuadros.
     fn update_indicator(&self) {
         let button = self.row_buttons.iter().find(|(p, _)| *p == self.current_path).map(|(_, b)| b.clone());
-        Self::move_indicator(self.indicator.clone(), self.ind_top.clone(), self.ind_gen.clone(), button.clone(), 0);
+        // Cada pedido anula a los anteriores: cambiando rápido de carpeta quedaban pendientes
+        // los reintentos de filas viejas y la barrita iba y venía entre ellas.
+        let request = self.ind_request.get().wrapping_add(1);
+        self.ind_request.set(request);
+        let ticket = (self.ind_request.clone(), request);
+        Self::move_indicator(self.indicator.clone(), self.ind_top.clone(), self.ind_gen.clone(), ticket.clone(), button.clone());
         // Al arrancar o tras reconstruir, el primer cálculo puede hacerse con un layout todavía
         // provisional: se vuelve a comprobar cuando ya se asentó (si coincide, no se mueve nada).
         for delay in [150u64, 600] {
-            let (ind, top, gen, btn) = (self.indicator.clone(), self.ind_top.clone(), self.ind_gen.clone(), button.clone());
+            let (ind, top, gen, ticket, btn) = (self.indicator.clone(), self.ind_top.clone(), self.ind_gen.clone(), ticket.clone(), button.clone());
             gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(delay), move || {
-                Self::move_indicator(ind, top, gen, btn, 0);
+                Self::move_indicator(ind, top, gen, ticket, btn);
             });
         }
     }
 
-    fn move_indicator(indicator: gtk::Box, ind_top: std::rc::Rc<std::cell::Cell<f64>>, ind_gen: std::rc::Rc<std::cell::Cell<u32>>, button: Option<gtk::Button>, attempt: u32) {
-        Self::move_indicator_from(indicator, ind_top, ind_gen, button, attempt, None);
+    fn move_indicator(indicator: gtk::Box, ind_top: std::rc::Rc<std::cell::Cell<f64>>, ind_gen: std::rc::Rc<std::cell::Cell<u32>>, ticket: Ticket, button: Option<gtk::Button>) {
+        Self::move_indicator_from(indicator, ind_top, ind_gen, ticket, button, 0, None);
     }
 
     /// `last`: la posición medida en el intento anterior. Después de reconstruir las filas, el
     /// primer layout es provisional (la barra saltaba hasta ahí y volvía): solo se mueve cuando
     /// dos mediciones seguidas coinciden.
-    fn move_indicator_from(indicator: gtk::Box, ind_top: std::rc::Rc<std::cell::Cell<f64>>, ind_gen: std::rc::Rc<std::cell::Cell<u32>>, button: Option<gtk::Button>, attempt: u32, last: Option<f64>) {
+    fn move_indicator_from(indicator: gtk::Box, ind_top: std::rc::Rc<std::cell::Cell<f64>>, ind_gen: std::rc::Rc<std::cell::Cell<u32>>, ticket: Ticket, button: Option<gtk::Button>, attempt: u32, last: Option<f64>) {
         const BAR_H: f64 = 20.0;
+        if ticket.0.get() != ticket.1 {
+            return;
+        }
         let Some(button) = button else {
             indicator.set_visible(false);
             ind_top.set(f64::NAN);
@@ -538,14 +632,14 @@ impl SidebarModel {
             // Sin tamaño todavía: reintentar en unos instantes.
             if attempt < 20 {
                 gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(16), move || {
-                    Self::move_indicator_from(indicator, ind_top, ind_gen, Some(button), attempt + 1, None);
+                    Self::move_indicator_from(indicator, ind_top, ind_gen, ticket, Some(button), attempt + 1, None);
                 });
             }
             return;
         };
         if last != Some(target) && attempt < 20 {
             gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(16), move || {
-                Self::move_indicator_from(indicator, ind_top, ind_gen, Some(button), attempt + 1, Some(target));
+                Self::move_indicator_from(indicator, ind_top, ind_gen, ticket, Some(button), attempt + 1, Some(target));
             });
             return;
         }
@@ -692,6 +786,9 @@ impl SidebarModel {
             let s = sender.clone();
             let click_path = path.clone();
             btn.connect_clicked(move |_| s.input(SidebarMsg::Clicked(click_path.clone())));
+            if path.starts_with('/') || path.starts_with("etiqueta:") {
+                on_middle_click(&btn, SidebarOutput::NewTab(path.clone()), sender);
+            }
             // Soltar un archivo arrastrado desde el listado principal
             // encima de esta fila lo mueve a esta carpeta — mismo criterio
             // que ya tiene la versión web para la barra lateral.
@@ -781,8 +878,6 @@ impl SidebarModel {
             // derecho hace algo. El tooltip ya puesto por add_row (arriba)
             // solo mostraba la ruta; acá se le agrega la pista.
             btn.set_tooltip_text(Some(&format!("{path}\n\nClic derecho para renombrar o quitar este marcador\nArrastrar para reordenar")));
-            let popover = gtk::Popover::new();
-            crate::helpers::pin_popover(&popover, &btn);
             let remove_btn = gtk::Button::builder().label(crate::i18n::tr("Quitar marcador")).css_classes(["flat"]).build();
             let pop_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
             let name_entry = gtk::Entry::new();
@@ -790,9 +885,9 @@ impl SidebarModel {
             name_entry.set_tooltip_text(Some(crate::i18n::tr("Nombre del marcador (Enter para cambiarlo)")));
             name_entry.set_width_chars(18);
             {
-                let (s, id, pop) = (sender.clone(), bookmark_id.clone(), popover.clone());
+                let (s, id) = (sender.clone(), bookmark_id.clone());
                 name_entry.connect_activate(move |e| {
-                    pop.popdown();
+                    close_menu(e);
                     s.input(SidebarMsg::RenameBookmark(id.clone(), e.text().to_string()));
                 });
             }
@@ -805,30 +900,24 @@ impl SidebarModel {
             for name in BOOKMARK_ICONS {
                 let b = gtk::Button::builder().css_classes(["flat"]).tooltip_text(crate::i18n::tr_dyn(name_hint(name)).as_str()).build();
                 b.set_child(Some(&gtk::Image::from_icon_name(name)));
-                let (s, id, pop, icon) = (sender.clone(), bookmark_id.clone(), popover.clone(), name.to_string());
-                b.connect_clicked(move |_| {
-                    pop.popdown();
+                let (s, id, icon) = (sender.clone(), bookmark_id.clone(), name.to_string());
+                b.connect_clicked(move |b| {
+                    close_menu(b);
                     s.input(SidebarMsg::SetBookmarkIcon(id.clone(), icon.clone()));
                 });
                 icons.insert(&b, -1);
             }
             pop_box.append(&icons);
             pop_box.append(&remove_btn);
-            popover.set_child(Some(&pop_box));
             let s = sender.clone();
-            let popover_ref = popover.clone();
             {
                 let bookmark_id = bookmark_id.clone();
-                remove_btn.connect_clicked(move |_| {
-                    popover_ref.popdown();
+                remove_btn.connect_clicked(move |b| {
+                    close_menu(b);
                     s.input(SidebarMsg::RemoveBookmark(bookmark_id.clone()));
                 });
             }
-            let gesture = gtk::GestureClick::new();
-            gesture.set_button(3);
-            let popover_for_gesture = popover.clone();
-            gesture.connect_pressed(move |_, _, _, _| popover_for_gesture.popup());
-            btn.add_controller(gesture);
+            place_menu(&btn, &path, Some(pop_box.upcast()), sender);
 
             // Pedido real (revisión de comodidad): "los marcadores no se
             // pueden reordenar" — arrastrar un marcador sobre otro lo
@@ -971,6 +1060,17 @@ impl SidebarModel {
             }.as_str()));
             let s = sender.clone();
             btn.connect_clicked(move |_| s.input(SidebarMsg::ClickedTrash));
+            on_middle_click(&btn, SidebarOutput::NewTab("Papelera".to_string()), sender);
+            {
+                let col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                for (label, icon, out) in [
+                    ("Abrir en pestaña nueva", "tab-new-symbolic", SidebarOutput::NewTab("Papelera".to_string())),
+                    ("Vaciar papelera", "user-trash-symbolic", SidebarOutput::EmptyTrash),
+                ] {
+                    col.append(&output_item(label, icon, out, sender));
+                }
+                attach_popover(&btn, &col);
+            }
             let drop = gtk::DropTarget::new(gtk::glib::types::Type::STRING, gtk::gdk::DragAction::MOVE | gtk::gdk::DragAction::COPY);
             drop.set_types(crate::dnd::drop_types());
             drop.connect_enter(|target, _, _| {
@@ -1025,21 +1125,15 @@ impl SidebarModel {
                             let icon = if std::path::Path::new(&path).is_dir() { "folder-favorites" } else { "starred-symbolic" };
                             let row = add_row(&name, icon, path.clone(), None, None);
                             row.set_tooltip_text(Some(&format!("{path}\n\n{}", crate::i18n::tr("Clic derecho para quitar de favoritos"))));
-                            let pop = gtk::Popover::new();
-                            crate::helpers::pin_popover(&pop, &row);
-                            let rm = gtk::Button::builder().label(crate::i18n::tr("Quitar de favoritos")).css_classes(["flat"]).build();
+                            let rm = menu_item("Quitar de favoritos", "starred-symbolic");
                             {
-                                let (s, pop, path) = (sender.clone(), pop.clone(), path.clone());
-                                rm.connect_clicked(move |_| {
-                                    pop.popdown();
+                                let (s, path) = (sender.clone(), path.clone());
+                                rm.connect_clicked(move |b| {
+                                    close_menu(b);
                                     s.input(SidebarMsg::RemoveFavorite(path.clone()));
                                 });
                             }
-                            pop.set_child(Some(&rm));
-                            let g = gtk::GestureClick::new();
-                            g.set_button(3);
-                            g.connect_pressed(move |_, _, _, _| pop.popup());
-                            row.add_controller(g);
+                            place_menu(&row, &path, Some(rm.upcast()), sender);
                         }
                     }
                 }
@@ -1138,6 +1232,13 @@ impl SidebarModel {
             }
         }
         self.shown_recents = recents;
+        // Todas las filas que son una carpeta reciben el menú común (las que ya traen cosas
+        // propias lo armaron arriba).
+        for (path, btn) in row_buttons.borrow().iter() {
+            if path.starts_with('/') && !btn.has_css_class("has-menu") {
+                place_menu(btn, path, None, sender);
+            }
+        }
         // Guarda el mapa ruta→fila para el resaltado incremental de
         // SetCurrentPath (B2). El closure `add_row` ya terminó de usarse,
         // por eso el movimiento es válido acá al final.

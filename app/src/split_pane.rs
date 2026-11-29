@@ -67,6 +67,14 @@ pub struct SplitPaneModel {
     context_item_only_btns: std::rc::Rc<Vec<gtk::Button>>,
 }
 
+/// Lo que este panel le pide a la ventana principal.
+#[derive(Debug)]
+pub enum SplitPaneOutput {
+    /// Abrir esta ruta (la raíz de un comprimido: este panel no navega adentro de ellos).
+    Open(String),
+    NewTab(String),
+}
+
 #[derive(Debug, Clone)]
 pub enum SplitPaneMsg {
     Navigate(String),
@@ -75,6 +83,8 @@ pub enum SplitPaneMsg {
     EntryActivated(i32),
     Dropped(String),
     Refresh,
+    /// Clic con la rueda: lo abre el panel principal en una pestaña nueva.
+    NewTab(String),
     DirLoadBatch(u64, Vec<fs_ops::EntryMeta>),
     DirLoadDone(u64, String, Result<(), String>),
     // Pedido real (revisión a fondo): el panel principal (main.rs) ya
@@ -122,7 +132,7 @@ pub enum SplitPaneMsg {
 impl SimpleComponent for SplitPaneModel {
     type Init = String;
     type Input = SplitPaneMsg;
-    type Output = ();
+    type Output = SplitPaneOutput;
 
     view! {
         #[root]
@@ -330,6 +340,7 @@ impl SimpleComponent for SplitPaneModel {
                     let _ = s_out.send(match out {
                         vlist::RowOutput::Refresh => SplitPaneMsg::Refresh,
                         vlist::RowOutput::OpenFolder(p) => SplitPaneMsg::Navigate(p),
+                        vlist::RowOutput::NewTab(p) => SplitPaneMsg::NewTab(p),
                         vlist::RowOutput::Error(e) => SplitPaneMsg::DropFailed(e),
                     });
                 }),
@@ -488,6 +499,9 @@ impl SimpleComponent for SplitPaneModel {
                     }
                 }
             }
+            SplitPaneMsg::NewTab(path) => {
+                let _ = sender.output(SplitPaneOutput::NewTab(path));
+            }
             SplitPaneMsg::Refresh => {
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
@@ -578,7 +592,7 @@ impl SimpleComponent for SplitPaneModel {
                         if let Some(window) = self.window() {
                             let old_path = entry.path.clone();
                             let s = sender.clone();
-                            dialogs::prompt_text(&window, "Renombrar", "Nombre:", &entry.name, move |new_name| {
+                            dialogs::prompt_file_name(&window, "Renombrar", "Nombre:", &entry.name, entry.is_dir, move |new_name| {
                                 s.input(SplitPaneMsg::PerformRename(old_path.clone(), new_name));
                             });
                         }
@@ -800,6 +814,8 @@ impl SplitPaneModel {
             if entry.is_dir {
                 self.pending_history_push = Some(self.current_path.clone());
                 self.load(&entry.path, sender);
+            } else if waypoint_core::archive::is_archive_extension(&entry.path) {
+                let _ = sender.output(SplitPaneOutput::Open(waypoint_core::archive::make_virtual_root(&entry.path)));
             } else {
                 let _ = fs_ops::open_path(entry.path);
             }

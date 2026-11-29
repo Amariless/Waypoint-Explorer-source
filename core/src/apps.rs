@@ -73,7 +73,7 @@ fn parse_desktop_file(path: &Path) -> Option<AppEntry> {
     }
     let id = path.file_name()?.to_string_lossy().to_string();
     let icon = fields.get("Icon").cloned();
-    let icon_path = icon.as_deref().and_then(|n| crate::icon_resolve::resolve(n, 48));
+    let icon_path = icon.as_deref().and_then(|n| crate::icon_resolve::resolve_app_icon(n, 48));
     Some(AppEntry {
         id,
         name: name.clone(),

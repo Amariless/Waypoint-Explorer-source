@@ -389,24 +389,6 @@ impl AppModel {
         }
     }
 
-    /// Esconde o muestra las opciones del menú contextual según lo elegido en Preferencias.
-    pub(crate) fn apply_context_hidden(&self, hidden: &[String]) {
-        for (id, btn) in &self.context_optional {
-            btn.set_visible(!hidden.iter().any(|h| h == id));
-        }
-    }
-
-    /// Reordena las opciones secundarias del menú contextual según lo elegido en Preferencias.
-    pub(crate) fn apply_context_order(&self, saved: &[String]) {
-        let mut prev: Option<gtk::Widget> = Some(self.context_order_anchor.clone().upcast());
-        for id in preferences::context_order(saved) {
-            if let Some((_, btn)) = self.context_group.iter().find(|(i, _)| *i == id) {
-                self.context_menu_box.reorder_child_after(btn, prev.as_ref());
-                prev = Some(btn.clone().upcast());
-            }
-        }
-    }
-
     /// Alto de las filas de la lista: "compact", "roomy" o el normal (cadena vacía).
     pub(crate) fn apply_density(window: &gtk::Widget, code: &str) {
         window.remove_css_class("density-compact");
@@ -453,6 +435,13 @@ impl AppModel {
                 // "fantasmas" que agrupe esto quedan colgados en
                 // self.groups (accesibles desde "Abrir también") en vez
                 // de ocupar su propia fila.
+                // Al recargar la misma carpeta (cambió algo adentro, pegar, F5) lo seleccionado
+                // sigue seleccionado. Se anota antes de reemplazar la lista.
+                let kept: std::collections::HashSet<String> = if self.reloading_same_path {
+                    self.selected_entries().into_iter().map(|e| e.path).collect()
+                } else {
+                    std::collections::HashSet::new()
+                };
                 let t_f = std::time::Instant::now();
                 let rules = waypoint_core::relations::list_relation_rules();
                 self.groups = waypoint_core::relations::compute_groups(&self.load_flat_entries, &rules);
@@ -489,7 +478,16 @@ impl AppModel {
                 // synchrónico, que GTK respeta al asentar) y este
                 // deselect la pisaría también si corriera igual.
                 if self.pending_rename_after_load.is_none() && self.pending_select_after_load.is_none() && self.pending_select_index_after_load.is_none() {
-                    self.deselect_all_deferred();
+                    let still_there: Vec<i32> = self.groups.iter().enumerate().filter(|(_, g)| kept.contains(&g.primary.path)).map(|(i, _)| i as i32).collect();
+                    if still_there.is_empty() {
+                        self.deselect_all_deferred();
+                    } else {
+                        let list = match self.view_mode {
+                            ViewMode::List => self.list_widget.clone(),
+                            ViewMode::Grid => self.grid_list.clone(),
+                        };
+                        gtk::glib::idle_add_local_once(move || list.select_only(&still_there));
+                    }
                 }
 
                 // Recién ahora, con self.groups ya poblado de verdad, se
@@ -499,6 +497,7 @@ impl AppModel {
                 // existía como para apuntarle el popover.
                 if let Some(new_path) = self.pending_rename_after_load.take() {
                     if let Some(entry) = self.groups.iter().find(|g| g.primary.path == new_path).map(|g| g.primary.clone()) {
+                        self.reselect_by_paths(std::slice::from_ref(&new_path));
                         self.start_rename(entry);
                     }
                 }

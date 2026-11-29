@@ -662,8 +662,7 @@ pub fn add_entries(archive_path: &str, sources: &[String], internal_dest_dir: &s
         let mut final_name = name.to_string_lossy().to_string();
         let mut link = dest_dir.join(&final_name);
         if link.symlink_metadata().is_ok() {
-            let stem = Path::new(name).file_stem().unwrap_or_default().to_string_lossy().to_string();
-            let ext = Path::new(name).extension().map(|e| e.to_string_lossy().to_string());
+            let (stem, ext) = crate::fs_ops::split_name(&name.to_string_lossy(), src_path.is_dir());
             let mut i = 1;
             loop {
                 i += 1;

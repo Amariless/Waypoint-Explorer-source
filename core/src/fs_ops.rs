@@ -261,9 +261,8 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
         (meta.clone(), None)
     };
     let name = path.file_name()?.to_string_lossy().to_string();
-    let extension = path
-        .extension()
-        .map(|e| e.to_string_lossy().to_lowercase());
+    // Las carpetas no tienen extensión: el punto de "proyecto v1.2" es parte del nombre.
+    let extension = if real_meta.is_dir() { None } else { path.extension().map(|e| e.to_string_lossy().to_lowercase()) };
     let mut mime = if real_meta.is_file() {
         Some(mime_guess::from_path(path).first_or_octet_stream().to_string())
     } else {
@@ -806,6 +805,17 @@ pub fn acl_extra(path: &str) -> Option<String> {
     extended.then(|| text.lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join("\n"))
 }
 
+/// Si las dos rutas son la misma entrada vista con distintas mayúsculas (no un enlace duro a
+/// otro nombre cualquiera).
+fn same_entry(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let lower = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
+    match (fs::symlink_metadata(a), fs::symlink_metadata(b)) {
+        (Ok(x), Ok(y)) => x.dev() == y.dev() && x.ino() == y.ino() && lower(a) == lower(b),
+        _ => false,
+    }
+}
+
 pub fn rename_path(path: String, new_name: String) -> Result<String, String> {
     // Validar el nombre ANTES de nada: sin esto, "a/b" hacía parent.join()
     // y MOVÍA el archivo a una subcarpeta en vez de dar error, y ""/".."
@@ -823,7 +833,12 @@ pub fn rename_path(path: String, new_name: String) -> Result<String, String> {
     let p = PathBuf::from(&path);
     let parent = p.parent().ok_or("Sin carpeta padre")?;
     let new_path = parent.join(&new_name);
-    if new_path.exists() {
+    if new_path == p {
+        return Ok(path);
+    }
+    // En un disco que no distingue mayúsculas (NTFS, FAT) cambiar solo eso encuentra "otro"
+    // archivo que en realidad es el mismo: no es un choque.
+    if new_path.exists() && !same_entry(&p, &new_path) {
         return Err(format!("Ya existe '{new_name}' en esta carpeta"));
     }
     let old_key = sidecar::canon_key(&path);
@@ -927,8 +942,7 @@ pub fn batch_names(paths: &[String], rule: &BatchRule) -> Vec<String> {
         .enumerate()
         .map(|(i, p)| {
             let path = Path::new(p);
-            let ext = path.extension().map(|e| e.to_string_lossy().to_string());
-            let stem = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            let (stem, ext) = split_name(path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default().as_str(), path.is_dir());
             let new_stem = match rule {
                 BatchRule::Numbered { base, start, pad } => format!("{base} {:0>pad$}", *start as usize + i, pad = *pad),
                 BatchRule::Replace { find, with, ignore_case } => {
@@ -1289,14 +1303,22 @@ fn copy_timestamps(path: &Path, meta: &fs::Metadata) -> std::io::Result<()> {
     Ok(())
 }
 
-fn unique_dest(dest_dir: &Path, name: &str) -> PathBuf {
+/// Nombre y extensión. Las carpetas no tienen extensión, aunque el nombre lleve puntos.
+pub fn split_name(name: &str, is_dir: bool) -> (String, Option<String>) {
+    if is_dir {
+        return (name.to_string(), None);
+    }
+    let p = Path::new(name);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    (stem, p.extension().map(|e| e.to_string_lossy().to_string()))
+}
+
+fn unique_dest(dest_dir: &Path, name: &str, is_dir: bool) -> PathBuf {
     let mut candidate = dest_dir.join(name);
     if !candidate.exists() {
         return candidate;
     }
-    let p = Path::new(name);
-    let stem = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
-    let ext = p.extension().map(|e| e.to_string_lossy().to_string());
+    let (stem, ext) = split_name(name, is_dir);
     let mut i = 1;
     loop {
         // Pedido real: "cambia eso a que simplemente ponga un 1, 2, etc.
@@ -1323,7 +1345,8 @@ fn unique_dest(dest_dir: &Path, name: &str) -> PathBuf {
 /// ahí mismo" (ahora se crea de una con este nombre y se entra en el
 /// renombrado in-line de siempre para que el usuario lo termine de poner).
 pub fn unique_create_name(dir: &str, base_name: &str) -> String {
-    unique_dest(Path::new(dir), base_name).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| base_name.to_string())
+    let is_dir = Path::new(dir).join(base_name).is_dir();
+    unique_dest(Path::new(dir), base_name, is_dir).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| base_name.to_string())
 }
 
 /// Qué hacer cuando el destino de un Copiar/Pegar YA tiene algo con el
@@ -1443,7 +1466,7 @@ pub fn copy_paths_plan(plan: Vec<(String, ConflictMode)>, dest_dir: String, prog
         let src = PathBuf::from(&path);
         let name = src.file_name().ok_or("Nombre inválido")?.to_string_lossy().to_string();
         let target = match mode {
-            ConflictMode::AutoRename => unique_dest(&dest, &name),
+            ConflictMode::AutoRename => unique_dest(&dest, &name, src.is_dir()),
             ConflictMode::Overwrite => dest.join(&name),
             ConflictMode::Skip => {
                 if dest.join(&name).exists() {
@@ -1492,7 +1515,7 @@ pub fn move_paths_plan(plan: Vec<(String, ConflictMode)>, dest_dir: String, prog
         }
         let name = src.file_name().ok_or("Nombre inválido")?.to_string_lossy().to_string();
         let target = match mode {
-            ConflictMode::AutoRename => unique_dest(&dest, &name),
+            ConflictMode::AutoRename => unique_dest(&dest, &name, src.is_dir()),
             ConflictMode::Overwrite => dest.join(&name),
             ConflictMode::Skip => {
                 if dest.join(&name).exists() {
@@ -1891,7 +1914,7 @@ pub fn trash_orphan_count() -> usize {
 /// un doble clic en un .sh lo abra en un editor de texto, no que lo
 /// ejecute solo).
 fn is_directly_launchable_binary(path: &std::path::Path) -> bool {
-    matches!(
+    path.is_file() && matches!(
         path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).as_deref(),
         Some("appimage") | Some("exe") | Some("bin") | Some("run")
     )
@@ -2448,7 +2471,7 @@ pub fn fix_invalid_name(path: &str) -> Result<String, String> {
     let bytes = found.file_name();
     let fixed: String = bytes.as_bytes().iter().map(|&b| b as char).filter(|c| !c.is_control()).collect();
     let fixed = if fixed.trim().is_empty() { "sin nombre".to_string() } else { fixed };
-    let dest = unique_dest(parent, &fixed);
+    let dest = unique_dest(parent, &fixed, found.path().is_dir());
     fs::rename(found.path(), &dest).map_err(|e| e.to_string())?;
     Ok(dest.to_string_lossy().to_string())
 }
@@ -2775,7 +2798,7 @@ mod tests {
     #[test]
     fn unique_dest_sin_choque_mantiene_el_nombre() {
         let dir = temp_subdir("sin_choque");
-        let dest = unique_dest(&dir, "archivo.txt");
+        let dest = unique_dest(&dir, "archivo.txt", false);
         assert_eq!(dest.file_name().unwrap().to_str().unwrap(), "archivo.txt");
     }
 
@@ -2784,7 +2807,7 @@ mod tests {
         // Pedido real: "archivo 1.txt", no "archivo (copia).txt".
         let dir = temp_subdir("choque");
         fs::write(dir.join("archivo.txt"), b"x").unwrap();
-        let dest = unique_dest(&dir, "archivo.txt");
+        let dest = unique_dest(&dir, "archivo.txt", false);
         assert_eq!(dest.file_name().unwrap().to_str().unwrap(), "archivo 1.txt");
     }
 
@@ -2793,7 +2816,7 @@ mod tests {
         let dir = temp_subdir("cadena_choques");
         fs::write(dir.join("archivo.txt"), b"x").unwrap();
         fs::write(dir.join("archivo 1.txt"), b"x").unwrap();
-        let dest = unique_dest(&dir, "archivo.txt");
+        let dest = unique_dest(&dir, "archivo.txt", false);
         assert_eq!(dest.file_name().unwrap().to_str().unwrap(), "archivo 2.txt");
     }
 
@@ -2801,8 +2824,33 @@ mod tests {
     fn unique_dest_sin_extension() {
         let dir = temp_subdir("sin_extension");
         fs::write(dir.join("Carpeta nueva"), b"x").unwrap();
-        let dest = unique_dest(&dir, "Carpeta nueva");
+        let dest = unique_dest(&dir, "Carpeta nueva", true);
         assert_eq!(dest.file_name().unwrap().to_str().unwrap(), "Carpeta nueva 1");
+    }
+
+    #[test]
+    fn unique_dest_de_carpeta_con_puntos_numera_al_final() {
+        let dir = std::env::temp_dir().join(format!("waypoint-test-carpeta-punto-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("proyecto v1.2")).unwrap();
+        assert_eq!(unique_dest(&dir, "proyecto v1.2", true), dir.join("proyecto v1.2 1"));
+        assert_eq!(unique_create_name(dir.to_str().unwrap(), "proyecto v1.2"), "proyecto v1.2 1");
+        let names = batch_names(&[dir.join("proyecto v1.2").to_string_lossy().to_string()], &BatchRule::Affix { prefix: String::new(), suffix: " final".to_string() });
+        assert_eq!(names, vec!["proyecto v1.2 final".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn renombrar_al_mismo_nombre_no_es_error() {
+        let dir = temp_subdir("mismo_nombre");
+        let path = dir.join("Carpeta nueva");
+        fs::create_dir(&path).unwrap();
+        let shown = path.to_string_lossy().to_string();
+        assert_eq!(rename_path(shown.clone(), "Carpeta nueva".to_string()).unwrap(), shown);
+        assert!(path.is_dir());
+        fs::write(dir.join("otra"), b"x").unwrap();
+        assert!(rename_path(shown, "otra".to_string()).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

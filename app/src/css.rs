@@ -288,6 +288,7 @@ pub(crate) const APP_CSS: &str = "
             .doc-table .doc-cell-head { background-color: alpha(currentColor, 0.1); font-weight: bold; }
             .video-surface { background-color: #000000; }
             .info-panel-host { border-left: 1px solid @waypoint_hair; background-color: @waypoint_paper; }
+            .context-menu button { min-height: 0; padding-top: 5px; padding-bottom: 5px; }
             .menu-switch-row { padding: 5px 8px; border-radius: 6px; min-width: 220px; }
             .menu-switch-row:hover { background-color: alpha(currentColor, 0.08); }
             .menu-switch-row switch { background-image: none; background-color: mix(@waypoint_paper, #808080, 0.45); min-width: 40px; min-height: 22px; border-radius: 11px; border: none; padding: 0; }
@@ -470,12 +471,15 @@ pub(crate) const APP_CSS: &str = "
             gridview > child { margin: 3px; }
             /* En las listas de archivos el aire va DENTRO de la caja del archivo, no en la fila que
             la envuelve: el relleno de la fila no cuenta como archivo y un clic en el borde de lo
-            resaltado deseleccionaba en vez de seleccionar. Mismas medidas totales que antes. */
-            .file-view > row, .file-view > child { padding: 0; }
-            .file-view .entry-row-cell { padding: 7px 8px; }
-            .density-compact .file-view .entry-row-cell { padding: 3px 8px; }
-            .density-roomy .file-view .entry-row-cell { padding: 12px 8px; }
-            .file-view .grid-entry-cell { padding: 11px 8px; }
+            resaltado deseleccionaba en vez de seleccionar. Tampoco puede tener borde: ese pixel se
+            seleccionaba y deseleccionaba en el mismo clic (de ahi los selectores con :selected, que le
+            ganan a la regla general de mas abajo). Mismas medidas totales que antes. */
+            .file-view > row, .file-view > row:selected, .file-view > row:selected:hover,
+            .file-view > child, .file-view > child:selected, .file-view > child:selected:hover { padding: 0; border-width: 0; }
+            .file-view .entry-row-cell { padding: 8px 9px; }
+            .density-compact .file-view .entry-row-cell { padding: 4px 9px; }
+            .density-roomy .file-view .entry-row-cell { padding: 13px 9px; }
+            .file-view .grid-entry-cell { padding: 12px 9px; }
             /* Las listas virtualizadas traen fondo propio (color 'view' del tema): se saca, el fondo es el de la ventana. */
             listview, gridview, listview > row, gridview > child { background-color: transparent; background-image: none; }
             listview, gridview { background: none; }
@@ -789,6 +793,9 @@ pub(crate) const APP_CSS: &str = "
                 box-shadow: none;
                 padding: 1px 4px;
                 min-height: 0;
+            }
+            .rename-scroller overshoot, .rename-scroller undershoot {
+                background-image: none; background-color: transparent; box-shadow: none; border: none;
             }
             /* Botones sueltos de la barra de herramientas (grupo de
             navegación, alternador lista/grilla, pantalla dividida, '⋮')

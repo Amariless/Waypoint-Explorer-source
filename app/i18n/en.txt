@@ -825,3 +825,24 @@ Paneles	Panels
 Opciones de búsqueda	Search options
 Botones de la barra de comandos	Command bar buttons
 Desmarca los que no uses.	Uncheck the ones you do not use.
+A otro lugar…	Somewhere else…
+Agregar a	Add to
+Archivos agrupados	Grouped files
+Buscando apps y juegos…	Looking for apps and games…
+En el panel dividido	In the split panel
+En un .zip	Into a .zip
+En una terminal	In a terminal
+En ventana nueva	In a new window
+Enviar y compartir	Send and share
+Extraer aquí	Extract here
+Fondo de pantalla cambiado	Wallpaper changed
+Mostrar como principal: {}	Show as main: {}
+Más acciones	More actions
+Más formas de abrir	More ways to open
+No se pudo cambiar el fondo de pantalla	Could not change the wallpaper
+Pegar dentro	Paste inside
+Son demasiados elementos para abrir de una vez (máximo {}).	Too many items to open at once (maximum {}).
+Clic con la rueda en una carpeta	Middle click on a folder
+Abrirla en una pestaña nueva	Open it in a new tab
+Abrir en una terminal	Open in a terminal
+Copiar ruta	Copy path

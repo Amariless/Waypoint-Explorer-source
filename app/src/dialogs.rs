@@ -88,6 +88,19 @@ pub fn bind_escape_to_close(win: &gtk::Window) {
 /// Pide un texto (nombre nuevo, nombre de carpeta/archivo...) — Enter en
 /// el campo equivale a apretar "Aceptar".
 pub fn prompt_text(parent: &gtk::Window, title: &str, label: &str, initial: &str, on_confirm: impl Fn(String) + 'static) {
+    prompt(parent, title, label, initial, -1, on_confirm);
+}
+
+/// Como `prompt_text`, para el nombre de un archivo o carpeta: en un archivo queda seleccionado
+/// el nombre sin la extensión; en una carpeta, todo.
+pub fn prompt_file_name(parent: &gtk::Window, title: &str, label: &str, initial: &str, is_dir: bool, on_confirm: impl Fn(String) + 'static) {
+    let (stem, ext) = fs_ops::split_name(initial, is_dir);
+    let select = if ext.is_some() { stem.chars().count() as i32 } else { -1 };
+    prompt(parent, title, label, initial, select, on_confirm);
+}
+
+/// `select` = cuántos caracteres quedan seleccionados desde el principio (-1 = todo).
+fn prompt(parent: &gtk::Window, title: &str, label: &str, initial: &str, select: i32, on_confirm: impl Fn(String) + 'static) {
     let (title, label) = (crate::i18n::tr_dyn(title), crate::i18n::tr_dyn(label));
     let (title, label) = (title.as_str(), label.as_str());
     let win = modal_window(parent, title);
@@ -140,15 +153,7 @@ pub fn prompt_text(parent: &gtk::Window, title: &str, label: &str, initial: &str
 
     win.present();
     entry.grab_focus();
-    // Selecciona todo el nombre salvo la extensión (igual que "renombrar"
-    // en cualquier explorador de verdad) cuando hay un punto — si no, todo.
-    if let Some(dot) = initial.rfind('.') {
-        if dot > 0 {
-            entry.select_region(0, dot as i32);
-        }
-    } else {
-        entry.select_region(0, -1);
-    }
+    entry.select_region(0, select);
 }
 
 /// Renombrado en lote — pedido real: "no hay renombrado en lote" (F2
@@ -640,6 +645,7 @@ pub fn show_shortcuts(parent: &gtk::Window) {
                 ("Ctrl + Shift + T", "Reabrir la última pestaña cerrada"),
                 ("Ctrl + Tab  /  Ctrl + Shift + Tab", "Siguiente / anterior pestaña"),
                 ("Ctrl + 1 … Ctrl + 9", "Ir a la pestaña N"),
+                ("Clic con la rueda en una carpeta", "Abrirla en una pestaña nueva"),
             ],
         ),
         (
@@ -1006,7 +1012,7 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
             template_btn.connect_clicked(move |_| {
                 let path = path.clone();
                 let on_changed = on_changed.clone();
-                prompt_text(&win, "Agregar como plantilla", "Nombre de la plantilla:", &default_name, move |name| {
+                prompt_file_name(&win, "Agregar como plantilla", "Nombre de la plantilla:", &default_name, false, move |name| {
                     let _ = waypoint_core::user_dirs::add_template(path.clone(), name);
                     on_changed();
                 });

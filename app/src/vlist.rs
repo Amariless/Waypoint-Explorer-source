@@ -130,6 +130,8 @@ pub enum RowOutput {
     Refresh,
     /// Se esperó arrastrando encima de una carpeta: abrirla.
     OpenFolder(String),
+    /// Clic con la rueda sobre una carpeta o un comprimido: pestaña nueva.
+    NewTab(String),
     Error(String),
 }
 
@@ -297,7 +299,21 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let entry_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     entry_row.add_css_class("entry-row-cell");
-    root.append(&entry_row);
+    let current: Rc<RefCell<Option<Rc<RowData>>>> = Rc::new(RefCell::new(None));
+    if shared.kind == Kind::Grid {
+        // La casilla nunca pide mucho más que el ícono y sus tres renglones (ver heightcap.rs).
+        let (cap_shared, log_shared, current) = (shared.clone(), shared.clone(), current.clone());
+        root.append(&crate::heightcap::capped(
+            &entry_row,
+            move || cap_shared.icon_size.get() + crate::uiscale::px(150),
+            move |cell, width| {
+                let name = current.borrow().as_ref().map(|d| d.entry.name.clone()).unwrap_or_default();
+                crate::heightcap::log_tall_cell(cell, width, &name, log_shared.icon_size.get());
+            },
+        ));
+    } else {
+        root.append(&entry_row);
+    }
     let footer_slot = gtk::Box::new(gtk::Orientation::Vertical, 0);
     footer_slot.set_visible(false);
     root.append(&footer_slot);
@@ -445,8 +461,6 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             name_label.set_label(" ");
         }
     }
-
-    let current: Rc<RefCell<Option<Rc<RowData>>>> = Rc::new(RefCell::new(None));
 
     // Tooltip con datos del archivo, armado recién al pasar el mouse.
     root.set_has_tooltip(true);
@@ -643,6 +657,30 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
                 return;
             }
             let _ = view.activate_action("list.activate-item", Some(&pos.to_variant()));
+        });
+        root.add_controller(click);
+    }
+
+    // --- Clic con la rueda: la carpeta (o el comprimido) en una pestaña nueva.
+    {
+        let current = current.clone();
+        let out = ctx.on_output.clone();
+        let click = gtk::GestureClick::new();
+        click.set_button(2);
+        click.connect_released(move |gesture, _, _, _| {
+            let Some(cur) = current.borrow().clone() else { return };
+            let path = cur.entry.path.clone();
+            let target = if cur.entry.is_dir {
+                Some(path)
+            } else if waypoint_core::archive::is_archive_extension(&path) && waypoint_core::archive::parse_virtual_path(&path).is_none() {
+                Some(waypoint_core::archive::make_virtual_root(&path))
+            } else {
+                None
+            };
+            if let Some(target) = target {
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                out(RowOutput::NewTab(target));
+            }
         });
         root.add_controller(click);
     }
@@ -1311,7 +1349,16 @@ impl FileList {
     // ---------------------------------------------------------- selección
 
     pub fn connect_selection_changed(&self, f: impl Fn() + 'static) {
+        let f = Rc::new(f);
+        let removed_rows = f.clone();
         self.0.selection.connect_selection_changed(move |_, _, _| f());
+        // Quitar filas (cambiar de carpeta, borrar) también deja menos cosas seleccionadas, y GTK
+        // no lo avisa por la señal de arriba: los botones de la barra quedaban encendidos.
+        self.0.selection.connect_items_changed(move |_, _, removed, _| {
+            if removed > 0 {
+                removed_rows();
+            }
+        });
     }
 
     pub fn is_selected(&self, i: i32) -> bool {
@@ -1443,6 +1490,13 @@ impl FileList {
             return None;
         }
         self.realized_positions().into_iter().find(|(p, _)| *p == i as u32).map(|(_, s)| s.name_label.clone().upcast())
+    }
+
+    /// Dónde apuntar el menú abierto con el teclado: debajo del nombre, en coordenadas de la
+    /// vista. None si esa fila no está en pantalla.
+    pub fn item_anchor(&self, i: i32) -> Option<(f64, f64)> {
+        let label = self.name_label_at(i)?;
+        label.translate_coordinates(&self.0.view, label.width() as f64 / 2.0, label.height() as f64)
     }
 
     /// Recorre las filas armadas con una columna de datos (0 = fecha,

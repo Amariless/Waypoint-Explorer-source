@@ -1,5 +1,5 @@
 // Inyecta mouse/teclado en el KWin virtual de pruebas (org_kde_kwin_fake_input).
-// Uso: vinput M x y | D | U | C (clic) | R (clic derecho) | K code 1/0 | W n (rueda, + abajo) | S ms (espera)
+// Uso: vinput M x y | D | U | C (clic) | R (clic derecho) | I (rueda apretada) | K code 1/0 | W n (rueda, + abajo) | S ms (espera)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +28,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "U")) org_kde_kwin_fake_input_button(fi, 0x110, 0);
         else if (!strcmp(a, "C")) { org_kde_kwin_fake_input_button(fi, 0x110, 1); wl_display_roundtrip(dpy); usleep(60000); org_kde_kwin_fake_input_button(fi, 0x110, 0); }
         else if (!strcmp(a, "R")) { org_kde_kwin_fake_input_button(fi, 0x111, 1); wl_display_roundtrip(dpy); usleep(60000); org_kde_kwin_fake_input_button(fi, 0x111, 0); }
+        else if (!strcmp(a, "I")) { org_kde_kwin_fake_input_button(fi, 0x112, 1); wl_display_roundtrip(dpy); usleep(60000); org_kde_kwin_fake_input_button(fi, 0x112, 0); }
         else if (!strcmp(a, "K")) { int code = atoi(argv[++i]); int st = atoi(argv[++i]); org_kde_kwin_fake_input_keyboard_key(fi, code, st); }
         else if (!strcmp(a, "W")) { double n = atof(argv[++i]); org_kde_kwin_fake_input_axis(fi, 0, wl_fixed_from_double(n * 15.0)); }
         else if (!strcmp(a, "S")) { wl_display_roundtrip(dpy); usleep(atoi(argv[++i]) * 1000); continue; }

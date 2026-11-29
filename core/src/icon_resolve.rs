@@ -155,6 +155,55 @@ pub fn resolve(icon_name: &str, size: u16) -> Option<String> {
     found
 }
 
+/// Ícono de una APLICACIÓN. Como `resolve`, pero si ni el tema activo ni los de respaldo lo
+/// tienen, mira en `pixmaps` y en cualquier otro tema instalado: mejor el ícono real de la app
+/// sacado de otro tema que un cuadrado genérico.
+pub fn resolve_app_icon(icon_name: &str, size: u16) -> Option<String> {
+    if let Some(found) = resolve(icon_name, size) {
+        return Some(found);
+    }
+    if icon_name.is_empty() {
+        return None;
+    }
+    let home = std::env::var("HOME").unwrap_or_default();
+    for dir in [format!("{home}/.local/share/pixmaps"), "/usr/share/pixmaps".to_string()] {
+        for ext in ["svg", "png", "xpm"] {
+            let path = format!("{dir}/{icon_name}.{ext}");
+            if std::path::Path::new(&path).is_file() {
+                return Some(path);
+            }
+        }
+    }
+    // Búsqueda directa en las carpetas de apps de cada tema: recorrerlos con las reglas
+    // completas tardaba segundos cuando faltaban varios íconos.
+    const SUBDIRS: [&str; 9] = [
+        "scalable/apps", "apps/scalable", "256x256/apps", "128x128/apps", "apps/128", "64x64/apps", "apps/64", "48x48/apps", "apps/48",
+    ];
+    theme_dirs().iter().find_map(|theme| {
+        SUBDIRS.iter().find_map(|sub| {
+            ["svg", "png"].iter().map(|ext| theme.join(sub).join(format!("{icon_name}.{ext}"))).find(|p| p.is_file())
+        })
+    })
+    .map(|p| p.to_string_lossy().to_string())
+}
+
+/// Carpetas de todos los temas de íconos instalados (los del usuario primero).
+fn theme_dirs() -> &'static [std::path::PathBuf] {
+    static LIST: OnceLock<Vec<std::path::PathBuf>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let mut list = Vec::new();
+        for dir in [format!("{home}/.local/share/icons"), format!("{home}/.icons"), "/usr/share/icons".to_string()] {
+            let Ok(read) = std::fs::read_dir(dir) else { continue };
+            let mut themes: Vec<std::path::PathBuf> =
+                read.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.join("index.theme").is_file()).collect();
+            themes.sort();
+            list.extend(themes);
+        }
+        list
+    })
+}
+
 /// Ícono de VERDAD de un archivo .desktop suelto (ej. accesos directos en
 /// el Escritorio) — bug real reportado: "tengo varios .desktop en mi
 /// escritorio, a ninguno se le ve el ícono". `build_entry` (fs_ops.rs) le

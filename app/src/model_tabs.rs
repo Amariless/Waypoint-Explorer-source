@@ -769,13 +769,21 @@ impl AppModel {
                 let s = sender.clone();
                 Rc::new(move |p| s.input(AppMsg::Navigate(p)))
             };
-            self.breadcrumb_host.append(&pathbar::crumb_ellipsis(&all[..last_idx], nav));
+            self.breadcrumb_host.append(&pathbar::crumb_ellipsis(&all[..last_idx], nav.clone()));
+            let mut parent: Option<String> = None;
             for (i, (label, path)) in all.into_iter().enumerate() {
-                let sep: Option<gtk::Widget> = (i > 0).then(|| {
-                    let sep = gtk::Label::new(Some("/"));
-                    sep.add_css_class("crumb-sep");
-                    sep.upcast()
+                // Mismo "/" que fuera del comprimido; adentro no hay subcarpetas del disco que listar.
+                let sep: Option<gtk::Widget> = parent.take().map(|parent| {
+                    if waypoint_core::archive::parse_virtual_path(&parent).is_none() {
+                        pathbar::crumb_separator(parent, Some(label.clone()), self.show_hidden, nav.clone()).upcast()
+                    } else {
+                        let sep = gtk::Button::builder().css_classes(["flat", "crumb-btn", "crumb-sep"]).label("/").build();
+                        sep.set_can_target(false);
+                        sep.set_focusable(false);
+                        sep.upcast()
+                    }
                 });
+                parent = Some(path.clone());
                 let btn = gtk::Button::builder().css_classes(["flat", "crumb-btn"]).build();
             // Ellipsize — auditoría UI/UX: un nombre de carpeta largo
             // inflaba SU miga y con ella toda la barra de herramientas
@@ -938,62 +946,40 @@ impl AppModel {
         self.list_widget.set_footer(None);
         self.show_grid_apps_panel(false);
         self.installed_apps_gen += 1;
-        let gen = self.installed_apps_gen;
-        // Pedido real: "haz que la lista de apps esté de predeterminado
-        // (configurable en configs)" — la sección aparece si la vista
-        // simple está prendida O si el nuevo interruptor de Preferencias
-        // lo pide (show_installed_apps, ON por default). La vista simple
-        // ADEMÁS filtra el ruido del listado — eso sigue atado a
-        // simple_mode, no al interruptor.
         if wanted {
-            // Pedido real: "se demora un momento al abrir la carpeta de
-            // descargas con la vista simple activa, haz que también
-            // carguen las cosas de manera progresiva para que sea más
-            // rápido" — get_simple_view() shellea a `flatpak list` y
-            // reparsea TODOS los .desktop del sistema instalados, nada
-            // de eso es instantáneo, y esto corría SINCRÓNICO en el
-            // hilo de GTK, bloqueando la ventana entera hasta terminar.
-            // Un hilo aparte (mismo patrón que las miniaturas de video/
-            // .blend) — el listado real de la carpeta (que YA es
-            // progresivo) no espera a esto para nada; la sección de
-            // apps aparece sola un instante después, sin trabar nada
-            // mientras tanto. `gen` descarta el resultado si para
-            // cuando termina el usuario ya navegó a otro lado o apagó
-            // vista simple.
-            let s = sender.clone();
-            std::thread::spawn(move || {
-                let view = waypoint_core::downloads_view::get_simple_view();
-                s.input(AppMsg::InstalledAppsReady(gen, view));
-            });
+            // El título (y lo encontrado la última vez) sale ya; la búsqueda, que tarda lo
+            // suyo, va en otro hilo y solo repinta si algo cambió.
+            if self.installed_apps_cache.is_none() {
+                self.installed_apps_cache = waypoint_core::downloads_view::cached_simple_view();
+            }
+            self.populate_installed_apps_sections(sender);
+            self.scan_installed_apps(sender);
         }
     }
 
-    pub(crate) fn populate_installed_apps_sections(&mut self, view: &waypoint_core::downloads_view::SimpleView, sender: &ComponentSender<Self>) {
+    pub(crate) fn scan_installed_apps(&self, sender: &ComponentSender<Self>) {
+        // `gen` descarta el resultado si para entonces ya se navegó a otro lado.
+        let (gen, s) = (self.installed_apps_gen, sender.clone());
+        std::thread::spawn(move || {
+            let view = waypoint_core::downloads_view::get_simple_view();
+            waypoint_core::downloads_view::save_simple_view_cache(&view);
+            s.input(AppMsg::InstalledAppsReady(gen, view));
+        });
+    }
+
+    pub(crate) fn populate_installed_apps_sections(&mut self, sender: &ComponentSender<Self>) {
         for host in [&self.installed_apps_host, &self.installed_apps_host_grid] {
             while let Some(c) = host.first_child() {
                 host.remove(&c);
             }
-            let host2 = host.clone();
-            let window2 = self.window.clone();
-            // Pedido real: "ahora abre bien la ubicación del archivo,
-            // pero quiero que también lo abra seleccionado" — en vez
-            // de que "Abrir ubicación" lance un proceso NUEVO con
-            // open::that (que ni sabe qué archivo resaltar), le pasa
-            // la ruta de vuelta a ESTA ventana con el mismo mensaje
-            // Navigate que ya usa la barra de dirección para "ir a
-            // este archivo" (detecta que es un archivo, navega a la
-            // carpeta contenedora Y lo deja seleccionado — ver
-            // AppMsg::Navigate).
+            // "Abrir ubicación" navega en esta ventana, con el archivo seleccionado.
             let s = sender.clone();
             let on_navigate = move |path: String| s.input(AppMsg::NavigateInNewTab(path));
             let s2 = sender.clone();
             let section = installed_apps::build_section(
                 &self.window,
-                &view.installed,
-                move || {
-                    let s3 = s2.clone();
-                    rebuild_installed_section(&host2, &window2, move |path: String| s3.input(AppMsg::NavigateInNewTab(path)));
-                },
+                self.installed_apps_cache.as_ref().map(|v| v.installed.as_slice()),
+                move || s2.input(AppMsg::InstalledAppsChanged),
                 on_navigate,
             );
             host.append(&section);

@@ -30,40 +30,119 @@ pub(crate) fn popdown_tree(pop: &gtk::Popover) {
     pop.popdown();
 }
 
+/// Convierte `btn` en una entrada de menú con submenú al costado (flechita incluida). Devuelve
+/// el popover y la caja donde van sus opciones.
+pub(crate) fn submenu_item(btn: &gtk::Button) -> (gtk::Popover, gtk::Box) {
+    if let Some(inner) = btn.child().and_downcast::<gtk::Box>() {
+        inner.append(&gtk::Image::from_icon_name("pan-end-symbolic"));
+    }
+    let pop = gtk::Popover::new();
+    pin_popover(&pop, btn);
+    pop.set_position(gtk::PositionType::Right);
+    let items = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    items.set_margin_all(4);
+    items.add_css_class("context-menu");
+    pop.set_child(Some(&items));
+    wire_hover_open_submenu(btn, &pop);
+    (pop, items)
+}
+
+/// Abre un submenú cerrando antes los demás que no contienen a su disparador: abrir uno mientras
+/// otro hermano sigue abierto deja al nuevo popup con un padre que no es el de más arriba (error
+/// de protocolo y la app queda congelada).
+fn open_submenu(trigger: &gtk::Widget, submenu: &gtk::Popover) {
+    let others: Vec<gtk::Popover> = HOVER_SUBMENUS.with(|l| {
+        let mut l = l.borrow_mut();
+        l.retain(|w| w.upgrade().is_some());
+        l.iter().filter_map(|w| w.upgrade()).collect()
+    });
+    for other in others {
+        if &other != submenu && other.is_visible() && !trigger.is_ancestor(&other) {
+            popdown_tree(&other);
+        }
+    }
+    if !submenu.is_visible() && trigger.is_mapped() {
+        submenu.popup();
+    }
+}
+
+/// El puntero está sobre otra opción del mismo menú que `trigger` (no sobre él).
+fn pointer_on_sibling(trigger: &gtk::Widget) -> bool {
+    fn walk(w: &gtk::Widget, trigger: &gtk::Widget) -> bool {
+        if w == trigger || w.is::<gtk::Popover>() {
+            return false;
+        }
+        if (w.is::<gtk::Button>() || w.is::<gtk::CheckButton>()) && w.state_flags().contains(gtk::StateFlags::PRELIGHT) {
+            return true;
+        }
+        let mut c = w.first_child();
+        while let Some(child) = c {
+            if walk(&child, trigger) {
+                return true;
+            }
+            c = child.next_sibling();
+        }
+        false
+    }
+    // La raíz del menú: el contenido del popover donde está el disparador.
+    trigger.ancestor(gtk::Popover::static_type()).and_downcast::<gtk::Popover>().and_then(|p| p.child()).is_some_and(|root| walk(&root, trigger))
+}
+
 pub(crate) fn wire_hover_open_submenu(trigger: &impl IsA<gtk::Widget>, submenu: &gtk::Popover) {
     const HOVER_OPEN_DELAY_MS: u64 = 350;
+    // Margen para cruzar en diagonal hacia el submenú sin que se cierre.
+    const CLOSE_TICK_MS: u64 = 60;
+    const CLOSE_AFTER_TICKS: u32 = 6;
     HOVER_SUBMENUS.with(|l| l.borrow_mut().push(submenu.downgrade()));
+    let trigger = trigger.clone().upcast::<gtk::Widget>();
+    // Mientras está abierto: si el puntero se queda en otra opción del menú, se cierra.
+    {
+        let trigger = trigger.downgrade();
+        let watching = Rc::new(Cell::new(0u32));
+        submenu.connect_show(move |submenu| {
+            let generation = watching.get().wrapping_add(1);
+            watching.set(generation);
+            let (submenu, trigger, watching) = (submenu.downgrade(), trigger.clone(), watching.clone());
+            let ticks = Cell::new(0u32);
+            gtk::glib::timeout_add_local(std::time::Duration::from_millis(CLOSE_TICK_MS), move || {
+                let (Some(submenu), Some(trigger)) = (submenu.upgrade(), trigger.upgrade()) else { return gtk::glib::ControlFlow::Break };
+                if watching.get() != generation || !submenu.is_visible() {
+                    return gtk::glib::ControlFlow::Break;
+                }
+                ticks.set(if pointer_on_sibling(&trigger) { ticks.get() + 1 } else { 0 });
+                if ticks.get() >= CLOSE_AFTER_TICKS {
+                    popdown_tree(&submenu);
+                    return gtk::glib::ControlFlow::Break;
+                }
+                gtk::glib::ControlFlow::Continue
+            });
+        });
+    }
+    // Un clic también lo abre, sin esperar.
+    if let Some(button) = trigger.downcast_ref::<gtk::Button>() {
+        let submenu = submenu.downgrade();
+        button.connect_clicked(move |b| {
+            if let Some(submenu) = submenu.upgrade() {
+                open_submenu(b.upcast_ref(), &submenu);
+            }
+        });
+    }
     let hover = gtk::EventControllerMotion::new();
     let hover_gen: Rc<Cell<u32>> = Rc::new(Cell::new(0));
     {
-        let submenu = submenu.clone();
+        let submenu = submenu.downgrade();
         let hover_gen = hover_gen.clone();
-        let trigger = trigger.clone().upcast::<gtk::Widget>();
+        let trigger = trigger.downgrade();
         hover.connect_enter(move |_, _, _| {
             let my_gen = hover_gen.get().wrapping_add(1);
             hover_gen.set(my_gen);
-            let submenu = submenu.clone();
-            let hover_gen = hover_gen.clone();
-            let trigger = trigger.clone();
+            let (submenu, hover_gen, trigger) = (submenu.clone(), hover_gen.clone(), trigger.clone());
             gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(HOVER_OPEN_DELAY_MS), move || {
                 if hover_gen.get() != my_gen {
                     return;
                 }
-                // Abrir un submenú mientras otro hermano sigue abierto deja al nuevo popup con un
-                // padre que no es el de más arriba: error de protocolo y la app queda congelada.
-                // Se cierran antes los demás submenús abiertos que no contienen a este disparador.
-                let others: Vec<gtk::Popover> = HOVER_SUBMENUS.with(|l| {
-                    let mut l = l.borrow_mut();
-                    l.retain(|w| w.upgrade().is_some());
-                    l.iter().filter_map(|w| w.upgrade()).collect()
-                });
-                for other in others {
-                    if other != submenu && other.is_visible() && !trigger.is_ancestor(&other) {
-                        popdown_tree(&other);
-                    }
-                }
-                if !submenu.is_visible() {
-                    submenu.popup();
+                if let (Some(submenu), Some(trigger)) = (submenu.upgrade(), trigger.upgrade()) {
+                    open_submenu(&trigger, &submenu);
                 }
             });
         });
@@ -121,6 +200,29 @@ pub(crate) fn in_installed_apps_section(w: &gtk::Widget) -> bool {
     false
 }
 
+/// Caracteres que no pueden quedar en un nombre escrito a mano (saltos de línea, tabulaciones).
+pub(crate) fn breaks_file_name(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
+}
+
+/// Texto pegado en el editor de nombre, en una sola línea: sin saltos en las puntas y con un
+/// espacio donde los había en el medio.
+pub(crate) fn clean_pasted_name(text: &str) -> String {
+    text.split(breaks_file_name).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+/// Nombre de partida de un comprimido: el de lo único elegido (sin la extensión si es un
+/// archivo) o "Comprimido".
+pub(crate) fn compress_base_name(paths: &[String]) -> String {
+    if let [one] = paths {
+        let path = std::path::Path::new(one);
+        if let Some(name) = path.file_name() {
+            return fs_ops::split_name(&name.to_string_lossy(), path.is_dir()).0;
+        }
+    }
+    "Comprimido".to_string()
+}
+
 /// Aplica un ESTADO de selección al Entry de renombrado (pedido real:
 /// "que al presionar F2 se active el renombrar con el nombre seleccionado
 /// (ya está), si se vuelve a presionar, se cambia la selección a solo la
@@ -130,7 +232,12 @@ pub(crate) fn in_installed_apps_section(w: &gtk::Widget) -> bool {
 /// extensión (el punto incluido), 2 = todo. Sin punto (o punto inicial,
 /// tipo .bashrc) no hay extensión que seleccionar: los estados 0 y 1 caen
 /// a selección completa.
-pub(crate) fn rename_select(buffer: &gtk::TextBuffer, state: u8) {
+pub(crate) fn rename_select(buffer: &gtk::TextBuffer, state: u8, is_dir: bool) {
+    // Una carpeta no tiene extensión: siempre se selecciona el nombre entero.
+    if is_dir {
+        buffer.select_range(&buffer.start_iter(), &buffer.end_iter());
+        return;
+    }
     let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string();
     let n = text.chars().count() as i32;
     let dot = text
@@ -219,6 +326,9 @@ pub(crate) fn needs_delete_confirmation(paths: &[String]) -> bool {
         return prefs.confirm_delete_in_archives;
     }
     let listed_extension = paths.iter().any(|p| {
+        if std::path::Path::new(p).is_dir() {
+            return false;
+        }
         let ext = std::path::Path::new(p).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         !ext.is_empty() && prefs.confirm_delete_extensions.iter().any(|x| *x == ext)
     });
@@ -470,14 +580,8 @@ pub(crate) fn new_items_menu(into: &gtk::Box, sender: &ComponentSender<AppModel>
     into.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     // "Desde plantilla ▸": submenú que se vuelve a llenar cada vez que se abre (las plantillas cambian).
     let tmpl_btn = menu_button(crate::i18n::tr("Desde plantilla"), "document-new");
-    tmpl_btn.child().unwrap().downcast::<gtk::Box>().unwrap().append(&gtk::Image::from_icon_name("pan-end-symbolic"));
     into.append(&tmpl_btn);
-    let tmpl_submenu = gtk::Popover::new();
-    pin_popover(&tmpl_submenu, &tmpl_btn);
-    tmpl_submenu.set_position(gtk::PositionType::Right);
-    let tmpl_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    tmpl_box.set_margin_all(4);
-    tmpl_submenu.set_child(Some(&tmpl_box));
+    let (tmpl_submenu, tmpl_box) = submenu_item(&tmpl_btn);
     {
         let (tmpl_box, s) = (tmpl_box.clone(), sender.clone());
         tmpl_submenu.connect_show(move |_| {
@@ -515,11 +619,11 @@ pub(crate) fn new_items_menu(into: &gtk::Box, sender: &ComponentSender<AppModel>
             }
         });
     }
-    wire_hover_open_submenu(&tmpl_btn, &tmpl_submenu);
 }
 
-/// Pone `content` como menú del popover dentro de un área con desplazamiento cuyo alto máximo
-/// sigue el de la ventana: con ventanas bajas un menú largo ya no queda cortado abajo.
+/// Pone `content` como menú del popover. Se abre hacia abajo o hacia arriba según dónde haya
+/// lugar y, si no entra en ninguno de los dos, se corre para verse entero; solo se desplaza
+/// cuando es más alto que la ventana.
 pub fn set_scrollable_menu(pop: &gtk::Popover, content: &impl IsA<gtk::Widget>) {
     let sw = gtk::ScrolledWindow::new();
     sw.set_hscrollbar_policy(gtk::PolicyType::Never);
@@ -527,10 +631,10 @@ pub fn set_scrollable_menu(pop: &gtk::Popover, content: &impl IsA<gtk::Widget>) 
     sw.set_propagate_natural_width(true);
     sw.set_child(Some(content));
     let sw2 = sw.clone();
+    let content = content.clone().upcast::<gtk::Widget>();
     pop.connect_show(move |p| {
         let Some(win) = p.root().and_then(|r| r.downcast::<gtk::Window>().ok()) else { return };
-        // Lugar libre arriba y abajo del punto donde se abrió: el menú va del lado con más
-        // espacio y, si aun así no cabe, se desplaza.
+        // Lugar libre arriba y abajo del punto donde se abrió.
         let (below, above) = match (p.parent(), p.pointing_to()) {
             (Some(parent), (true, rect)) => {
                 let y = parent.compute_point(&win, &gtk::graphene::Point::new(rect.x() as f32, rect.y() as f32)).map(|pt| pt.y() as i32).unwrap_or(0);
@@ -538,13 +642,21 @@ pub fn set_scrollable_menu(pop: &gtk::Popover, content: &impl IsA<gtk::Widget>) 
             }
             _ => (win.height() - 80, win.height() - 80),
         };
-        if below >= above {
-            p.set_position(gtk::PositionType::Bottom);
-            sw2.set_max_content_height(below.max(160));
+        let needed = content.measure(gtk::Orientation::Vertical, -1).1;
+        let (position, shift, max) = if needed <= below {
+            (gtk::PositionType::Bottom, 0, below)
+        } else if needed <= above {
+            (gtk::PositionType::Top, 0, above)
         } else {
-            p.set_position(gtk::PositionType::Top);
-            sw2.set_max_content_height(above.max(160));
-        }
+            // No entra ni arriba ni abajo del puntero: se abre hacia abajo corrido hacia arriba.
+            let max = (win.height() - 40).max(160);
+            (gtk::PositionType::Bottom, (needed.min(max) - below).max(0), max)
+        };
+        p.set_position(position);
+        p.set_offset(0, -shift);
+        // Corrido, el triangulito apuntaría a cualquier lado.
+        p.set_has_arrow(shift == 0);
+        sw2.set_max_content_height(max.max(160));
     });
     pop.set_child(Some(&sw));
 }
