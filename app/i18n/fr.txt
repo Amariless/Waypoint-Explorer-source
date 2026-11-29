@@ -832,3 +832,30 @@ Copiar ruta	Copier le chemin
 Mostrar el original	Afficher l'original
 No hay permiso para cambiar esta carpeta	Vous n'avez pas le droit de modifier ce dossier
 El original ya no existe	L'original n'existe plus
+Color de carpeta	Couleur du dossier
+Escribe una nota…	Écrivez une note…
+Se guarda sola. Déjala vacía para quitarla.	Enregistrement automatique. Laissez-la vide pour la supprimer.
+Quitar nota	Supprimer la note
+Usar el predeterminado	Utiliser celui par défaut
+Queda disponible en Nuevo > Desde plantilla	Disponible dans Nouveau > À partir d’un modèle
+Quién puede hacer qué	Qui peut faire quoi
+Sumas de verificación	Sommes de contrôle
+Sirven para comprobar que un archivo es idéntico al original. En archivos grandes puede tardar.	Elles permettent de vérifier qu’un fichier est identique à l’original. Les gros fichiers peuvent prendre du temps.
+Ícono actual	Icône actuelle
+Buscar por nombre (en inglés: red, music, game…)	Chercher par nom (en anglais : red, music, game…)
+Buscando íconos…	Recherche d’icônes…
+No hay íconos en esta categoría.	Aucune icône dans cette catégorie.
+Elegir imagen…	Choisir une image…
+Color predeterminado	Couleur par défaut
+Bitrate	Débit
+Contenido	Contenu
+Enlace a	Lien vers
+más de 5000 elementos	plus de 5000 éléments
+{} elemento	{} élément
+Entrar	Entrer
+Aplicaciones	Applications
+Turquesa	Turquoise
+Rosa	Rose
+Marrón	Marron
+Negro	Noir
+{} archivos, {} carpetas	{} fichiers, {} dossiers

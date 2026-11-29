@@ -65,6 +65,10 @@ fn read_directory_icon(dir: &Path) -> Option<String> {
             if v.starts_with('/') {
                 return Some(v.to_string());
             }
+            // Dolphin guarda los colores de carpeta como nombre de ícono ("folder-red").
+            if v.starts_with("folder-") {
+                return crate::icon_resolve::resolve(v, 128);
+            }
             return None;
         }
     }
@@ -469,6 +473,14 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
                 crate::icon_resolve::resolve(&name, 128)
             }
         });
+    // Color elegido para la carpeta: pinta el ícono que le tocaría (un ícono propio gana).
+    let icon_path = match (is_dir && custom_icon.is_none()).then(|| crate::folder_colors::get_sync(&key)).flatten() {
+        Some(color) => {
+            let slot = special_folder_icon_name(path, dirs).unwrap_or("folder");
+            crate::folder_colors::colored_icon(slot, icon_path.as_deref(), &color).or(icon_path)
+        }
+        None => icon_path,
+    };
     Some(EntryMeta {
         name: name.clone(),
         path: path.to_string_lossy().to_string(),

@@ -107,6 +107,35 @@ fn schedule(window: &gtk::Window, at_cursor: bool, prefer_active: bool) {
     });
 }
 
+/// Las ventanas que cuelgan de otra (Preferencias, Propiedades, vista previa...) no van como
+/// entrada aparte en la barra de tareas. Plasma ya las esconde, pero otras barras (shells propios
+/// sobre KWin) solo miran esta marca. Llamar una vez, antes de abrir ninguna.
+pub fn keep_dialogs_off_taskbar() {
+    use gtk::prelude::{Cast, GtkWindowExt, ListModelExt, WidgetExt};
+    let windows = gtk::Window::toplevels();
+    windows.connect_items_changed(|list, position, _, added| {
+        for i in position..position + added {
+            let Some(window) = list.item(i).and_then(|o| o.downcast::<gtk::Window>().ok()) else { continue };
+            window.connect_map(|w| {
+                if w.transient_for().is_some() {
+                    // Recién cuando KWin ya la conoce.
+                    glib::timeout_add_local_once(std::time::Duration::from_millis(120), || {
+                        run(format!(
+                            "(workspace.windowList ? workspace.windowList() : workspace.clientList())
+    .filter(function (w) {{ return w.pid === {} && w.transient; }})
+    .forEach(function (w) {{ w.skipTaskbar = true; }});
+",
+                            std::process::id()
+                        ));
+                    });
+                }
+            });
+        }
+    });
+    // La lista tiene que seguir viva mientras la app: si se suelta, deja de avisar.
+    std::mem::forget(windows);
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

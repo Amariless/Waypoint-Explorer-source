@@ -120,24 +120,12 @@ fn spinner_box(text: &str) -> gtk::Box {
 }
 
 /// Tabla "Título: valor" con los datos técnicos y etiquetas del archivo.
-fn info_grid(rows: &[(String, String)]) -> gtk::Grid {
-    let grid = gtk::Grid::new();
-    grid.set_column_spacing(14);
-    grid.set_row_spacing(3);
-    grid.set_halign(gtk::Align::Center);
-    for (i, (k, v)) in rows.iter().enumerate() {
-        let kl = gtk::Label::new(Some(&crate::i18n::tr_dyn(k)));
-        kl.add_css_class("dim-label");
-        kl.set_xalign(1.0);
-        let vl = gtk::Label::new(Some(v));
-        vl.set_xalign(0.0);
-        vl.set_selectable(true);
-        vl.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        vl.set_max_width_chars(48);
-        grid.attach(&kl, 0, i as i32, 1, 1);
-        grid.attach(&vl, 1, i as i32, 1, 1);
-    }
-    grid
+/// Datos del archivo, centrados bajo la vista previa.
+fn info_list(rows: &[(String, String)]) -> gtk::ScrolledWindow {
+    let list = crate::fields::Fields::with_rows(rows).root;
+    list.set_halign(gtk::Align::Center);
+    list.set_width_request(340);
+    list
 }
 
 /// Visor de páginas de PDF (también para documentos de oficina convertidos con LibreOffice).
@@ -388,7 +376,7 @@ fn build_body(entry: &EntryMeta, stopper: &Stopper, page_nav: &PageNav, win: &gt
         let path = entry.path.clone();
         spawn_then(move || waypoint_core::preview_docs::media_info(&path), move |rows| {
             if !rows.is_empty() {
-                info_slot.append(&info_grid(&rows));
+                info_slot.append(&info_list(&rows));
             }
         });
         // Reproductor: directo para los formatos seguros; el resto pasa por un WAV temporal

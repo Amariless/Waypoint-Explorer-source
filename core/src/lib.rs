@@ -17,6 +17,7 @@ pub mod favorites;
 pub mod file_details;
 pub mod file_icons;
 pub mod folder_views;
+pub mod folder_colors;
 pub mod fs_ops;
 pub mod hidden;
 pub mod highlight;

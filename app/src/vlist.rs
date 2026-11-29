@@ -466,12 +466,18 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
     root.set_has_tooltip(true);
     {
         let current = current.clone();
-        root.connect_query_tooltip(move |_, _, _, _, tip| {
-            if TOOLTIPS_OFF.with(|t| t.get()) {
+        // GTK vuelve a preguntar con cada movimiento: el recuadro se arma una sola vez por archivo.
+        let built: RefCell<Option<(Rc<RowData>, gtk::Box)>> = RefCell::new(None);
+        root.connect_query_tooltip(move |row, _, _, _, tip| {
+            if TOOLTIPS_OFF.with(|t| t.get()) || covered_by_dialog(row.upcast_ref()) {
                 return false;
             }
             let Some(d) = current.borrow().clone() else { return false };
-            tip.set_markup(Some(&tooltip_markup(&d)));
+            let mut built = built.borrow_mut();
+            if !built.as_ref().is_some_and(|(of, _)| Rc::ptr_eq(of, &d)) {
+                *built = Some((d.clone(), tooltip_card(&d)));
+            }
+            tip.set_custom(built.as_ref().map(|(_, card)| card));
             true
         });
     }
@@ -798,57 +804,102 @@ fn set_footer_class(root: &gtk::Box, on: bool) {
     });
 }
 
-/// Texto del tooltip de una fila: nombre, tipo, tamaño o cantidad de elementos,
-/// fechas y, según el tipo, algún dato propio (dimensiones de una imagen, a
-/// dónde apunta un enlace, descripción de un .desktop, la nota).
-fn tooltip_markup(d: &RowData) -> String {
-    use gtk::glib::markup_escape_text as esc;
+/// Hay una ventanita abierta encima de la ventana de `widget`: sin esto el recuadro del archivo
+/// que quedó bajo el puntero salía por arriba de ella.
+fn covered_by_dialog(widget: &gtk::Widget) -> bool {
+    let Some(window) = widget.root().and_downcast::<gtk::Window>() else { return false };
+    let all = gtk::Window::toplevels();
+    (0..all.n_items()).filter_map(|i| all.item(i).and_downcast::<gtk::Window>()).any(|w| w.is_visible() && w.is_modal() && w.transient_for().as_ref() == Some(&window))
+}
+
+/// Recuadro que aparece al pasar el mouse por un archivo: nombre destacado, datos en dos
+/// columnas (tipo, tamaño o cantidad de elementos, fechas y algún dato propio del tipo) y, aparte
+/// y resaltada, la nota.
+fn tooltip_card(d: &RowData) -> gtk::Box {
     let e = &d.entry;
-    let mut lines = vec![format!("<b>{}</b>", esc(&e.name))];
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    card.add_css_class("file-tip");
+
+    let wrapped = |text: &str, chars: i32, lines: i32| {
+        let l = gtk::Label::new(Some(text));
+        l.set_xalign(0.0);
+        l.set_halign(gtk::Align::Start);
+        l.set_wrap(true);
+        l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        l.set_max_width_chars(chars);
+        l.set_lines(lines);
+        l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        l
+    };
+    let name = wrapped(&e.name.replace(['\n', '\r'], " "), 44, 3);
+    name.add_css_class("file-tip-name");
+    card.append(&name);
     if d.subpath.is_some() {
-        lines.push(format!("<span alpha='70%'>{}</span>", esc(&e.path)));
+        let path = wrapped(&e.path, 44, 3);
+        path.add_css_class("dim-label");
+        card.append(&path);
     }
+
     let meta = std::fs::symlink_metadata(&e.path).ok();
-    lines.push(format!("Tipo: {}", esc(&entry_row::kind_description(e))));
+    let mut rows: Vec<(&str, String)> = vec![("Tipo", entry_row::kind_description(e))];
     if e.is_dir {
         if e.accessible {
             let mut n = 0usize;
             if let Ok(rd) = std::fs::read_dir(&e.path) {
                 n = rd.take(5001).count();
             }
-            lines.push(if n > 5000 { "Contenido: más de 5000 elementos".to_string() } else { format!("Contenido: {n} elemento{}", if n == 1 { "" } else { "s" }) });
+            rows.push(("Contenido", if n > 5000 { "más de 5000 elementos".to_string() } else { format!("{n} elemento{}", if n == 1 { "" } else { "s" }) }));
         }
     } else {
-        lines.push(format!("Tamaño: {}", crate::format::human_size(e.size)));
-    }
-    if let Some(created) = meta.as_ref().and_then(|m| m.created().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
-        lines.push(format!("Creado: {}", crate::format::format_modified(created.as_millis() as i64)));
+        rows.push(("Tamaño", crate::format::human_size(e.size)));
     }
     if e.modified > 0 {
-        lines.push(format!("Modificado: {}", crate::format::format_modified(e.modified)));
+        rows.push(("Modificado", crate::format::format_modified(e.modified)));
     }
-    if let Some(t) = &e.symlink_target {
-        lines.push(format!("Enlace a: {}", esc(t)));
+    if let Some(created) = meta.as_ref().and_then(|m| m.created().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
+        rows.push(("Creado", crate::format::format_modified(created.as_millis() as i64)));
     }
     if !e.is_dir && e.mime.as_deref().is_some_and(|m| m.starts_with("image/")) {
         if let Some((_, w, h)) = gtk::gdk_pixbuf::Pixbuf::file_info(&e.path) {
-            lines.push(format!("Dimensiones: {w} × {h} px"));
+            rows.push(("Dimensiones", format!("{w} × {h} px")));
         }
+    }
+    if let Some(t) = &e.symlink_target {
+        rows.push(("Enlace a", t.clone()));
     }
     if e.extension.as_deref() == Some("desktop") {
         if let Ok(text) = std::fs::read_to_string(&e.path) {
-            for key in ["Comment=", "Version=", "Categories="] {
+            for (key, label) in [("Comment=", "Descripción"), ("Version=", "Versión"), ("Categories=", "Categorías")] {
                 if let Some(v) = text.lines().find_map(|l| l.strip_prefix(key)) {
-                    let label = match key { "Comment=" => "Descripción", "Version=" => "Versión", _ => "Categorías" };
-                    lines.push(format!("{label}: {}", esc(v.trim())));
+                    rows.push((label, v.trim().to_string()));
                 }
             }
         }
     }
-    if let Some(note) = &e.note {
-        lines.push(format!("Nota: {}", esc(note)));
+    let grid = gtk::Grid::new();
+    grid.set_column_spacing(12);
+    grid.set_row_spacing(2);
+    for (i, (label, value)) in rows.iter().enumerate() {
+        let key = gtk::Label::new(Some(&crate::i18n::tr_dyn(label)));
+        key.add_css_class("dim-label");
+        key.set_xalign(0.0);
+        key.set_yalign(0.0);
+        grid.attach(&key, 0, i as i32, 1, 1);
+        grid.attach(&wrapped(&crate::i18n::tr_dyn(value), 36, 2), 1, i as i32, 1, 1);
     }
-    lines.iter().map(|l| crate::i18n::tr_dyn(l)).collect::<Vec<_>>().join("\n")
+    card.append(&grid);
+
+    if let Some(note) = e.note.as_deref().filter(|n| !n.trim().is_empty()) {
+        let boxed = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        boxed.add_css_class("note-box");
+        let title = gtk::Label::new(Some(crate::i18n::tr("Nota")));
+        title.add_css_class("note-title");
+        title.set_halign(gtk::Align::Start);
+        boxed.append(&title);
+        boxed.append(&wrapped(note.trim_end(), 44, 6));
+        card.append(&boxed);
+    }
+    card
 }
 
 /// Pinta `data` en la fila (o la prepara como pie si `data` es None y hay

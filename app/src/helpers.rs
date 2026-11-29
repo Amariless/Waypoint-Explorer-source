@@ -51,19 +51,63 @@ pub(crate) fn submenu_item(btn: &gtk::Button) -> (gtk::Popover, gtk::Box) {
 /// otro hermano sigue abierto deja al nuevo popup con un padre que no es el de más arriba (error
 /// de protocolo y la app queda congelada).
 fn open_submenu(trigger: &gtk::Widget, submenu: &gtk::Popover) {
+    // Si justo se estaba desvaneciendo, se recupera.
+    submenu.remove_css_class("fading");
+    submenu.set_opacity(1.0);
     let others: Vec<gtk::Popover> = HOVER_SUBMENUS.with(|l| {
         let mut l = l.borrow_mut();
         l.retain(|w| w.upgrade().is_some());
         l.iter().filter_map(|w| w.upgrade()).collect()
     });
-    for other in others {
-        if &other != submenu && other.is_visible() && !trigger.is_ancestor(&other) {
-            popdown_tree(&other);
-        }
+    if let Some(other) = others.iter().find(|o| *o != submenu && o.is_visible() && !trigger.is_ancestor(*o)) {
+        // El nuevo se abre recién cuando el hermano terminó de cerrarse.
+        let (trigger, submenu) = (trigger.downgrade(), submenu.downgrade());
+        fade_popdown(other, move || {
+            if let (Some(trigger), Some(submenu)) = (trigger.upgrade(), submenu.upgrade()) {
+                open_submenu(&trigger, &submenu);
+            }
+        });
+        return;
     }
     if !submenu.is_visible() && trigger.is_mapped() {
         submenu.popup();
     }
+}
+
+/// Cierra un submenú con un desvanecido corto. El compositor anima el cierre de cualquier
+/// ventanita (y lento): al llegarle ya transparente, esa animación no se ve.
+fn fade_popdown(pop: &gtk::Popover, then: impl FnOnce() + 'static) {
+    const FADE_MS: f64 = 60.0;
+    pop.add_css_class("fading");
+    let start = std::time::Instant::now();
+    let then: RefCell<Option<Box<dyn FnOnce()>>> = RefCell::new(Some(Box::new(then)));
+    let transparent_frames = Cell::new(0u32);
+    pop.add_tick_callback(move |pop, _| {
+        let finish = || {
+            if let Some(then) = then.borrow_mut().take() {
+                then();
+            }
+            gtk::glib::ControlFlow::Break
+        };
+        if !pop.is_visible() {
+            return finish();
+        }
+        if !pop.has_css_class("fading") {
+            return gtk::glib::ControlFlow::Break;
+        }
+        let left = 1.0 - start.elapsed().as_secs_f64() * 1000.0 / FADE_MS;
+        pop.set_opacity(left.max(0.0));
+        if left > 0.0 {
+            return gtk::glib::ControlFlow::Continue;
+        }
+        // Un cuadro más, para que el transparente llegue a dibujarse antes de cerrar.
+        transparent_frames.set(transparent_frames.get() + 1);
+        if transparent_frames.get() < 2 {
+            return gtk::glib::ControlFlow::Continue;
+        }
+        popdown_tree(pop);
+        finish()
+    });
 }
 
 /// El puntero está sobre otra opción del mismo menú que `trigger` (no sobre él).
@@ -91,8 +135,8 @@ fn pointer_on_sibling(trigger: &gtk::Widget) -> bool {
 pub(crate) fn wire_hover_open_submenu(trigger: &impl IsA<gtk::Widget>, submenu: &gtk::Popover) {
     const HOVER_OPEN_DELAY_MS: u64 = 350;
     // Margen para cruzar en diagonal hacia el submenú sin que se cierre.
-    const CLOSE_TICK_MS: u64 = 60;
-    const CLOSE_AFTER_TICKS: u32 = 6;
+    const CLOSE_TICK_MS: u64 = 40;
+    const CLOSE_AFTER_TICKS: u32 = 5;
     HOVER_SUBMENUS.with(|l| l.borrow_mut().push(submenu.downgrade()));
     let trigger = trigger.clone().upcast::<gtk::Widget>();
     // Mientras está abierto: si el puntero se queda en otra opción del menú, se cierra.
@@ -100,6 +144,12 @@ pub(crate) fn wire_hover_open_submenu(trigger: &impl IsA<gtk::Widget>, submenu: 
         let trigger = trigger.downgrade();
         let watching = Rc::new(Cell::new(0u32));
         submenu.connect_show(move |submenu| {
+            submenu.remove_css_class("fading");
+            submenu.set_opacity(1.0);
+            // El botón queda resaltado mientras su submenú está abierto.
+            if let Some(trigger) = trigger.upgrade() {
+                trigger.add_css_class("submenu-open");
+            }
             let generation = watching.get().wrapping_add(1);
             watching.set(generation);
             let (submenu, trigger, watching) = (submenu.downgrade(), trigger.clone(), watching.clone());
@@ -111,11 +161,20 @@ pub(crate) fn wire_hover_open_submenu(trigger: &impl IsA<gtk::Widget>, submenu: 
                 }
                 ticks.set(if pointer_on_sibling(&trigger) { ticks.get() + 1 } else { 0 });
                 if ticks.get() >= CLOSE_AFTER_TICKS {
-                    popdown_tree(&submenu);
+                    fade_popdown(&submenu, || {});
                     return gtk::glib::ControlFlow::Break;
                 }
                 gtk::glib::ControlFlow::Continue
             });
+        });
+    }
+    {
+        let trigger = trigger.downgrade();
+        submenu.connect_hide(move |submenu| {
+            submenu.remove_css_class("fading");
+            if let Some(trigger) = trigger.upgrade() {
+                trigger.remove_css_class("submenu-open");
+            }
         });
     }
     // Un clic también lo abre, sin esperar.
@@ -695,4 +754,63 @@ pub(crate) fn pin_popover(popover: &gtk::Popover, parent: &impl IsA<gtk::Widget>
 /// ¿Se puede ofrecer "Extraer aquí"? (un comprimido de verdad, no uno metido dentro de otro).
 pub(crate) fn is_extractable(e: &EntryMeta) -> bool {
     !e.is_dir && waypoint_core::archive::is_archive_extension(&e.path) && waypoint_core::archive::parse_virtual_path(&e.path).is_none()
+}
+
+/// Muestras de color para carpetas (la primera quita el color). `on_pick` recibe el código.
+/// Con `set_chosen_swatch` se marca el color actual.
+pub(crate) fn folder_swatches(columns: i32, on_pick: Rc<dyn Fn(Option<&'static str>)>) -> gtk::Grid {
+    let grid = gtk::Grid::new();
+    grid.set_row_spacing(8);
+    grid.set_column_spacing(8);
+    let choices = std::iter::once(None).chain(waypoint_core::folder_colors::COLORS.iter().map(|(id, name, _)| Some((*id, *name))));
+    for (i, choice) in choices.enumerate() {
+        let b = gtk::Button::new();
+        b.add_css_class("swatch");
+        b.set_halign(gtk::Align::Center);
+        b.set_valign(gtk::Align::Center);
+        let id = choice.map(|(id, _)| id);
+        match choice {
+            Some((id, name)) => {
+                b.add_css_class(&format!("swatch-{id}"));
+                b.set_tooltip_text(Some(&crate::i18n::tr_dyn(name)));
+                b.set_widget_name(id);
+            }
+            None => {
+                b.add_css_class("swatch-none");
+                b.set_child(Some(&gtk::Image::from_icon_name("edit-clear-symbolic")));
+                b.set_tooltip_text(Some(crate::i18n::tr("Color predeterminado")));
+                b.set_widget_name("");
+            }
+        }
+        let on_pick = on_pick.clone();
+        b.connect_clicked(move |_| on_pick(id));
+        grid.attach(&b, i as i32 % columns, i as i32 / columns, 1, 1);
+    }
+    grid
+}
+
+pub(crate) fn set_chosen_swatch(grid: &gtk::Grid, current: Option<&str>) {
+    let mut child = grid.first_child();
+    while let Some(c) = child {
+        if c.widget_name() == current.unwrap_or("") {
+            c.add_css_class("chosen");
+        } else {
+            c.remove_css_class("chosen");
+        }
+        child = c.next_sibling();
+    }
+}
+
+/// Elegir un color (o el predeterminado) reemplaza el ícono propio que tuviera la carpeta.
+pub(crate) fn paint_folders(dirs: &[String], color: Option<&str>) {
+    for dir in dirs {
+        let own_icon = std::fs::read_to_string(std::path::Path::new(dir).join(".directory")).is_ok_and(|t| t.lines().any(|l| l.starts_with("Icon=")));
+        if own_icon {
+            let _ = waypoint_core::apps::clear_folder_icon(dir.clone());
+        }
+        if waypoint_core::file_icons::get_icon_sync(&waypoint_core::sidecar::canon_key(dir)).is_some() {
+            let _ = waypoint_core::file_icons::clear_file_icon(dir.clone());
+        }
+    }
+    waypoint_core::folder_colors::set_many(dirs, color);
 }

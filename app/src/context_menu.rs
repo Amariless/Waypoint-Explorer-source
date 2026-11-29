@@ -55,6 +55,10 @@ pub(crate) struct Target {
     pub here_writable: bool,
     /// Hay permiso para pegar dentro de la carpeta clicada.
     pub target_writable: bool,
+    /// Todo lo seleccionado son carpetas.
+    pub all_dirs: bool,
+    /// Color elegido para la carpeta clicada.
+    pub folder_color: Option<String>,
     /// Cuántos elementos abarca la acción (la selección, o 1).
     pub count: usize,
     /// Ninguno de los seleccionados es carpeta.
@@ -102,6 +106,8 @@ pub(crate) struct ContextMenu {
     bookmark: gtk::Button,
     shortcut: gtk::Button,
     tags: Sub,
+    color: Sub,
+    swatches: gtk::Grid,
     send_to: gtk::Button,
     share_menu: Sub,
     share_send: gtk::Button,
@@ -232,6 +238,17 @@ impl ContextMenu {
         tags.items.append(&separator());
         tags.items.append(&act("Quitar etiquetas", "edit-clear-symbolic", AppMsg::ContextClearTags));
 
+        let color = submenu("Color de carpeta", "color-select-symbolic");
+        let swatches = {
+            let (popover, s) = (popover.clone(), sender.clone());
+            helpers::folder_swatches(6, std::rc::Rc::new(move |id| {
+                popdown_tree(&popover);
+                s.input(AppMsg::ContextFolderColor(id));
+            }))
+        };
+        swatches.set_margin_all(8);
+        color.items.append(&swatches);
+
         let send_to = act("Enviar a…", "document-send-symbolic", AppMsg::ContextSendTo);
         let share_menu = submenu("Enviar y compartir", "send-to-symbolic");
         let share_send = act("A otro lugar…", "document-send-symbolic", AppMsg::ContextSendTo);
@@ -265,7 +282,7 @@ impl ContextMenu {
         }
         // Estas se pueden reordenar desde Preferencias (ver set_prefs).
         let middle = column();
-        for w in [&compress_menu.trigger, &add_menu.trigger, &tags.trigger, &send_to, &share_menu.trigger] {
+        for w in [&compress_menu.trigger, &add_menu.trigger, &color.trigger, &tags.trigger, &send_to, &share_menu.trigger] {
             middle.append(w);
         }
         extras.append(&middle);
@@ -306,6 +323,8 @@ impl ContextMenu {
             bookmark,
             shortcut,
             tags,
+            color,
+            swatches,
             send_to,
             share_menu,
             share_send,
@@ -359,7 +378,7 @@ impl ContextMenu {
                 "favorite" => (Some(&self.favorite), vec![self.add_menu.trigger.clone()]),
                 "bookmark" => (Some(&self.bookmark), vec![self.add_menu.trigger.clone()]),
                 "shortcut" => (Some(&self.shortcut), vec![self.add_menu.trigger.clone()]),
-                "tags" => (None, vec![self.tags.trigger.clone()]),
+                "tags" => (None, vec![self.color.trigger.clone(), self.tags.trigger.clone()]),
                 "sendto" => (None, vec![self.send_to.clone(), self.share_menu.trigger.clone()]),
                 _ => (None, vec![self.share_menu.trigger.clone()]),
             };
@@ -428,6 +447,8 @@ impl ContextMenu {
         self.add_menu.trigger.set_visible(favorite || bookmark || shortcut);
 
         self.tags.trigger.set_visible(shown("tags") && alive && real);
+        self.color.trigger.set_visible(alive && real && t.all_dirs);
+        helpers::set_chosen_swatch(&self.swatches, t.folder_color.as_deref());
 
         // Compartir (correo, Bluetooth, KDE Connect) solo vale para un archivo suelto; en ese
         // caso "Enviar a" se muda adentro del mismo submenú.
@@ -446,7 +467,7 @@ impl ContextMenu {
         }
 
         let any = [&self.fixname, &self.extract, &self.compare, &self.wallpaper].iter().any(|b| b.get_visible())
-            || [&self.compress_menu.trigger, &self.add_menu.trigger, &self.tags.trigger, &self.send_to, &self.share_menu.trigger].iter().any(|b| b.get_visible())
+            || [&self.compress_menu.trigger, &self.add_menu.trigger, &self.color.trigger, &self.tags.trigger, &self.send_to, &self.share_menu.trigger].iter().any(|b| b.get_visible())
             || self.services.trigger.get_visible()
             || (alive && self.services_inline.first_child().is_some());
         self.extras.set_visible(any);

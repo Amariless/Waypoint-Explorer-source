@@ -832,3 +832,30 @@ Copiar ruta	Copiar caminho
 Mostrar el original	Mostrar o original
 No hay permiso para cambiar esta carpeta	Sem permissão para alterar esta pasta
 El original ya no existe	O original já não existe
+Color de carpeta	Cor da pasta
+Escribe una nota…	Escreva uma nota…
+Se guarda sola. Déjala vacía para quitarla.	Salva automaticamente. Deixe vazia para remover.
+Quitar nota	Remover nota
+Usar el predeterminado	Usar o padrão
+Queda disponible en Nuevo > Desde plantilla	Disponível em Novo > A partir de modelo
+Quién puede hacer qué	Quem pode fazer o quê
+Sumas de verificación	Somas de verificação
+Sirven para comprobar que un archivo es idéntico al original. En archivos grandes puede tardar.	Servem para conferir se um arquivo é idêntico ao original. Arquivos grandes podem demorar.
+Ícono actual	Ícone atual
+Buscar por nombre (en inglés: red, music, game…)	Buscar por nome (em inglês: red, music, game…)
+Buscando íconos…	Procurando ícones…
+No hay íconos en esta categoría.	Não há ícones nesta categoria.
+Elegir imagen…	Escolher imagem…
+Color predeterminado	Cor padrão
+Bitrate	Taxa de bits
+Contenido	Conteúdo
+Enlace a	Link para
+más de 5000 elementos	mais de 5000 itens
+{} elemento	{} item
+Entrar	Entrar
+Aplicaciones	Aplicativos
+Turquesa	Turquesa
+Rosa	Rosa
+Marrón	Marrom
+Negro	Preto
+{} archivos, {} carpetas	{} arquivos, {} pastas

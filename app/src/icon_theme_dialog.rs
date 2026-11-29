@@ -3,6 +3,7 @@
 // siempre). Ventana aparte armada 100% a mano (mismo estilo que
 // dialogs.rs), con bastante más estado propio que esos diálogos chicos —
 // por eso vive en su propio módulo.
+use crate::icon_chooser::Kind;
 use waypoint_core::icon_themes::{self, IconTheme, FOLDER_SLOTS};
 use gtk::prelude::*;
 use relm4::RelmWidgetExt;
@@ -183,7 +184,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             editor_box.append(&gtk::Label::builder().label(format!("Carpetas: {}", theme.name)).halign(gtk::Align::Start).css_classes(["heading"]).build());
             for (slot, label) in FOLDER_SLOTS {
                 let current = theme.folder_icons.get(*slot).cloned();
-                editor_box.append(&icon_slot_row(&win, label, current, {
+                editor_box.append(&icon_slot_row(&win, Kind::Folder, label, current, {
                     let slot = slot.to_string();
                     let draft = draft.clone();
                     let dirty = dirty.clone();
@@ -208,7 +209,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             let mut exts: Vec<(String, String)> = theme.extension_icons.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
             exts.sort();
             for (ext, path) in exts {
-                editor_box.append(&icon_slot_row(&win, &format!(".{ext}"), Some(path), {
+                editor_box.append(&icon_slot_row(&win, Kind::File, &format!(".{ext}"), Some(path), {
                     let ext = ext.clone();
                     let draft = draft.clone();
                     let dirty = dirty.clone();
@@ -263,7 +264,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
                     let draft2 = draft.clone();
                     let dirty2 = dirty.clone();
                     let rebuild_editor_self_ref2 = rebuild_editor_self_ref.clone();
-                    choose_icon_dialog(&win2, None, move |path| {
+                    crate::icon_chooser::show(&win2, Kind::File, None, move |path| {
                         if let Some(p) = path {
                             if let Some(t) = draft2.borrow_mut().as_mut() {
                                 t.extension_icons.insert(ext.clone(), p);
@@ -556,7 +557,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
 }
 
 /// Una fila "slot de ícono": vista previa + nombre + botón para cambiarlo.
-fn icon_slot_row(parent: &gtk::Window, label: &str, current: Option<String>, on_pick: impl Fn(Option<String>) + 'static) -> gtk::Box {
+fn icon_slot_row(parent: &gtk::Window, kind: Kind, label: &str, current: Option<String>, on_pick: impl Fn(Option<String>) + 'static) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     let preview = match &current {
         Some(p) => gtk::Image::from_file(p),
@@ -582,131 +583,9 @@ fn icon_slot_row(parent: &gtk::Window, label: &str, current: Option<String>, on_
         let parent2 = parent.clone();
         change_btn.connect_clicked(move |_| {
             let on_pick = on_pick.clone();
-            choose_icon_dialog(&parent2, current.clone(), move |p| on_pick(p));
+            crate::icon_chooser::show(&parent2, kind, current.clone(), move |p| on_pick(p));
         });
     }
     row.append(&change_btn);
     row
-}
-
-/// Ventana chica para elegir el ícono de UN slot: archivo propio, uno ya
-/// usado en otro tema, o quitar (volver al predeterminado).
-pub fn choose_icon_dialog(parent: &gtk::Window, current: Option<String>, on_pick: impl Fn(Option<String>) + 'static) {
-    let on_pick = Rc::new(on_pick);
-    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title(crate::i18n::tr("Elegir ícono")).default_width(360).build();
-    crate::dialogs::bind_escape_to_close(&win);
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    body.set_margin_all(14);
-
-    let file_btn = gtk::Button::with_label(crate::i18n::tr("Elegir archivo de imagen…"));
-    body.append(&file_btn);
-    {
-        let win = win.clone();
-        let on_pick = on_pick.clone();
-        file_btn.connect_clicked(move |_| {
-            let dialog = gtk::FileDialog::new();
-            dialog.set_title(crate::i18n::tr("Elegir ícono"));
-            let filter = gtk::FileFilter::new();
-            filter.set_name(Some("Imágenes"));
-            filter.add_mime_type("image/*");
-            let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
-            filters.append(&filter);
-            dialog.set_filters(Some(&filters));
-            let win2 = win.clone();
-            let on_pick = on_pick.clone();
-            dialog.open(Some(&win), gtk::gio::Cancellable::NONE, move |res| {
-                if let Ok(file) = res {
-                    if let Some(path) = file.path() {
-                        on_pick(Some(path.to_string_lossy().to_string()));
-                        win2.close();
-                    }
-                }
-            });
-        });
-    }
-
-    if current.is_some() {
-        let clear_btn = gtk::Button::with_label(crate::i18n::tr("Quitar (usar predeterminado)"));
-        clear_btn.add_css_class("destructive-action");
-        let win = win.clone();
-        let on_pick = on_pick.clone();
-        clear_btn.connect_clicked(move |_| {
-            on_pick(None);
-            win.close();
-        });
-        body.append(&clear_btn);
-    }
-
-    // La sección "en uso" (una miniatura DECODIFICADA por cada ícono que
-    // ya se usa en cualquier tema) es la parte lenta de esta ventana si
-    // hay varios temas con varios íconos — pedido real: "al abrir el tema
-    // de íconos... se demora bastante en cargar, y durante ese tiempo
-    // nada es clickeable, sin nada de feedback". Se arma recién en el
-    // próximo tick, DESPUÉS de mostrar la ventana con "Elegir archivo…"/
-    // "Quitar"/"Cancelar" ya clickeables — así al menos hay feedback real
-    // (spinner) y algo con que interactuar mientras tanto, en vez de una
-    // ventana entera sin responder.
-    let in_use_placeholder = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    in_use_placeholder.set_halign(gtk::Align::Center);
-    in_use_placeholder.set_margin_top(6);
-    let in_use_spinner = gtk::Spinner::new();
-    in_use_spinner.set_spinning(true);
-    in_use_placeholder.append(&in_use_spinner);
-    in_use_placeholder.append(&gtk::Label::new(Some(crate::i18n::tr("Buscando íconos ya en uso…"))));
-    body.append(&in_use_placeholder);
-
-    let cancel_btn = gtk::Button::with_label(crate::i18n::tr("Cancelar"));
-    cancel_btn.set_halign(gtk::Align::End);
-    cancel_btn.set_margin_top(8);
-    {
-        let win = win.clone();
-        cancel_btn.connect_clicked(move |_| win.close());
-    }
-    body.append(&cancel_btn);
-
-    win.set_child(Some(&body));
-    win.present();
-
-    {
-        let win = win.clone();
-        let body = body.clone();
-        let cancel_btn = cancel_btn.clone();
-        let on_pick = on_pick.clone();
-        gtk::glib::idle_add_local_once(move || {
-            body.remove(&in_use_placeholder);
-            let in_use = icon_themes::list_icons_in_use();
-            if in_use.is_empty() {
-                return;
-            }
-            let section = gtk::Box::new(gtk::Orientation::Vertical, 4);
-            section.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-            section.append(&gtk::Label::builder().label(crate::i18n::tr("O usar uno que ya está en otro tema:")).halign(gtk::Align::Start).build());
-            let scroll = gtk::ScrolledWindow::new();
-            scroll.set_max_content_height(220);
-            scroll.set_propagate_natural_height(true);
-            let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
-            for item in in_use {
-                let btn = gtk::Button::builder().css_classes(["flat"]).build();
-                let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                inner.append(&gtk::Image::from_file(&item.path));
-                let text = gtk::Label::new(Some(&format!("{} ({})", item.slot_label, item.theme_name)));
-                text.set_halign(gtk::Align::Start);
-                inner.append(&text);
-                btn.set_child(Some(&inner));
-                btn.set_halign(gtk::Align::Fill);
-                let win = win.clone();
-                let on_pick = on_pick.clone();
-                let path = item.path.clone();
-                btn.connect_clicked(move |_| {
-                    on_pick(Some(path.clone()));
-                    win.close();
-                });
-                list.append(&btn);
-            }
-            scroll.set_child(Some(&list));
-            section.append(&scroll);
-            // Antes del botón "Cancelar" (no al final del todo).
-            section.insert_before(&body, Some(&cancel_btn));
-        });
-    }
 }

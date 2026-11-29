@@ -832,3 +832,30 @@ Copiar ruta	Pfad kopieren
 Mostrar el original	Original anzeigen
 No hay permiso para cambiar esta carpeta	Keine Berechtigung, diesen Ordner zu ändern
 El original ya no existe	Das Original existiert nicht mehr
+Color de carpeta	Ordnerfarbe
+Escribe una nota…	Notiz schreiben…
+Se guarda sola. Déjala vacía para quitarla.	Wird automatisch gespeichert. Zum Entfernen leer lassen.
+Quitar nota	Notiz entfernen
+Usar el predeterminado	Standard verwenden
+Queda disponible en Nuevo > Desde plantilla	Verfügbar unter Neu > Aus Vorlage
+Quién puede hacer qué	Wer darf was
+Sumas de verificación	Prüfsummen
+Sirven para comprobar que un archivo es idéntico al original. En archivos grandes puede tardar.	Damit lässt sich prüfen, ob eine Datei mit dem Original übereinstimmt. Bei großen Dateien kann es dauern.
+Ícono actual	Aktuelles Symbol
+Buscar por nombre (en inglés: red, music, game…)	Nach Namen suchen (englisch: red, music, game…)
+Buscando íconos…	Symbole werden gesucht…
+No hay íconos en esta categoría.	Keine Symbole in dieser Kategorie.
+Elegir imagen…	Bild wählen…
+Color predeterminado	Standardfarbe
+Bitrate	Bitrate
+Contenido	Inhalt
+Enlace a	Verknüpfung zu
+más de 5000 elementos	mehr als 5000 Elemente
+{} elemento	{} Element
+Entrar	Betreten
+Aplicaciones	Anwendungen
+Turquesa	Türkis
+Rosa	Rosa
+Marrón	Braun
+Negro	Schwarz
+{} archivos, {} carpetas	{} Dateien, {} Ordner

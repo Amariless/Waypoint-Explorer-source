@@ -225,6 +225,8 @@ impl AppModel {
             can_change,
             here_writable: fs_ops::dir_writable(&self.current_path),
             target_writable: entry.is_dir && fs_ops::dir_writable(&entry.path),
+            all_dirs: chosen.iter().all(|e| e.is_dir),
+            folder_color: entry.is_dir.then(|| waypoint_core::folder_colors::get(&entry.path)).flatten(),
             count,
             all_files: chosen.iter().all(|e| !e.is_dir),
             favorite: waypoint_core::favorites::contains(&entry.path),
@@ -1067,7 +1069,7 @@ impl AppModel {
         match fs_ops::get_properties(path) {
             Ok(props) => {
                 let s = sender.clone();
-                dialogs::show_properties(&self.window, props, move || s.input(AppMsg::Refresh));
+                properties::show(&self.window, props, move || s.input(AppMsg::Refresh));
             }
             Err(e) => self.error = Some(format!("No se pudieron leer las propiedades: {e}")),
         }

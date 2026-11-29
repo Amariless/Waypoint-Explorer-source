@@ -1,6 +1,7 @@
 // Panel de información (F11): a la derecha de la lista, muestra una vista previa y los datos del
 // elemento seleccionado (o un resumen si son varios). Lo pesado (miniatura de PDF, portada, ffprobe)
 // va en hilos; `generation` descarta resultados de una selección anterior.
+use crate::fields::{text_block, Fields};
 use crate::format::{format_ts, human_size};
 use crate::preview_dialog::spawn_then;
 use gtk::prelude::*;
@@ -24,33 +25,13 @@ fn dim(text: &str) -> gtk::Label {
     l
 }
 
-fn info_rows(rows: &[(String, String)]) -> gtk::Grid {
-    let grid = gtk::Grid::new();
-    grid.set_column_spacing(10);
-    grid.set_row_spacing(4);
-    for (i, (k, v)) in rows.iter().enumerate() {
-        let kl = gtk::Label::new(Some(&crate::i18n::tr_dyn(k)));
-        kl.add_css_class("dim-label");
-        kl.set_xalign(0.0);
-        kl.set_yalign(0.0);
-        let vl = gtk::Label::new(Some(v));
-        vl.set_xalign(0.0);
-        vl.set_wrap(true);
-        vl.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-        vl.set_selectable(true);
-        vl.set_hexpand(true);
-        vl.set_max_width_chars(28);
-        grid.attach(&kl, 0, i as i32, 1, 1);
-        grid.attach(&vl, 1, i as i32, 1, 1);
-    }
-    grid
-}
-
 impl InfoPanel {
     pub fn new(on_preview: impl Fn() + 'static) -> Self {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
         root.add_css_class("info-panel");
-        root.set_width_request(290);
+        root.set_width_request(300);
+        // Ancho fijo: lo de adentro se estira, pero el panel no le quita lugar a la lista según qué se elija.
+        root.set_hexpand(false);
         let title = gtk::Label::new(Some(crate::i18n::tr("Información")));
         title.add_css_class("heading");
         title.set_xalign(0.0);
@@ -101,7 +82,7 @@ impl InfoPanel {
                     ("Carpetas".to_string(), (many.len() - files).to_string()),
                     ("Tamaño".to_string(), human_size(total)),
                 ];
-                self.body.append(&info_rows(&rows));
+                self.body.append(&Fields::with_rows(&rows).root);
             }
         }
     }
@@ -167,12 +148,15 @@ impl InfoPanel {
             }
         }
 
-        let name = gtk::Label::new(Some(&e.name));
-        name.add_css_class("title-4");
+        let name = gtk::Label::new(Some(&e.name.replace(['\n', '\r'], " ")));
+        name.add_css_class("info-name");
+        name.set_halign(gtk::Align::Start);
         name.set_xalign(0.0);
         name.set_wrap(true);
         name.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        name.set_max_width_chars(24);
         name.set_selectable(true);
+        name.set_focusable(false);
         self.body.append(&name);
 
         let mut rows: Vec<(String, String)> = Vec::new();
@@ -183,35 +167,29 @@ impl InfoPanel {
         rows.push(("Modificado".into(), format_ts(e.modified)));
         let parent = std::path::Path::new(&e.path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
         rows.push(("Ubicación".into(), parent));
-        let grid_slot = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        grid_slot.append(&info_rows(&rows));
-        self.body.append(&grid_slot);
+        let fields = Fields::with_rows(&rows);
+        self.body.append(&fields.root);
 
         // Datos técnicos (ffprobe, exiv2, pdfinfo): en un hilo.
         if !e.is_dir {
-            let (path, mime2, gen_cell, base) = (e.path.clone(), mime.clone(), self.generation.clone(), rows);
+            let (path, mime2, gen_cell) = (e.path.clone(), mime.clone(), self.generation.clone());
             spawn_then(move || waypoint_core::file_details::get_extra_details(&path, &mime2), move |extra| {
-                if gen_cell.get() != gen || extra.is_empty() {
-                    return;
+                if gen_cell.get() == gen {
+                    fields.extend(extra);
                 }
-                while let Some(c) = grid_slot.first_child() {
-                    grid_slot.remove(&c);
-                }
-                let mut all = base;
-                all.extend(extra);
-                grid_slot.append(&info_rows(&all));
             });
         }
 
         if let Some(note) = &e.note {
             if !note.trim().is_empty() {
-                let h = dim(crate::i18n::tr("Nota"));
-                self.body.append(&h);
-                let n = gtk::Label::new(Some(note));
-                n.set_xalign(0.0);
-                n.set_wrap(true);
-                n.set_selectable(true);
-                self.body.append(&n);
+                let card = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                card.add_css_class("note-box");
+                let h = gtk::Label::new(Some(crate::i18n::tr("Nota")));
+                h.add_css_class("note-title");
+                h.set_halign(gtk::Align::Start);
+                card.append(&h);
+                card.append(&text_block(note.trim_end()));
+                self.body.append(&card);
             }
         }
 

@@ -12,6 +12,7 @@ pub fn on_path_moved(old_key: &str, new_key: &str) {
     crate::bookmarks::migrate_key(old_key, new_key);
     crate::favorites::migrate_key(old_key, new_key);
     crate::file_icons::migrate_key(old_key, new_key);
+    crate::folder_colors::migrate_key(old_key, new_key);
 }
 
 /// Limpia notas/oculto/ícono custom que hubieran quedado en el sidecar
@@ -30,4 +31,7 @@ pub fn clear_stale(path: &str) {
     let _ = crate::notes::delete_note(path.to_string());
     let _ = crate::hidden::set_app_hidden(path.to_string(), false);
     let _ = crate::file_icons::clear_file_icon(path.to_string());
+    if crate::folder_colors::get(path).is_some() {
+        crate::folder_colors::set_many(&[path.to_string()], None);
+    }
 }

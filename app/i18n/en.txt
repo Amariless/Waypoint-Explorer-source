@@ -849,3 +849,30 @@ Copiar ruta	Copy path
 Mostrar el original	Show the original
 No hay permiso para cambiar esta carpeta	You do not have permission to change this folder
 El original ya no existe	The original no longer exists
+Color de carpeta	Folder color
+Escribe una nota…	Write a note…
+Se guarda sola. Déjala vacía para quitarla.	Saved automatically. Leave it empty to remove it.
+Quitar nota	Remove note
+Usar el predeterminado	Use the default
+Queda disponible en Nuevo > Desde plantilla	Available under New > From template
+Quién puede hacer qué	Who can do what
+Sumas de verificación	Checksums
+Sirven para comprobar que un archivo es idéntico al original. En archivos grandes puede tardar.	They let you check that a file is identical to the original. Large files may take a while.
+Ícono actual	Current icon
+Buscar por nombre (en inglés: red, music, game…)	Search by name (red, music, game…)
+Buscando íconos…	Looking for icons…
+No hay íconos en esta categoría.	There are no icons in this category.
+Elegir imagen…	Choose image…
+Color predeterminado	Default color
+Bitrate	Bitrate
+Contenido	Contents
+Enlace a	Link to
+más de 5000 elementos	more than 5000 items
+{} elemento	{} item
+Entrar	Enter
+Aplicaciones	Applications
+Turquesa	Teal
+Rosa	Pink
+Marrón	Brown
+Negro	Black
+{} archivos, {} carpetas	{} files, {} folders

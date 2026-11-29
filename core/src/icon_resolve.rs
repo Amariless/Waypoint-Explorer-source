@@ -204,6 +204,76 @@ fn theme_dirs() -> &'static [std::path::PathBuf] {
     })
 }
 
+/// Íconos de una categoría ("places", "mimetypes", "apps") del tema activo y sus respaldos,
+/// como (nombre, ruta), ordenados por nombre. Los alias (enlaces al mismo dibujo) salen una sola
+/// vez y se saltean los monocromos y los que solo existen en tamaño diminuto. Recorre el disco:
+/// usar en un hilo.
+pub fn list_icons(context: &str) -> Vec<(String, String)> {
+    let mut themes = vec![active_theme(), "breeze".to_string(), "hicolor".to_string()];
+    themes.dedup();
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut found: std::collections::BTreeMap<String, (usize, u32, std::path::PathBuf)> = Default::default();
+    for (priority, theme) in themes.iter().enumerate() {
+        let mut roots: Vec<std::path::PathBuf> = theme_dirs().iter().filter(|d| d.file_name().is_some_and(|n| n == theme.as_str())).cloned().collect();
+        if theme == "hicolor" {
+            // La carpeta del usuario suele no traer su propio index.theme.
+            roots.push(format!("{home}/.local/share/icons/hicolor").into());
+        }
+        for root in roots {
+            collect_icons(&root, context, priority, &mut found);
+        }
+    }
+    let mut by_target: std::collections::HashMap<std::path::PathBuf, (String, String)> = Default::default();
+    for (name, (_, _, path)) in found {
+        let target = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        let entry = (name, path.to_string_lossy().to_string());
+        match by_target.get(&target) {
+            Some(kept) if kept.0.len() <= entry.0.len() => {}
+            _ => {
+                by_target.insert(target, entry);
+            }
+        }
+    }
+    let mut list: Vec<(String, String)> = by_target.into_values().collect();
+    list.sort();
+    list
+}
+
+/// "64", "64x64" o "scalable" (el mejor). Los "@2x" y "symbolic" no cuentan.
+fn icon_dir_size(name: &str) -> Option<u32> {
+    if name == "scalable" {
+        return Some(1000);
+    }
+    name.split('x').next().unwrap_or("").parse().ok()
+}
+
+/// Un tema acomoda sus carpetas como `categoría/tamaño` (Breeze) o `tamaño/categoría` (hicolor).
+fn collect_icons(root: &std::path::Path, context: &str, priority: usize, found: &mut std::collections::BTreeMap<String, (usize, u32, std::path::PathBuf)>) {
+    let subdirs = |dir: &std::path::Path| -> Vec<(String, std::path::PathBuf)> {
+        std::fs::read_dir(dir).map(|r| r.filter_map(|e| e.ok()).map(|e| (e.file_name().to_string_lossy().to_string(), e.path())).collect()).unwrap_or_default()
+    };
+    let mut folders: Vec<(u32, std::path::PathBuf)> = Vec::new();
+    for (name, path) in subdirs(root) {
+        if name == context {
+            folders.extend(subdirs(&path).into_iter().filter_map(|(n, p)| icon_dir_size(&n).map(|s| (s, p))));
+        } else if let Some(size) = icon_dir_size(&name) {
+            folders.push((size, path.join(context)));
+        }
+    }
+    for (size, folder) in folders.into_iter().filter(|(size, _)| *size >= 32) {
+        for (file, path) in subdirs(&folder) {
+            let Some((stem, ext)) = file.rsplit_once('.') else { continue };
+            if !matches!(ext, "svg" | "png") || stem.ends_with("-symbolic") {
+                continue;
+            }
+            let better = found.get(stem).is_none_or(|(p, s, _)| priority < *p || (priority == *p && size > *s));
+            if better {
+                found.insert(stem.to_string(), (priority, size, path));
+            }
+        }
+    }
+}
+
 /// Ícono de VERDAD de un archivo .desktop suelto (ej. accesos directos en
 /// el Escritorio) — bug real reportado: "tengo varios .desktop en mi
 /// escritorio, a ninguno se le ve el ícono". `build_entry` (fs_ops.rs) le

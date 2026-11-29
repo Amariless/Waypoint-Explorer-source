@@ -20,6 +20,8 @@ mod dbus_filemanager;
 mod dnd;
 mod dialogs;
 mod entry_row;
+mod fields;
+mod icon_chooser;
 mod format;
 mod grouping;
 mod heightcap;
@@ -33,6 +35,7 @@ mod taskbar;
 mod preferences;
 mod preferences_window;
 mod preview_dialog;
+mod properties;
 mod rich_view;
 mod rules_dialog;
 mod sidebar;
@@ -867,6 +870,8 @@ enum AppMsg {
     ConnectServer,
     ContextToggleTag(&'static str),
     ContextClearTags,
+    /// Pinta las carpetas elegidas (`None` = color predeterminado).
+    ContextFolderColor(Option<&'static str>),
     /// Abre la carpeta actual con permisos de administrador (GVfs `admin://`, pide la contraseña con polkit).
     OpenAsAdmin,
     /// Montar un lugar (smb://, sftp://, admin:///...) y abrirlo.
@@ -3063,6 +3068,7 @@ impl SimpleComponent for AppModel {
         let gtk_settings = gtk::Settings::default();
         let is_dark_now = gtk_settings.as_ref().is_some_and(|s| s.is_gtk_application_prefer_dark_theme());
         if css_first {
+            kwin::keep_dialogs_off_taskbar();
             css.load_from_data(&full_css(is_dark_now));
             if let Some(display) = gtk::gdk::Display::default() {
                 gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -4926,7 +4932,10 @@ impl SimpleComponent for AppModel {
                 // Varios elementos: propiedades de la selección entera.
                 let sel = self.selected_entries();
                 if sel.len() > 1 && self.current_path != "Papelera" {
-                    dialogs::show_multi_properties(&self.window, sel);
+                    {
+                    let s = sender.clone();
+                    properties::show_multi(&self.window, sel, move || s.input(AppMsg::Refresh));
+                }
                     return;
                 }
                 // Con selección: sus propiedades; sin nada seleccionado: las de la carpeta actual.
@@ -5187,7 +5196,10 @@ impl SimpleComponent for AppModel {
                 if let Some(entry) = self.context_entry() {
                     let sel = self.selected_entries();
                     if sel.len() > 1 && sel.iter().any(|e| e.path == entry.path) {
-                        dialogs::show_multi_properties(&self.window, sel);
+                        {
+                    let s = sender.clone();
+                    properties::show_multi(&self.window, sel, move || s.input(AppMsg::Refresh));
+                }
                         return;
                     }
                     self.show_properties(entry.path, &sender);
@@ -5612,6 +5624,13 @@ impl SimpleComponent for AppModel {
                     waypoint_core::tags::toggle_tag(&paths, tag);
                     sender.input(AppMsg::Refresh);
                     self.sidebar.emit(sidebar::SidebarMsg::Refresh);
+                }
+            }
+            AppMsg::ContextFolderColor(color) => {
+                let dirs: Vec<String> = self.tag_targets().into_iter().filter(|p| std::path::Path::new(p).is_dir()).collect();
+                if !dirs.is_empty() {
+                    helpers::paint_folders(&dirs, color);
+                    sender.input(AppMsg::Refresh);
                 }
             }
             AppMsg::ContextClearTags => {

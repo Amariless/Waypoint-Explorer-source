@@ -707,7 +707,7 @@ impl SimpleComponent for SplitPaneModel {
                             match fs_ops::get_properties(entry.path.clone()) {
                                 Ok(props) => {
                                     let s = sender.clone();
-                                    dialogs::show_properties(&window, props, move || s.input(SplitPaneMsg::Refresh));
+                                    crate::properties::show(&window, props, move || s.input(SplitPaneMsg::Refresh));
                                 }
                                 Err(e) => self.error = Some(format!("No se pudieron leer las propiedades: {e}")),
                             }

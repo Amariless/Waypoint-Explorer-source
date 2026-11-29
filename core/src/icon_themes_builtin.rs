@@ -34,7 +34,7 @@ fn glyph(slot: &str, main: &str) -> String {
     }
 }
 
-fn folder_svg(slot: &str, main: &str, dark: &str) -> String {
+pub(crate) fn folder_svg(slot: &str, main: &str, dark: &str) -> String {
     format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M6 14a4 4 0 0 1 4-4h14l6 6h24a4 4 0 0 1 4 4v28a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z" fill="{dark}"/><path d="M6 24a4 4 0 0 1 4-4h44a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z" fill="{main}"/>{}</svg>"##,
         glyph(slot, main)

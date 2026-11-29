@@ -4,6 +4,7 @@
 // csv y rtf siguen los colores del tema. Las tablas son cuadrículas incrustadas en el texto.
 use gtk::prelude::*;
 use std::collections::HashMap;
+use std::rc::Rc;
 use waypoint_core::highlight::Highlighted;
 use waypoint_core::richdoc::{Align, Block, Para, RichDoc, Run};
 
@@ -28,6 +29,7 @@ fn text_view(paper: Option<&str>) -> (gtk::ScrolledWindow, gtk::TextView) {
     if let Some(class) = paper {
         view.add_css_class(class);
     }
+    crate::fields::text_cursor_over_text_only(&view);
     scroller.set_child(Some(&view));
     (scroller, view)
 }
@@ -156,6 +158,7 @@ fn table_widget(rows: &[Vec<String>], header: bool, paper: bool) -> gtk::Grid {
     grid.add_css_class(if paper { "doc-table-paper" } else { "doc-table" });
     grid.set_halign(gtk::Align::Start);
     let ncols = rows.iter().map(|r| r.len()).max().unwrap_or(0);
+    let mut cells = Vec::new();
     // Ancho mínimo por columna (en caracteres), para que el texto no se parta letra por letra.
     let widths: Vec<i32> = (0..ncols).map(|ci| rows.iter().filter_map(|r| r.get(ci)).map(|c| c.lines().map(|l| l.chars().count()).max().unwrap_or(0)).max().unwrap_or(0).clamp(2, 34) as i32 + 2).collect();
     for (ri, row) in rows.iter().enumerate() {
@@ -167,15 +170,131 @@ fn table_widget(rows: &[Vec<String>], header: bool, paper: bool) -> gtk::Grid {
             l.set_wrap(true);
             l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
             l.set_max_width_chars(34);
-            l.set_selectable(true);
             l.add_css_class("doc-cell");
             if header && ri == 0 {
                 l.add_css_class("doc-cell-head");
             }
             grid.attach(&l, ci as i32, ri as i32, 1, 1);
+            cells.push(Cell { row: ri, col: ci, label: l, text: text.replace(['\t', '\n', '\r'], " ") });
         }
     }
+    select_like_a_spreadsheet(&grid, cells);
     grid
+}
+
+struct Cell {
+    row: usize,
+    col: usize,
+    label: gtk::Label,
+    text: String,
+}
+
+/// (fila, columna) de dos esquinas opuestas.
+type CellRange = ((usize, usize), (usize, usize));
+
+/// La celda bajo un punto de la tabla, o la más cercana si el punto cae afuera.
+fn cell_near(grid: &gtk::Grid, cells: &[Cell], x: f64, y: f64) -> Option<(usize, usize)> {
+    let distance = |c: &Cell| -> Option<f64> {
+        let b = c.label.compute_bounds(grid)?;
+        let (left, top) = (b.x() as f64, b.y() as f64);
+        let dx = (left - x).max(x - (left + b.width() as f64)).max(0.0);
+        let dy = (top - y).max(y - (top + b.height() as f64)).max(0.0);
+        Some(dx * dx + dy * dy)
+    };
+    cells.iter().filter_map(|c| Some((distance(c)?, c))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, c)| (c.row, c.col))
+}
+
+fn paint_range(cells: &[Cell], range: Option<CellRange>) {
+    for c in cells {
+        let inside = range.is_some_and(|((r1, c1), (r2, c2))| (r1.min(r2)..=r1.max(r2)).contains(&c.row) && (c1.min(c2)..=c1.max(c2)).contains(&c.col));
+        if inside {
+            c.label.add_css_class("cell-selected");
+        } else {
+            c.label.remove_css_class("cell-selected");
+        }
+    }
+}
+
+/// El rectángulo elegido como texto separado por tabuladores (se pega en una hoja de cálculo).
+fn range_text(cells: &[Cell], range: CellRange) -> String {
+    let ((r1, c1), (r2, c2)) = range;
+    let mut out = String::new();
+    let mut last_row = None;
+    for c in cells.iter().filter(|c| (r1.min(r2)..=r1.max(r2)).contains(&c.row) && (c1.min(c2)..=c1.max(c2)).contains(&c.col)) {
+        match last_row {
+            Some(row) if row == c.row => out.push('\t'),
+            Some(_) => out.push('\n'),
+            None => {}
+        }
+        last_row = Some(c.row);
+        out.push_str(&c.text);
+    }
+    out
+}
+
+/// Elegir celdas arrastrando (o con Mayús+clic), Ctrl+C copia, Ctrl+A elige todo.
+fn select_like_a_spreadsheet(grid: &gtk::Grid, cells: Vec<Cell>) {
+    let cells = Rc::new(cells);
+    let range: Rc<std::cell::Cell<Option<CellRange>>> = Rc::default();
+    grid.set_focusable(true);
+
+    let drag = gtk::GestureDrag::new();
+    {
+        let (cells, range, weak) = (cells.clone(), range.clone(), grid.downgrade());
+        drag.connect_drag_begin(move |gesture, x, y| {
+            let Some(grid) = weak.upgrade() else { return };
+            // Reclamado: el texto que contiene a la tabla no empieza su propia selección.
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            grid.grab_focus();
+            let Some(at) = cell_near(&grid, &cells, x, y) else { return };
+            let extend = gesture.current_event_state().contains(gtk::gdk::ModifierType::SHIFT_MASK);
+            let anchor = range.get().filter(|_| extend).map(|r| r.0).unwrap_or(at);
+            range.set(Some((anchor, at)));
+            paint_range(&cells, range.get());
+        });
+    }
+    {
+        let (cells, range, weak) = (cells.clone(), range.clone(), grid.downgrade());
+        drag.connect_drag_update(move |gesture, dx, dy| {
+            let (Some(grid), Some((x, y)), Some((anchor, _))) = (weak.upgrade(), gesture.start_point(), range.get()) else { return };
+            let Some(at) = cell_near(&grid, &cells, x + dx, y + dy) else { return };
+            range.set(Some((anchor, at)));
+            paint_range(&cells, range.get());
+        });
+    }
+    grid.add_controller(drag);
+
+    let keys = gtk::EventControllerKey::new();
+    {
+        let (cells, range, weak) = (cells.clone(), range.clone(), grid.downgrade());
+        keys.connect_key_pressed(move |_, key, _, modifiers| {
+            if !modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK) {
+                return gtk::glib::Propagation::Proceed;
+            }
+            match key {
+                gtk::gdk::Key::c | gtk::gdk::Key::C => match (range.get(), weak.upgrade()) {
+                    (Some(r), Some(grid)) => grid.clipboard().set_text(&range_text(&cells, r)),
+                    _ => return gtk::glib::Propagation::Proceed,
+                },
+                gtk::gdk::Key::a | gtk::gdk::Key::A => {
+                    let last = cells.last().map(|c| (c.row, c.col)).unwrap_or_default();
+                    range.set(Some(((0, 0), last)));
+                    paint_range(&cells, range.get());
+                }
+                _ => return gtk::glib::Propagation::Proceed,
+            }
+            gtk::glib::Propagation::Stop
+        });
+    }
+    grid.add_controller(keys);
+
+    // Al pasar a otra parte, la marca se quita.
+    let focus = gtk::EventControllerFocus::new();
+    focus.connect_leave(move |_| {
+        range.set(None);
+        paint_range(&cells, None);
+    });
+    grid.add_controller(focus);
 }
 
 /// Documento con formato. `paper`: hoja blanca (documentos de oficina) o colores del tema.

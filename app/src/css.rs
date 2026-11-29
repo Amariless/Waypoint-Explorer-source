@@ -286,9 +286,53 @@ pub(crate) const APP_CSS: &str = "
             .doc-table-paper .doc-cell-head { background-color: #ececec; font-weight: bold; }
             .doc-table .doc-cell { border: 1px solid alpha(currentColor, 0.28); padding: 4px 9px; margin: 0 -1px -1px 0; }
             .doc-table .doc-cell-head { background-color: alpha(currentColor, 0.1); font-weight: bold; }
+            .doc-table .doc-cell.cell-selected, .doc-table-paper .doc-cell.cell-selected { background-color: alpha(#3daee9, 0.38); }
             .video-surface { background-color: #000000; }
             .info-panel-host { border-left: 1px solid @waypoint_hair; background-color: @waypoint_paper; }
             .context-menu button { min-height: 0; padding-top: 5px; padding-bottom: 5px; }
+            /* Listas de datos seleccionables: texto suelto, sin fondo de cuadro de texto. */
+            textview.field-list, textview.field-list text { background: transparent; background-color: transparent; }
+            /* Sus barras nunca se ven, pero su tamano minimo le sumaba aire a las listas de un renglon. */
+            .field-scroll scrollbar, .field-scroll scrollbar trough, .field-scroll scrollbar range, .field-scroll scrollbar slider {
+                min-width: 0; min-height: 0; margin: 0; padding: 0; border: none; opacity: 0;
+            }
+            /* Ventana de propiedades. */
+            .prop-header { padding: 14px 16px 12px 16px; }
+            button.prop-icon { padding: 4px; min-height: 0; min-width: 0; }
+            .prop-name { font-size: 1.25em; font-weight: bold; }
+            .prop-tabs { margin-bottom: 2px; }
+            .prop-card {
+                background-color: alpha(currentColor, 0.045); border: 1px solid alpha(currentColor, 0.10);
+                border-radius: 10px; padding: 12px 14px;
+            }
+            .prop-title { font-weight: bold; }
+            .note-editor-frame { border: 1px solid alpha(currentColor, 0.18); border-radius: 6px; }
+            .note-editor-frame:focus-within { border-color: @theme_selected_bg_color; }
+            textview.note-editor, textview.note-editor text { background: transparent; background-color: transparent; }
+            .note-placeholder { margin: 9px 11px; }
+            .prop-card.icon-grid { padding: 0; }
+            .info-name { font-size: 1.15em; font-weight: bold; }
+            .file-tip { padding: 4px 5px; }
+            .file-tip-name { font-weight: bold; font-size: 1.05em; }
+            /* La nota se distingue del resto de los datos. */
+            .note-box {
+                background-color: alpha(#f2bc1f, 0.12); border: 1px solid alpha(#f2bc1f, 0.35);
+                border-left: 3px solid #f2bc1f; border-radius: 6px; padding: 8px 10px;
+            }
+            .note-title { font-weight: bold; font-size: 0.9em; color: #d9a514; }
+            /* El mismo resaltado con el mouse encima y mientras su submenu esta abierto: al
+            abrirse el submenu el boton pierde el 'hover' un instante y parpadeaba. */
+            .context-menu button.flat:hover, .context-menu button.submenu-open {
+                background-image: none; background-color: alpha(currentColor, 0.10); border-color: transparent; box-shadow: none;
+            }
+            /* Muestras de color de carpeta. */
+            button.swatch {
+                min-width: 22px; min-height: 22px; padding: 0; border-radius: 99px; background-image: none;
+                border: 1px solid alpha(#000000, 0.30); box-shadow: none; transition: box-shadow 100ms ease-out;
+            }
+            button.swatch:hover { box-shadow: 0 0 0 2px alpha(currentColor, 0.45); }
+            button.swatch.chosen { box-shadow: 0 0 0 2px currentColor; }
+            button.swatch.swatch-none { background-color: alpha(currentColor, 0.08); }
             .menu-switch-row { padding: 5px 8px; border-radius: 6px; min-width: 220px; }
             .menu-switch-row:hover { background-color: alpha(currentColor, 0.08); }
             .menu-switch-row switch { background-image: none; background-color: mix(@waypoint_paper, #808080, 0.45); min-width: 40px; min-height: 22px; border-radius: 11px; border: none; padding: 0; }
@@ -921,5 +965,7 @@ pub(crate) const APP_CSS: &str = "
 /// 'gtk-application-prefer-dark-theme' en la creación de la ventana) sin
 /// tener que reiniciar nada.
 pub(crate) fn full_css(dark: bool) -> String {
-    format!("{}{}", theme_prefix(dark), APP_CSS)
+    // Muestras de color de carpeta: salen de la misma tabla que pinta los íconos.
+    let swatches: String = waypoint_core::folder_colors::COLORS.iter().map(|(id, _, hex)| format!(".swatch.swatch-{id} {{ background-color: {hex}; }}\n")).collect();
+    format!("{}{}{}", theme_prefix(dark), APP_CSS, swatches)
 }

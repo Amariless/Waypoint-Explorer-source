@@ -372,7 +372,8 @@ pub fn clear_folder_icon(path: String) -> Result<(), String> {
     if dotdir.exists() {
         if let Ok(existing) = fs::read_to_string(&dotdir) {
             let cleaned = remove_desktop_key(&existing, "Icon");
-            if cleaned.trim().is_empty() {
+            // Solo quedaron títulos de sección: el archivo ya no sirve para nada.
+            if cleaned.lines().map(str::trim).all(|l| l.is_empty() || l.starts_with('[')) {
                 let _ = fs::remove_file(&dotdir);
             } else {
                 let _ = fs::write(&dotdir, cleaned);
