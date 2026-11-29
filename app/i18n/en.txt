@@ -846,3 +846,6 @@ Clic con la rueda en una carpeta	Middle click on a folder
 Abrirla en una pestaña nueva	Open it in a new tab
 Abrir en una terminal	Open in a terminal
 Copiar ruta	Copy path
+Mostrar el original	Show the original
+No hay permiso para cambiar esta carpeta	You do not have permission to change this folder
+El original ya no existe	The original no longer exists

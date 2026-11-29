@@ -19,6 +19,14 @@ pub const EXTRA_COLUMNS: [(&str, &str); 6] = [("", "Ninguna"), ("created", "Crea
 pub struct BarState {
     pub sel_count: usize,
     pub sel_extractable: bool,
+    /// Todo lo seleccionado ya viene comprimido: no se ofrece comprimirlo otra vez.
+    pub sel_precompressed: bool,
+    pub sel_single_dir: bool,
+    pub loading: bool,
+    /// Se pueden crear cosas en lo que se está viendo / pegar ahí / cambiar lo que ya está.
+    pub can_create: bool,
+    pub can_paste: bool,
+    pub can_change: bool,
     pub show_hidden: bool,
     pub simple_mode: bool,
     pub installed_apps: bool,
@@ -55,8 +63,22 @@ pub const ITEMS: &[(&str, &str)] = &[
     ("view", "Ver"),
 ];
 
+/// Qué botones que dependen de la selección están encendidos.
+#[derive(Default, Clone, Copy, PartialEq)]
+struct SelButtons {
+    copy: bool,
+    change: bool,
+    extract: bool,
+}
+
 pub struct CommandBar {
     pub root: gtk::Box,
+    sel_wanted: Cell<SelButtons>,
+    sel_shown: Rc<Cell<SelButtons>>,
+    sel_generation: Rc<Cell<u64>>,
+    new_btn: gtk::MenuButton,
+    paste: gtk::Button,
+    send_compress: gtk::Button,
     syncing: Rc<Cell<bool>>,
     widgets: Vec<(&'static str, gtk::Widget)>,
     cut: gtk::Button,
@@ -312,7 +334,7 @@ impl CommandBar {
         send.add_css_class("cmd-btn");
         let pop = gtk::Popover::new();
         let b = popover_box();
-        action(&pop, &b, sender, crate::i18n::tr("Comprimir en ZIP"), "package-x-generic-symbolic", || AppMsg::CompressSelected);
+        let send_compress = action(&pop, &b, sender, crate::i18n::tr("Comprimir en ZIP"), "package-x-generic-symbolic", || AppMsg::CompressSelected);
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         action(&pop, &b, sender, crate::i18n::tr("Por correo"), "mail-send-symbolic", || AppMsg::ShareSelected(0));
         action(&pop, &b, sender, crate::i18n::tr("Por Bluetooth"), "bluetooth-symbolic", || AppMsg::ShareSelected(1));
@@ -514,8 +536,18 @@ impl CommandBar {
         root.append(&more);
 
         root.add_css_class("command-bar");
+        // Arrancan apagados: sin selección no hay nada que cortar, copiar ni eliminar.
+        for w in [cut.upcast_ref::<gtk::Widget>(), copy.upcast_ref(), rename.upcast_ref(), send.upcast_ref(), delete.upcast_ref(), extract.upcast_ref()] {
+            w.set_sensitive(false);
+        }
         CommandBar {
             root,
+            sel_wanted: Cell::default(),
+            sel_shown: Rc::default(),
+            sel_generation: Rc::default(),
+            new_btn,
+            paste,
+            send_compress,
             syncing,
             widgets,
             cut,
@@ -553,13 +585,10 @@ impl CommandBar {
             return;
         }
         self.syncing.set(true);
-        let any = st.sel_count > 0;
-        for w in [&self.cut, &self.copy, &self.delete] {
-            w.set_sensitive(any);
-        }
-        self.rename.set_sensitive(any);
-        self.send.set_sensitive(any);
-        self.extract.set_sensitive(st.sel_extractable);
+        self.sync_selection(&st);
+        self.new_btn.set_sensitive(st.can_create);
+        self.paste.set_sensitive(st.can_paste);
+        self.send_compress.set_visible(!st.sel_precompressed && st.can_create);
         self.hidden.set_active(st.show_hidden);
         self.simple.set_active(st.simple_mode);
         self.installed.set_active(st.installed_apps);
@@ -592,5 +621,47 @@ impl CommandBar {
         }
         self.syncing.set(false);
         *self.last.borrow_mut() = Some(st);
+    }
+
+    /// Los botones que dependen de la selección esperan a que se asiente antes de cambiar: al
+    /// entrar a una carpeta o volver atrás la selección cambia varias veces en milisegundos
+    /// (y el primer clic de un doble clic selecciona la carpeta), y los botones parpadeaban.
+    fn sync_selection(&self, st: &BarState) {
+        let any = st.sel_count > 0;
+        let wanted = SelButtons { copy: any, change: any && st.can_change, extract: st.sel_extractable && st.can_change };
+        if self.sel_wanted.replace(wanted) == wanted {
+            return; // la espera en curso (o lo ya aplicado) sigue valiendo
+        }
+        let generation = self.sel_generation.get() + 1;
+        self.sel_generation.set(generation);
+        let shown = self.sel_shown.get();
+        if wanted == shown {
+            return;
+        }
+        let wait = if st.loading {
+            400
+        } else if wanted.copy && !shown.copy && st.sel_single_dir {
+            350 // seguramente es el primer clic de un doble clic
+        } else {
+            60
+        };
+        let (current, applied) = (self.sel_generation.clone(), self.sel_shown.clone());
+        let buttons = [self.copy.clone().upcast::<gtk::Widget>()];
+        let change = [self.cut.clone().upcast::<gtk::Widget>(), self.rename.clone().upcast(), self.delete.clone().upcast()];
+        let (send, extract) = (self.send.clone(), self.extract.clone());
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(wait), move || {
+            if current.get() != generation {
+                return; // ya cambió otra vez
+            }
+            for w in &buttons {
+                w.set_sensitive(wanted.copy);
+            }
+            send.set_sensitive(wanted.copy);
+            for w in &change {
+                w.set_sensitive(wanted.change);
+            }
+            extract.set_sensitive(wanted.extract);
+            applied.set(wanted);
+        });
     }
 }

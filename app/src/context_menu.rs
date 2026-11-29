@@ -3,14 +3,58 @@
 //! submenús para que el menú entre en pantalla sin desplazarse.
 use super::*;
 use crate::helpers::submenu_item;
+use waypoint_core::share;
+
+/// Lo que se puede hacer en el lugar que se está viendo.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct Place {
+    /// Una carpeta de verdad (no el interior de un comprimido, una etiqueta ni la papelera).
+    pub real: bool,
+    pub can_create: bool,
+    pub can_paste: bool,
+    /// Cortar, renombrar y eliminar lo que se ve.
+    pub can_change: bool,
+}
+
+impl Place {
+    pub(crate) fn of(path: &str) -> Self {
+        if waypoint_core::archive::parse_virtual_path(path).is_some() {
+            return Place { real: false, can_create: false, can_paste: true, can_change: true };
+        }
+        if !std::path::Path::new(path).is_dir() {
+            // Vistas virtuales: sus archivos son reales, pero ahí no se crea ni se pega.
+            return Place { real: false, can_create: false, can_paste: false, can_change: true };
+        }
+        let writable = fs_ops::dir_writable(path);
+        Place { real: true, can_create: writable, can_paste: writable, can_change: writable }
+    }
+}
 
 /// Lo que se sabe de lo clicado, para decidir qué opciones mostrar.
 #[derive(Default)]
 pub(crate) struct Target {
     pub is_dir: bool,
     pub is_archive: bool,
-    pub is_image: bool,
+    /// Imagen que Plasma puede poner de fondo.
+    pub is_wallpaper: bool,
     pub inside_archive: bool,
+    /// Todo lo seleccionado son comprimidos que se pueden extraer donde están.
+    pub can_extract: bool,
+    /// Todo lo seleccionado ya va comprimido.
+    pub precompressed: bool,
+    /// Dos elementos del mismo tipo (dos archivos o dos carpetas).
+    pub comparable: bool,
+    pub is_link: bool,
+    /// Enlace simbólico cuyo original ya no existe.
+    pub broken_link: bool,
+    /// Un lanzador `.desktop` (ya es un acceso directo).
+    pub is_launcher: bool,
+    /// Hay permiso para cortar, renombrar y eliminar lo seleccionado.
+    pub can_change: bool,
+    /// Hay permiso para crear en la carpeta que se está viendo.
+    pub here_writable: bool,
+    /// Hay permiso para pegar dentro de la carpeta clicada.
+    pub target_writable: bool,
     /// Cuántos elementos abarca la acción (la selección, o 1).
     pub count: usize,
     /// Ninguno de los seleccionados es carpeta.
@@ -32,11 +76,17 @@ struct Sub {
 pub(crate) struct ContextMenu {
     hidden: Vec<String>,
     open: gtk::Button,
+    /// Raya bajo las formas de abrir (se esconde si no queda ninguna).
+    open_separator: gtk::Separator,
     new_tab: gtk::Button,
     reveal: gtk::Button,
     open_with: gtk::Button,
     more_open: Sub,
     grouped: Sub,
+    original: gtk::Button,
+    cut: gtk::Button,
+    rename: gtk::Button,
+    delete: gtk::Button,
     paste_into: gtk::Button,
     extras: gtk::Box,
     fixname: gtk::Button,
@@ -61,6 +111,9 @@ pub(crate) struct ContextMenu {
     services_inline: gtk::Box,
     services: Sub,
     has_wallpaper_tool: bool,
+    has_mail: bool,
+    has_bluetooth: bool,
+    has_kdeconnect: bool,
 }
 
 fn item(label: &str, icon: &str) -> gtk::Button {
@@ -129,6 +182,7 @@ impl ContextMenu {
         }
         let reveal = act("Mostrar en su carpeta", "folder-open-symbolic", AppMsg::ContextRevealInFolder);
         let open_with = act("Abrir con…", "system-run-symbolic", AppMsg::ContextOpenWith);
+        let original = act("Mostrar el original", "go-jump-symbolic", AppMsg::ContextShowOriginal);
         // Se llena en cada clic (ver fill_secondary_menu).
         let grouped = submenu("Archivos agrupados", "view-list-symbolic");
 
@@ -196,10 +250,11 @@ impl ContextMenu {
         delete.add_css_class("destructive-action");
 
         // Abrir | portapapeles | el resto | Propiedades | Eliminar (aparte, es destructiva).
-        for w in [&open, &new_tab, &more_open.trigger, &reveal, &open_with, &grouped.trigger] {
+        for w in [&open, &new_tab, &more_open.trigger, &reveal, &original, &open_with, &grouped.trigger] {
             root.append(w);
         }
-        root.append(&separator());
+        let open_separator = separator();
+        root.append(&open_separator);
         for w in [&cut, &copy, &paste_into, &rename] {
             root.append(w);
         }
@@ -226,11 +281,16 @@ impl ContextMenu {
         Self {
             hidden: Vec::new(),
             open,
+            open_separator,
             new_tab,
             reveal,
             open_with,
             more_open,
             grouped,
+            original,
+            cut,
+            rename,
+            delete,
             paste_into,
             extras,
             fixname,
@@ -254,7 +314,10 @@ impl ContextMenu {
             share_kde,
             services_inline,
             services,
-            has_wallpaper_tool: wallpaper_tool_available(),
+            has_wallpaper_tool: share::tool_available("plasma-apply-wallpaperimage"),
+            has_mail: share::tool_available("xdg-email"),
+            has_bluetooth: share::tool_available("bluedevil-sendfile"),
+            has_kdeconnect: share::tool_available("kdeconnect-cli"),
         }
     }
 
@@ -324,55 +387,93 @@ impl ContextMenu {
         let shown = |id: &str| !self.hidden.iter().any(|h| h == id);
         let single = t.count <= 1;
         let real = !t.inside_archive;
+        // Con el original borrado solo queda mover, renombrar o eliminar el enlace.
+        let alive = !t.broken_link;
         let browsable = t.is_dir || (t.is_archive && real);
-        self.open.set_visible(true);
-        self.new_tab.set_visible(single && browsable);
+        self.open.set_visible(alive);
+        self.new_tab.set_visible(alive && single && browsable);
         self.more_open.trigger.set_visible(single && t.is_dir && real);
         self.reveal.set_visible(single && t.elsewhere);
-        self.open_with.set_visible(shown("openwith") && real && (single || t.all_files));
+        self.original.set_visible(alive && single && t.is_link && real);
+        self.open_with.set_visible(alive && shown("openwith") && real && (single || t.all_files));
         self.grouped.trigger.set_visible(single && t.grouped);
-        self.paste_into.set_visible(single && t.is_dir && t.can_paste);
+        self.open_separator.set_visible([&self.open, &self.new_tab, &self.reveal, &self.original, &self.open_with, &self.more_open.trigger, &self.grouped.trigger].iter().any(|b| b.get_visible()));
+        self.paste_into.set_visible(single && t.is_dir && t.can_paste && t.target_writable);
 
-        self.fixname.set_visible(t.invalid_name);
-        self.extract.set_visible(single && t.is_archive && !t.is_dir && real);
-        self.compare.set_visible(t.count == 2);
-        self.wallpaper.set_visible(single && t.is_image && real && self.has_wallpaper_tool);
+        for b in [&self.cut, &self.rename, &self.delete] {
+            b.set_sensitive(t.can_change);
+            b.set_tooltip_text((!t.can_change).then(|| crate::i18n::tr("No hay permiso para cambiar esta carpeta")));
+        }
 
-        let compress = shown("compress") && real;
-        let compress_opts = shown("compressopts") && real;
+        self.fixname.set_visible(t.invalid_name && t.can_change);
+        self.extract.set_visible(t.can_extract);
+        self.compare.set_visible(t.comparable);
+        self.wallpaper.set_visible(alive && single && t.is_wallpaper && real && self.has_wallpaper_tool);
+
+        let can_pack = alive && real && t.here_writable && !t.precompressed;
+        let compress = shown("compress") && can_pack;
+        let compress_opts = shown("compressopts") && can_pack;
         self.compress.set_visible(compress);
         self.compress_opts.set_visible(compress_opts);
         self.compress_menu.trigger.set_visible(compress || compress_opts);
 
-        let favorite = shown("favorite") && single && real;
-        let bookmark = shown("bookmark") && single && t.is_dir && real;
-        let shortcut = shown("shortcut") && single && real;
+        let favorite = shown("favorite") && alive && single && real;
+        let bookmark = shown("bookmark") && alive && single && t.is_dir && real;
+        // Un enlace o un lanzador ya son accesos directos.
+        let shortcut = shown("shortcut") && alive && single && real && t.here_writable && !t.is_link && !t.is_launcher;
         set_label(&self.favorite, if t.favorite { "Quitar de favoritos" } else { "Favoritos" });
         self.favorite.set_visible(favorite);
         self.bookmark.set_visible(bookmark);
         self.shortcut.set_visible(shortcut);
         self.add_menu.trigger.set_visible(favorite || bookmark || shortcut);
 
-        self.tags.trigger.set_visible(shown("tags") && real);
+        self.tags.trigger.set_visible(shown("tags") && alive && real);
 
         // Compartir (correo, Bluetooth, KDE Connect) solo vale para un archivo suelto; en ese
         // caso "Enviar a" se muda adentro del mismo submenú.
-        let share = shown("share") && real && single && !t.is_dir;
+        let any_tool = self.has_mail || self.has_bluetooth || self.has_kdeconnect;
+        let share = shown("share") && any_tool && alive && real && single && !t.is_dir;
         self.share_menu.trigger.set_visible(share);
         self.share_send.set_visible(shown("sendto"));
-        for b in [&self.share_mail, &self.share_bt, &self.share_kde] {
-            b.set_visible(share);
+        self.share_mail.set_visible(share && self.has_mail);
+        self.share_bt.set_visible(share && self.has_bluetooth);
+        self.share_kde.set_visible(share && self.has_kdeconnect);
+        self.send_to.set_visible(shown("sendto") && alive && real && !share);
+
+        self.services_inline.set_visible(alive);
+        if !alive {
+            self.services.trigger.set_visible(false);
         }
-        self.send_to.set_visible(shown("sendto") && real && !share);
 
         let any = [&self.fixname, &self.extract, &self.compare, &self.wallpaper].iter().any(|b| b.get_visible())
             || [&self.compress_menu.trigger, &self.add_menu.trigger, &self.tags.trigger, &self.send_to, &self.share_menu.trigger].iter().any(|b| b.get_visible())
             || self.services.trigger.get_visible()
-            || self.services_inline.first_child().is_some();
+            || (alive && self.services_inline.first_child().is_some());
         self.extras.set_visible(any);
     }
 }
 
-fn wallpaper_tool_available() -> bool {
-    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("plasma-apply-wallpaperimage").is_file()))
+/// Las partes del clic derecho en vacío que dependen del lugar que se está viendo.
+pub(crate) struct BackgroundMenu {
+    pub new_btn: gtk::Button,
+    /// Abrir carpeta con, terminal, administrador, comprimir y menús de servicio.
+    pub folder_tools: gtk::Box,
+    pub admin: gtk::Button,
+    pub compress: gtk::Button,
+    pub paste: gtk::Button,
+    pub properties: gtk::Box,
+}
+
+impl BackgroundMenu {
+    pub(crate) fn adapt(&self, place: Place, parent_writable: bool, has_clipboard: bool) {
+        self.new_btn.set_visible(place.can_create);
+        self.folder_tools.set_visible(place.real);
+        // Abrir como administrador solo hace falta donde no se puede escribir.
+        self.admin.set_visible(!place.can_create);
+        // El .zip de la carpeta se crea al lado de ella.
+        self.compress.set_visible(parent_writable);
+        self.paste.set_visible(place.can_paste);
+        self.paste.set_sensitive(has_clipboard);
+        self.properties.set_visible(place.real);
+    }
 }

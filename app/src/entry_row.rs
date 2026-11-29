@@ -85,13 +85,24 @@ pub fn kind_description(entry: &EntryMeta) -> String {
     }
     // Primero el tipo que deduce el sistema por el nombre (shared-mime-info: ".sh" es
     // application/x-shellscript); si no sirve, el tipo guardado en la entrada.
-    let (guessed, _) = gtk::gio::content_type_guess(Some(entry.name.as_str()), &[]);
-    if let Some(d) = mime_description(guessed.as_str()) {
+    if let Some(d) = mime_description(&type_by_name(&entry.name)) {
         return d;
     }
     match entry.mime.as_deref() {
         Some(m) if !m.is_empty() && m != "application/octet-stream" => mime_description(m).unwrap_or_else(|| kind_label(entry)),
         _ => kind_label(entry),
+    }
+}
+
+/// Tipo según solo el nombre. `gio::content_type_guess` no deja decir que no hay datos: pasarle un
+/// contenido vacío hacía que las imágenes y lo desconocido salieran como 'Documento vacío'.
+pub fn type_by_name(name: &str) -> String {
+    use gtk::glib::translate::{from_glib_full, ToGlibPtr};
+    let name = std::ffi::CString::new(name).unwrap_or_default();
+    // SAFETY: nombre terminado en cero; sin datos (puntero nulo y tamaño 0), como permite GIO.
+    unsafe {
+        let guessed: gtk::glib::GString = from_glib_full(gtk::gio::ffi::g_content_type_guess(name.to_glib_none().0, std::ptr::null(), 0, std::ptr::null_mut()));
+        guessed.into()
     }
 }
 
@@ -117,4 +128,13 @@ pub fn human_size(entry: &EntryMeta) -> String {
         return String::new();
     }
     crate::format::human_size(entry.size)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn el_tipo_por_nombre_no_confunde_con_un_archivo_vacio() {
+        assert_eq!(super::type_by_name("foto.png"), "image/png");
+        assert_ne!(super::type_by_name("raro.sinextension"), "application/x-zerosize");
+    }
 }

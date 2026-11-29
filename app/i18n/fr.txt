@@ -829,3 +829,6 @@ Clic con la rueda en una carpeta	Clic du milieu sur un dossier
 Abrirla en una pestaña nueva	L'ouvrir dans un nouvel onglet
 Abrir en una terminal	Ouvrir dans un terminal
 Copiar ruta	Copier le chemin
+Mostrar el original	Afficher l'original
+No hay permiso para cambiar esta carpeta	Vous n'avez pas le droit de modifier ce dossier
+El original ya no existe	L'original n'existe plus

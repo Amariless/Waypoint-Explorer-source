@@ -405,6 +405,8 @@ impl AppModel {
             return; // resultado viejo — se navegó a otro lado mientras tanto
         }
         self.loading = false;
+        // Acá (y no en cada repintado): el disco ya respondió al listar.
+        self.here = context_menu::Place::of(&self.current_path);
         a11y::label_icon_buttons(&self.window);
         self.refresh_info_panel();
         // Bug real encontrado (pedido real: "Vídeos... se actualiza en la

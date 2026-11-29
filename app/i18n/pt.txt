@@ -829,3 +829,6 @@ Clic con la rueda en una carpeta	Clique com o botão do meio em uma pasta
 Abrirla en una pestaña nueva	Abri-la em uma nova aba
 Abrir en una terminal	Abrir em um terminal
 Copiar ruta	Copiar caminho
+Mostrar el original	Mostrar o original
+No hay permiso para cambiar esta carpeta	Sem permissão para alterar esta pasta
+El original ya no existe	O original já não existe

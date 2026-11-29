@@ -853,8 +853,8 @@ pub fn show_properties(parent: &gtk::Window, props: Properties, on_changed: impl
         let kind = if props.is_dir {
             crate::i18n::tr("Carpeta").to_string()
         } else {
-            let (guessed, _) = gtk::gio::content_type_guess(Some(props.name.as_str()), &[]);
-            match crate::entry_row::mime_description(guessed.as_str()) {
+            let guessed = crate::entry_row::type_by_name(&props.name);
+            match crate::entry_row::mime_description(&guessed) {
                 Some(d) => format!("{d} ({guessed})"),
                 None => match props.mime.clone() {
                     Some(m) => match crate::entry_row::mime_description(&m) {

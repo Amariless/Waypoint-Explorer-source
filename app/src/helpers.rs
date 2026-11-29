@@ -602,7 +602,7 @@ pub(crate) fn new_items_menu(into: &gtk::Box, sender: &ComponentSender<AppModel>
             for item in items {
                 let btn = gtk::Button::builder().build();
                 let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                let (ctype, _) = gtk::gio::content_type_guess(Some(&item.name), &[]);
+                let ctype = crate::entry_row::type_by_name(&item.name);
                 inner.append(&gtk::Image::from_gicon(&gtk::gio::content_type_get_icon(&ctype)));
                 let lbl = gtk::Label::new(Some(&item.name));
                 lbl.set_halign(gtk::Align::Start);
@@ -690,4 +690,9 @@ pub(crate) fn pin_popover(popover: &gtk::Popover, parent: &impl IsA<gtk::Widget>
         popover.set_child(gtk::Widget::NONE);
         popover.unparent();
     });
+}
+
+/// ¿Se puede ofrecer "Extraer aquí"? (un comprimido de verdad, no uno metido dentro de otro).
+pub(crate) fn is_extractable(e: &EntryMeta) -> bool {
+    !e.is_dir && waypoint_core::archive::is_archive_extension(&e.path) && waypoint_core::archive::parse_virtual_path(&e.path).is_none()
 }

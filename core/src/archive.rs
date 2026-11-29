@@ -354,6 +354,18 @@ pub const VIRTUAL_SEP: &str = "!/";
 /// fuera una carpeta no es lo que nadie espera al hacerle doble clic.
 const ENTERABLE_EXTENSIONS: &[&str] = &["zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "zst", "tzst", "lz", "lzma", "cab", "iso"];
 
+/// ¿Ya va comprimido (archivadores, paquetes, cómics, apps empaquetadas)? Volver a comprimirlo no
+/// achica nada. `.tar` e `.iso` se abren como carpeta pero no comprimen, así que no cuentan.
+pub fn is_already_compressed(path: &str) -> bool {
+    const PACKED: &[&str] = &[
+        "jar", "war", "ear", "apk", "apks", "apkm", "xapk", "aab", "ipa", "cbz", "cbr", "cb7", "epub", "whl", "crate", "deb", "rpm", "nupkg", "vsix", "zipx", "lz4", "lzo", "br", "zpaq", "appimage",
+        "flatpak", "snap",
+    ];
+    let lower = path.to_lowercase();
+    let Some((_, ext)) = lower.rsplit_once('.') else { return false };
+    ext != "tar" && ext != "iso" && (ENTERABLE_EXTENSIONS.contains(&ext) || PACKED.contains(&ext))
+}
+
 pub fn is_archive_extension(path: &str) -> bool {
     let lower = path.to_lowercase();
     ENTERABLE_EXTENSIONS.iter().any(|ext| lower.ends_with(&format!(".{ext}")))

@@ -829,3 +829,6 @@ Clic con la rueda en una carpeta	Mittelklick auf einen Ordner
 Abrirla en una pestaña nueva	In neuem Tab öffnen
 Abrir en una terminal	In einem Terminal öffnen
 Copiar ruta	Pfad kopieren
+Mostrar el original	Original anzeigen
+No hay permiso para cambiar esta carpeta	Keine Berechtigung, diesen Ordner zu ändern
+El original ya no existe	Das Original existiert nicht mehr

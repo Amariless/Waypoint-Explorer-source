@@ -111,7 +111,12 @@ fn parse_service_file(text: &str, locales: &[String]) -> Vec<ServiceAction> {
             return Vec::new();
         }
     }
-    let mimes = split_list(entry.get("MimeType").map(String::as_str).unwrap_or(""));
+    let mut mimes = split_list(entry.get("MimeType").map(String::as_str).unwrap_or(""));
+    if mimes.is_empty() {
+        // Formato viejo (ej. "Instalar tipografía" de KDE): los tipos van en X-KDE-ServiceTypes.
+        let types = entry.get("X-KDE-ServiceTypes").map(String::as_str).unwrap_or("");
+        mimes = types.split([',', ';']).map(str::trim).filter(|t| t.contains('/') && *t != "KonqPopupMenu/Plugin").map(str::to_string).collect();
+    }
     if mimes.is_empty() {
         return Vec::new();
     }
@@ -336,6 +341,12 @@ mod tests {
         let single = ServiceAction { exec: "visor %u".into(), ..a.clone() };
         let cmds = build_commands(&single, &["/x/a b.png".to_string(), "/y/ñ.png".to_string()]);
         assert_eq!(cmds, vec![vec!["visor", "file:///x/a%20b.png"], vec!["visor", "file:///y/%C3%B1.png"]]);
+    }
+
+    #[test]
+    fn tipos_en_el_formato_viejo() {
+        let old = "[Desktop Entry]\nType=Service\nX-KDE-ServiceTypes=KonqPopupMenu/Plugin,font/ttf,font/otf\nActions=a;\n\n[Desktop Action a]\nName=Instalar\nExec=kfontinst %U\n";
+        assert_eq!(parse_service_file(old, &[])[0].mimes, vec!["font/ttf", "font/otf"]);
     }
 
     #[test]

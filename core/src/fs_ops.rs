@@ -1971,6 +1971,16 @@ pub fn spawn_detached(mut cmd: std::process::Command) -> Result<(), String> {
     Ok(())
 }
 
+/// ¿Se puede crear, renombrar y borrar adentro de esta carpeta? Lo que no es una carpeta real
+/// (el interior de un comprimido, una vista de etiqueta) cuenta como que sí.
+pub fn dir_writable(path: &str) -> bool {
+    if !Path::new(path).is_dir() {
+        return true;
+    }
+    let Ok(c) = std::ffi::CString::new(path) else { return true };
+    unsafe { libc::access(c.as_ptr(), libc::W_OK) == 0 }
+}
+
 pub fn open_path(path: String) -> Result<(), String> {
     let p = std::path::Path::new(&path);
     let is_shell = p

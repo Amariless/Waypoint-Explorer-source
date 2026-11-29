@@ -342,6 +342,12 @@ pub(crate) const APP_CSS: &str = "
             .tab-indicator { background-color: @waypoint_accent; border-radius: 2px 2px 0 0; }
             .tab-pill label { opacity: 0.72; }
             .tab-pill.active-tab label, .tab-pill:hover label { opacity: 1; }
+            /* Ventana sin foco: las pestañas se apagan como el resto de la ventana. */
+            .tab-indicator:backdrop { background-color: alpha(currentColor, 0.30); }
+            .tab-hidden-count:backdrop { color: alpha(currentColor, 0.45); }
+            .tab-pill label:backdrop { opacity: 0.45; }
+            .tab-pill.active-tab label:backdrop { opacity: 0.60; }
+            .tab-pill image:backdrop { filter: grayscale(1) opacity(0.55); }
             /* Rectángulo de selección 'por goma elástica' (arrastrar
             desde una zona vacía) — semitransparente, con el color de
             acento, para que se note pero sin tapar lo que hay debajo. */

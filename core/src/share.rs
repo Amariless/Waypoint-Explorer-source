@@ -11,6 +11,11 @@
 
 use serde::{Deserialize, Serialize};
 
+/// ¿Está instalado el programa que hace ese envío? (`xdg-email`, `bluedevil-sendfile`, `kdeconnect-cli`).
+pub fn tool_available(name: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).is_file()))
+}
+
 pub fn share_via_email(path: String) -> Result<(), String> {
     std::process::Command::new("xdg-email")
         .arg("--attach")

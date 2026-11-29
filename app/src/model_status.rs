@@ -19,6 +19,12 @@ impl AppModel {
         commandbar::BarState {
             sel_count: self.sel_count,
             sel_extractable: self.sel_extractable,
+            sel_precompressed: self.sel_precompressed,
+            sel_single_dir: self.sel_single_dir,
+            loading: self.loading,
+            can_create: self.here.can_create,
+            can_paste: self.here.can_paste,
+            can_change: self.here.can_change,
             show_hidden: self.show_hidden,
             simple_mode: self.simple_mode,
             installed_apps: self.show_installed_apps,

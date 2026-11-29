@@ -205,13 +205,28 @@ impl AppModel {
         let in_selection = selected.iter().any(|e| e.path == entry.path);
         let count = if in_selection { selected.len() } else { 1 };
         let path = std::path::Path::new(&entry.path);
+        let inside_archive = waypoint_core::archive::parse_virtual_path(&entry.path).is_some();
+        let chosen: &[EntryMeta] = if in_selection { &selected } else { std::slice::from_ref(entry) };
+        // Casi siempre es una sola carpeta: se pregunta una vez por cada una.
+        let parents: std::collections::HashSet<&std::path::Path> = chosen.iter().filter_map(|e| std::path::Path::new(&e.path).parent()).collect();
+        let can_change = inside_archive || parents.iter().all(|d| fs_ops::dir_writable(&d.to_string_lossy()));
+        const WALLPAPERS: [&str; 10] = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp", "image/x-ms-bmp", "image/avif", "image/jxl", "image/tiff", "image/svg+xml"];
         Some(context_menu::Target {
             is_dir: entry.is_dir,
             is_archive: !entry.is_dir && waypoint_core::archive::is_archive_extension(&entry.path),
-            is_image: !entry.is_dir && entry.mime.as_deref().is_some_and(|m| m.starts_with("image/")),
-            inside_archive: waypoint_core::archive::parse_virtual_path(&entry.path).is_some(),
+            is_wallpaper: !entry.is_dir && entry.mime.as_deref().is_some_and(|m| WALLPAPERS.contains(&m)),
+            inside_archive,
+            can_extract: can_change && chosen.iter().all(helpers::is_extractable),
+            precompressed: chosen.iter().all(|e| !e.is_dir && waypoint_core::archive::is_already_compressed(&e.path)),
+            comparable: chosen.len() == 2 && chosen[0].is_dir == chosen[1].is_dir,
+            is_link: entry.is_symlink,
+            broken_link: entry.is_symlink && !path.exists(),
+            is_launcher: !entry.is_dir && entry.extension.as_deref() == Some("desktop"),
+            can_change,
+            here_writable: fs_ops::dir_writable(&self.current_path),
+            target_writable: entry.is_dir && fs_ops::dir_writable(&entry.path),
             count,
-            all_files: if in_selection { selected.iter().all(|e| !e.is_dir) } else { !entry.is_dir },
+            all_files: chosen.iter().all(|e| !e.is_dir),
             favorite: waypoint_core::favorites::contains(&entry.path),
             elsewhere: !self.search_query.trim().is_empty() && path.parent().is_some_and(|p| p != std::path::Path::new(&self.current_path)),
             invalid_name: fs_ops::has_invalid_name(&entry.path),

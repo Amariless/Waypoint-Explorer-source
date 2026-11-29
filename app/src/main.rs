@@ -366,6 +366,11 @@ struct AppModel {
     command_bar_hidden: Vec<String>,
     sel_count: usize,
     sel_extractable: bool,
+    sel_precompressed: bool,
+    sel_single_dir: bool,
+    /// Qué se puede hacer en lo que se está viendo (se calcula al terminar cada carga).
+    here: context_menu::Place,
+    background_menu: Option<context_menu::BackgroundMenu>,
     downloads_dir: Option<String>,
     installed_apps_host: gtk::Box,
     installed_apps_host_grid: gtk::Box,
@@ -901,6 +906,8 @@ enum AppMsg {
     DebugTriggerRename(usize),
     ContextAddBookmark,
     ContextExtract,
+    /// Ir a donde vive aquello a lo que apunta un enlace simbólico.
+    ContextShowOriginal,
     ContextFixName,
     ExtractSelected,
     CompressSelected,
@@ -3377,6 +3384,10 @@ impl SimpleComponent for AppModel {
             command_bar_hidden: startup_prefs.command_bar_hidden.clone(),
             sel_count: 0,
             sel_extractable: false,
+            sel_precompressed: false,
+            sel_single_dir: false,
+            here: context_menu::Place::default(),
+            background_menu: None,
             downloads_dir: waypoint_core::user_dirs::get_user_dirs().download,
             installed_apps_host: gtk::Box::new(gtk::Orientation::Vertical, 0),
             installed_apps_host_grid: gtk::Box::new(gtk::Orientation::Vertical, 0),
@@ -4256,21 +4267,36 @@ impl SimpleComponent for AppModel {
             let sort_kind_btn = mk_into(&sort_box, crate::i18n::tr("Tipo"), "text-x-generic-symbolic");
             let sort_size_btn = mk_into(&sort_box, crate::i18n::tr("Tamaño"), "drive-harddisk-symbolic");
 
-            bg_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            // Cada sección que puede desaparecer lleva su separador adentro (ver BackgroundMenu).
+            let section = || {
+                let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
+                b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+                bg_box.append(&b);
+                b
+            };
             // Espacio que liberó el submenú "Nuevo" de arriba — pedido
             // real: "aprovecha ese espacio extra para funciones como:
             // abrir carpeta con, abrir terminal aquí, comprimir".
-            let open_with_btn = mk(crate::i18n::tr("Abrir carpeta con…"), "system-run-symbolic");
-            let terminal_btn = mk(crate::i18n::tr("Abrir terminal aquí"), "utilities-terminal-symbolic");
-            let admin_btn = mk(crate::i18n::tr("Abrir como administrador"), "security-high-symbolic");
-            let compress_btn = mk(crate::i18n::tr("Comprimir carpeta"), "package-x-generic-symbolic");
+            let folder_tools = section();
+            let open_with_btn = mk_into(&folder_tools, crate::i18n::tr("Abrir carpeta con…"), "system-run-symbolic");
+            let terminal_btn = mk_into(&folder_tools, crate::i18n::tr("Abrir terminal aquí"), "utilities-terminal-symbolic");
+            let admin_btn = mk_into(&folder_tools, crate::i18n::tr("Abrir como administrador"), "security-high-symbolic");
+            let compress_btn = mk_into(&folder_tools, crate::i18n::tr("Comprimir carpeta"), "package-x-generic-symbolic");
             bg_box.add_css_class("context-menu");
-            bg_box.append(&model.bg_service_host);
-            bg_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-            let paste_btn = mk(crate::i18n::tr("Pegar"), "edit-paste");
-            let refresh_btn = mk(crate::i18n::tr("Actualizar"), "view-refresh");
-            bg_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-            let props_btn = mk(crate::i18n::tr("Propiedades"), "document-properties-symbolic");
+            folder_tools.append(&model.bg_service_host);
+            let clipboard_section = section();
+            let paste_btn = mk_into(&clipboard_section, crate::i18n::tr("Pegar"), "edit-paste");
+            let refresh_btn = mk_into(&clipboard_section, crate::i18n::tr("Actualizar"), "view-refresh");
+            let properties = section();
+            let props_btn = mk_into(&properties, crate::i18n::tr("Propiedades"), "document-properties-symbolic");
+            model.background_menu = Some(context_menu::BackgroundMenu {
+                new_btn: new_btn.clone(),
+                folder_tools,
+                admin: admin_btn.clone(),
+                compress: compress_btn.clone(),
+                paste: paste_btn.clone(),
+                properties,
+            });
             for (btn, msg) in [
                 (&sort_name_btn, AppMsg::SetSort(SortField::Name)),
                 (&sort_mod_btn, AppMsg::SetSort(SortField::Modified)),
@@ -4333,8 +4359,10 @@ impl SimpleComponent for AppModel {
                 };
                 self.sel_count = idx.len();
                 self.refresh_info_panel();
-                self.sel_extractable = idx.len() == 1
-                    && idx.first().and_then(|i| self.groups.get(*i)).is_some_and(|g| !g.primary.is_dir && waypoint_core::archive::is_archive_extension(&g.primary.path));
+                let chosen: Vec<&EntryMeta> = idx.iter().filter_map(|i| self.groups.get(*i)).map(|g| &g.primary).collect();
+                self.sel_extractable = !chosen.is_empty() && chosen.iter().all(|e| helpers::is_extractable(e));
+                self.sel_precompressed = !chosen.is_empty() && chosen.iter().all(|e| !e.is_dir && waypoint_core::archive::is_already_compressed(&e.path));
+                self.sel_single_dir = chosen.len() == 1 && chosen[0].is_dir;
             }
             AppMsg::ShareSelected(kind) => {
                 if let Some(i) = match self.view_mode {
@@ -4439,6 +4467,7 @@ impl SimpleComponent for AppModel {
             AppMsg::OpenTrash => {
                 self.mode = Mode::Trash;
                 self.current_path = "Papelera".to_string();
+                self.here = context_menu::Place::default();
                 // Salir del modo carpeta libera el watcher del panel — sin
                 // esto quedaba vivo observando la última carpeta visitada
                 // mientras se mira la papelera (inofensivo, pero es un
@@ -4782,6 +4811,11 @@ impl SimpleComponent for AppModel {
                 let here = waypoint_core::service_menus::Target { path: self.current_path.clone(), is_dir: true, mime: None };
                 let targets = if self.mode == Mode::Folder && std::path::Path::new(&self.current_path).is_dir() { vec![here] } else { Vec::new() };
                 self.fill_background_services(targets, &sender);
+                if let Some(menu) = &self.background_menu {
+                    let parent_writable = std::path::Path::new(&self.current_path).parent().is_some_and(|p| fs_ops::dir_writable(&p.to_string_lossy()));
+                    let has_clipboard = self.clipboard.is_some() || sysclip::has_files();
+                    menu.adapt(context_menu::Place::of(&self.current_path), parent_writable, has_clipboard);
+                }
                 self.reparent_popover_to_active_view(&self.background_popover.clone());
                 let rect = gtk::gdk::Rectangle::new(wx as i32, wy as i32, 1, 1);
                 self.background_popover.set_pointing_to(Some(&rect));
@@ -6027,12 +6061,32 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ContextExtract => {
                 if let Some(entry) = self.context_entry() {
-                    self.start_extract(entry.path, &sender);
+                    // Con varios seleccionados (y el clicado entre ellos) se extraen todos.
+                    let selected = self.selected_entries();
+                    if selected.len() > 1 && selected.iter().any(|e| e.path == entry.path) {
+                        sender.input(AppMsg::ExtractSelected);
+                    } else {
+                        self.start_extract(entry.path, &sender);
+                    }
                 }
             }
             AppMsg::ExtractSelected => {
-                if let Some(entry) = self.selected_entries().into_iter().find(|e| !e.is_dir && waypoint_core::archive::is_archive_extension(&e.path)) {
+                // Cada comprimido va a su propia carpeta; si son varios, quedan en cola.
+                for entry in self.selected_entries().into_iter().filter(helpers::is_extractable) {
                     self.start_extract(entry.path, &sender);
+                }
+            }
+            AppMsg::ContextShowOriginal => {
+                if let Some(entry) = self.context_entry() {
+                    let original = std::fs::canonicalize(&entry.path).ok().and_then(|t| Some((t.parent()?.to_string_lossy().to_string(), t.to_string_lossy().to_string())));
+                    match original {
+                        Some((parent, target)) if parent == self.current_path => self.reselect_by_paths(&[target]),
+                        Some((parent, target)) => {
+                            self.pending_select_after_load = Some(target);
+                            self.navigate(parent, &sender);
+                        }
+                        None => self.error = Some(crate::i18n::tr("El original ya no existe").to_string()),
+                    }
                 }
             }
             AppMsg::CompressSelected => {
