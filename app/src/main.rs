@@ -971,6 +971,8 @@ enum AppMsg {
     NewTabBackground(String),
     /// Tecla de menú o Shift+F10: el menú contextual de lo seleccionado.
     KeyboardMenu,
+    /// Tras abrir el menú con el teclado: el foco va a la primera entrada y se ve.
+    FocusFirstMenuEntry,
     OpenWindowAt(String),
     OpenTerminalAt(String),
     /// Copia ese texto (una ruta) al portapapeles.
@@ -1915,6 +1917,7 @@ impl SimpleComponent for AppModel {
                     // (get_handle_area: extra = 0 si wide) y nuestro CSS ya
                     // fija el separador en 4px: zona de arrastre y cursor
                     // pasan a coincidir exacto.
+                    add_css_class: "sidebar-paned",
                     set_wide_handle: true,
                     // Pedido real: "permite cerrar más el panel lateral
                     // izquierdo" — CON shrink en true, comprobado con la
@@ -1985,6 +1988,7 @@ impl SimpleComponent for AppModel {
                     #[wrap(Some)]
                     set_start_child = &gtk::Box {
                         set_orientation: gtk::Orientation::Vertical,
+                        add_css_class: "content-surface",
 
                     // Filtros de los resultados de búsqueda (tipo, tamaño, fecha).
                     gtk::Revealer {
@@ -2028,7 +2032,13 @@ impl SimpleComponent for AppModel {
                                 connect_selected_notify[sender] => move |d| sender.input(AppMsg::SetSearchFilter(2, d.selected())),
                             },
                             append = &gtk::Button {
-                                set_icon_name: "bookmark-new-symbolic",
+                                #[wrap(Some)]
+                                set_child = &gtk::Box {
+                                    set_orientation: gtk::Orientation::Horizontal,
+                                    set_spacing: 6,
+                                    gtk::Image { set_icon_name: Some("bookmark-new-symbolic") },
+                                    gtk::Label { set_label: crate::i18n::tr("Guardar búsqueda") },
+                                },
                                 set_tooltip_text: Some(crate::i18n::tr("Guardar esta búsqueda en la barra lateral")),
                                 add_css_class: "flat",
                                 connect_clicked[sender] => move |_| sender.input(AppMsg::SaveSearchPrompt),
@@ -2128,7 +2138,7 @@ impl SimpleComponent for AppModel {
                                 // resuelve el ellipsize solo (la palabra
                                 // "NOMBRE" es corta, no hace falta
                                 // ponerle un piso más chico todavía).
-                                gtk::Label { set_label: crate::i18n::tr("NOMBRE"), set_halign: gtk::Align::Start, set_xalign: 0.0, set_ellipsize: gtk::pango::EllipsizeMode::End, add_css_class: "dim-label", add_css_class: "col-head-label" },
+                                gtk::Label { set_label: crate::i18n::tr("Nombre"), set_halign: gtk::Align::Start, set_xalign: 0.0, set_ellipsize: gtk::pango::EllipsizeMode::End, add_css_class: "dim-label", add_css_class: "col-head-label" },
                                 gtk::Image {
                                     #[watch]
                                     set_visible: model.sort_field == SortField::Name,
@@ -2200,7 +2210,7 @@ impl SimpleComponent for AppModel {
                                 // columna (y arrastrando el problema a
                                 // las de la derecha) respecto de la fila.
                                 gtk::Label {
-                                    set_label: crate::i18n::tr("MODIFICADO"), set_halign: gtk::Align::Start, set_hexpand: true, set_xalign: 0.0,
+                                    set_label: crate::i18n::tr("Modificado"), set_halign: gtk::Align::Start, set_hexpand: true, set_xalign: 0.0,
                                     set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                     // Bug real reportado (con captura):
                                     // "las columnas siguen diciendo ...",
@@ -2254,7 +2264,7 @@ impl SimpleComponent for AppModel {
                             set_child = &gtk::Box {
                                 set_spacing: 4,
                                 gtk::Label {
-                                    set_label: crate::i18n::tr("TIPO"), set_halign: gtk::Align::Start, set_hexpand: true, set_xalign: 0.0,
+                                    set_label: crate::i18n::tr("Tipo"), set_halign: gtk::Align::Start, set_hexpand: true, set_xalign: 0.0,
                                     set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                     // Ver el comentario grande en el
                                     // Label "MODIFICADO" de acá arriba.
@@ -2290,7 +2300,7 @@ impl SimpleComponent for AppModel {
                             set_child = &gtk::Box {
                                 set_spacing: 4,
                                 gtk::Label {
-                                    set_label: crate::i18n::tr("TAMAÑO"), set_halign: gtk::Align::End, set_hexpand: true, set_xalign: 1.0,
+                                    set_label: crate::i18n::tr("Tamaño"), set_halign: gtk::Align::End, set_hexpand: true, set_xalign: 1.0,
                                     set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                     // Ver el comentario grande en el
                                     // Label "MODIFICADO" de acá arriba.
@@ -2320,11 +2330,11 @@ impl SimpleComponent for AppModel {
                             set_visible: model.extra_shown && !model.extra_kind.is_empty(),
                             #[watch]
                             set_label: &i18n::tr_dyn(match model.extra_kind.as_str() {
-                                "created" => "CREADO",
-                                "permissions" => "PERMISOS",
-                                "owner" => "PROPIETARIO",
-                                "path" => "RUTA",
-                                "dimensions" => "DIMENSIONES",
+                                "created" => "Creado",
+                                "permissions" => "Permisos",
+                                "owner" => "Propietario",
+                                "path" => "Ruta",
+                                "dimensions" => "Dimensiones",
                                 _ => "",
                             }),
                         },
@@ -2779,6 +2789,13 @@ impl SimpleComponent for AppModel {
                                 set_sensitive: !model.trash_entries.is_empty() || model.trash_orphans > 0 || !model.search_query.trim().is_empty(),
                                 connect_clicked[sender] => move |_| sender.input(AppMsg::ConfirmEmptyTrash),
                             },
+                            // La barra de comandos no está en la Papelera: lo general queda acá.
+                            #[name(trash_more_btn)]
+                            gtk::MenuButton {
+                                set_icon_name: "view-more-symbolic",
+                                set_tooltip_text: Some(crate::i18n::tr("Más opciones")),
+                                add_css_class: "flat",
+                            },
                         },
 
                         gtk::Label {
@@ -2798,9 +2815,9 @@ impl SimpleComponent for AppModel {
                             #[watch]
                             set_visible: !model.trash_entries.is_empty(),
 
-                            gtk::Label { set_label: crate::i18n::tr("NOMBRE"), set_xalign: 0.0, set_hexpand: true, add_css_class: "dim-label", add_css_class: "col-head-label" },
+                            gtk::Label { set_label: crate::i18n::tr("Nombre"), set_xalign: 0.0, set_hexpand: true, add_css_class: "dim-label", add_css_class: "col-head-label" },
                             gtk::Label {
-                                set_label: crate::i18n::tr("MODIFICADO"), set_xalign: 0.0, set_margin_start: 6, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
+                                set_label: crate::i18n::tr("Eliminado"), set_xalign: 0.0, set_margin_start: 6, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                 #[watch]
                                 set_width_request: model.column_widths.get().0,
                                 #[watch]
@@ -2808,7 +2825,7 @@ impl SimpleComponent for AppModel {
                                 add_css_class: "dim-label", add_css_class: "col-head-label",
                             },
                             gtk::Label {
-                                set_label: crate::i18n::tr("TIPO"), set_xalign: 0.0, set_margin_start: 6, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
+                                set_label: crate::i18n::tr("Tipo"), set_xalign: 0.0, set_margin_start: 6, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                 #[watch]
                                 set_width_request: model.column_widths.get().1,
                                 #[watch]
@@ -2816,7 +2833,7 @@ impl SimpleComponent for AppModel {
                                 add_css_class: "dim-label", add_css_class: "col-head-label",
                             },
                             gtk::Label {
-                                set_label: crate::i18n::tr("TAMAÑO"), set_xalign: 1.0, set_margin_start: 6, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
+                                set_label: crate::i18n::tr("Tamaño"), set_xalign: 1.0, set_margin_start: 6, set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                 #[watch]
                                 set_width_request: model.column_widths.get().2,
                                 add_css_class: "dim-label", add_css_class: "col-head-label",
@@ -3902,6 +3919,38 @@ impl SimpleComponent for AppModel {
         widgets.command_bar_host.append(&model.command_bar.host);
         widgets.toast_stack.prepend(&update_notice::card(&model.busy_flag));
         crate::helpers::quiet_while_open(&widgets.view_more_btn);
+        crate::helpers::quiet_while_open(&widgets.trash_more_btn);
+        widgets.trash_more_btn.set_popover(Some(&commandbar::general_menu(&sender)));
+        // En Descargas las apps van debajo de los archivos: al llegar a ellas las cabeceras de
+        // columnas ya no describen nada. Se vuelven transparentes (sin mover la lista).
+        if let Some(sw) = model.list_widget.widget().ancestor(gtk::ScrolledWindow::static_type()).and_then(|a| a.downcast::<gtk::ScrolledWindow>().ok()) {
+            let (header, apps, scroller) = (widgets.column_header_row.downgrade(), model.installed_apps_host.downgrade(), sw.downgrade());
+            let pending: Rc<Cell<bool>> = Rc::default();
+            let refresh = move |_: &gtk::Adjustment| {
+                let Some(list) = scroller.upgrade() else { return };
+                if pending.replace(true) {
+                    return;
+                }
+                // Al avisar el desplazamiento las filas todavía no se movieron: se mira dos
+                // cuadros después.
+                let (header, apps, pending, frames) = (header.clone(), apps.clone(), pending.clone(), Cell::new(0u32));
+                list.add_tick_callback(move |scroller, _| {
+                    frames.set(frames.get() + 1);
+                    if frames.get() < 2 {
+                        return gtk::glib::ControlFlow::Continue;
+                    }
+                    pending.set(false);
+                    if let (Some(header), Some(apps)) = (header.upgrade(), apps.upgrade()) {
+                        let past = apps.is_mapped() && apps.compute_bounds(scroller).is_some_and(|b| b.y() < 8.0);
+                        header.set_opacity(if past { 0.0 } else { 1.0 });
+                        header.set_can_target(!past);
+                    }
+                    gtk::glib::ControlFlow::Break
+                });
+            };
+            sw.vadjustment().connect_value_changed(refresh.clone());
+            sw.vadjustment().connect_changed(refresh);
+        }
         model.content_paned = widgets.content_paned.clone();
         {
             let s = sender.clone();
@@ -4091,6 +4140,11 @@ impl SimpleComponent for AppModel {
                 s.input(AppMsg::HistoryMenu(forward));
             });
             btn.add_controller(gesture);
+        }
+        // Con un menú abierto no salen los recuadros de las filas: lo tapaban.
+        for menu in [&model.context_popover, &model.background_popover] {
+            menu.connect_show(|_| vlist::set_tooltips_enabled(false));
+            menu.connect_closed(|_| vlist::set_tooltips_enabled(true));
         }
         model.context_popover.set_parent(&widgets.list_wrap_box);
         model.open_with_popover.set_parent(&widgets.list_wrap_box);
@@ -4854,6 +4908,12 @@ impl SimpleComponent for AppModel {
                 let rect = gtk::gdk::Rectangle::new(wx as i32, wy as i32, 1, 1);
                 self.context_popover.set_pointing_to(Some(&rect));
                 self.context_popover.popup();
+            }
+            AppMsg::FocusFirstMenuEntry => {
+                if let Some(first) = self.context_popover.child().and_then(|c| helpers::first_button(&c)) {
+                    first.grab_focus();
+                    gtk::prelude::GtkWindowExt::set_focus_visible(&self.window, true);
+                }
             }
             AppMsg::SwapPrimary(path) => {
                 // Si el archivo ya es el principal "intercambiado", se deshace; si no, se
@@ -6419,6 +6479,7 @@ impl SimpleComponent for AppModel {
                             }
                             let (x, y) = at.unwrap_or((40.0, 40.0));
                             sender.input(AppMsg::ContextMenuAt(i, x, y));
+                            sender.input(AppMsg::FocusFirstMenuEntry);
                         }
                         None => sender.input(AppMsg::BackgroundMenuAt(list.widget().width() as f64 / 2.0, 40.0)),
                     }

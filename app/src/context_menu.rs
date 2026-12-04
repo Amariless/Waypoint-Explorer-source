@@ -106,7 +106,9 @@ pub(crate) struct ContextMenu {
     bookmark: gtk::Button,
     shortcut: gtk::Button,
     tags: Sub,
-    color: Sub,
+    color_part: gtk::Box,
+    color_separator: gtk::Separator,
+    tag_part: gtk::Box,
     swatches: gtk::Grid,
     send_to: gtk::Button,
     share_menu: Sub,
@@ -146,6 +148,16 @@ fn submenu(label: &str, icon: &str) -> Sub {
     let trigger = item(label, icon);
     let (_, items) = submenu_item(&trigger);
     Sub { trigger, items }
+}
+
+fn heading(text: &str) -> gtk::Label {
+    let label = gtk::Label::new(Some(&crate::i18n::tr_dyn(text)));
+    label.set_xalign(0.0);
+    label.set_margin_start(8);
+    label.set_margin_top(4);
+    label.add_css_class("dim-label");
+    label.add_css_class("caption");
+    label
 }
 
 fn separator() -> gtk::Separator {
@@ -217,8 +229,26 @@ impl ContextMenu {
             add_menu.items.append(b);
         }
 
-        // Etiquetas de color: las siete y "Quitar etiquetas".
+        // Color de carpeta y etiquetas comparten entrada: las muestras arriba, las etiquetas abajo.
         let tags = submenu("Etiquetas", "tag-symbolic");
+        let color_part = column();
+        let tag_part = column();
+        let swatches = {
+            let (popover, s) = (popover.clone(), sender.clone());
+            helpers::folder_swatches(6, std::rc::Rc::new(move |id| {
+                popdown_tree(&popover);
+                s.input(AppMsg::ContextFolderColor(id));
+            }))
+        };
+        swatches.set_margin_all(8);
+        // Las dos listas son de colores: cada una dice qué es.
+        color_part.append(&heading("Color de la carpeta"));
+        color_part.append(&swatches);
+        let color_separator = separator();
+        color_part.append(&color_separator);
+        tags.items.append(&color_part);
+        tags.items.append(&tag_part);
+        tag_part.append(&heading("Etiquetas"));
         for (name, _) in waypoint_core::tags::TAGS {
             let b = gtk::Button::new();
             b.add_css_class("flat");
@@ -233,21 +263,10 @@ impl ContextMenu {
             row.append(&l);
             b.set_child(Some(&row));
             wire(&b, AppMsg::ContextToggleTag(name));
-            tags.items.append(&b);
+            tag_part.append(&b);
         }
-        tags.items.append(&separator());
-        tags.items.append(&act("Quitar etiquetas", "edit-clear-symbolic", AppMsg::ContextClearTags));
-
-        let color = submenu("Color de carpeta", "color-select-symbolic");
-        let swatches = {
-            let (popover, s) = (popover.clone(), sender.clone());
-            helpers::folder_swatches(6, std::rc::Rc::new(move |id| {
-                popdown_tree(&popover);
-                s.input(AppMsg::ContextFolderColor(id));
-            }))
-        };
-        swatches.set_margin_all(8);
-        color.items.append(&swatches);
+        tag_part.append(&separator());
+        tag_part.append(&act("Quitar etiquetas", "edit-clear-symbolic", AppMsg::ContextClearTags));
 
         let send_to = act("Enviar a…", "document-send-symbolic", AppMsg::ContextSendTo);
         let share_menu = submenu("Enviar y compartir", "send-to-symbolic");
@@ -282,7 +301,7 @@ impl ContextMenu {
         }
         // Estas se pueden reordenar desde Preferencias (ver set_prefs).
         let middle = column();
-        for w in [&compress_menu.trigger, &add_menu.trigger, &color.trigger, &tags.trigger, &send_to, &share_menu.trigger] {
+        for w in [&compress_menu.trigger, &add_menu.trigger, &tags.trigger, &send_to, &share_menu.trigger] {
             middle.append(w);
         }
         extras.append(&middle);
@@ -323,7 +342,9 @@ impl ContextMenu {
             bookmark,
             shortcut,
             tags,
-            color,
+            color_part,
+            color_separator,
+            tag_part,
             swatches,
             send_to,
             share_menu,
@@ -378,7 +399,7 @@ impl ContextMenu {
                 "favorite" => (Some(&self.favorite), vec![self.add_menu.trigger.clone()]),
                 "bookmark" => (Some(&self.bookmark), vec![self.add_menu.trigger.clone()]),
                 "shortcut" => (Some(&self.shortcut), vec![self.add_menu.trigger.clone()]),
-                "tags" => (None, vec![self.color.trigger.clone(), self.tags.trigger.clone()]),
+                "tags" => (None, vec![self.tags.trigger.clone()]),
                 "sendto" => (None, vec![self.send_to.clone(), self.share_menu.trigger.clone()]),
                 _ => (None, vec![self.share_menu.trigger.clone()]),
             };
@@ -446,8 +467,17 @@ impl ContextMenu {
         self.shortcut.set_visible(shortcut);
         self.add_menu.trigger.set_visible(favorite || bookmark || shortcut);
 
-        self.tags.trigger.set_visible(shown("tags") && alive && real);
-        self.color.trigger.set_visible(alive && real && t.all_dirs);
+        let tagging = shown("tags") && alive && real;
+        let coloring = alive && real && t.all_dirs;
+        self.tag_part.set_visible(tagging);
+        self.color_part.set_visible(coloring);
+        self.color_separator.set_visible(tagging);
+        self.tags.trigger.set_visible(tagging || coloring);
+        set_label(&self.tags.trigger, match (coloring, tagging) {
+            (true, true) => "Color y etiquetas",
+            (true, false) => "Color de carpeta",
+            _ => "Etiquetas",
+        });
         helpers::set_chosen_swatch(&self.swatches, t.folder_color.as_deref());
 
         // Compartir (correo, Bluetooth, KDE Connect) solo vale para un archivo suelto; en ese
@@ -467,7 +497,7 @@ impl ContextMenu {
         }
 
         let any = [&self.fixname, &self.extract, &self.compare, &self.wallpaper].iter().any(|b| b.get_visible())
-            || [&self.compress_menu.trigger, &self.add_menu.trigger, &self.color.trigger, &self.tags.trigger, &self.send_to, &self.share_menu.trigger].iter().any(|b| b.get_visible())
+            || [&self.compress_menu.trigger, &self.add_menu.trigger, &self.tags.trigger, &self.send_to, &self.share_menu.trigger].iter().any(|b| b.get_visible())
             || self.services.trigger.get_visible()
             || (alive && self.services_inline.first_child().is_some());
         self.extras.set_visible(any);

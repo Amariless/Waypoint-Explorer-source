@@ -243,8 +243,10 @@ impl AppModel {
             Some(total) => format::human_size(total),
             None => "calculando…".to_string(),
         };
+        // Con carpetas, el peso incluye lo de adentro: decirlo, o '0 archivos · 2 MB' no se entiende.
+        let tail = if dirs > 0 { "con subcarpetas" } else { "en total" };
         let base = format!(
-            "{files} archivo{} · {dirs} carpeta{} · {size_str} en total",
+            "{files} archivo{} · {dirs} carpeta{} · {size_str} {tail}",
             if files == 1 { "" } else { "s" },
             if dirs == 1 { "" } else { "s" },
         );
@@ -276,7 +278,7 @@ impl AppModel {
                 .collect();
             let n = sel.len();
             if n == 0 {
-                return "Ningún elemento seleccionado".to_string();
+                return String::new();
             }
             let file_total: u64 = sel.iter().filter(|row| !row.entry.is_dir).map(|row| row.entry.size).sum();
             let dirs = sel.iter().filter(|row| row.entry.is_dir).count();
@@ -288,7 +290,7 @@ impl AppModel {
         let sel = self.selected_entries();
         let n = sel.len();
         if n == 0 {
-            return "Ningún elemento seleccionado".to_string();
+            return String::new();
         }
         // Pedido real: "no hace falta que diga el nombre del archivo
         // seleccionado, solo haz que diga que hay 1 elemento

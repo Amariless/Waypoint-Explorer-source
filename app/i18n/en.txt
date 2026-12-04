@@ -300,7 +300,7 @@ Buscar en la papelera	Search in trash
 Buscar en {}	Search in {}
 Ningún elemento seleccionado	No items selected
 1 elemento seleccionado	1 item selected
-{} archivo{} · {} carpeta{} · {} en total	{} file{} · {} folder{} · {} total
+{} archivo{} · {} carpeta{} · {} en total	{1} file{2} · {3} folder{4} · {5} total
 {} elemento{} seleccionado{} ({} + {} carpeta{})	{1} item{2} selected ({4} + {5} folder{6})
 {} elemento{} seleccionado{} ({})	{1} item{2} selected ({4})
 {} elemento{} en la papelera · {}	{} item{} in the trash · {}
@@ -913,3 +913,12 @@ Buscando actualizaciones…	Checking for updates…
 Ya tienes la última versión (build {}).	You already have the latest version (build {}).
 Descargando la build {}…	Downloading build {}…
 Instalada la build {}. Cierra todas las ventanas de Waypoint Explorer y vuelve a abrirlo para usarla.	Build {} installed. Close all Waypoint Explorer windows and open it again to use it.
+{} archivo{} · {} carpeta{} · {} con subcarpetas	{1} file{2} · {3} folder{4} · {5} including subfolders
+Restablecer	Reset
+Color y etiquetas	Color and tags
+Más opciones	More options
+Maximizar	Maximize
+Buscar un atajo	Search shortcuts
+Ningún atajo coincide	No matching shortcut
+Color de la carpeta	Folder color
+Eliminado	Deleted

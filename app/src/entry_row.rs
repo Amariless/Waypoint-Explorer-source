@@ -62,15 +62,23 @@ pub fn kind_label(entry: &EntryMeta) -> String {
     if entry.is_dir {
         return crate::i18n::tr("Carpeta").to_string();
     }
-    let lower = entry.name.to_lowercase();
+    file_kind(&entry.name, entry.extension.as_deref(), entry.mime.as_deref())
+}
+
+/// El mismo texto para un archivo suelto del que solo se sabe el nombre (la Papelera).
+pub fn file_kind(name: &str, extension: Option<&str>, mime: Option<&str>) -> String {
+    let lower = name.to_lowercase();
     for compound in [".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tar.lz4"] {
         if lower.ends_with(compound) {
             return crate::i18n::trf("Comprimido {}", &[&compound[1..].to_uppercase()]);
         }
     }
-    let Some(ext) = entry.extension.as_deref().filter(|e| !e.is_empty()) else { return crate::i18n::tr("Archivo").to_string() };
+    let Some(ext) = extension.filter(|e| !e.is_empty()) else { return crate::i18n::tr("Archivo").to_string() };
     let upper = ext.to_uppercase();
-    let mime = entry.mime.as_deref().unwrap_or("");
+    let mime = match mime.filter(|m| !m.is_empty()) {
+        Some(m) => m.to_string(),
+        None => type_by_name(name),
+    };
     let template = match ext.to_lowercase().as_str() {
         "appimage" => return crate::i18n::tr("Programa AppImage").to_string(),
         "desktop" => return crate::i18n::tr("Acceso directo").to_string(),

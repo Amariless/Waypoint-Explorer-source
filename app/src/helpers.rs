@@ -703,43 +703,73 @@ pub(crate) fn new_items_menu(into: &gtk::Box, sender: &ComponentSender<AppModel>
 }
 
 /// Pone `content` como menú del popover. Se abre hacia abajo o hacia arriba según dónde haya
-/// lugar y, si no entra en ninguno de los dos, se corre para verse entero; solo se desplaza
-/// cuando es más alto que la ventana.
+/// lugar y, si no entra en ninguno de los dos, se abre al costado del puntero (corrido hacia
+/// arriba quedaba con una opción cualquiera bajo el cursor); solo se desplaza cuando es más alto
+/// que la ventana.
 pub fn set_scrollable_menu(pop: &gtk::Popover, content: &impl IsA<gtk::Widget>) {
     let sw = gtk::ScrolledWindow::new();
     sw.set_hscrollbar_policy(gtk::PolicyType::Never);
     sw.set_propagate_natural_height(true);
     sw.set_propagate_natural_width(true);
     sw.set_child(Some(content));
+    // Al abrirse el menú, el foco cae en la envoltura y no en la primera entrada (que quedaba con
+    // un recuadro aunque se hubiera abierto con el mouse); con las flechas o Tab se entra.
+    sw.set_focusable(true);
     let sw2 = sw.clone();
     let content = content.clone().upcast::<gtk::Widget>();
     pop.connect_show(move |p| {
         let Some(win) = p.root().and_then(|r| r.downcast::<gtk::Window>().ok()) else { return };
-        // Lugar libre arriba y abajo del punto donde se abrió.
-        let (below, above) = match (p.parent(), p.pointing_to()) {
+        // Lugar libre arriba, abajo y a la derecha del punto donde se abrió.
+        let (below, above, right, y) = match (p.parent(), p.pointing_to()) {
             (Some(parent), (true, rect)) => {
-                let y = parent.compute_point(&win, &gtk::graphene::Point::new(rect.x() as f32, rect.y() as f32)).map(|pt| pt.y() as i32).unwrap_or(0);
-                (win.height() - y - rect.height() - 24, y - 24)
+                let at = parent.compute_point(&win, &gtk::graphene::Point::new(rect.x() as f32, rect.y() as f32));
+                let (x, y) = at.map(|pt| (pt.x() as i32, pt.y() as i32)).unwrap_or((0, 0));
+                (win.height() - y - rect.height() - 24, y - 24, win.width() - x - 24, y)
             }
-            _ => (win.height() - 80, win.height() - 80),
+            _ => (win.height() - 80, win.height() - 80, win.width(), win.height() / 2),
         };
         let needed = content.measure(gtk::Orientation::Vertical, -1).1;
-        let (position, shift, max) = if needed <= below {
-            (gtk::PositionType::Bottom, 0, below)
+        let (position, max) = if needed <= below {
+            (gtk::PositionType::Bottom, below)
         } else if needed <= above {
-            (gtk::PositionType::Top, 0, above)
+            (gtk::PositionType::Top, above)
         } else {
-            // No entra ni arriba ni abajo del puntero: se abre hacia abajo corrido hacia arriba.
-            let max = (win.height() - 40).max(160);
-            (gtk::PositionType::Bottom, (needed.min(max) - below).max(0), max)
+            let wide = content.measure(gtk::Orientation::Horizontal, -1).1;
+            let side = if wide <= right { gtk::PositionType::Right } else { gtk::PositionType::Left };
+            (side, (win.height() - 40).max(160))
         };
         p.set_position(position);
-        p.set_offset(0, -shift);
-        // Corrido, el triangulito apuntaría a cualquier lado.
-        p.set_has_arrow(shift == 0);
+        let vertical = matches!(position, gtk::PositionType::Bottom | gtk::PositionType::Top);
+        p.set_has_arrow(vertical);
+        // Al costado queda centrado en el puntero: se corre lo justo para no salirse de la ventana.
+        let dy = if vertical {
+            0
+        } else {
+            let half = (needed.min(max) + 20) / 2;
+            y.clamp(half.min(win.height() / 2), (win.height() - half).max(win.height() / 2)) - y
+        };
+        p.set_offset(0, dy);
         sw2.set_max_content_height(max.max(160));
     });
     pop.set_child(Some(&sw));
+}
+
+/// El primer botón a la vista y utilizable dentro de `root`, en el orden en que se ven.
+pub fn first_button(root: &gtk::Widget) -> Option<gtk::Button> {
+    if !root.is_visible() {
+        return None;
+    }
+    if let Some(button) = root.downcast_ref::<gtk::Button>() {
+        return button.is_sensitive().then(|| button.clone());
+    }
+    let mut child = root.first_child();
+    while let Some(c) = child {
+        if let Some(found) = first_button(&c) {
+            return Some(found);
+        }
+        child = c.next_sibling();
+    }
+    None
 }
 
 /// Saca el " (os error 13)" que Rust agrega a los errores del sistema: no le dice nada al usuario.

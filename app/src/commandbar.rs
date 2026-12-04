@@ -715,3 +715,18 @@ impl CommandBar {
         });
     }
 }
+
+/// Lo general de la app (atajos, preferencias, acerca de), para las vistas sin barra de comandos.
+pub(crate) fn general_menu(sender: &ComponentSender<AppModel>) -> gtk::Popover {
+    let pop = gtk::Popover::new();
+    // Su botón está contra el borde derecho: el menú se alinea hacia adentro.
+    pop.set_halign(gtk::Align::End);
+    let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    b.set_margin_all(4);
+    b.add_css_class("context-menu");
+    action(&pop, &b, sender, crate::i18n::tr("Atajos de teclado…"), "input-keyboard-symbolic", || AppMsg::OpenShortcuts);
+    action(&pop, &b, sender, crate::i18n::tr("Preferencias…"), "preferences-system-symbolic", || AppMsg::OpenPreferencesWindow);
+    action(&pop, &b, sender, crate::i18n::tr("Acerca de Waypoint Explorer"), "help-about-symbolic", || AppMsg::OpenAbout);
+    pop.set_child(Some(&b));
+    pop
+}

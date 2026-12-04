@@ -35,6 +35,9 @@ pub(crate) fn theme_prefix(dark: bool) -> String {
     };
     // En claro, el gris del tema quedaba en un contraste de 3:1 sobre el fondo.
     let dim = if dark { 0.65 } else { 0.76 };
+    // En claro, los archivos van sobre blanco: sobre el gris, los íconos de texto casi no se veían.
+    let content = if dark { bg } else { "#FFFFFF" };
+    let danger = if dark { "#ff7b80" } else { "#c01c28" };
     format!(
         "
         .dim-label {{ opacity: {dim}; }}
@@ -42,6 +45,10 @@ pub(crate) fn theme_prefix(dark: bool) -> String {
         @define-color waypoint_paper {paper};
         @define-color waypoint_hair {hair};
         @define-color waypoint_surface2 {surface2};
+        @define-color waypoint_content {content};
+        @define-color waypoint_danger {danger};
+        .content-surface {{ background-color: @waypoint_content; }}
+        .sidebar-paned > separator {{ background-color: @waypoint_content; }}
         /* Acento FIJO de la propuesta (hsl(199,84%,54%) en la maqueta) —
         antes esto usaba @waypoint_accent del sistema para 'respetar' el
         acento que el usuario tenga elegido en KDE, pero eso significaba
@@ -256,8 +263,7 @@ pub(crate) const APP_CSS: &str = "
             }
             .prefs-row { padding: 11px 14px; }
             .prefs-seg-label {
-                font-size: 0.79em; text-transform: uppercase; letter-spacing: .06em;
-                font-weight: 700; color: alpha(currentColor, 0.55);
+                font-size: 0.9em; font-weight: 700; color: alpha(currentColor, 0.7);
             }
             .prefs-seg {
                 background-color: alpha(currentColor, 0.07);
@@ -295,6 +301,14 @@ pub(crate) const APP_CSS: &str = "
             .video-surface { background-color: #000000; }
             .info-panel-host { border-left: 1px solid @waypoint_hair; background-color: @waypoint_paper; }
             .context-menu button { min-height: 0; padding-top: 5px; padding-bottom: 5px; }
+            /* Eliminar: en rojo, pero sin caja hasta que se pasa por encima. */
+            .context-menu button.destructive-action {
+                background-image: none; background-color: transparent; border-color: transparent; box-shadow: none; color: @waypoint_danger;
+            }
+            .context-menu button.destructive-action:hover { background-color: alpha(@waypoint_danger, 0.16); }
+            /* La entrada en la que esta el teclado: el recuadro del tema no se veia en oscuro. */
+            .context-menu button.flat:focus { background-color: alpha(currentColor, 0.10); }
+            .context-menu button.destructive-action:focus { background-color: alpha(@waypoint_danger, 0.16); }
             /* Listas de datos seleccionables: texto suelto, sin fondo de cuadro de texto. */
             textview.field-list, textview.field-list text { background: transparent; background-color: transparent; }
             /* Sus barras nunca se ven, pero su tamano minimo le sumaba aire a las listas de un renglon. */
@@ -474,7 +488,7 @@ pub(crate) const APP_CSS: &str = "
             row.vlist-footer, row.vlist-footer:hover:not(:selected), row.vlist-footer:selected {
                 background: none; border-color: transparent; padding: 0; margin: 0; box-shadow: none;
             }
-            row:hover:not(:selected), flowboxchild:hover:not(:selected), gridview > child:hover:not(:selected) {
+            row:hover:not(:selected):not(.vlist-footer), flowboxchild:hover:not(:selected), gridview > child:hover:not(:selected) {
                 background-color: alpha(@waypoint_accent, 0.14); border-radius: 6px;
                 transition: background-color 120ms ease;
             }
@@ -714,6 +728,12 @@ pub(crate) const APP_CSS: &str = "
                 border-left: 3px solid transparent;
             }
             .sidebar-row:hover:not(.sidebar-row-active) { background-color: alpha(@waypoint_accent, 0.12); }
+            /* Una sola marca por fila: sin el borde de acento del tema al pasar o al hacer clic.
+            El anillo de foco queda solo para quien navega con el teclado. */
+            .sidebar-row:hover, .sidebar-row:focus:not(:focus-visible), .sidebar-row:active {
+                border-top-color: transparent; border-right-color: transparent; border-bottom-color: transparent; box-shadow: none;
+            }
+            .sidebar-row:focus:not(:focus-visible) { outline: none; }
             /* 0.16 → 0.32 + borde propio: a 0.16 sobre el papel oscuro
             nuevo (@waypoint_paper) seguía sin notarse nada — confirmado
             por captura real, 'Inicio' solo se distinguía por la negrita,
@@ -751,6 +771,7 @@ pub(crate) const APP_CSS: &str = "
             /* Papelera: barra de acciones, aviso de archivos sueltos y cabecera de columnas. */
             .command-scroll scrollbar, .command-scroll scrollbar slider { min-width: 0; min-height: 0; margin: 0; padding: 0; border: none; opacity: 0; }
             .filter-flow > child, .filter-flow > child:hover, .filter-flow > child:focus { padding: 0; margin: 0; border: none; background: none; }
+            .filter-flow button { min-height: 0; padding: 3px 8px; font-size: 0.9em; }
             .trash-actions { padding: 10px 16px; border-bottom: 1px solid @waypoint_hair; }
             .trash-actions button { padding: 6px 14px; }
             .trash-actions button:disabled { opacity: 1; color: alpha(currentColor, 0.5); border-color: alpha(currentColor, 0.18); }
@@ -929,15 +950,10 @@ pub(crate) const APP_CSS: &str = "
                 box-shadow: none;
                 color: inherit;
             }
-            /* Cabeceras de columna (NOMBRE/MODIFICADO/TIPO/TAMAÑO) y
-            títulos de sección de la barra lateral (MARCADORES/UNIDADES)
-            — versalita chica con tracking, como en la maqueta, en vez de
-            texto normal. El paso a mayúscula va en Rust (label.to_
-            uppercase()/labels ya en mayúscula) porque GTK CSS no tiene
-            text-transform — acá solo el tracking/tamaño/peso.
-            letter-spacing SÍ lo soporta el motor de CSS de GTK. */
-            .col-head-label { font-size: 0.83em; font-weight: 700; letter-spacing: 0.06em; }
-            .sidebar-section-title { letter-spacing: 0.08em; }
+            /* Cabeceras de columna y títulos de sección de la barra lateral: chicos y en negrita,
+            con mayúscula solo al principio (en versalitas se leían peor). */
+            .col-head-label { font-size: 0.88em; font-weight: 700; }
+            .sidebar-section-title { font-weight: 700; }
             /* Encabezado de grupo en la lista (Agrupar por) */
             .group-header { font-weight: 700; font-size: 0.9em; opacity: 0.75; padding: 10px 40px 4px 40px; }
             /* Nombres de CARPETA en seminegrita (lista y grilla) —

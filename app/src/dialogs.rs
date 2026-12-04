@@ -51,7 +51,7 @@ pub(crate) fn modal_window(parent: &gtk::Window, title: &str) -> gtk::Window {
 /// acá una sola vez.
 /// Barra de título delgada, igual a la de la ventana principal: el título a la
 /// izquierda y un botón de cerrar, sin la barra alta del sistema.
-pub fn slim_titlebar(win: &gtk::Window, title: &str) {
+pub fn slim_titlebar(win: &gtk::Window, title: &str) -> gtk::Box {
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     bar.add_css_class("waypoint-headerbar");
     let label = gtk::Label::new(Some(title));
@@ -59,7 +59,12 @@ pub fn slim_titlebar(win: &gtk::Window, title: &str) {
     label.set_hexpand(true);
     label.set_xalign(0.0);
     label.set_margin_start(6);
+    label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
     bar.append(&label);
+    {
+        let label = label.clone();
+        win.connect_title_notify(move |w| label.set_label(w.title().as_deref().unwrap_or("")));
+    }
     let close = gtk::Button::from_icon_name("window-close-symbolic");
     close.add_css_class("flat");
     close.set_valign(gtk::Align::Center);
@@ -69,6 +74,24 @@ pub fn slim_titlebar(win: &gtk::Window, title: &str) {
     let handle = gtk::WindowHandle::new();
     handle.set_child(Some(&bar));
     win.set_titlebar(Some(&handle));
+    bar
+}
+
+/// La barra delgada con botón de maximizar, para las ventanas que muestran contenido (vista
+/// previa, diferencias). Sus botones no toman el foco: Espacio y las flechas son de la ventana.
+pub fn viewer_titlebar(win: &gtk::Window, title: &str) {
+    let bar = slim_titlebar(win, title);
+    let maximize = gtk::Button::from_icon_name("window-maximize-symbolic");
+    maximize.add_css_class("flat");
+    maximize.set_valign(gtk::Align::Center);
+    maximize.set_tooltip_text(Some(crate::i18n::tr("Maximizar")));
+    let w = win.clone();
+    maximize.connect_clicked(move |_| w.set_maximized(!w.is_maximized()));
+    if let Some(close) = bar.last_child() {
+        bar.insert_child_after(&maximize, close.prev_sibling().as_ref());
+        close.set_focusable(false);
+    }
+    maximize.set_focusable(false);
 }
 
 pub fn bind_escape_to_close(win: &gtk::Window) {
@@ -588,7 +611,8 @@ pub fn show_about(parent: &gtk::Window) {
 }
 
 pub fn show_shortcuts(parent: &gtk::Window) {
-    let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").title(crate::i18n::tr("Atajos de teclado")).default_width(420).default_height(520).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").title(crate::i18n::tr("Atajos de teclado")).default_width(480).default_height(680).build();
+    slim_titlebar(&win, crate::i18n::tr("Atajos de teclado"));
     // Bug real reportado: "la ventana se puede aplastar mucho, haciendo
     // que desaparezca la columna que dice qué hace el atajo" — cada fila
     // es [combo de teclas | descripción hexpand], y sin un piso de
@@ -599,6 +623,26 @@ pub fn show_shortcuts(parent: &gtk::Window) {
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 6);
     root.set_margin_all(12);
+    let search = gtk::SearchEntry::new();
+    search.set_placeholder_text(Some(crate::i18n::tr("Buscar un atajo")));
+    search.set_key_capture_widget(Some(&win));
+    {
+        // El cuadro se queda con Escape: primero borra el filtro y, ya vacío, cierra la ventana.
+        let win = win.clone();
+        search.connect_stop_search(move |entry| {
+            if entry.text().is_empty() {
+                win.close();
+            } else {
+                entry.set_text("");
+            }
+        });
+    }
+    root.append(&search);
+    let nothing = gtk::Label::new(Some(crate::i18n::tr("Ningún atajo coincide")));
+    nothing.add_css_class("dim-label");
+    nothing.set_margin_top(12);
+    nothing.set_visible(false);
+    root.append(&nothing);
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_vexpand(true);
     // Pista real del usuario: "en el mismo segundo en el que aparece la
@@ -681,7 +725,10 @@ pub fn show_shortcuts(parent: &gtk::Window) {
         ),
     ];
 
+    // Cada grupo con sus filas y el texto por el que se filtra cada una.
+    let mut sections: Vec<(gtk::Label, gtk::ListBox, Vec<(gtk::Box, String)>)> = Vec::new();
     for (title, shortcuts) in groups {
+        let mut rows = Vec::new();
         let heading = gtk::Label::builder().label(crate::i18n::tr_dyn(title)).halign(gtk::Align::Start).css_classes(["heading"]).build();
         list.append(&heading);
         let group_list = gtk::ListBox::new();
@@ -700,9 +747,29 @@ pub fn show_shortcuts(parent: &gtk::Window) {
             row.append(&keys_lbl);
             row.append(&desc_lbl);
             group_list.append(&row);
+            rows.push((row, format!("{} {}", keys_lbl.label(), desc_lbl.label()).to_lowercase()));
         }
         list.append(&group_list);
+        sections.push((heading, group_list, rows));
     }
+    search.connect_search_changed(move |entry| {
+        let wanted = entry.text().trim().to_lowercase();
+        let mut any = false;
+        for (heading, group_list, rows) in &sections {
+            let mut here = false;
+            for (row, text) in rows {
+                let hit = text.contains(&wanted);
+                if let Some(holder) = row.parent() {
+                    holder.set_visible(hit);
+                }
+                here |= hit;
+            }
+            heading.set_visible(here);
+            group_list.set_visible(here);
+            any |= here;
+        }
+        nothing.set_visible(!any);
+    });
 
     {
         let win = win.clone();

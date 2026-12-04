@@ -545,6 +545,7 @@ fn build_body(entry: &EntryMeta, stopper: &Stopper, page_nav: &PageNav, win: &gt
 /// llamar acá.
 pub fn show(parent: &gtk::Window, entries: Vec<EntryMeta>, index: usize) {
     let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").default_width(680).default_height(540).build();
+    crate::dialogs::viewer_titlebar(&win, "");
     let stopper: Stopper = Rc::new(RefCell::new(None));
     let page_nav: PageNav = Rc::new(RefCell::new(None));
 
@@ -632,6 +633,7 @@ pub fn show(parent: &gtk::Window, entries: Vec<EntryMeta>, index: usize) {
 /// Ventana con las diferencias entre dos archivos o carpetas (salida de `diff`), con colores.
 pub fn show_diff(parent: &gtk::Window, title: &str, text: &str) {
     let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").default_width(860).default_height(620).title(title).build();
+    crate::dialogs::viewer_titlebar(&win, title);
     let dark = is_dark(parent);
     let h = waypoint_core::highlight::highlight("cambios.diff", text, dark);
     let body = match &h {

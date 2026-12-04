@@ -896,3 +896,12 @@ Buscando actualizaciones…	Recherche de mises à jour…
 Ya tienes la última versión (build {}).	Vous avez déjà la dernière version (build {}).
 Descargando la build {}…	Téléchargement de la build {}…
 Instalada la build {}. Cierra todas las ventanas de Waypoint Explorer y vuelve a abrirlo para usarla.	Build {} installée. Fermez toutes les fenêtres de Waypoint Explorer puis rouvrez-le.
+{} archivo{} · {} carpeta{} · {} con subcarpetas	{1} fichier{2} · {3} dossier{4} · {5} avec les sous-dossiers
+Restablecer	Réinitialiser
+Color y etiquetas	Couleur et étiquettes
+Más opciones	Plus d’options
+Maximizar	Agrandir
+Buscar un atajo	Chercher un raccourci
+Ningún atajo coincide	Aucun raccourci ne correspond
+Color de la carpeta	Couleur du dossier
+Eliminado	Supprimé

@@ -228,13 +228,10 @@ impl FactoryComponent for TrashRow {
         // de las fechas de la app.
         let deleted_str = format_modified(entry.deleted_at * 1000);
         let kind_str = if entry.is_dir {
-            "Carpeta".to_string()
+            crate::i18n::tr("Carpeta").to_string()
         } else {
-            std::path::Path::new(&entry.name)
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|e| format!("Archivo {}", e.to_uppercase()))
-                .unwrap_or_else(|| "Archivo".to_string())
+            let extension = std::path::Path::new(&entry.name).extension().and_then(|e| e.to_str());
+            crate::entry_row::file_kind(&entry.name, extension, None)
         };
         let size_str = if entry.is_dir { "-".to_string() } else { human_size(entry.size) };
         Self { entry, column_widths, columns, deleted_str, kind_str, size_str }

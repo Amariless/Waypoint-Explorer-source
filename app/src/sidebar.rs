@@ -945,11 +945,7 @@ impl SidebarModel {
         let section_hidden = |label: &str| hidden_sections.iter().any(|h| h == label);
         let add_section_title = |label: &str| -> bool {
             let is_collapsed = collapsed_set.contains(label);
-            // MAYÚSCULA acá mismo (no vía CSS text-transform — GTK CSS no
-            // lo soporta) — pedido real, comparando la maqueta contra la
-            // app: los títulos de sección de la maqueta van en versalita
-            // ("MARCADORES", "UNIDADES"), no en minúscula normal.
-            let lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(label).to_uppercase()));
+            let lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(label)));
             lbl.set_halign(gtk::Align::Start);
             lbl.set_hexpand(true);
             lbl.add_css_class("dim-label");

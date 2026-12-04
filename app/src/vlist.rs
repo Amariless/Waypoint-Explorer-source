@@ -291,6 +291,9 @@ thread_local! {
     static TOOLTIPS_OFF: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Cuánto tiene que quedarse el puntero sobre una fila para que salga su recuadro.
+const TOOLTIP_REST: std::time::Duration = std::time::Duration::from_millis(900);
+
 pub fn set_tooltips_enabled(on: bool) {
     TOOLTIPS_OFF.with(|t| t.set(!on));
 }
@@ -464,10 +467,21 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
         }
     }
 
-    // Tooltip con datos del archivo, armado recién al pasar el mouse.
+    // Tooltip con datos del archivo, armado recién al pasar el mouse. Como tapa las filas de al
+    // lado, solo sale si el puntero se queda quieto sobre la fila un rato.
     root.set_has_tooltip(true);
+    let entered: Rc<Cell<Option<std::time::Instant>>> = Rc::default();
+    {
+        let motion = gtk::EventControllerMotion::new();
+        let since = entered.clone();
+        motion.connect_enter(move |_, _, _| since.set(Some(std::time::Instant::now())));
+        let since = entered.clone();
+        motion.connect_leave(move |_| since.set(None));
+        root.add_controller(motion);
+    }
     {
         let current = current.clone();
+        let waiting: Rc<Cell<bool>> = Rc::default();
         // GTK vuelve a preguntar con cada movimiento: el recuadro se arma una sola vez por archivo.
         let built: RefCell<Option<(Rc<RowData>, gtk::Box)>> = RefCell::new(None);
         root.connect_query_tooltip(move |row, _, _, _, tip| {
@@ -475,6 +489,18 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
                 return false;
             }
             let Some(d) = current.borrow().clone() else { return false };
+            if let Some(left) = entered.get().and_then(|t| TOOLTIP_REST.checked_sub(t.elapsed())) {
+                if !waiting.replace(true) {
+                    let (row, waiting) = (row.downgrade(), waiting.clone());
+                    gtk::glib::timeout_add_local_once(left, move || {
+                        waiting.set(false);
+                        if let Some(row) = row.upgrade() {
+                            row.trigger_tooltip_query();
+                        }
+                    });
+                }
+                return false;
+            }
             let mut built = built.borrow_mut();
             if !built.as_ref().is_some_and(|(of, _)| Rc::ptr_eq(of, &d)) {
                 *built = Some((d.clone(), tooltip_card(&d)));

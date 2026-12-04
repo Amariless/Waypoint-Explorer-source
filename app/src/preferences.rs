@@ -364,7 +364,7 @@ pub fn apply_highlight_style(style: &str) {
     let Some(display) = gtk::gdk::Display::default() else { return };
     let files = "row:selected, flowboxchild:selected, gridview > child:selected";
     let files_hover = "row:selected:hover, flowboxchild:selected:hover, gridview > child:selected:hover";
-    let hover = "row:hover:not(:selected), flowboxchild:hover:not(:selected), gridview > child:hover:not(:selected)";
+    let hover = "row:hover:not(:selected):not(.vlist-footer), flowboxchild:hover:not(:selected), gridview > child:hover:not(:selected)";
     let nuevo = ".command-bar > menubutton.cmd-primary > button";
     let css = match style {
         "accent" => String::new(),

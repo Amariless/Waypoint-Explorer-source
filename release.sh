@@ -30,7 +30,7 @@ cp target/release/waypoint-explorer "$STAGE/"
 cp LICENSE CREDITOS.md "$STAGE/"
 for size in 32x32 128x128 256x256 512x512; do cp "icons/$size.png" "$STAGE/icons/"; done
 # install.sh/uninstall.sh del repo, adaptados al paquete (binario al lado).
-sed 's#BIN_SRC="target/release/waypoint-explorer"#BIN_SRC="waypoint-explorer"#; s#Corre primero: ./build.sh#Este paquete está incompleto#' install.sh > "$STAGE/instalar.sh"
+sed 's#BIN_SRC="target/release/waypoint-explorer"#BIN_SRC="waypoint-explorer"#; s#Corre primero: ./build.sh#Este paquete está incompleto#; s#./uninstall.sh#./desinstalar.sh#' install.sh > "$STAGE/instalar.sh"
 sed 's#./uninstall.sh#./desinstalar.sh#' uninstall.sh > "$STAGE/desinstalar.sh"
 chmod +x "$STAGE/instalar.sh" "$STAGE/desinstalar.sh" "$STAGE/waypoint-explorer"
 tar -czf "$TMP/$ASSET" -C "$STAGE" .
