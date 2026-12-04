@@ -72,7 +72,8 @@ struct SelButtons {
 }
 
 pub struct CommandBar {
-    pub root: gtk::Box,
+    /// Lo que va en la ventana: la barra envuelta para que pueda achicarse.
+    pub host: gtk::ScrolledWindow,
     sel_wanted: Cell<SelButtons>,
     sel_shown: Rc<Cell<SelButtons>>,
     sel_generation: Rc<Cell<u64>>,
@@ -288,7 +289,48 @@ fn labeled_menu_button(icon: &str, label: &str, tip: &str) -> gtk::MenuButton {
     mb.set_tooltip_text(Some(tip));
     mb.add_css_class("flat");
     mb.add_css_class("cmd-btn");
+    crate::helpers::quiet_while_open(&mb);
     mb
+}
+
+/// Lo prescindible de un botón de menú armado con `labeled_menu_button` (ícono, texto, flecha):
+/// el texto y la flecha.
+fn menu_button_extras(mb: &gtk::MenuButton) -> Vec<gtk::Widget> {
+    let text = mb.child().and_then(|c| c.first_child()).and_then(|icon| icon.next_sibling());
+    let arrow = text.as_ref().and_then(|t| t.next_sibling());
+    text.into_iter().chain(arrow).collect()
+}
+
+/// La barra no le exige su ancho a la ventana: cuando no entra, Extraer, Ordenar y Ver quedan
+/// solo con el ícono (el globito dice qué son) y vuelven a mostrar el texto al haber lugar.
+/// `texts`: lo que se esconde cuando falta ancho.
+fn shrinkable_bar(bar: &gtk::Box, texts: Vec<gtk::Widget>) -> gtk::ScrolledWindow {
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Never);
+    scroll.set_hexpand(true);
+    scroll.add_css_class("command-scroll");
+    scroll.set_child(Some(bar));
+    // Piso: lo que ocupa la barra ya sin textos, para que el menú de tres puntos nunca quede fuera.
+    scroll.set_min_content_width(crate::uiscale::px(620));
+    // Ancho que pide la barra con todos los textos: se anota en el momento de quitarlos.
+    let (full, compact) = (Cell::new(0.0), Cell::new(false));
+    scroll.hadjustment().connect_changed(move |adj| {
+        let (upper, page) = (adj.upper(), adj.page_size());
+        if page <= 0.0 {
+            return;
+        }
+        let want = if compact.get() { page < full.get() } else { upper > page + 1.0 };
+        if want == compact.get() {
+            return;
+        }
+        if want {
+            full.set(upper);
+        }
+        compact.set(want);
+        let texts = texts.clone();
+        gtk::glib::idle_add_local_once(move || texts.iter().for_each(|t| t.set_visible(!want)));
+    });
+    scroll
 }
 
 impl CommandBar {
@@ -328,6 +370,8 @@ impl CommandBar {
         }
 
         let send = gtk::MenuButton::new();
+
+        crate::helpers::quiet_while_open(&send);
         send.set_icon_name("mail-send-symbolic");
         send.set_tooltip_text(Some(crate::i18n::tr("Enviar")));
         send.add_css_class("flat");
@@ -351,7 +395,8 @@ impl CommandBar {
         let extract = gtk::Button::new();
         let ec = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         ec.append(&gtk::Image::from_icon_name("archive-extract-symbolic"));
-        ec.append(&gtk::Label::new(Some(crate::i18n::tr("Extraer"))));
+        let extract_text = gtk::Label::new(Some(crate::i18n::tr("Extraer")));
+        ec.append(&extract_text);
         extract.set_child(Some(&ec));
         extract.set_tooltip_text(Some(crate::i18n::tr("Extraer el archivo comprimido seleccionado")));
         extract.add_css_class("flat");
@@ -431,7 +476,7 @@ impl CommandBar {
         for (size, label, icon) in [
             (20, "Lista (detalles)", "view-list-symbolic"),
             (48, "Íconos pequeños", "zoom-out-symbolic"),
-            (64, "Íconos medianos", "zoom-original-symbolic"),
+            (64, "Íconos medianos", "view-list-icons-symbolic"),
             (96, "Íconos grandes", "zoom-in-symbolic"),
             (128, "Íconos extra grandes", "view-fullscreen-symbolic"),
         ] {
@@ -496,6 +541,7 @@ impl CommandBar {
         sep3.add_css_class("cmd-sep");
         root.append(&sep3);
         let more = gtk::MenuButton::new();
+        crate::helpers::quiet_while_open(&more);
         more.set_icon_name("view-more-symbolic");
         more.set_tooltip_text(Some(crate::i18n::tr("Más opciones y ajustes")));
         more.add_css_class("flat");
@@ -540,8 +586,12 @@ impl CommandBar {
         for w in [cut.upcast_ref::<gtk::Widget>(), copy.upcast_ref(), rename.upcast_ref(), send.upcast_ref(), delete.upcast_ref(), extract.upcast_ref()] {
             w.set_sensitive(false);
         }
+        let mut texts: Vec<gtk::Widget> = vec![extract_text.upcast()];
+        texts.extend([&sort_btn, &view_btn].into_iter().flat_map(menu_button_extras));
+        let host = shrinkable_bar(&root, texts);
+
         CommandBar {
-            root,
+            host,
             sel_wanted: Cell::default(),
             sel_shown: Rc::default(),
             sel_generation: Rc::default(),

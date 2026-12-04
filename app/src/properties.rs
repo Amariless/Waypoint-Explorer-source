@@ -347,6 +347,8 @@ pub fn show(parent: &gtk::Window, props: Properties, on_changed: impl Fn() + 'st
     switcher.set_stack(Some(&stack));
     switcher.set_halign(gtk::Align::Center);
     switcher.add_css_class("prop-tabs");
+    switcher.remove_css_class("linked");
+    switcher.add_css_class("prefs-seg");
 
     // ---------------- General ----------------
     // La nota se guarda al salir del cuadro y al cerrar la ventana.

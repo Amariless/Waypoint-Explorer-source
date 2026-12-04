@@ -67,7 +67,7 @@ impl InfoPanel {
                 l.set_xalign(0.0);
                 l.set_wrap(true);
                 self.body.append(&l);
-                self.body.append(&dim(crate::i18n::tr("Elegí un archivo para ver su información.")));
+                self.body.append(&dim(crate::i18n::tr("Elige un archivo para ver su información.")));
             }
             [one] => self.show_one(one, gen),
             many => {

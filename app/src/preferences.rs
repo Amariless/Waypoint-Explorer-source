@@ -385,9 +385,9 @@ pub fn apply_highlight_style(style: &str) {
              {nuevo}:hover {{ background-color: alpha(@waypoint_accent, 0.12); }}"
         ),
         _ => format!(
-            "{files} {{ background-color: alpha(currentColor, 0.13); }}
-             {files_hover} {{ background-color: alpha(currentColor, 0.18); }}
-             {hover} {{ background-color: alpha(currentColor, 0.07); }}
+            "{files} {{ background-color: alpha(currentColor, 0.23); }}
+             {files_hover} {{ background-color: alpha(currentColor, 0.27); }}
+             {hover} {{ background-color: alpha(currentColor, 0.06); }}
              .sidebar-row-active {{ background-color: alpha(currentColor, 0.12); }}
              .sidebar-row-active:hover {{ background-color: alpha(currentColor, 0.16); }}
              .sidebar-row:hover:not(.sidebar-row-active) {{ background-color: alpha(currentColor, 0.07); }}
@@ -532,7 +532,7 @@ pub fn show_default_app_settings(parent: &gtk::Window) {
     // atajo a Dolphin sin avisar" — el texto de abajo solo mencionaba el
     // requisito de KDE/KWin, nunca que apretar el botón le quita Meta+E a
     // lo que sea que lo tenga hoy (típicamente Dolphin).
-    let note = gtk::Label::new(Some(crate::i18n::tr("Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo acá se lo quita a la app que lo tenga ahora (normalmente Dolphin).")));
+    let note = gtk::Label::new(Some(crate::i18n::tr("Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo aquí se lo quita a la app que lo tenga ahora (normalmente Dolphin).")));
     note.add_css_class("dim-label");
     note.add_css_class("caption");
     note.set_wrap(true);
@@ -544,7 +544,7 @@ pub fn show_default_app_settings(parent: &gtk::Window) {
         let winkey_status = winkey_status.clone();
         std::rc::Rc::new(move || {
             mime_status.set_label(if default_app::is_waypoint_default() { "Ya es el predeterminado ✓" } else { "No es el predeterminado" });
-            winkey_status.set_label(if default_app::is_win_e_bound_to_waypoint() { "Meta+E ya apunta acá ✓" } else { "Meta+E apunta a otra app" });
+            winkey_status.set_label(if default_app::is_win_e_bound_to_waypoint() { "Meta+E ya apunta aquí ✓" } else { "Meta+E apunta a otra app" });
         })
     };
     refresh();
@@ -726,7 +726,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
                             Err("La build terminó pero no encontré el binario.".to_string())
                         }
                     }
-                    Ok(_) => Err("La build falló, revisá la terminal donde corre la app para ver el error de compilación.".to_string()),
+                    Ok(_) => Err("La build falló, revisa la terminal donde corre la app para ver el error de compilación.".to_string()),
                     Err(e) => Err(format!("No se pudo ejecutar cargo: {e}")),
                 };
                 let _ = tx.send(outcome);
@@ -753,7 +753,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
                                 std::process::exit(0);
                             });
                         } else {
-                            status2.set_label(crate::i18n::tr("Compiló bien pero no pude relanzar, abrila a mano."));
+                            status2.set_label(crate::i18n::tr("Compiló bien pero no pude relanzar, ábrela a mano."));
                             update_btn3.set_sensitive(true);
                         }
                         let _ = &win2;

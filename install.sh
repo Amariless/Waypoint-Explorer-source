@@ -20,7 +20,7 @@ cd "$(dirname "$0")"
 BIN_SRC="target/release/waypoint-explorer"
 if [[ ! -f "$BIN_SRC" ]]; then
   echo "No encontré '$BIN_SRC'."
-  echo "Corré primero: ./build.sh"
+  echo "Corre primero: ./build.sh"
   exit 1
 fi
 
@@ -108,12 +108,12 @@ fi
 
 echo
 echo "Instalado. 'Waypoint Explorer' debería aparecer en el menú de aplicaciones en unos"
-echo "segundos (si no aparece de entrada, probá buscar de nuevo o cerrar sesión)."
+echo "segundos (si no aparece de entrada, prueba buscar de nuevo o cerrar sesión)."
 echo
 echo "  Binario:   $BIN_DEST"
 echo "  Launcher:  $DESKTOP_DEST"
 echo
-echo "Para ponerlo como explorador predeterminado (Meta+E incluido): abrí la app,"
+echo "Para ponerlo como explorador predeterminado (Meta+E incluido): abre la app,"
 echo "menú \"...\" de la barra de comandos > Preferencias > Sistema."
 echo
 echo "Para desinstalar: ./uninstall.sh"

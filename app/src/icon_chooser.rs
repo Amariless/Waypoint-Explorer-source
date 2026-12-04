@@ -44,7 +44,7 @@ pub fn show(parent: &gtk::Window, kind: Kind, current: Option<String>, on_pick: 
     body.append(&top);
 
     let tabs = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    tabs.add_css_class("linked");
+    tabs.add_css_class("prefs-seg");
     tabs.set_halign(gtk::Align::Center);
     body.append(&tabs);
 

@@ -451,9 +451,9 @@ pub fn build_section(
                         // antes; ahora el texto de arriba del campo dice
                         // el alcance real de este cambio en cada caso.
                         let label = if has_real_desktop {
-                            "Nombre (se actualiza en toda la app, no solo acá):"
+                            "Nombre (se actualiza en toda la app, no solo aquí):"
                         } else {
-                            "Nombre (solo cosmético, solo se ve acá adentro):"
+                            "Nombre (solo cosmético, solo se ve aquí dentro):"
                         };
                         crate::dialogs::prompt_text(&window, "Cambiar nombre", label, &name, move |new_name| {
                             if has_real_desktop {

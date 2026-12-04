@@ -67,7 +67,7 @@ Claro, oscuro, o el que use tu escritorio.	Clair, sombre, ou celui que votre bur
 Columnas (vista de lista)	Colonnes (vue en liste)
 Compara tu build con la última publicada en GitHub.	Compare votre build avec la dernière publiée sur GitHub.
 Compilando (esto puede tardar un rato)…	Compilation en cours (cela peut prendre un moment)…
-Compiló bien pero no pude relanzar, abrila a mano.	Compilé avec succès mais impossible de relancer, ouvrez-le à la main.
+Compiló bien pero no pude relanzar, ábrela a mano.	Compilé avec succès mais impossible de relancer, ouvrez-le à la main.
 Comprimir carpeta	Compresser le dossier
 Comprimir en ZIP	Compresser en ZIP
 Con KDE Connect	Avec KDE Connect
@@ -88,7 +88,7 @@ Documento Markdown	Document Markdown
 Documento de texto	Document texte
 Duplicar pestaña  Ctrl+D	Dupliquer l'onglet  Ctrl+D
 Editar	Modifier
-El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elegí o creá un tema de la izquierda para personalizar íconos.	Le thème par défaut utilise les icônes du thème du système (celui que KDE fournit déjà) ; il n'y a rien de propre à modifier. Choisissez ou créez un thème à gauche pour personnaliser les icônes.
+El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elige o crea un tema de la izquierda para personalizar íconos.	Le thème par défaut utilise les icônes du thème du système (celui que KDE fournit déjà) ; il n'y a rien de propre à modifier. Choisissez ou créez un thème à gauche pour personnaliser les icônes.
 Elegir archivo de imagen…	Choisir un fichier image…
 Elegir carpeta de inicio	Choisir le dossier de démarrage
 Elegir carpeta…	Choisir un dossier…
@@ -121,7 +121,7 @@ Guardar y cerrar	Enregistrer et fermer
 Herramientas	Outils
 Inicio	Accueil
 Instalada, reiniciando…	Installé, redémarrage…
-Instalada. Cerrá y volvé a abrir Waypoint Explorer.	Installé. Fermez et rouvrez Waypoint Explorer.
+Instalada. Cierra y vuelve a abrir Waypoint Explorer.	Installé. Fermez et rouvrez Waypoint Explorer.
 Instalar y reiniciar	Installer et redémarrer
 Invertir selección	Inverser la sélection
 Invertir selección  Ctrl+Shift+A	Inverser la sélection  Ctrl+Shift+A
@@ -136,7 +136,7 @@ Mandar esta copia a la papelera	Envoyer cette copie à la corbeille
 Mantener 1ra copia, borrar el resto	Garder la 1re copie, supprimer le reste
 Markdown	Markdown
 Maximizar/restaurar	Agrandir/restaurer
-Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo acá se lo quita a la app que lo tenga ahora (normalmente Dolphin).	Meta+E ne fonctionne que sous KDE Plasma/KWin (utilise kglobalaccel via D-Bus). L'attribuer ici le retire à l'app qui l'a actuellement (normalement Dolphin).
+Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo aquí se lo quita a la app que lo tenga ahora (normalmente Dolphin).	Meta+E ne fonctionne que sous KDE Plasma/KWin (utilise kglobalaccel via D-Bus). L'attribuer ici le retire à l'app qui l'a actuellement (normalement Dolphin).
 Minimizar	Réduire
 Mis temas	Mes thèmes
 Mismo nombre, distinta extensión (ej. .blend + .blend1)	Même nom, extension différente (par ex. .blend + .blend1)
@@ -211,10 +211,10 @@ Tamaño de íconos	Taille des icônes
 Tema	Thème
 Temas de íconos	Thèmes d'icônes
 Temas de íconos…	Thèmes d'icônes…
-Tenés cambios de íconos sin guardar en este tema.	Vous avez des modifications d'icônes non enregistrées dans ce thème.
+Tienes cambios de íconos sin guardar en este tema.	Vous avez des modifications d'icônes non enregistrées dans ce thème.
 Tipo	Type
 Tipo:	Type :
-Todavía no hay plantillas. Agregá una desde Propiedades de cualquier archivo.	Il n'y a pas encore de modèles. Ajoutez-en un depuis les Propriétés de n'importe quel fichier.
+Todavía no hay plantillas. Agrega una desde Propiedades de cualquier archivo.	Il n'y a pas encore de modèles. Ajoutez-en un depuis les Propriétés de n'importe quel fichier.
 Un clic abre carpetas y archivos (como en KDE por defecto). Apagado: doble clic. Ctrl o Shift + clic siguen seleccionando.	Un clic ouvre les dossiers et les fichiers (comme dans KDE par défaut). Désactivé : double-clic. Ctrl ou Maj + clic continuent de sélectionner.
 Usar Waypoint Explorer para abrir carpetas y asignarle el atajo Meta+E (solo KDE Plasma).	Utiliser Waypoint Explorer pour ouvrir les dossiers et lui attribuer le raccourci Meta+E (KDE Plasma uniquement).
 Uso de disco…	Utilisation du disque…
@@ -232,7 +232,7 @@ Volver a una sola barra	Revenir à une seule barre
 Volver al archivo principal original	Revenir au fichier principal d'origine
 Waypoint Explorer predeterminado	Waypoint Explorer par défaut
 Waypoint Explorer predeterminado y Meta+E	Waypoint Explorer par défaut et Meta+E
-Ya tenés la última versión	Vous avez déjà la dernière version
+Ya tienes la última versión	Vous avez déjà la dernière version
 "Del sistema" copia el estilo de KDE; "Personalizado" usa los de Waypoint Explorer.	« Système » copie le style de KDE ; « Personnalisé » utilise celui de Waypoint Explorer.
 "Según el caso" solo pregunta si son 10 o más ítems, una carpeta con más de 50 archivos o más de 1 GB. Lo que va a la papelera se puede recuperar (y deshacer con Ctrl+Z).	« Selon le cas » ne demande que pour 10 éléments ou plus, un dossier de plus de 50 fichiers ou de plus de 1 Go. Ce qui va à la corbeille peut être récupéré (et annulé avec Ctrl+Z).
 cortado	coupé
@@ -366,9 +366,9 @@ No se pudo abrir '{}': {}	Impossible d'ouvrir '{}' : {}
 No se pudieron restaurar algunos ítems	Impossible de restaurer certains éléments
 Se terminó de mover	Déplacement terminé
 Se terminó de copiar	Copie terminée
-Hay más de 3000 resultados, mostrando los primeros. Probá con una búsqueda más específica.	Il y a plus de 3000 résultats, seuls les premiers sont affichés. Essayez une recherche plus précise.
+Hay más de 3000 resultados, mostrando los primeros. Prueba con una búsqueda más específica.	Il y a plus de 3000 résultats, seuls les premiers sont affichés. Essayez une recherche plus précise.
 Operación en curso	Opération en cours
-Todavía se está copiando o moviendo algo. Si salís ahora, podría quedar a medias.\n\n¿Salir igual?	Quelque chose est encore en cours de copie ou de déplacement. Si vous quittez maintenant, l'opération pourrait rester inachevée.\n\nQuitter quand même ?
+Todavía se está copiando o moviendo algo. Si sales ahora, podría quedar a medias.\n\n¿Salir igual?	Quelque chose est encore en cours de copie ou de déplacement. Si vous quittez maintenant, l'opération pourrait rester inachevée.\n\nQuitter quand même ?
 Abrir en pestaña nueva	Ouvrir dans un nouvel onglet
 Mostrar en su carpeta	Afficher dans son dossier
 Abrir con…	Ouvrir avec…
@@ -421,7 +421,7 @@ No se pudo eliminar	Impossible de supprimer
 Eliminar regla	Supprimer la règle
 ¿Eliminar esta regla de relación?	Supprimer cette règle de relation ?
 Nueva regla	Nouvelle règle
-Meta+E ya apunta acá ✓	Meta+E pointe déjà ici ✓
+Meta+E ya apunta aquí ✓	Meta+E pointe déjà ici ✓
 ¿Asignar Meta+E?	Attribuer Meta+E ?
 No se pudo montar la unidad: {}	Impossible de monter le lecteur : {}
 No se pudo expulsar la unidad: {}	Impossible d'éjecter le lecteur : {}
@@ -432,7 +432,7 @@ a la izquierda	à gauche
 a la derecha	à droite
 Desplazar pestañas	Faire défiler les onglets
 No se pudo leer el archivo	Impossible de lire le fichier
-Es una carpeta, entrá para ver su contenido	C'est un dossier, entrez pour voir son contenu
+Es una carpeta, entra para ver su contenido	C'est un dossier, entrez pour voir son contenu
 Hecho	Terminé
 Buscar en esta carpeta	Rechercher dans ce dossier
 Abrir también: {}	Ouvrir aussi : {}
@@ -465,19 +465,19 @@ Solo la primera letra	Seulement la première lettre
 Antes del nombre	Avant le nom
 Después del nombre	Après le nom
 Con estas opciones ningún nombre cambia.	Avec ces options, aucun nom ne change.
-{} archivos seleccionados. Elegí cómo cambiar sus nombres:	{} fichiers sélectionnés. Choisissez comment changer leurs noms :
+{} archivos seleccionados. Elige cómo cambiar sus nombres:	{} fichiers sélectionnés. Choisissez comment changer leurs noms :
 {} nombre(s) chocan con otro archivo o quedan vacíos.	{} nom(s) entrent en conflit avec un autre fichier ou restent vides.
 Se van a renombrar {} archivo(s).	{} fichier(s) vont être renommés.
 Archivo ejecutable	Fichier exécutable
 Ejecutar en terminal	Exécuter dans un terminal
 Abrir como texto	Ouvrir comme texte
-«{}» es un script ejecutable. ¿Qué querés hacer?	« {} » est un script exécutable. Que voulez-vous faire ?
+«{}» es un script ejecutable. ¿Qué quieres hacer?	« {} » est un script exécutable. Que voulez-vous faire ?
 Página anterior	Page précédente
 Página siguiente	Page suivante
 Página {} de {}	Page {} sur {}
 No se pudo reproducir: {}	Impossible de lire : {}
 Generando vista previa…	Génération de l'aperçu…
-Texto del documento, sin formato (instalá LibreOffice para verlo completo).	Texte du document, sans mise en forme (installez LibreOffice pour le voir en entier).
+Texto del documento, sin formato (instala LibreOffice para verlo completo).	Texte du document, sans mise en forme (installez LibreOffice pour le voir en entier).
 Sin vista previa disponible	Aucun aperçu disponible
 Artista	Artiste
 Año	Année
@@ -493,11 +493,11 @@ No se pudo rehacer: {}	Impossible de rétablir : {}
 Deshecho	Annulé
 No hay nada que deshacer	Rien à annuler
 Ir a carpeta	Aller au dossier
-Escribí parte del nombre de una carpeta…	Tapez une partie du nom d'un dossier…
+Escribe parte del nombre de una carpeta…	Tapez une partie du nom d'un dossier…
 Ctrl + P	Ctrl + P
 Ir a carpeta (búsqueda rápida)	Aller au dossier (recherche rapide)
 Información	Informations
-Elegí un archivo para ver su información.	Choisissez un fichier pour voir ses informations.
+Elige un archivo para ver su información.	Choisissez un fichier pour voir ses informations.
 {} elementos seleccionados	{} éléments sélectionnés
 Carpetas	Dossiers
 Ver información	Afficher les informations
@@ -527,7 +527,7 @@ Importar…	Importer…
 Guardado: {} archivos de configuración	Enregistré : {} fichiers de configuration
 No se pudo exportar	Impossible d'exporter
 Ese archivo no es una copia de configuración válida	Ce fichier n'est pas une sauvegarde de configuration valide
-Importado. Cerrá todas las ventanas y volvé a abrir la app para aplicarlo.	Importé. Fermez toutes les fenêtres et rouvrez l'app pour l'appliquer.
+Importado. Cierra todas las ventanas y vuelve a abrir la app para aplicarlo.	Importé. Fermez toutes les fenêtres et rouvrez l'app pour l'appliquer.
 No se pudo importar	Impossible d'importer
 Copia de seguridad	Sauvegarde
 Configuración, notas, etiquetas y marcadores	Configuration, notes, étiquettes et favoris
@@ -644,8 +644,8 @@ Ya está:  {}	Déjà là :  {}
 Nuevo:    {}{}	Nouveau :  {}{}
 Ruta inválida	Chemin invalide
 Argumentos inválidos	Arguments invalides
-Nombre (se actualiza en toda la app, no solo acá):	Nom (mis à jour dans tout le système, pas seulement ici) :
-Nombre (solo cosmético, solo se ve acá adentro):	Nom (purement cosmétique, visible seulement ici) :
+Nombre (se actualiza en toda la app, no solo aquí):	Nom (mis à jour dans tout le système, pas seulement ici) :
+Nombre (solo cosmético, solo se ve aquí dentro):	Nom (purement cosmétique, visible seulement ici) :
 Cambiar nombre	Changer le nom
 ¿Eliminar '{}'? Esto puede borrar la app de verdad, no solo un acceso directo.	Supprimer '{}' ? Cela peut vraiment supprimer l'app, pas seulement un raccourci.
 Cualquier tipo	N'importe quel type
@@ -687,7 +687,7 @@ No es el predeterminado	Ce n'est pas le choix par défaut
 Esto le va a quitar el atajo Meta+E a la app que lo tenga ahora (normalmente Dolphin) y se lo va a dar a Waypoint Explorer. ¿Continuar?	Cela va retirer le raccourci Meta+E à l'app qui l'a actuellement (normalement Dolphin) et le donner à Waypoint Explorer. Continuer ?
 (sin elegir)	(non choisi)
 La build terminó pero no encontré el binario.	La build est terminée mais je n'ai pas trouvé le binaire.
-La build falló, revisá la terminal donde corre la app para ver el error de compilación.	La build a échoué, consultez le terminal où tourne l'app pour voir l'erreur de compilation.
+La build falló, revisa la terminal donde corre la app para ver el error de compilación.	La build a échoué, consultez le terminal où tourne l'app pour voir l'erreur de compilation.
 No se pudo ejecutar cargo: {}	Impossible d'exécuter cargo : {}
 Reglas de relación…	Règles de relation…
 Analizar espacio en disco…	Analyser l'espace disque…
@@ -859,3 +859,24 @@ Rosa	Rose
 Marrón	Marron
 Negro	Noir
 {} archivos, {} carpetas	{} fichiers, {} dossiers
+Comprimido {}	Archive {}
+Programa AppImage	Programme AppImage
+Acceso directo	Raccourci
+Página web	Page web
+Paquete {}	Paquet {}
+Disco {}	Image disque {}
+Documento {}	Document {}
+Hoja {}	Feuille {}
+Diapositivas {}	Diapos {}
+Texto {}	Texte {}
+Código {}	Code {}
+Script {}	Script {}
+Fuente {}	Police {}
+Imagen {}	Image {}
+Vídeo {}	Vidéo {}
+Audio {}	Audio {}
+No hay resultados para «{}»	Aucun résultat pour « {} »
+Borrar búsqueda	Effacer la recherche
+Buscar en todo el equipo	Chercher sur tout l’ordinateur
+«{}» se movió a la papelera · Ctrl+Z lo recupera	« {} » mis à la corbeille · Ctrl+Z le récupère
+{} elementos se movieron a la papelera · Ctrl+Z los recupera	{} éléments mis à la corbeille · Ctrl+Z les récupère

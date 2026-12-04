@@ -106,7 +106,7 @@ pub fn run_in_terminal(path: String) -> Result<(), String> {
 /// terminal). Deja la terminal abierta después con `exec $SHELL` para que
 /// el usuario vea el resultado en vez de que la ventana se cierre sola.
 pub fn open_terminal_with_command(command: &str) -> Result<(), String> {
-    let wrapped = format!("{command}; echo; echo 'Presioná Enter para cerrar...'; read _");
+    let wrapped = format!("{command}; echo; echo 'Presiona Enter para cerrar...'; read _");
     for t in terminals() {
         if !in_path(t.name) {
             continue;

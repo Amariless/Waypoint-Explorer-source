@@ -660,5 +660,5 @@ pub fn uninstall_app(id: String, is_flatpak: bool) -> Result<String, String> {
         ));
     }
     crate::terminal::open_terminal_with_command(&cmd)?;
-    Ok(format!("Abrí una terminal con '{remove_cmd}' ({package}), confirmá ahí con tu contraseña."))
+    Ok(format!("Se abrió una terminal con '{remove_cmd}' ({package}): confirma ahí con tu contraseña."))
 }

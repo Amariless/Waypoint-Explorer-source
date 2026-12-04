@@ -53,7 +53,7 @@ pub fn icon_chip_class(entry: &EntryMeta) -> &'static str {
     }
 }
 
-/// Texto corto de la columna "Tipo": "Carpeta", "Archivo EXT" o "Enlace a ..."
+/// Texto corto de la columna "Tipo": "Carpeta", "Imagen PNG", "Código PY", "Enlace"...
 /// (la descripción larga del sistema sale en `kind_description`).
 pub fn kind_label(entry: &EntryMeta) -> String {
     if entry.is_symlink {
@@ -65,13 +65,33 @@ pub fn kind_label(entry: &EntryMeta) -> String {
     let lower = entry.name.to_lowercase();
     for compound in [".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tar.lz4"] {
         if lower.ends_with(compound) {
-            return crate::i18n::trf("Archivo {}", &[&compound[1..].to_uppercase()]);
+            return crate::i18n::trf("Comprimido {}", &[&compound[1..].to_uppercase()]);
         }
     }
-    match &entry.extension {
-        Some(ext) if !ext.is_empty() => crate::i18n::trf("Archivo {}", &[&ext.to_uppercase()]),
-        _ => crate::i18n::tr("Archivo").to_string(),
-    }
+    let Some(ext) = entry.extension.as_deref().filter(|e| !e.is_empty()) else { return crate::i18n::tr("Archivo").to_string() };
+    let upper = ext.to_uppercase();
+    let mime = entry.mime.as_deref().unwrap_or("");
+    let template = match ext.to_lowercase().as_str() {
+        "appimage" => return crate::i18n::tr("Programa AppImage").to_string(),
+        "desktop" => return crate::i18n::tr("Acceso directo").to_string(),
+        "html" | "htm" => return crate::i18n::tr("Página web").to_string(),
+        "zip" | "7z" | "rar" | "tar" | "gz" | "xz" | "bz2" | "zst" => "Comprimido {}",
+        "deb" | "rpm" | "flatpakref" => "Paquete {}",
+        "iso" | "img" => "Disco {}",
+        "pdf" | "doc" | "docx" | "odt" | "rtf" | "epub" => "Documento {}",
+        "xls" | "xlsx" | "ods" | "csv" => "Hoja {}",
+        "ppt" | "pptx" | "odp" => "Diapositivas {}",
+        "txt" | "md" | "log" => "Texto {}",
+        "py" | "rs" | "js" | "ts" | "tsx" | "jsx" | "c" | "h" | "cpp" | "hpp" | "cs" | "java" | "kt" | "go" | "php" | "rb" | "lua" | "css" | "json" | "toml" | "yaml" | "yml" | "xml" | "sql" => "Código {}",
+        "sh" | "bash" | "fish" | "zsh" => "Script {}",
+        "ttf" | "otf" | "woff" | "woff2" => "Fuente {}",
+        // Por el tipo que ya trae la entrada ('ts' queda arriba: acá casi siempre es TypeScript).
+        _ if mime.starts_with("image/") => "Imagen {}",
+        _ if mime.starts_with("video/") => "Vídeo {}",
+        _ if mime.starts_with("audio/") => "Audio {}",
+        _ => "Archivo {}",
+    };
+    crate::i18n::trf(template, &[&upper])
 }
 
 /// Descripción larga del tipo según el sistema ("Documento de texto sin formato",

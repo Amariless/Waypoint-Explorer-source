@@ -181,7 +181,7 @@ pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl F
     let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
     body.set_margin_all(12);
 
-    let lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(&format!("{} archivos seleccionados. Elegí cómo cambiar sus nombres:", paths.len()))));
+    let lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(&format!("{} archivos seleccionados. Elige cómo cambiar sus nombres:", paths.len()))));
     lbl.set_halign(gtk::Align::Start);
     lbl.set_wrap(true);
     body.append(&lbl);
@@ -899,7 +899,7 @@ pub fn quick_go(parent: &gtk::Window, candidates: Vec<String>, on_pick: impl Fn(
     let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
     root.set_margin_all(12);
     let entry = gtk::SearchEntry::new();
-    entry.set_placeholder_text(Some(crate::i18n::tr("Escribí parte del nombre de una carpeta…")));
+    entry.set_placeholder_text(Some(crate::i18n::tr("Escribe parte del nombre de una carpeta…")));
     root.append(&entry);
     let list = gtk::ListBox::new();
     list.set_selection_mode(gtk::SelectionMode::Single);

@@ -68,7 +68,7 @@ Claro, oscuro, o el que use tu escritorio.	Light, dark, or whatever your desktop
 Columnas (vista de lista)	Columns (list view)
 Compara tu build con la última publicada en GitHub.	Compares your build with the latest one published on GitHub.
 Compilando (esto puede tardar un rato)…	Building (this may take a while)…
-Compiló bien pero no pude relanzar, abrila a mano.	Built fine but I could not relaunch it, please open it by hand.
+Compiló bien pero no pude relanzar, ábrela a mano.	Built fine but I could not relaunch it, please open it by hand.
 Comprimir carpeta	Compress folder
 Comprimir en ZIP	Compress to ZIP
 Con KDE Connect	With KDE Connect
@@ -89,7 +89,7 @@ Documento Markdown	Markdown document
 Documento de texto	Text document
 Duplicar pestaña  Ctrl+D	Duplicate tab  Ctrl+D
 Editar	Edit
-El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elegí o creá un tema de la izquierda para personalizar íconos.	The default uses the system theme icons (the same ones KDE already provides) and has nothing of its own to edit. Pick or create a theme on the left to customize icons.
+El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elige o crea un tema de la izquierda para personalizar íconos.	The default uses the system theme icons (the same ones KDE already provides) and has nothing of its own to edit. Pick or create a theme on the left to customize icons.
 Elegir archivo de imagen…	Choose image file…
 Elegir carpeta de inicio	Choose startup folder
 Elegir carpeta…	Choose folder…
@@ -122,7 +122,7 @@ Guardar y cerrar	Save and close
 Herramientas	Tools
 Inicio	Home
 Instalada, reiniciando…	Installed, restarting…
-Instalada. Cerrá y volvé a abrir Waypoint Explorer.	Installed. Close and reopen Waypoint Explorer.
+Instalada. Cierra y vuelve a abrir Waypoint Explorer.	Installed. Close and reopen Waypoint Explorer.
 Instalar y reiniciar	Install and restart
 Invertir selección	Invert selection
 Invertir selección  Ctrl+Shift+A	Invert selection  Ctrl+Shift+A
@@ -137,7 +137,7 @@ Mandar esta copia a la papelera	Send this copy to the trash
 Mantener 1ra copia, borrar el resto	Keep the first copy, delete the rest
 Markdown	Markdown
 Maximizar/restaurar	Maximize/restore
-Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo acá se lo quita a la app que lo tenga ahora (normalmente Dolphin).	Meta+E only works under KDE Plasma/KWin (it uses kglobalaccel over D-Bus). Assigning it here takes it away from whichever app has it now (usually Dolphin).
+Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo aquí se lo quita a la app que lo tenga ahora (normalmente Dolphin).	Meta+E only works under KDE Plasma/KWin (it uses kglobalaccel over D-Bus). Assigning it here takes it away from whichever app has it now (usually Dolphin).
 Minimizar	Minimize
 Mis temas	My themes
 Mismo nombre, distinta extensión (ej. .blend + .blend1)	Same name, different extension (e.g. .blend + .blend1)
@@ -212,10 +212,10 @@ Tamaño de íconos	Icon size
 Tema	Theme
 Temas de íconos	Icon themes
 Temas de íconos…	Icon themes…
-Tenés cambios de íconos sin guardar en este tema.	You have unsaved icon changes in this theme.
+Tienes cambios de íconos sin guardar en este tema.	You have unsaved icon changes in this theme.
 Tipo	Type
 Tipo:	Type:
-Todavía no hay plantillas. Agregá una desde Propiedades de cualquier archivo.	There are no templates yet. Add one from the Properties of any file.
+Todavía no hay plantillas. Agrega una desde Propiedades de cualquier archivo.	There are no templates yet. Add one from the Properties of any file.
 Un clic abre carpetas y archivos (como en KDE por defecto). Apagado: doble clic. Ctrl o Shift + clic siguen seleccionando.	A single click opens folders and files (like KDE by default). Off: double click. Ctrl or Shift + click still select.
 Usar Waypoint Explorer para abrir carpetas y asignarle el atajo Meta+E (solo KDE Plasma).	Use Waypoint Explorer to open folders and give it the Meta+E shortcut (KDE Plasma only).
 Uso de disco…	Disk usage…
@@ -233,7 +233,7 @@ Volver a una sola barra	Back to a single bar
 Volver al archivo principal original	Back to the original main file
 Waypoint Explorer predeterminado	Waypoint Explorer as default
 Waypoint Explorer predeterminado y Meta+E	Waypoint Explorer as default and Meta+E
-Ya tenés la última versión	You already have the latest version
+Ya tienes la última versión	You already have the latest version
 "Del sistema" copia el estilo de KDE; "Personalizado" usa los de Waypoint Explorer.	"System" copies the KDE style; "Custom" uses Waypoint Explorer's own.
 "Según el caso" solo pregunta si son 10 o más ítems, una carpeta con más de 50 archivos o más de 1 GB. Lo que va a la papelera se puede recuperar (y deshacer con Ctrl+Z).	"Case by case" only asks for 10 or more items, a folder with more than 50 files, or more than 1 GB. Whatever goes to the trash can be recovered (and undone with Ctrl+Z).
 cortado	cut
@@ -367,9 +367,9 @@ No se pudo abrir '{}': {}	Could not open '{}': {}
 No se pudieron restaurar algunos ítems	Some items could not be restored
 Se terminó de mover	Finished moving
 Se terminó de copiar	Finished copying
-Hay más de 3000 resultados, mostrando los primeros. Probá con una búsqueda más específica.	There are more than 3000 results, showing the first ones. Try a more specific search.
+Hay más de 3000 resultados, mostrando los primeros. Prueba con una búsqueda más específica.	There are more than 3000 results, showing the first ones. Try a more specific search.
 Operación en curso	Operation in progress
-Todavía se está copiando o moviendo algo. Si salís ahora, podría quedar a medias.\n\n¿Salir igual?	Something is still being copied or moved. If you quit now it may be left half done.\n\nQuit anyway?
+Todavía se está copiando o moviendo algo. Si sales ahora, podría quedar a medias.\n\n¿Salir igual?	Something is still being copied or moved. If you quit now it may be left half done.\n\nQuit anyway?
 Abrir en pestaña nueva	Open in new tab
 Mostrar en su carpeta	Show in its folder
 Abrir con…	Open with…
@@ -422,7 +422,7 @@ No se pudo eliminar	Could not delete
 Eliminar regla	Delete rule
 ¿Eliminar esta regla de relación?	Delete this relation rule?
 Nueva regla	New rule
-Meta+E ya apunta acá ✓	Meta+E already points here ✓
+Meta+E ya apunta aquí ✓	Meta+E already points here ✓
 ¿Asignar Meta+E?	Assign Meta+E?
 No se pudo montar la unidad: {}	Could not mount the drive: {}
 No se pudo expulsar la unidad: {}	Could not eject the drive: {}
@@ -433,7 +433,7 @@ a la izquierda	to the left
 a la derecha	to the right
 Desplazar pestañas	Scroll tabs
 No se pudo leer el archivo	Could not read the file
-Es una carpeta, entrá para ver su contenido	It is a folder, open it to see its contents
+Es una carpeta, entra para ver su contenido	It is a folder, open it to see its contents
 Hecho	Done
 Buscar en esta carpeta	Search in this folder
 Abrir también: {}	Also open: {}
@@ -466,19 +466,19 @@ Solo la primera letra	Only the first letter
 Antes del nombre	Before the name
 Después del nombre	After the name
 Con estas opciones ningún nombre cambia.	With these options no name changes.
-{} archivos seleccionados. Elegí cómo cambiar sus nombres:	{} files selected. Choose how to change their names:
+{} archivos seleccionados. Elige cómo cambiar sus nombres:	{} files selected. Choose how to change their names:
 {} nombre(s) chocan con otro archivo o quedan vacíos.	{} name(s) clash with another file or end up empty.
 Se van a renombrar {} archivo(s).	{} file(s) will be renamed.
 Archivo ejecutable	Executable file
 Ejecutar en terminal	Run in terminal
 Abrir como texto	Open as text
-«{}» es un script ejecutable. ¿Qué querés hacer?	«{}» is an executable script. What do you want to do?
+«{}» es un script ejecutable. ¿Qué quieres hacer?	«{}» is an executable script. What do you want to do?
 Página anterior	Previous page
 Página siguiente	Next page
 Página {} de {}	Page {} of {}
 No se pudo reproducir: {}	Could not play: {}
 Generando vista previa…	Generating preview…
-Texto del documento, sin formato (instalá LibreOffice para verlo completo).	Document text, unformatted (install LibreOffice to see it in full).
+Texto del documento, sin formato (instala LibreOffice para verlo completo).	Document text, unformatted (install LibreOffice to see it in full).
 Sin vista previa disponible	No preview available
 Título	Title
 Artista	Artist
@@ -497,11 +497,11 @@ No se pudo rehacer: {}	Could not redo: {}
 Deshecho	Undone
 No hay nada que deshacer	Nothing to undo
 Ir a carpeta	Go to folder
-Escribí parte del nombre de una carpeta…	Type part of a folder name…
+Escribe parte del nombre de una carpeta…	Type part of a folder name…
 Ctrl + P	Ctrl + P
 Ir a carpeta (búsqueda rápida)	Go to folder (quick search)
 Información	Information
-Elegí un archivo para ver su información.	Pick a file to see its information.
+Elige un archivo para ver su información.	Pick a file to see its information.
 {} elementos seleccionados	{} items selected
 Archivos	Files
 Carpetas	Folders
@@ -538,7 +538,7 @@ Importar…	Import…
 Guardado: {} archivos de configuración	Saved: {} settings files
 No se pudo exportar	Could not export
 Ese archivo no es una copia de configuración válida	That file is not a valid settings backup
-Importado. Cerrá todas las ventanas y volvé a abrir la app para aplicarlo.	Imported. Close all windows and reopen the app to apply it.
+Importado. Cierra todas las ventanas y vuelve a abrir la app para aplicarlo.	Imported. Close all windows and reopen the app to apply it.
 No se pudo importar	Could not import
 Copia de seguridad	Backup
 Configuración, notas, etiquetas y marcadores	Settings, notes, tags and bookmarks
@@ -661,8 +661,8 @@ Ya está:  {}	Already there:  {}
 Nuevo:    {}{}	New:      {}{}
 Ruta inválida	Invalid path
 Argumentos inválidos	Invalid arguments
-Nombre (se actualiza en toda la app, no solo acá):	Name (updated across the whole system, not just here):
-Nombre (solo cosmético, solo se ve acá adentro):	Name (cosmetic only, only seen in here):
+Nombre (se actualiza en toda la app, no solo aquí):	Name (updated across the whole system, not just here):
+Nombre (solo cosmético, solo se ve aquí dentro):	Name (cosmetic only, only seen in here):
 Cambiar nombre	Rename
 ¿Eliminar '{}'? Esto puede borrar la app de verdad, no solo un acceso directo.	Delete '{}'? This may really remove the app, not just a shortcut.
 Cualquier tipo	Any type
@@ -704,7 +704,7 @@ No es el predeterminado	It is not the default
 Esto le va a quitar el atajo Meta+E a la app que lo tenga ahora (normalmente Dolphin) y se lo va a dar a Waypoint Explorer. ¿Continuar?	This will take the Meta+E shortcut away from the app that has it now (usually Dolphin) and give it to Waypoint Explorer. Continue?
 (sin elegir)	(none chosen)
 La build terminó pero no encontré el binario.	The build finished but I could not find the binary.
-La build falló, revisá la terminal donde corre la app para ver el error de compilación.	The build failed, check the terminal where the app runs to see the compile error.
+La build falló, revisa la terminal donde corre la app para ver el error de compilación.	The build failed, check the terminal where the app runs to see the compile error.
 No se pudo ejecutar cargo: {}	Could not run cargo: {}
 Reglas de relación…	Relation rules…
 Analizar espacio en disco…	Analyze disk space…
@@ -876,3 +876,24 @@ Rosa	Pink
 Marrón	Brown
 Negro	Black
 {} archivos, {} carpetas	{} files, {} folders
+Comprimido {}	{} archive
+Programa AppImage	AppImage program
+Acceso directo	Shortcut
+Página web	Web page
+Paquete {}	{} package
+Disco {}	{} disk image
+Documento {}	{} document
+Hoja {}	{} sheet
+Diapositivas {}	{} slides
+Texto {}	{} text
+Código {}	{} code
+Script {}	{} script
+Fuente {}	{} font
+Imagen {}	{} image
+Vídeo {}	{} video
+Audio {}	{} audio
+No hay resultados para «{}»	No results for “{}”
+Borrar búsqueda	Clear search
+Buscar en todo el equipo	Search the whole computer
+«{}» se movió a la papelera · Ctrl+Z lo recupera	“{}” moved to the trash · Ctrl+Z brings it back
+{} elementos se movieron a la papelera · Ctrl+Z los recupera	{} items moved to the trash · Ctrl+Z brings them back

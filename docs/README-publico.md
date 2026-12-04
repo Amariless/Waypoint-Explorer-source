@@ -80,8 +80,8 @@ sudo pacman -S p7zip ffmpeg ffmpegthumbnailer imagemagick librsvg libavif exiv2 
 
 ## Instalación
 
-1. Descargá `waypoint-explorer-linux-x86_64.tar.gz` desde la última release.
-2. Extraelo y ejecutá el instalador:
+1. Descarga `waypoint-explorer-linux-x86_64.tar.gz` desde la última release.
+2. Extráelo y ejecuta el instalador:
 
 ```bash
 mkdir waypoint-explorer && tar -xzf waypoint-explorer-linux-x86_64.tar.gz -C waypoint-explorer
@@ -91,7 +91,7 @@ cd waypoint-explorer
 
 El instalador no pide permisos de administrador. Copia el programa a `~/.local/bin`, registra el ícono y agrega "Waypoint Explorer" al menú de aplicaciones.
 
-Para usarlo como explorador predeterminado y con el atajo Meta+E (solo KDE Plasma), abrí el menú de tres puntos de la barra de comandos, **Preferencias, Sistema, Waypoint Explorer predeterminado y Meta+E**.
+Para usarlo como explorador predeterminado y con el atajo Meta+E (solo KDE Plasma), abre el menú de tres puntos de la barra de comandos, **Preferencias, Sistema, Waypoint Explorer predeterminado y Meta+E**.
 
 ## Actualizar
 
@@ -105,7 +105,7 @@ Desde la carpeta extraída:
 ./desinstalar.sh
 ```
 
-Los datos de la app (notas, marcadores, preferencias) quedan en `~/.local/share/waypoint-explorer`. Podés borrar esa carpeta si no los querés conservar.
+Los datos de la app (notas, marcadores, preferencias) quedan en `~/.local/share/waypoint-explorer`. Puedes borrar esa carpeta si no los quieres conservar.
 
 ## Licencia
 

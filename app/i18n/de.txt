@@ -67,7 +67,7 @@ Claro, oscuro, o el que use tu escritorio.	Hell, dunkel oder wie Ihr Desktop.
 Columnas (vista de lista)	Spalten (Listenansicht)
 Compara tu build con la última publicada en GitHub.	Vergleicht Ihren Build mit dem neuesten auf GitHub veröffentlichten.
 Compilando (esto puede tardar un rato)…	Wird kompiliert (das kann eine Weile dauern)…
-Compiló bien pero no pude relanzar, abrila a mano.	Erfolgreich kompiliert, aber der Neustart ist fehlgeschlagen; bitte manuell öffnen.
+Compiló bien pero no pude relanzar, ábrela a mano.	Erfolgreich kompiliert, aber der Neustart ist fehlgeschlagen; bitte manuell öffnen.
 Comprimir carpeta	Ordner komprimieren
 Comprimir en ZIP	Als ZIP komprimieren
 Con KDE Connect	Mit KDE Connect
@@ -88,7 +88,7 @@ Documento Markdown	Markdown-Dokument
 Documento de texto	Textdokument
 Duplicar pestaña  Ctrl+D	Tab duplizieren  Strg+D
 Editar	Bearbeiten
-El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elegí o creá un tema de la izquierda para personalizar íconos.	Das Standarddesign verwendet die Symbole des Systemdesigns (das KDE bereits mitbringt); es gibt nichts Eigenes zu bearbeiten. Wählen oder erstellen Sie links ein Design, um Symbole anzupassen.
+El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elige o crea un tema de la izquierda para personalizar íconos.	Das Standarddesign verwendet die Symbole des Systemdesigns (das KDE bereits mitbringt); es gibt nichts Eigenes zu bearbeiten. Wählen oder erstellen Sie links ein Design, um Symbole anzupassen.
 Elegir archivo de imagen…	Bilddatei auswählen…
 Elegir carpeta de inicio	Startordner auswählen
 Elegir carpeta…	Ordner auswählen…
@@ -121,7 +121,7 @@ Guardar y cerrar	Speichern und schließen
 Herramientas	Werkzeuge
 Inicio	Start
 Instalada, reiniciando…	Installiert, Neustart läuft…
-Instalada. Cerrá y volvé a abrir Waypoint Explorer.	Installiert. Schließen Sie Waypoint Explorer und öffnen Sie es erneut.
+Instalada. Cierra y vuelve a abrir Waypoint Explorer.	Installiert. Schließen Sie Waypoint Explorer und öffnen Sie es erneut.
 Instalar y reiniciar	Installieren und neu starten
 Invertir selección	Auswahl umkehren
 Invertir selección  Ctrl+Shift+A	Auswahl umkehren  Strg+Umschalt+A
@@ -136,7 +136,7 @@ Mandar esta copia a la papelera	Diese Kopie in den Papierkorb verschieben
 Mantener 1ra copia, borrar el resto	Erste Kopie behalten, Rest löschen
 Markdown	Markdown
 Maximizar/restaurar	Maximieren/Wiederherstellen
-Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo acá se lo quita a la app que lo tenga ahora (normalmente Dolphin).	Meta+E funktioniert nur unter KDE Plasma/KWin (nutzt kglobalaccel über D-Bus). Es hier zuzuweisen, entzieht es der App, die es derzeit hat (normalerweise Dolphin).
+Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo aquí se lo quita a la app que lo tenga ahora (normalmente Dolphin).	Meta+E funktioniert nur unter KDE Plasma/KWin (nutzt kglobalaccel über D-Bus). Es hier zuzuweisen, entzieht es der App, die es derzeit hat (normalerweise Dolphin).
 Minimizar	Minimieren
 Mis temas	Meine Designs
 Mismo nombre, distinta extensión (ej. .blend + .blend1)	Gleicher Name, andere Erweiterung (z. B. .blend + .blend1)
@@ -211,10 +211,10 @@ Tamaño de íconos	Symbolgröße
 Tema	Design
 Temas de íconos	Symboldesigns
 Temas de íconos…	Symboldesigns…
-Tenés cambios de íconos sin guardar en este tema.	Sie haben nicht gespeicherte Symboländerungen in diesem Design.
+Tienes cambios de íconos sin guardar en este tema.	Sie haben nicht gespeicherte Symboländerungen in diesem Design.
 Tipo	Typ
 Tipo:	Typ:
-Todavía no hay plantillas. Agregá una desde Propiedades de cualquier archivo.	Es gibt noch keine Vorlagen. Fügen Sie eine über die Eigenschaften einer beliebigen Datei hinzu.
+Todavía no hay plantillas. Agrega una desde Propiedades de cualquier archivo.	Es gibt noch keine Vorlagen. Fügen Sie eine über die Eigenschaften einer beliebigen Datei hinzu.
 Un clic abre carpetas y archivos (como en KDE por defecto). Apagado: doble clic. Ctrl o Shift + clic siguen seleccionando.	Ein Klick öffnet Ordner und Dateien (wie standardmäßig in KDE). Aus: Doppelklick. Strg oder Umschalt + Klick wählen weiterhin aus.
 Usar Waypoint Explorer para abrir carpetas y asignarle el atajo Meta+E (solo KDE Plasma).	Waypoint Explorer zum Öffnen von Ordnern verwenden und ihm das Kürzel Meta+E zuweisen (nur KDE Plasma).
 Uso de disco…	Festplattenbelegung…
@@ -232,7 +232,7 @@ Volver a una sola barra	Zurück zu einer einzelnen Leiste
 Volver al archivo principal original	Zurück zur ursprünglichen Hauptdatei
 Waypoint Explorer predeterminado	Waypoint Explorer als Standard
 Waypoint Explorer predeterminado y Meta+E	Waypoint Explorer als Standard und Meta+E
-Ya tenés la última versión	Sie haben bereits die neueste Version
+Ya tienes la última versión	Sie haben bereits die neueste Version
 "Del sistema" copia el estilo de KDE; "Personalizado" usa los de Waypoint Explorer.	„System" übernimmt den KDE-Stil; „Benutzerdefiniert" verwendet den von Waypoint Explorer.
 "Según el caso" solo pregunta si son 10 o más ítems, una carpeta con más de 50 archivos o más de 1 GB. Lo que va a la papelera se puede recuperar (y deshacer con Ctrl+Z).	„Je nach Fall" fragt nur bei 10 oder mehr Elementen, bei einem Ordner mit mehr als 50 Dateien oder mehr als 1 GB. Was in den Papierkorb kommt, lässt sich wiederherstellen (und mit Strg+Z rückgängig machen).
 cortado	ausgeschnitten
@@ -366,9 +366,9 @@ No se pudo abrir '{}': {}	'{}' konnte nicht geöffnet werden: {}
 No se pudieron restaurar algunos ítems	Einige Elemente konnten nicht wiederhergestellt werden
 Se terminó de mover	Verschieben abgeschlossen
 Se terminó de copiar	Kopieren abgeschlossen
-Hay más de 3000 resultados, mostrando los primeros. Probá con una búsqueda más específica.	Es gibt mehr als 3000 Ergebnisse, die ersten werden angezeigt. Versuchen Sie eine genauere Suche.
+Hay más de 3000 resultados, mostrando los primeros. Prueba con una búsqueda más específica.	Es gibt mehr als 3000 Ergebnisse, die ersten werden angezeigt. Versuchen Sie eine genauere Suche.
 Operación en curso	Vorgang läuft
-Todavía se está copiando o moviendo algo. Si salís ahora, podría quedar a medias.\n\n¿Salir igual?	Es wird noch etwas kopiert oder verschoben. Wenn Sie jetzt beenden, bleibt es möglicherweise unvollständig.\n\nTrotzdem beenden?
+Todavía se está copiando o moviendo algo. Si sales ahora, podría quedar a medias.\n\n¿Salir igual?	Es wird noch etwas kopiert oder verschoben. Wenn Sie jetzt beenden, bleibt es möglicherweise unvollständig.\n\nTrotzdem beenden?
 Abrir en pestaña nueva	In neuem Tab öffnen
 Mostrar en su carpeta	In seinem Ordner anzeigen
 Abrir con…	Öffnen mit…
@@ -421,7 +421,7 @@ No se pudo eliminar	Löschen nicht möglich
 Eliminar regla	Regel löschen
 ¿Eliminar esta regla de relación?	Diese Beziehungsregel löschen?
 Nueva regla	Neue Regel
-Meta+E ya apunta acá ✓	Meta+E zeigt bereits hierher ✓
+Meta+E ya apunta aquí ✓	Meta+E zeigt bereits hierher ✓
 ¿Asignar Meta+E?	Meta+E zuweisen?
 No se pudo montar la unidad: {}	Laufwerk konnte nicht eingehängt werden: {}
 No se pudo expulsar la unidad: {}	Laufwerk konnte nicht ausgeworfen werden: {}
@@ -432,7 +432,7 @@ a la izquierda	links
 a la derecha	rechts
 Desplazar pestañas	Tabs scrollen
 No se pudo leer el archivo	Datei konnte nicht gelesen werden
-Es una carpeta, entrá para ver su contenido	Das ist ein Ordner, öffnen Sie ihn, um den Inhalt zu sehen
+Es una carpeta, entra para ver su contenido	Das ist ein Ordner, öffnen Sie ihn, um den Inhalt zu sehen
 Hecho	Fertig
 Buscar en esta carpeta	In diesem Ordner suchen
 Abrir también: {}	Auch öffnen: {}
@@ -465,19 +465,19 @@ Solo la primera letra	Nur der erste Buchstabe
 Antes del nombre	Vor dem Namen
 Después del nombre	Nach dem Namen
 Con estas opciones ningún nombre cambia.	Mit diesen Optionen ändert sich kein Name.
-{} archivos seleccionados. Elegí cómo cambiar sus nombres:	{} Dateien ausgewählt. Wählen Sie, wie ihre Namen geändert werden sollen:
+{} archivos seleccionados. Elige cómo cambiar sus nombres:	{} Dateien ausgewählt. Wählen Sie, wie ihre Namen geändert werden sollen:
 {} nombre(s) chocan con otro archivo o quedan vacíos.	{} Name(n) kollidieren mit einer anderen Datei oder bleiben leer.
 Se van a renombrar {} archivo(s).	{} Datei(en) werden umbenannt.
 Archivo ejecutable	Ausführbare Datei
 Ejecutar en terminal	Im Terminal ausführen
 Abrir como texto	Als Text öffnen
-«{}» es un script ejecutable. ¿Qué querés hacer?	„{}" ist ein ausführbares Skript. Was möchten Sie tun?
+«{}» es un script ejecutable. ¿Qué quieres hacer?	„{}" ist ein ausführbares Skript. Was möchten Sie tun?
 Página anterior	Vorherige Seite
 Página siguiente	Nächste Seite
 Página {} de {}	Seite {} von {}
 No se pudo reproducir: {}	Wiedergabe nicht möglich: {}
 Generando vista previa…	Vorschau wird erstellt…
-Texto del documento, sin formato (instalá LibreOffice para verlo completo).	Dokumenttext ohne Formatierung (installieren Sie LibreOffice, um es vollständig zu sehen).
+Texto del documento, sin formato (instala LibreOffice para verlo completo).	Dokumenttext ohne Formatierung (installieren Sie LibreOffice, um es vollständig zu sehen).
 Sin vista previa disponible	Keine Vorschau verfügbar
 Artista	Künstler
 Año	Jahr
@@ -493,11 +493,11 @@ No se pudo rehacer: {}	Wiederholen nicht möglich: {}
 Deshecho	Rückgängig gemacht
 No hay nada que deshacer	Nichts zum Rückgängigmachen
 Ir a carpeta	Zu Ordner gehen
-Escribí parte del nombre de una carpeta…	Geben Sie einen Teil des Ordnernamens ein…
+Escribe parte del nombre de una carpeta…	Geben Sie einen Teil des Ordnernamens ein…
 Ctrl + P	Strg + P
 Ir a carpeta (búsqueda rápida)	Zu Ordner gehen (Schnellsuche)
 Información	Informationen
-Elegí un archivo para ver su información.	Wählen Sie eine Datei aus, um ihre Informationen zu sehen.
+Elige un archivo para ver su información.	Wählen Sie eine Datei aus, um ihre Informationen zu sehen.
 {} elementos seleccionados	{} Elemente ausgewählt
 Carpetas	Ordner
 Ver información	Informationen anzeigen
@@ -527,7 +527,7 @@ Importar…	Importieren…
 Guardado: {} archivos de configuración	Gespeichert: {} Konfigurationsdateien
 No se pudo exportar	Export nicht möglich
 Ese archivo no es una copia de configuración válida	Diese Datei ist keine gültige Konfigurationssicherung
-Importado. Cerrá todas las ventanas y volvé a abrir la app para aplicarlo.	Importiert. Schließen Sie alle Fenster und öffnen Sie die App erneut, um es anzuwenden.
+Importado. Cierra todas las ventanas y vuelve a abrir la app para aplicarlo.	Importiert. Schließen Sie alle Fenster und öffnen Sie die App erneut, um es anzuwenden.
 No se pudo importar	Import nicht möglich
 Copia de seguridad	Sicherung
 Configuración, notas, etiquetas y marcadores	Einstellungen, Notizen, Markierungen und Lesezeichen
@@ -644,8 +644,8 @@ Ya está:  {}	Schon da:  {}
 Nuevo:    {}{}	Neu:       {}{}
 Ruta inválida	Ungültiger Pfad
 Argumentos inválidos	Ungültige Argumente
-Nombre (se actualiza en toda la app, no solo acá):	Name (wird im ganzen System aktualisiert, nicht nur hier):
-Nombre (solo cosmético, solo se ve acá adentro):	Name (nur kosmetisch, nur hier drinnen sichtbar):
+Nombre (se actualiza en toda la app, no solo aquí):	Name (wird im ganzen System aktualisiert, nicht nur hier):
+Nombre (solo cosmético, solo se ve aquí dentro):	Name (nur kosmetisch, nur hier drinnen sichtbar):
 Cambiar nombre	Namen ändern
 ¿Eliminar '{}'? Esto puede borrar la app de verdad, no solo un acceso directo.	'{}' löschen? Dadurch kann die App tatsächlich gelöscht werden, nicht nur eine Verknüpfung.
 Cualquier tipo	Beliebiger Typ
@@ -687,7 +687,7 @@ No es el predeterminado	Ist nicht der Standard
 Esto le va a quitar el atajo Meta+E a la app que lo tenga ahora (normalmente Dolphin) y se lo va a dar a Waypoint Explorer. ¿Continuar?	Dadurch wird das Kürzel Meta+E der App entzogen, die es derzeit hat (normalerweise Dolphin), und Waypoint Explorer zugewiesen. Fortfahren?
 (sin elegir)	(nicht gewählt)
 La build terminó pero no encontré el binario.	Der Build ist fertig, aber ich habe die Binärdatei nicht gefunden.
-La build falló, revisá la terminal donde corre la app para ver el error de compilación.	Der Build ist fehlgeschlagen, sehen Sie im Terminal nach, in dem die App läuft, um den Kompilierfehler zu sehen.
+La build falló, revisa la terminal donde corre la app para ver el error de compilación.	Der Build ist fehlgeschlagen, sehen Sie im Terminal nach, in dem die App läuft, um den Kompilierfehler zu sehen.
 No se pudo ejecutar cargo: {}	cargo konnte nicht ausgeführt werden: {}
 Reglas de relación…	Beziehungsregeln…
 Analizar espacio en disco…	Speicherplatz analysieren…
@@ -859,3 +859,24 @@ Rosa	Rosa
 Marrón	Braun
 Negro	Schwarz
 {} archivos, {} carpetas	{} Dateien, {} Ordner
+Comprimido {}	{}-Archiv
+Programa AppImage	AppImage-Programm
+Acceso directo	Verknüpfung
+Página web	Webseite
+Paquete {}	{}-Paket
+Disco {}	{}-Abbild
+Documento {}	{}-Dokument
+Hoja {}	{}-Tabelle
+Diapositivas {}	{}-Folien
+Texto {}	{}-Text
+Código {}	{}-Code
+Script {}	{}-Skript
+Fuente {}	{}-Schrift
+Imagen {}	{}-Bild
+Vídeo {}	{}-Video
+Audio {}	{}-Audio
+No hay resultados para «{}»	Keine Ergebnisse für „{}“
+Borrar búsqueda	Suche löschen
+Buscar en todo el equipo	Auf dem ganzen Computer suchen
+«{}» se movió a la papelera · Ctrl+Z lo recupera	„{}“ in den Papierkorb verschoben · Strg+Z holt es zurück
+{} elementos se movieron a la papelera · Ctrl+Z los recupera	{} Elemente in den Papierkorb verschoben · Strg+Z holt sie zurück

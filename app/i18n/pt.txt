@@ -67,7 +67,7 @@ Claro, oscuro, o el que use tu escritorio.	Claro, escuro ou o que sua área de t
 Columnas (vista de lista)	Colunas (visualização em lista)
 Compara tu build con la última publicada en GitHub.	Compara sua build com a última publicada no GitHub.
 Compilando (esto puede tardar un rato)…	Compilando (isso pode demorar um pouco)…
-Compiló bien pero no pude relanzar, abrila a mano.	Compilou bem, mas não consegui reiniciar; abra manualmente.
+Compiló bien pero no pude relanzar, ábrela a mano.	Compilou bem, mas não consegui reiniciar; abra manualmente.
 Comprimir carpeta	Compactar pasta
 Comprimir en ZIP	Compactar em ZIP
 Con KDE Connect	Com o KDE Connect
@@ -88,7 +88,7 @@ Documento Markdown	Documento Markdown
 Documento de texto	Documento de texto
 Duplicar pestaña  Ctrl+D	Duplicar aba  Ctrl+D
 Editar	Editar
-El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elegí o creá un tema de la izquierda para personalizar íconos.	O tema padrão usa os ícones do tema do sistema (o mesmo que o KDE já traz); não há nada próprio para editar. Escolha ou crie um tema à esquerda para personalizar os ícones.
+El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elige o crea un tema de la izquierda para personalizar íconos.	O tema padrão usa os ícones do tema do sistema (o mesmo que o KDE já traz); não há nada próprio para editar. Escolha ou crie um tema à esquerda para personalizar os ícones.
 Elegir archivo de imagen…	Escolher arquivo de imagem…
 Elegir carpeta de inicio	Escolher pasta inicial
 Elegir carpeta…	Escolher pasta…
@@ -121,7 +121,7 @@ Guardar y cerrar	Salvar e fechar
 Herramientas	Ferramentas
 Inicio	Início
 Instalada, reiniciando…	Instalado, reiniciando…
-Instalada. Cerrá y volvé a abrir Waypoint Explorer.	Instalado. Feche e abra o Waypoint Explorer novamente.
+Instalada. Cierra y vuelve a abrir Waypoint Explorer.	Instalado. Feche e abra o Waypoint Explorer novamente.
 Instalar y reiniciar	Instalar e reiniciar
 Invertir selección	Inverter seleção
 Invertir selección  Ctrl+Shift+A	Inverter seleção  Ctrl+Shift+A
@@ -136,7 +136,7 @@ Mandar esta copia a la papelera	Enviar esta cópia para a lixeira
 Mantener 1ra copia, borrar el resto	Manter a 1ª cópia, apagar o resto
 Markdown	Markdown
 Maximizar/restaurar	Maximizar/restaurar
-Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo acá se lo quita a la app que lo tenga ahora (normalmente Dolphin).	Meta+E só funciona no KDE Plasma/KWin (usa o kglobalaccel via D-Bus). Atribuí-lo aqui o tira do app que o tiver agora (normalmente o Dolphin).
+Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo aquí se lo quita a la app que lo tenga ahora (normalmente Dolphin).	Meta+E só funciona no KDE Plasma/KWin (usa o kglobalaccel via D-Bus). Atribuí-lo aqui o tira do app que o tiver agora (normalmente o Dolphin).
 Minimizar	Minimizar
 Mis temas	Meus temas
 Mismo nombre, distinta extensión (ej. .blend + .blend1)	Mesmo nome, extensão diferente (ex.: .blend + .blend1)
@@ -211,10 +211,10 @@ Tamaño de íconos	Tamanho dos ícones
 Tema	Tema
 Temas de íconos	Temas de ícones
 Temas de íconos…	Temas de ícones…
-Tenés cambios de íconos sin guardar en este tema.	Você tem alterações de ícones não salvas neste tema.
+Tienes cambios de íconos sin guardar en este tema.	Você tem alterações de ícones não salvas neste tema.
 Tipo	Tipo
 Tipo:	Tipo:
-Todavía no hay plantillas. Agregá una desde Propiedades de cualquier archivo.	Ainda não há modelos. Adicione um pelas Propriedades de qualquer arquivo.
+Todavía no hay plantillas. Agrega una desde Propiedades de cualquier archivo.	Ainda não há modelos. Adicione um pelas Propriedades de qualquer arquivo.
 Un clic abre carpetas y archivos (como en KDE por defecto). Apagado: doble clic. Ctrl o Shift + clic siguen seleccionando.	Um clique abre pastas e arquivos (como no KDE por padrão). Desligado: duplo clique. Ctrl ou Shift + clique continuam selecionando.
 Usar Waypoint Explorer para abrir carpetas y asignarle el atajo Meta+E (solo KDE Plasma).	Usar o Waypoint Explorer para abrir pastas e atribuir a ele o atalho Meta+E (somente KDE Plasma).
 Uso de disco…	Uso do disco…
@@ -232,7 +232,7 @@ Volver a una sola barra	Voltar a uma única barra
 Volver al archivo principal original	Voltar ao arquivo principal original
 Waypoint Explorer predeterminado	Waypoint Explorer como padrão
 Waypoint Explorer predeterminado y Meta+E	Waypoint Explorer como padrão e Meta+E
-Ya tenés la última versión	Você já tem a última versão
+Ya tienes la última versión	Você já tem a última versão
 "Del sistema" copia el estilo de KDE; "Personalizado" usa los de Waypoint Explorer.	"Do sistema" copia o estilo do KDE; "Personalizado" usa o próprio do Waypoint Explorer.
 "Según el caso" solo pregunta si son 10 o más ítems, una carpeta con más de 50 archivos o más de 1 GB. Lo que va a la papelera se puede recuperar (y deshacer con Ctrl+Z).	"Conforme o caso" só pergunta se são 10 ou mais itens, uma pasta com mais de 50 arquivos ou mais de 1 GB. O que vai para a lixeira pode ser recuperado (e desfeito com Ctrl+Z).
 cortado	recortado
@@ -366,9 +366,9 @@ No se pudo abrir '{}': {}	Não foi possível abrir '{}': {}
 No se pudieron restaurar algunos ítems	Não foi possível restaurar alguns itens
 Se terminó de mover	Movimentação concluída
 Se terminó de copiar	Cópia concluída
-Hay más de 3000 resultados, mostrando los primeros. Probá con una búsqueda más específica.	Há mais de 3000 resultados; mostrando os primeiros. Tente uma busca mais específica.
+Hay más de 3000 resultados, mostrando los primeros. Prueba con una búsqueda más específica.	Há mais de 3000 resultados; mostrando os primeiros. Tente uma busca mais específica.
 Operación en curso	Operação em andamento
-Todavía se está copiando o moviendo algo. Si salís ahora, podría quedar a medias.\n\n¿Salir igual?	Ainda há algo sendo copiado ou movido. Se sair agora, pode ficar incompleto.\n\nSair mesmo assim?
+Todavía se está copiando o moviendo algo. Si sales ahora, podría quedar a medias.\n\n¿Salir igual?	Ainda há algo sendo copiado ou movido. Se sair agora, pode ficar incompleto.\n\nSair mesmo assim?
 Abrir en pestaña nueva	Abrir em nova aba
 Mostrar en su carpeta	Mostrar na pasta dele
 Abrir con…	Abrir com…
@@ -421,7 +421,7 @@ No se pudo eliminar	Não foi possível excluir
 Eliminar regla	Excluir regra
 ¿Eliminar esta regla de relación?	Excluir esta regra de relação?
 Nueva regla	Nova regra
-Meta+E ya apunta acá ✓	Meta+E já aponta para cá ✓
+Meta+E ya apunta aquí ✓	Meta+E já aponta para cá ✓
 ¿Asignar Meta+E?	Atribuir Meta+E?
 No se pudo montar la unidad: {}	Não foi possível montar a unidade: {}
 No se pudo expulsar la unidad: {}	Não foi possível ejetar a unidade: {}
@@ -432,7 +432,7 @@ a la izquierda	à esquerda
 a la derecha	à direita
 Desplazar pestañas	Rolar abas
 No se pudo leer el archivo	Não foi possível ler o arquivo
-Es una carpeta, entrá para ver su contenido	É uma pasta, entre para ver o conteúdo
+Es una carpeta, entra para ver su contenido	É uma pasta, entre para ver o conteúdo
 Hecho	Pronto
 Buscar en esta carpeta	Procurar nesta pasta
 Abrir también: {}	Abrir também: {}
@@ -465,19 +465,19 @@ Solo la primera letra	Só a primeira letra
 Antes del nombre	Antes do nome
 Después del nombre	Depois do nome
 Con estas opciones ningún nombre cambia.	Com estas opções nenhum nome muda.
-{} archivos seleccionados. Elegí cómo cambiar sus nombres:	{} arquivos selecionados. Escolha como alterar seus nomes:
+{} archivos seleccionados. Elige cómo cambiar sus nombres:	{} arquivos selecionados. Escolha como alterar seus nomes:
 {} nombre(s) chocan con otro archivo o quedan vacíos.	{} nome(s) conflitam com outro arquivo ou ficam vazios.
 Se van a renombrar {} archivo(s).	{} arquivo(s) serão renomeados.
 Archivo ejecutable	Arquivo executável
 Ejecutar en terminal	Executar no terminal
 Abrir como texto	Abrir como texto
-«{}» es un script ejecutable. ¿Qué querés hacer?	«{}» é um script executável. O que deseja fazer?
+«{}» es un script ejecutable. ¿Qué quieres hacer?	«{}» é um script executável. O que deseja fazer?
 Página anterior	Página anterior
 Página siguiente	Próxima página
 Página {} de {}	Página {} de {}
 No se pudo reproducir: {}	Não foi possível reproduzir: {}
 Generando vista previa…	Gerando pré-visualização…
-Texto del documento, sin formato (instalá LibreOffice para verlo completo).	Texto do documento, sem formatação (instale o LibreOffice para vê-lo completo).
+Texto del documento, sin formato (instala LibreOffice para verlo completo).	Texto do documento, sem formatação (instale o LibreOffice para vê-lo completo).
 Sin vista previa disponible	Pré-visualização indisponível
 Artista	Artista
 Año	Ano
@@ -493,11 +493,11 @@ No se pudo rehacer: {}	Não foi possível refazer: {}
 Deshecho	Desfeito
 No hay nada que deshacer	Não há nada para desfazer
 Ir a carpeta	Ir para a pasta
-Escribí parte del nombre de una carpeta…	Digite parte do nome de uma pasta…
+Escribe parte del nombre de una carpeta…	Digite parte do nome de uma pasta…
 Ctrl + P	Ctrl + P
 Ir a carpeta (búsqueda rápida)	Ir para a pasta (busca rápida)
 Información	Informações
-Elegí un archivo para ver su información.	Escolha um arquivo para ver suas informações.
+Elige un archivo para ver su información.	Escolha um arquivo para ver suas informações.
 {} elementos seleccionados	{} itens selecionados
 Carpetas	Pastas
 Ver información	Ver informações
@@ -527,7 +527,7 @@ Importar…	Importar…
 Guardado: {} archivos de configuración	Salvo: {} arquivos de configuração
 No se pudo exportar	Não foi possível exportar
 Ese archivo no es una copia de configuración válida	Esse arquivo não é uma cópia de configuração válida
-Importado. Cerrá todas las ventanas y volvé a abrir la app para aplicarlo.	Importado. Feche todas as janelas e abra o app novamente para aplicar.
+Importado. Cierra todas las ventanas y vuelve a abrir la app para aplicarlo.	Importado. Feche todas as janelas e abra o app novamente para aplicar.
 No se pudo importar	Não foi possível importar
 Copia de seguridad	Cópia de segurança
 Configuración, notas, etiquetas y marcadores	Configurações, notas, etiquetas e favoritos
@@ -644,8 +644,8 @@ Ya está:  {}	Já existe:  {}
 Nuevo:    {}{}	Novo:       {}{}
 Ruta inválida	Caminho inválido
 Argumentos inválidos	Argumentos inválidos
-Nombre (se actualiza en toda la app, no solo acá):	Nome (atualizado em todo o sistema, não só aqui):
-Nombre (solo cosmético, solo se ve acá adentro):	Nome (apenas cosmético, só aparece aqui dentro):
+Nombre (se actualiza en toda la app, no solo aquí):	Nome (atualizado em todo o sistema, não só aqui):
+Nombre (solo cosmético, solo se ve aquí dentro):	Nome (apenas cosmético, só aparece aqui dentro):
 Cambiar nombre	Alterar nome
 ¿Eliminar '{}'? Esto puede borrar la app de verdad, no solo un acceso directo.	Excluir '{}'? Isto pode apagar o app de verdade, não só um atalho.
 Cualquier tipo	Qualquer tipo
@@ -687,7 +687,7 @@ No es el predeterminado	Não é o padrão
 Esto le va a quitar el atajo Meta+E a la app que lo tenga ahora (normalmente Dolphin) y se lo va a dar a Waypoint Explorer. ¿Continuar?	Isto vai tirar o atalho Meta+E do app que o tem agora (normalmente o Dolphin) e dá-lo ao Waypoint Explorer. Continuar?
 (sin elegir)	(sem escolha)
 La build terminó pero no encontré el binario.	A build terminou, mas não encontrei o binário.
-La build falló, revisá la terminal donde corre la app para ver el error de compilación.	A build falhou; verifique o terminal onde o app está rodando para ver o erro de compilação.
+La build falló, revisa la terminal donde corre la app para ver el error de compilación.	A build falhou; verifique o terminal onde o app está rodando para ver o erro de compilação.
 No se pudo ejecutar cargo: {}	Não foi possível executar o cargo: {}
 Reglas de relación…	Regras de relação…
 Analizar espacio en disco…	Analisar espaço em disco…
@@ -859,3 +859,24 @@ Rosa	Rosa
 Marrón	Marrom
 Negro	Preto
 {} archivos, {} carpetas	{} arquivos, {} pastas
+Comprimido {}	Compactado {}
+Programa AppImage	Programa AppImage
+Acceso directo	Atalho
+Página web	Página web
+Paquete {}	Pacote {}
+Disco {}	Disco {}
+Documento {}	Documento {}
+Hoja {}	Planilha {}
+Diapositivas {}	Slides {}
+Texto {}	Texto {}
+Código {}	Código {}
+Script {}	Script {}
+Fuente {}	Fonte {}
+Imagen {}	Imagem {}
+Vídeo {}	Vídeo {}
+Audio {}	Áudio {}
+No hay resultados para «{}»	Nenhum resultado para “{}”
+Borrar búsqueda	Limpar busca
+Buscar en todo el equipo	Buscar em todo o computador
+«{}» se movió a la papelera · Ctrl+Z lo recupera	“{}” foi para a lixeira · Ctrl+Z recupera
+{} elementos se movieron a la papelera · Ctrl+Z los recupera	{} itens foram para a lixeira · Ctrl+Z recupera

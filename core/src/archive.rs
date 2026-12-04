@@ -54,7 +54,7 @@ fn run_7z(mut cmd: std::process::Command, progress: Option<&crate::fs_ops::OpPro
     use std::sync::atomic::Ordering;
     cmd.arg("-bso0").arg("-bsp1");
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| format!("No se pudo ejecutar 7z (instalá 'p7zip' o '7zip'): {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
     if let Some(p) = progress {
         p.percent_mode.store(true, Ordering::Relaxed);
         p.total.store(100, Ordering::Relaxed);
@@ -412,7 +412,7 @@ fn list_raw_entries(archive_path: &str) -> Result<Vec<RawEntry>, String> {
     let output = seven_zip()
         .args(["l", "-slt", archive_path])
         .output()
-        .map_err(|e| format!("No se pudo ejecutar 7z (instalá 'p7zip' o '7zip'): {e}"))?;
+        .map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("7z no pudo listar el archivo: {}", stderr.trim()));
@@ -585,7 +585,7 @@ pub fn extract_entries(archive_path: &str, internal_paths: &[String], dest_dir: 
         .arg("-y")
         .args(internal_paths)
         .output()
-        .map_err(|e| format!("No se pudo ejecutar 7z (instalá 'p7zip' o '7zip'): {e}"))?;
+        .map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("7z no pudo extraer: {}", stderr.trim()));
@@ -657,7 +657,7 @@ pub fn add_entries(archive_path: &str, sources: &[String], internal_dest_dir: &s
         return Ok(());
     }
     if !supports_write(archive_path) {
-        return Err("Este tipo de comprimido no soporta agregar archivos (solo .zip/.7z/.tar), probá extraer, editar afuera y volver a comprimir.".to_string());
+        return Err("Este tipo de comprimido no soporta agregar archivos (solo .zip/.7z/.tar), prueba extraer, editar afuera y volver a comprimir.".to_string());
     }
     let staging = std::env::temp_dir().join("waypoint-archive-write").join(format!("{:x}", md5::compute(format!("{archive_path}{internal_dest_dir}{}", std::process::id()))));
     let dest_dir = if internal_dest_dir.is_empty() { staging.clone() } else { staging.join(internal_dest_dir) };
@@ -715,7 +715,7 @@ pub fn add_entries(archive_path: &str, sources: &[String], internal_dest_dir: &s
         .args(&rel_paths)
         .current_dir(&staging)
         .output()
-        .map_err(|e| format!("No se pudo ejecutar 7z (instalá 'p7zip' o '7zip'): {e}"))?;
+        .map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
 
     let _ = std::fs::remove_dir_all(&staging);
 
@@ -748,7 +748,7 @@ pub fn delete_entries(archive_path: &str, internal_paths: &[String]) -> Result<(
         // igual que "Eliminar" en cualquier explorador de archivos común.
         .arg("-r")
         .output()
-        .map_err(|e| format!("No se pudo ejecutar 7z (instalá 'p7zip' o '7zip'): {e}"))?;
+        .map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("7z no pudo borrar del comprimido: {}", stderr.trim()));
@@ -770,7 +770,7 @@ pub fn rename_entry(archive_path: &str, old_internal: &str, new_internal: &str) 
         .arg(old_internal)
         .arg(new_internal)
         .output()
-        .map_err(|e| format!("No se pudo ejecutar 7z (instalá 'p7zip' o '7zip'): {e}"))?;
+        .map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("7z no pudo renombrar adentro del comprimido: {}", stderr.trim()));

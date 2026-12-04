@@ -173,6 +173,28 @@ impl AppModel {
     /// Texto de la barra de estado ya traducido, con el espacio libre del disco al final
     /// (se consulta como mucho una vez cada 5 s por carpeta: statvfs en un montaje de red
     /// lento no debe frenar cada repintado).
+    /// Hay una búsqueda escrita en la carpeta que se está viendo.
+    pub(crate) fn searching(&self) -> bool {
+        self.mode == Mode::Folder && !self.search_query.trim().is_empty()
+    }
+
+    /// Texto del aviso cuando no hay nada que mostrar.
+    pub(crate) fn empty_title(&self) -> String {
+        if !self.searching() {
+            return crate::i18n::tr("Esta carpeta está vacía").to_string();
+        }
+        if self.loading {
+            return crate::i18n::tr("Buscando…").to_string();
+        }
+        crate::i18n::trf("No hay resultados para «{}»", &[self.search_query.trim()])
+    }
+
+    /// Ofrecer buscar en todo el equipo: hay índice de plocate y todavía no se está buscando ahí.
+    pub(crate) fn can_search_global(&self) -> bool {
+        static HAS_INDEX: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        !self.search_global && *HAS_INDEX.get_or_init(|| waypoint_core::fs_ops::plocate_age_secs().is_some())
+    }
+
     pub(crate) fn status_label_text(&self) -> String {
         let base = crate::i18n::tr_dyn(&self.status_text());
         let path = &self.current_path;
@@ -337,6 +359,21 @@ impl AppModel {
     /// Muestra las columnas que el usuario eligió, pero solo las que caben: con la ventana angosta
     /// (o el panel de información abierto) se esconden primero Tipo, después Modificado y por
     /// último Tamaño, para que el nombre nunca quede aplastado.
+    /// En una ventana angosta el árbol y el panel de información ceden ancho a la lista.
+    pub(crate) fn fit_side_panels(&self) {
+        let width = self.window.width();
+        if width <= 0 {
+            return;
+        }
+        let (info, tree) = if width < 1150 { (240, 180) } else { (300, 230) };
+        if self.info_panel.root.width_request() != info {
+            self.info_panel.root.set_width_request(info);
+        }
+        if self.tree_panel.root.width_request() != tree {
+            self.tree_panel.root.set_width_request(tree);
+        }
+    }
+
     pub(crate) fn apply_responsive_columns(&mut self) {
         let mut width = self.list_wrap_box.width();
         if width <= 0 {

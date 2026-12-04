@@ -74,10 +74,13 @@ impl Fields {
         buffer.set_text("");
         let table = buffer.tag_table();
         let dim = table.lookup("dim").unwrap_or_else(|| {
-            let tag = gtk::TextTag::builder().name("dim").foreground("#8b929b").build();
+            let tag = gtk::TextTag::builder().name("dim").build();
             table.add(&tag);
             tag
         });
+        // Gris legible en los dos temas.
+        let dark = gtk::Settings::default().is_some_and(|s| s.is_gtk_application_prefer_dark_theme());
+        dim.set_foreground(Some(if dark { "#9aa1ab" } else { "#565d66" }));
         let mut end = buffer.end_iter();
         for (i, (label, (_, value))) in labels.iter().zip(rows.iter()).enumerate() {
             if i > 0 {

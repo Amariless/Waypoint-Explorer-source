@@ -1,5 +1,27 @@
 use super::*;
 
+/// El globito de un botón de menú se quedaba encima del menú recién abierto y tapaba la primera
+/// opción: mientras el menú está a la vista, el botón no muestra globito.
+pub(crate) fn quiet_while_open(button: &gtk::MenuButton) {
+    fn hook(button: &gtk::MenuButton) {
+        let Some(popover) = button.popover() else { return };
+        let weak = button.downgrade();
+        popover.connect_show(move |_| {
+            if let Some(b) = weak.upgrade() {
+                b.set_has_tooltip(false);
+            }
+        });
+        let weak = button.downgrade();
+        popover.connect_closed(move |_| {
+            if let Some(b) = weak.upgrade() {
+                b.set_has_tooltip(b.tooltip_text().is_some());
+            }
+        });
+    }
+    hook(button);
+    button.connect_popover_notify(hook);
+}
+
 /// Carpetas de sistema en "/" que la vista simple esconde.
 pub(crate) const SYSTEM_ROOT_DIRS: &[&str] = &[
     "bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "lost+found", "proc", "root", "run", "sbin", "srv", "sys", "usr", "var", "sysroot", "efi",
@@ -650,7 +672,7 @@ pub(crate) fn new_items_menu(into: &gtk::Box, sender: &ComponentSender<AppModel>
             let dir = waypoint_core::user_dirs::get_or_create_templates_dir();
             let items: Vec<_> = fs_ops::list_dir(dir).map(|v| v.into_iter().filter(|e| !e.is_dir).collect()).unwrap_or_default();
             if items.is_empty() {
-                let lbl = gtk::Label::new(Some(crate::i18n::tr("Todavía no hay plantillas. Agregá una desde Propiedades de cualquier archivo.")));
+                let lbl = gtk::Label::new(Some(crate::i18n::tr("Todavía no hay plantillas. Agrega una desde Propiedades de cualquier archivo.")));
                 lbl.add_css_class("dim-label");
                 lbl.set_wrap(true);
                 lbl.set_max_width_chars(28);

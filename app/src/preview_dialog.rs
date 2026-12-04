@@ -459,7 +459,7 @@ fn build_body(entry: &EntryMeta, stopper: &Stopper, page_nav: &PageNav, win: &gt
                     (Some(pdf), _, _) => body2.append(&pdf_viewer(pdf, &page_nav2)),
                     (None, Some(doc), _) => body2.append(&crate::rich_view::doc_view(&doc, paper)),
                     (None, None, Some(t)) => {
-                        let note = gtk::Label::new(Some(crate::i18n::tr("Texto del documento, sin formato (instalá LibreOffice para verlo completo).")));
+                        let note = gtk::Label::new(Some(crate::i18n::tr("Texto del documento, sin formato (instala LibreOffice para verlo completo).")));
                         note.add_css_class("dim-label");
                         body2.append(&note);
                         body2.append(&text_view_for(&t, false));
@@ -529,7 +529,7 @@ fn build_body(entry: &EntryMeta, stopper: &Stopper, page_nav: &PageNav, win: &gt
         );
     } else {
         let note = if entry.is_dir {
-            "Es una carpeta, entrá para ver su contenido".to_string()
+            "Es una carpeta, entra para ver su contenido".to_string()
         } else {
             format!("Sin vista previa disponible ({})", human_size(entry.size))
         };

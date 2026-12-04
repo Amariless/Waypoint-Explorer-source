@@ -42,7 +42,7 @@ impl AppModel {
             dialogs::confirm_two_choices(
                 &self.window,
                 crate::i18n::tr("Archivo ejecutable"),
-                &crate::i18n::tr_dyn(&format!("«{}» es un script ejecutable. ¿Qué querés hacer?", entry.name)),
+                &crate::i18n::tr_dyn(&format!("«{}» es un script ejecutable. ¿Qué quieres hacer?", entry.name)),
                 crate::i18n::tr("Ejecutar en terminal"),
                 move || {
                     let _ = waypoint_core::terminal::run_in_terminal(run_path.clone());

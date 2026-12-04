@@ -33,8 +33,11 @@ pub(crate) fn theme_prefix(dark: bool) -> String {
     } else {
         ("#EDF0F3", "#FFFFFF", "#DCE1E7", "#F6F7F9")
     };
+    // En claro, el gris del tema quedaba en un contraste de 3:1 sobre el fondo.
+    let dim = if dark { 0.65 } else { 0.76 };
     format!(
         "
+        .dim-label {{ opacity: {dim}; }}
         @define-color waypoint_bg {bg};
         @define-color waypoint_paper {paper};
         @define-color waypoint_hair {hair};
@@ -242,11 +245,11 @@ pub(crate) const APP_CSS: &str = "
                 border-radius: 6px; box-shadow: none; padding: 5px 10px; min-height: 22px;
             }
             entry:focus-within, spinbutton:focus-within { border-color: @waypoint_accent; background-color: alpha(currentColor, 0.09); }
-            .prefs-window button:not(.flat):not(.pill):not(.titlebutton) {
+            .prefs-window button:not(.flat):not(.pill):not(.titlebutton):not(.seg-btn) {
                 background-image: none; background-color: alpha(currentColor, 0.09); border: none; box-shadow: none;
                 border-radius: 6px; padding: 6px 12px; min-height: 0;
             }
-            .prefs-window button:not(.flat):not(.pill):hover { background-color: alpha(currentColor, 0.16); }
+            .prefs-window button:not(.flat):not(.pill):not(.seg-btn):hover { background-color: alpha(currentColor, 0.16); }
             .prefs-group {
                 background-color: alpha(currentColor, 0.045);
                 border: 1px solid @waypoint_hair; border-radius: 8px;
@@ -261,12 +264,14 @@ pub(crate) const APP_CSS: &str = "
                 border-radius: 6px; padding: 2px;
             }
             .prefs-seg button {
-                border: none; background: none; box-shadow: none; font-size: 0.90em;
-                padding: 5px 8px; border-radius: 6px; transition: background-color .15s;
+                border: 1px solid transparent; background-image: none; background-color: transparent; box-shadow: none;
+                font-size: 0.90em; padding: 5px 10px; border-radius: 6px; transition: background-color .15s;
             }
-            .prefs-seg button:checked {
-                background-color: alpha(currentColor, 0.2); font-weight: 700;
-                box-shadow: 0 1px 2px alpha(#000000, 0.18);
+            .prefs-seg button:hover { background-color: alpha(currentColor, 0.08); }
+            /* La opción activa va con el color de acento: con un gris más, no se distinguía. */
+            .prefs-seg button:checked, .prefs-seg button:checked:hover {
+                background-image: none; background-color: alpha(@waypoint_accent, 0.30);
+                border: 1px solid @waypoint_accent; font-weight: 700;
             }
             /* Filas del menu de los tres puntos: interruptores a la derecha y
             filas que despliegan un panel a su lado. */
@@ -369,7 +374,8 @@ pub(crate) const APP_CSS: &str = "
                 padding: 3px 8px; min-height: 28px; min-width: 0; border-radius: 6px;
             }
             .command-bar > button:hover, .command-bar > menubutton > button:hover { background-color: alpha(currentColor, 0.10); }
-            .command-bar > button:disabled, .command-bar > menubutton > button:disabled { opacity: 0.35; }
+            .command-bar > button:disabled, .command-bar > menubutton > button:disabled { opacity: 1; color: alpha(currentColor, 0.45); }
+            .command-bar > button:disabled image, .command-bar > button:disabled label, .command-bar > menubutton > button:disabled image { opacity: 0.8; }
             .command-bar > menubutton > button:checked { background-color: alpha(currentColor, 0.16); }
             .command-bar > menubutton.cmd-primary > button { background-color: alpha(@waypoint_accent, 0.20); font-weight: 600; }
             .command-bar > menubutton.cmd-primary > button:hover { background-color: alpha(@waypoint_accent, 0.32); }
@@ -740,8 +746,12 @@ pub(crate) const APP_CSS: &str = "
             .menu-radio { padding: 6px 8px; border-radius: 6px; }
             .menu-radio:hover { background-color: alpha(currentColor, 0.08); }
             /* Papelera: barra de acciones, aviso de archivos sueltos y cabecera de columnas. */
+            .command-scroll scrollbar, .command-scroll scrollbar slider { min-width: 0; min-height: 0; margin: 0; padding: 0; border: none; opacity: 0; }
+            .filter-flow > child, .filter-flow > child:hover, .filter-flow > child:focus { padding: 0; margin: 0; border: none; background: none; }
             .trash-actions { padding: 10px 16px; border-bottom: 1px solid @waypoint_hair; }
             .trash-actions button { padding: 6px 14px; }
+            .trash-actions button:disabled { opacity: 1; color: alpha(currentColor, 0.5); border-color: alpha(currentColor, 0.18); }
+            .trash-actions button:disabled image, .trash-actions button:disabled label { opacity: 0.85; }
             .trash-note { padding: 8px 16px; background-color: alpha(#e5a50a, 0.14); border-bottom: 1px solid @waypoint_hair; }
             .trash-head { margin: 8px 16px 0 16px; }
             .trash-empty-title { font-size: 1.25em; font-weight: 600; }
@@ -773,14 +783,10 @@ pub(crate) const APP_CSS: &str = "
             .chip-txt, .chip-audio, .chip-video, .chip-zip, .chip-app, .chip-generic {
                 background-color: transparent;
             }
-            /* Tipografía monoespaciada para datos tabulares (fecha/tipo/
-            tamaño de cada fila, y la ruta de la barra de navegación) —
-            mismo criterio que la maqueta: los números/extensiones quedan
-            alineados entre sí en vez de bailar según el ancho de cada
-            carácter. 'IBM Plex Mono' primero (como en la maqueta), con
-            degradación a la familia genérica 'monospace' si no está
-            instalada — GTK siempre puede resolver esa última. */
-            .tabular-data, .path-entry-mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+            /* Datos en columnas (fecha, tamaño, barra de estado): letra normal con cifras de ancho
+            fijo, que alinean sin dar aspecto de terminal. La ruta sí va monoespaciada. */
+            .tabular-data { font-feature-settings: 'tnum'; }
+            .path-entry-mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
             /* Chip 'cortado' explícito junto al nombre — antes el único
             indicio de un archivo marcado para Cortar era la fila entera
             atenuada (opacity), pedido real de la maqueta: una etiqueta

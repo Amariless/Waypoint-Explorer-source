@@ -1015,7 +1015,7 @@ pub fn batch_rename_rule(paths: Vec<String>, rule: &BatchRule) -> Result<(), Str
     for target in &finals {
         if target.exists() && !source_set.contains(target) {
             let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            return Err(format!("Ya existe '{name}' en esta carpeta, elegí otro nombre base"));
+            return Err(format!("Ya existe '{name}' en esta carpeta, elige otro nombre base"));
         }
     }
 

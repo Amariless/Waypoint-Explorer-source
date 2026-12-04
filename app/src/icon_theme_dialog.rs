@@ -171,7 +171,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             let id = selected_id.borrow().clone();
             if id == DEFAULT_THEME_ID {
                 activate_btn.set_visible(false);
-                let lbl = gtk::Label::new(Some(crate::i18n::tr("El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elegí o creá un tema de la izquierda para personalizar íconos.")));
+                let lbl = gtk::Label::new(Some(crate::i18n::tr("El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elige o crea un tema de la izquierda para personalizar íconos.")));
                 lbl.set_wrap(true);
                 lbl.add_css_class("dim-label");
                 editor_box.append(&lbl);
@@ -489,7 +489,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             crate::dialogs::bind_escape_to_close(&prompt);
             let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
             body.set_margin_all(16);
-            body.append(&gtk::Label::builder().label(crate::i18n::tr("Tenés cambios de íconos sin guardar en este tema.")).wrap(true).build());
+            body.append(&gtk::Label::builder().label(crate::i18n::tr("Tienes cambios de íconos sin guardar en este tema.")).wrap(true).build());
             let btn_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             btn_row.set_halign(gtk::Align::End);
             btn_row.set_margin_top(10);

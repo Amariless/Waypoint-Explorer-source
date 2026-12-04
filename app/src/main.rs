@@ -390,6 +390,8 @@ struct AppModel {
     /// Carpeta para la que la sección de apps está armada (o armándose); None = sin sección.
     /// Si no cambia, recargar la carpeta (un archivo nuevo, el watcher) no toca la sección.
     installed_apps_for: Option<String>,
+    /// Tras borrar: fila que recibe el foco del teclado (sin quedar seleccionada).
+    focus_index_after_load: Option<i32>,
     /// Lo encontrado en la última búsqueda de apps y juegos.
     installed_apps_cache: Option<waypoint_core::downloads_view::SimpleView>,
     // Ver el comentario grande en smooth_repopulate — token compartido
@@ -698,6 +700,8 @@ enum AppMsg {
     // es la generación que armó el temporizador de auto-cierre, para que
     // un timer viejo no se lleve puesto un aviso más nuevo.
     ShowNotice(String),
+    /// Borra lo escrito en el cuadro de búsqueda y devuelve el foco a los archivos.
+    ClearSearch,
     ClearNoticeGen(u32),
     DismissNotice,
     Navigate(String),
@@ -1081,8 +1085,7 @@ impl SimpleComponent for AppModel {
             // distingue cuál ventana es cuál (como Dolphin y Nautilus).
             #[watch]
             set_title: Some(&model.window_title()),
-            set_default_width: 1000,
-            set_default_height: 640,
+            // El tamaño se pone en init (el guardado): fijarlo acá lo pisaba en view_output!.
 
             // Barra de título propia: ícono real de la app (que además es
             // el botón de Preferencias — un solo elemento, no dos sueltos)
@@ -1612,7 +1615,9 @@ impl SimpleComponent for AppModel {
                             set_width_request: 180,
                             connect_search_changed[sender] => move |e| {
                                 sender.input(AppMsg::SearchChanged(e.text().to_string()));
-                            }
+                            },
+                            // Esc dentro del cuadro: borrar la búsqueda y volver a los archivos.
+                            connect_stop_search[sender] => move |_| sender.input(AppMsg::ClearSearch),
                         },
 
                         // Pedido real: "no hace falta que salga el botón
@@ -1660,6 +1665,7 @@ impl SimpleComponent for AppModel {
                         // en vista de grilla ni siquiera está visible —
                         // mismo criterio que el "Ordenar por" de la
                         // maqueta). Lista/grilla salió de acá, ver arriba.
+                        #[name(view_more_btn)]
                         gtk::MenuButton {
                             set_icon_name: "view-more-symbolic",
                             set_tooltip_text: Some(crate::i18n::tr("Más opciones de vista")),
@@ -1989,34 +1995,38 @@ impl SimpleComponent for AppModel {
                         set_visible: model.mode == Mode::Folder && !model.search_query.trim().is_empty(),
                         #[watch]
                         set_reveal_child: model.mode == Mode::Folder && !model.search_query.trim().is_empty(),
-                        gtk::Box {
-                            set_orientation: gtk::Orientation::Horizontal,
-                            set_spacing: 6,
+                        // FlowBox y no Box: cuando no entran en un renglón pasan al siguiente.
+                        gtk::FlowBox {
+                            add_css_class: "filter-flow",
+                            set_selection_mode: gtk::SelectionMode::None,
+                            set_max_children_per_line: 8,
+                            set_column_spacing: 6,
+                            set_halign: gtk::Align::Start,
+                            set_min_children_per_line: 1,
+                            set_row_spacing: 4,
                             set_margin_start: 32,
                             set_margin_end: 32,
                             set_margin_top: 4,
                             set_margin_bottom: 4,
-                            gtk::Label { set_label: crate::i18n::tr("Filtrar:"), add_css_class: "dim-label", add_css_class: "caption" },
-                            gtk::DropDown {
+                            append = &gtk::DropDown {
                                 set_model: Some(&gtk::StringList::new(&["Cualquier tipo", "Carpetas", "Imágenes", "Documentos", "Audio", "Video", "Comprimidos"])),
                                 #[watch]
                                 set_selected: model.filter_type,
                                 connect_selected_notify[sender] => move |d| sender.input(AppMsg::SetSearchFilter(0, d.selected())),
                             },
-                            gtk::DropDown {
+                            append = &gtk::DropDown {
                                 set_model: Some(&gtk::StringList::new(&["Cualquier tamaño", "Más de 1 MB", "Más de 100 MB", "Más de 1 GB"])),
                                 #[watch]
                                 set_selected: model.filter_size,
                                 connect_selected_notify[sender] => move |d| sender.input(AppMsg::SetSearchFilter(1, d.selected())),
                             },
-                            gtk::DropDown {
+                            append = &gtk::DropDown {
                                 set_model: Some(&gtk::StringList::new(&["Cualquier fecha", "Últimas 24 horas", "Últimos 7 días", "Últimos 30 días", "Último año"])),
                                 #[watch]
                                 set_selected: model.filter_date,
                                 connect_selected_notify[sender] => move |d| sender.input(AppMsg::SetSearchFilter(2, d.selected())),
                             },
-                            gtk::Box { set_hexpand: true },
-                            gtk::Button {
+                            append = &gtk::Button {
                                 set_icon_name: "bookmark-new-symbolic",
                                 set_tooltip_text: Some(crate::i18n::tr("Guardar esta búsqueda en la barra lateral")),
                                 add_css_class: "flat",
@@ -2117,13 +2127,15 @@ impl SimpleComponent for AppModel {
                                 // resuelve el ellipsize solo (la palabra
                                 // "NOMBRE" es corta, no hace falta
                                 // ponerle un piso más chico todavía).
-                                gtk::Label { set_label: crate::i18n::tr("NOMBRE"), set_halign: gtk::Align::Fill, set_xalign: 0.0, set_hexpand: true, set_ellipsize: gtk::pango::EllipsizeMode::End, add_css_class: "dim-label", add_css_class: "col-head-label" },
+                                gtk::Label { set_label: crate::i18n::tr("NOMBRE"), set_halign: gtk::Align::Start, set_xalign: 0.0, set_ellipsize: gtk::pango::EllipsizeMode::End, add_css_class: "dim-label", add_css_class: "col-head-label" },
                                 gtk::Image {
                                     #[watch]
                                     set_visible: model.sort_field == SortField::Name,
                                     #[watch]
                                     set_icon_name: Some(if model.sort_ascending { "view-sort-descending-symbolic" } else { "view-sort-ascending-symbolic" }), // pedido real: el ícono estaba al revés en el tema instalado
                                 },
+                                // La flecha de orden va pegada a la palabra, no al final de la columna.
+                                gtk::Box { set_hexpand: true },
                             },
                             connect_clicked[sender] => move |_| sender.input(AppMsg::SetSort(SortField::Name)),
                         },
@@ -2187,7 +2199,7 @@ impl SimpleComponent for AppModel {
                                 // columna (y arrastrando el problema a
                                 // las de la derecha) respecto de la fila.
                                 gtk::Label {
-                                    set_label: crate::i18n::tr("MODIFICADO"), set_halign: gtk::Align::Start, set_hexpand: true,
+                                    set_label: crate::i18n::tr("MODIFICADO"), set_halign: gtk::Align::Start, set_hexpand: true, set_xalign: 0.0,
                                     set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                     // Bug real reportado (con captura):
                                     // "las columnas siguen diciendo ...",
@@ -2241,7 +2253,7 @@ impl SimpleComponent for AppModel {
                             set_child = &gtk::Box {
                                 set_spacing: 4,
                                 gtk::Label {
-                                    set_label: crate::i18n::tr("TIPO"), set_halign: gtk::Align::Start, set_hexpand: true,
+                                    set_label: crate::i18n::tr("TIPO"), set_halign: gtk::Align::Start, set_hexpand: true, set_xalign: 0.0,
                                     set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                     // Ver el comentario grande en el
                                     // Label "MODIFICADO" de acá arriba.
@@ -2277,7 +2289,7 @@ impl SimpleComponent for AppModel {
                             set_child = &gtk::Box {
                                 set_spacing: 4,
                                 gtk::Label {
-                                    set_label: crate::i18n::tr("TAMAÑO"), set_halign: gtk::Align::End, set_hexpand: true,
+                                    set_label: crate::i18n::tr("TAMAÑO"), set_halign: gtk::Align::End, set_hexpand: true, set_xalign: 1.0,
                                     set_ellipsize: gtk::pango::EllipsizeMode::End, set_max_width_chars: 1,
                                     // Ver el comentario grande en el
                                     // Label "MODIFICADO" de acá arriba.
@@ -2469,18 +2481,41 @@ impl SimpleComponent for AppModel {
                             set_spacing: 12,
                             set_halign: gtk::Align::Center,
                             set_valign: gtk::Align::Center,
-                            set_can_target: false,
+                            // Sin botones (carpeta vacía) los clics pasan al fondo.
+                            #[watch]
+                            set_can_target: model.searching(),
                             #[watch]
                             set_visible: model.mode == Mode::Folder && model.view_mode == ViewMode::List && model.groups.is_empty(),
 
                             gtk::Image {
-                                set_icon_name: Some("folder-open-symbolic"),
+                                #[watch]
+                                set_icon_name: Some(if model.searching() { "system-search-symbolic" } else { "folder-open-symbolic" }),
                                 set_pixel_size: 64,
                                 add_css_class: "dim-label",
                             },
                             gtk::Label {
-                                set_label: crate::i18n::tr("Esta carpeta está vacía"),
+                                #[watch]
+                                set_label: &model.empty_title(),
+                                set_wrap: true,
+                                set_max_width_chars: 44,
+                                set_justify: gtk::Justification::Center,
                                 add_css_class: "dim-label",
+                            },
+                            gtk::Box {
+                                set_spacing: 8,
+                                set_halign: gtk::Align::Center,
+                                #[watch]
+                                set_visible: model.searching() && !model.loading,
+                                gtk::Button {
+                                    set_label: crate::i18n::tr("Borrar búsqueda"),
+                                    connect_clicked[sender] => move |_| sender.input(AppMsg::ClearSearch),
+                                },
+                                gtk::Button {
+                                    set_label: crate::i18n::tr("Buscar en todo el equipo"),
+                                    #[watch]
+                                    set_visible: model.can_search_global(),
+                                    connect_clicked[sender] => move |_| sender.input(AppMsg::ToggleSearchGlobal),
+                                },
                             },
                         },
                     },
@@ -2651,18 +2686,41 @@ impl SimpleComponent for AppModel {
                             set_spacing: 12,
                             set_halign: gtk::Align::Center,
                             set_valign: gtk::Align::Center,
-                            set_can_target: false,
+                            // Sin botones (carpeta vacía) los clics pasan al fondo.
+                            #[watch]
+                            set_can_target: model.searching(),
                             #[watch]
                             set_visible: model.mode == Mode::Folder && model.view_mode == ViewMode::Grid && model.groups.is_empty(),
 
                             gtk::Image {
-                                set_icon_name: Some("folder-open-symbolic"),
+                                #[watch]
+                                set_icon_name: Some(if model.searching() { "system-search-symbolic" } else { "folder-open-symbolic" }),
                                 set_pixel_size: 64,
                                 add_css_class: "dim-label",
                             },
                             gtk::Label {
-                                set_label: crate::i18n::tr("Esta carpeta está vacía"),
+                                #[watch]
+                                set_label: &model.empty_title(),
+                                set_wrap: true,
+                                set_max_width_chars: 44,
+                                set_justify: gtk::Justification::Center,
                                 add_css_class: "dim-label",
+                            },
+                            gtk::Box {
+                                set_spacing: 8,
+                                set_halign: gtk::Align::Center,
+                                #[watch]
+                                set_visible: model.searching() && !model.loading,
+                                gtk::Button {
+                                    set_label: crate::i18n::tr("Borrar búsqueda"),
+                                    connect_clicked[sender] => move |_| sender.input(AppMsg::ClearSearch),
+                                },
+                                gtk::Button {
+                                    set_label: crate::i18n::tr("Buscar en todo el equipo"),
+                                    #[watch]
+                                    set_visible: model.can_search_global(),
+                                    connect_clicked[sender] => move |_| sender.input(AppMsg::ToggleSearchGlobal),
+                                },
                             },
                         },
                     },
@@ -3198,7 +3256,7 @@ impl SimpleComponent for AppModel {
                     dialogs::confirm(
                         &root_for_close,
                         "Operación en curso",
-                        "Todavía se está copiando o moviendo algo. Si salís ahora, podría quedar a medias.\n\n¿Salir igual?",
+                        "Todavía se está copiando o moviendo algo. Si sales ahora, podría quedar a medias.\n\n¿Salir igual?",
                         "Salir igual",
                         true,
                         move || {
@@ -3399,6 +3457,7 @@ impl SimpleComponent for AppModel {
             installed_apps_host_grid: gtk::Box::new(gtk::Orientation::Vertical, 0),
             installed_apps_gen: 0,
             installed_apps_for: None,
+            focus_index_after_load: None,
             installed_apps_cache: None,
             clipboard: None,
             undo_stack: Vec::new(),
@@ -3838,7 +3897,8 @@ impl SimpleComponent for AppModel {
             });
         }
 
-        widgets.command_bar_host.append(&model.command_bar.root);
+        widgets.command_bar_host.append(&model.command_bar.host);
+        crate::helpers::quiet_while_open(&widgets.view_more_btn);
         model.content_paned = widgets.content_paned.clone();
         {
             let s = sender.clone();
@@ -4424,6 +4484,13 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::DismissError => {
                 self.error = None;
+            }
+            AppMsg::ClearSearch => {
+                self.search_entry_widget.set_text("");
+                match self.view_mode {
+                    ViewMode::List => self.list_widget.widget().grab_focus(),
+                    ViewMode::Grid => self.grid_list.widget().grab_focus(),
+                };
             }
             AppMsg::ShowNotice(msg) => {
                 self.notice = Some(msg);
@@ -5025,9 +5092,15 @@ impl SimpleComponent for AppModel {
                     // Pedido real: "al eliminar se selecciona solo otro archivo". Ya no se
                     // selecciona nada; el scroll se conserva porque el repoblado quita solo
                     // las filas borradas (ver populate_active_factory).
-                    let _ = min_index;
                     self.pending_select_index_after_load = None;
+                    // El teclado sigue donde estaba (sin seleccionar nada); sin esto el foco
+                    // saltaba a la cabecera de las columnas.
+                    self.focus_index_after_load = min_index;
                     if !undo_items.is_empty() {
+                        sender.input(AppMsg::ShowNotice(match undo_items.as_slice() {
+                            [(name, _)] => format!("«{name}» se movió a la papelera · Ctrl+Z lo recupera"),
+                            many => format!("{} elementos se movieron a la papelera · Ctrl+Z los recupera", many.len()),
+                        }));
                         self.push_undo(UndoAction::Delete(undo_items));
                     }
                     let path = self.current_path.clone();
@@ -5612,7 +5685,10 @@ impl SimpleComponent for AppModel {
             AppMsg::ToggleColModified => self.toggle_column_visible(0),
             AppMsg::ToggleColKind => self.toggle_column_visible(1),
             AppMsg::ToggleColSize => self.toggle_column_visible(2),
-            AppMsg::ContentResized => self.apply_responsive_columns(),
+            AppMsg::ContentResized => {
+                self.fit_side_panels();
+                self.apply_responsive_columns();
+            }
             AppMsg::OpenAsAdmin => {
                 if self.current_path.starts_with('/') {
                     sender.input(AppMsg::MountAndOpen(format!("admin://{}", self.current_path)));

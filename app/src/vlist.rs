@@ -386,6 +386,8 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             let make_col = |css: &str, align: gtk::Align| {
                 let l = lbl(&["dim-label", "tabular-data", css]);
                 l.set_halign(align);
+                // La columna es más ancha que el texto: sin esto quedaba centrado.
+                l.set_xalign(if align == gtk::Align::End { 1.0 } else { 0.0 });
                 l.set_ellipsize(gtk::pango::EllipsizeMode::End);
                 l.set_max_width_chars(1);
                 l
@@ -824,11 +826,16 @@ fn tooltip_card(d: &RowData) -> gtk::Box {
         let l = gtk::Label::new(Some(text));
         l.set_xalign(0.0);
         l.set_halign(gtk::Align::Start);
-        l.set_wrap(true);
-        l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-        l.set_max_width_chars(chars);
-        l.set_lines(lines);
-        l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        // Una etiqueta que envuelve reserva alto de más dentro del recuadro (quedaba un hueco al
+        // pie): solo se envuelve lo que de verdad no entra en un renglón.
+        if text.chars().count() as i32 > chars {
+            l.set_wrap(true);
+            l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+            l.set_width_chars(chars);
+            l.set_max_width_chars(chars);
+            l.set_lines(lines);
+            l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        }
         l
     };
     let name = wrapped(&e.name.replace(['\n', '\r'], " "), 44, 3);
@@ -1509,6 +1516,13 @@ impl FileList {
         let target = (self.0.view.height() as f64 - h) / 2.0;
         let max = (adj.upper() - adj.page_size()).max(0.0);
         adj.set_value((adj.value() + top - target).clamp(0.0, max));
+    }
+
+    /// Pasa el foco del teclado a la fila sin seleccionarla ni centrarla.
+    pub fn keep_focus_at(&self, i: i32) {
+        if i >= 0 && (i as u32) < self.len() {
+            self.scroll(i as u32, gtk::ListScrollFlags::FOCUS);
+        }
     }
 
     /// Solo trae la fila a la vista (sin tocar el foco).

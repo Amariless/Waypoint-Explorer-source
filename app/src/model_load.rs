@@ -238,7 +238,7 @@ impl AppModel {
                     match result {
                         Ok(truncated) => {
                             let age = fs_ops::plocate_age_secs().map(|a| if a < 3600 { format!("{} min", a / 60) } else { format!("{} h", a / 3600) });
-                            let note = truncated.then(|| "Hay más de 3000 resultados, mostrando los primeros. Probá con una búsqueda más específica.".to_string());
+                            let note = truncated.then(|| "Hay más de 3000 resultados, mostrando los primeros. Prueba con una búsqueda más específica.".to_string());
                             s.input(AppMsg::DirLoadDone(gen, path_owned, Ok(note)));
                             s.input(AppMsg::ShowNotice(format!("Búsqueda en todo el equipo: índice actualizado hace {}, no incluye lo creado después", age.unwrap_or_else(|| "?".into()))));
                         }
@@ -258,7 +258,7 @@ impl AppModel {
                 );
                 match result {
                     Ok(truncated) => {
-                        let note = truncated.then(|| "Hay más de 3000 resultados, mostrando los primeros. Probá con una búsqueda más específica.".to_string());
+                        let note = truncated.then(|| "Hay más de 3000 resultados, mostrando los primeros. Prueba con una búsqueda más específica.".to_string());
                         s.input(AppMsg::DirLoadDone(gen, path_owned, Ok(note)));
                     }
                     Err(e) => s.input(AppMsg::DirLoadDone(gen, path_owned, Err(e))),
@@ -489,6 +489,18 @@ impl AppModel {
                             ViewMode::Grid => self.grid_list.clone(),
                         };
                         gtk::glib::idle_add_local_once(move || list.select_only(&still_there));
+                    }
+                }
+
+                // Después de borrar, el teclado queda en el lugar de lo borrado.
+                if let Some(idx) = self.focus_index_after_load.take() {
+                    if !self.groups.is_empty() {
+                        let list = match self.view_mode {
+                            ViewMode::List => self.list_widget.clone(),
+                            ViewMode::Grid => self.grid_list.clone(),
+                        };
+                        let at = idx.clamp(0, self.groups.len() as i32 - 1);
+                        gtk::glib::idle_add_local_once(move || list.keep_focus_at(at));
                     }
                 }
 

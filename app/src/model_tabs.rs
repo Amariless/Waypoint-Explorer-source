@@ -930,7 +930,8 @@ impl AppModel {
 
     pub(crate) fn refresh_installed_apps(&mut self, sender: &ComponentSender<Self>) {
         let is_downloads = self.downloads_dir.as_deref() == Some(self.current_path.as_str());
-        let wanted = (self.simple_mode || self.show_installed_apps) && is_downloads && self.mode == Mode::Folder;
+        // Mientras se busca se esconde: no se filtra con la búsqueda y tapaba los resultados.
+        let wanted = (self.simple_mode || self.show_installed_apps) && is_downloads && self.mode == Mode::Folder && !self.searching();
         // Recargar la misma carpeta (un archivo nuevo, el watcher...) no debe
         // rearmar la sección de apps: parpadeaba entera por cualquier cambio.
         let target = wanted.then(|| self.current_path.clone());

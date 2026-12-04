@@ -45,6 +45,7 @@ fn segmented(current: &str, options: &[(&str, &str)], on_change: Rc<dyn Fn(Strin
             first_btn = Some(btn.clone());
         }
         btn.set_active(*value == current);
+        btn.add_css_class("seg-btn");
         let on_change = on_change.clone();
         let value = value.to_string();
         btn.connect_toggled(move |b| {
@@ -358,15 +359,15 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         });
         let date_seg = segmented(
             match prefs.date_format.as_str() {
+                "dmy" => "dmy",
                 "iso" => "iso",
                 "mdy" => "mdy",
-                "rel" => "rel",
-                _ => "dmy",
+                _ => "rel",
             },
-            &[("31/12/2026", "dmy"), ("2026-12-31", "iso"), ("12/31/2026", "mdy"), ("Relativa", "rel")],
+            &[("Relativa", "rel"), ("31/12/2026", "dmy"), ("2026-12-31", "iso"), ("12/31/2026", "mdy")],
             {
                 let notify = notify.clone();
-                Rc::new(move |v| update_prefs(&notify, |p| p.date_format = if v == "dmy" { String::new() } else { v.to_string() }))
+                Rc::new(move |v| update_prefs(&notify, |p| p.date_format = v))
             },
         );
         let density_seg = segmented(
@@ -749,13 +750,13 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                                 btn.set_label(crate::i18n::tr("Instalar y reiniciar"));
                                 *pending.borrow_mut() = Some(info);
                             }
-                            Ok((None, None)) => upd_status.set_label(crate::i18n::tr("Ya tenés la última versión")),
+                            Ok((None, None)) => upd_status.set_label(crate::i18n::tr("Ya tienes la última versión")),
                             Ok((_, Some(bin))) => {
                                 upd_status.set_label(crate::i18n::tr("Instalada, reiniciando…"));
                                 if crate::preferences::relaunch_after_exit(&bin) {
                                     gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(500), || std::process::exit(0));
                                 } else {
-                                    upd_status.set_label(crate::i18n::tr("Instalada. Cerrá y volvé a abrir Waypoint Explorer."));
+                                    upd_status.set_label(crate::i18n::tr("Instalada. Cierra y vuelve a abrir Waypoint Explorer."));
                                 }
                             }
                             Err(e) => upd_status.set_label(&e),
@@ -824,7 +825,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                         }
                         let dir = waypoint_core::sidecar::data_dir();
                         let ok = std::process::Command::new("tar").arg("-xzf").arg(&src).arg("-C").arg(&dir).status().is_ok_and(|s| s.success());
-                        status.set_label(if ok { crate::i18n::tr("Importado. Cerrá todas las ventanas y volvé a abrir la app para aplicarlo.") } else { crate::i18n::tr("No se pudo importar") });
+                        status.set_label(if ok { crate::i18n::tr("Importado. Cierra todas las ventanas y vuelve a abrir la app para aplicarlo.") } else { crate::i18n::tr("No se pudo importar") });
                     });
                 });
             }
