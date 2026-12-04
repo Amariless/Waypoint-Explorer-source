@@ -11,6 +11,8 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use crate::i18n::{tr, tr_dyn, trf};
+
 /// Repo público con las releases (owner/nombre). Cambiar acá si se mueve. (Se llamaba
 /// `explorador-releases`: GitHub redirige el nombre viejo.)
 pub const DEPLOY_REPO: &str = "Amariless/waypoint-explorer-releases";
@@ -57,12 +59,58 @@ pub fn check_latest() -> Result<Option<ReleaseInfo>, String> {
     Ok(Some(ReleaseInfo { tag, build, notes, asset_url }))
 }
 
+/// El archivo del programa que está corriendo. Si ya lo reemplazaron en disco mientras seguía
+/// abierto, Linux le agrega " (deleted)" a la ruta: se quita para escribir donde corresponde.
+fn installed_binary() -> Result<PathBuf, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    Ok(match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(real) => PathBuf::from(real),
+        None => exe,
+    })
+}
+
+/// Carpeta propia del usuario para la descarga (no /tmp, que comparten todos).
+fn cache_dir() -> PathBuf {
+    std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("waypoint-explorer")
+}
+
+/// `waypoint-explorer --update`: busca, instala y cuenta lo que hizo. Devuelve el código de salida.
+pub fn run_cli() -> i32 {
+    println!("{}", tr("Buscando actualizaciones…"));
+    let info = match check_latest() {
+        Ok(Some(info)) => info,
+        Ok(None) => {
+            println!("{}", trf("Ya tienes la última versión (build {}).", &[&current_build().to_string()]));
+            return 0;
+        }
+        Err(e) => {
+            eprintln!("{}", tr_dyn(&e));
+            return 1;
+        }
+    };
+    println!("{}", trf("Descargando la build {}…", &[&info.build.to_string()]));
+    match install(&info) {
+        Ok(_) => {
+            println!("{}", trf("Instalada la build {}. Cierra todas las ventanas de Waypoint Explorer y vuelve a abrirlo para usarla.", &[&info.build.to_string()]));
+            0
+        }
+        Err(e) => {
+            eprintln!("{}", tr_dyn(&e));
+            1
+        }
+    }
+}
+
 /// Baja la release y reemplaza el binario en ejecución. Devuelve la ruta del
 /// binario nuevo, para relanzarlo. Bloqueante: llamar desde un hilo.
 pub fn install(info: &ReleaseInfo) -> Result<PathBuf, String> {
-    let target = std::env::current_exe().map_err(|e| e.to_string())?;
+    let target = installed_binary()?;
     let dir = target.parent().ok_or("Ruta de instalación inválida")?;
-    let work = std::env::temp_dir().join(format!("waypoint-update-{}", std::process::id()));
+    let work = cache_dir().join(format!("update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     let tarball = work.join(ASSET_NAME);

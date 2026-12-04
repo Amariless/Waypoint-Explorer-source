@@ -44,6 +44,7 @@ mod sysclip;
 mod trash_row;
 mod tree_panel;
 mod uiscale;
+mod update_notice;
 mod updater;
 mod utility_dialogs;
 mod vlist;
@@ -2919,6 +2920,7 @@ impl SimpleComponent for AppModel {
                     }, // cierra el Box del contenido + panel de información
                 }, // cierra el Paned sidebar/contenido (ver comentario grande más arriba)
 
+                    #[name(toast_stack)]
                     add_overlay = &gtk::Box {
                         set_orientation: gtk::Orientation::Vertical,
                         set_halign: gtk::Align::Center,
@@ -3898,6 +3900,7 @@ impl SimpleComponent for AppModel {
         }
 
         widgets.command_bar_host.append(&model.command_bar.host);
+        widgets.toast_stack.prepend(&update_notice::card(&model.busy_flag));
         crate::helpers::quiet_while_open(&widgets.view_more_btn);
         model.content_paned = widgets.content_paned.clone();
         {
@@ -7051,6 +7054,10 @@ fn main() {
     if std::env::args().any(|a| a == "--version") {
         println!("waypoint-explorer build {}", updater::current_build());
         return;
+    }
+    // `--update`: actualiza desde la terminal, sin abrir ventanas.
+    if std::env::args().any(|a| a == "--update") {
+        std::process::exit(updater::run_cli());
     }
     if std::env::args().any(|a| a == "--migrate-legacy") {
         let _ = waypoint_core::sidecar::data_dir();

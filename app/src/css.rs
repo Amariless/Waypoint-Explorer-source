@@ -422,6 +422,9 @@ pub(crate) const APP_CSS: &str = "
             .toast-ok { border-color: alpha(#26a269, 0.6); }
             .toast-ok .toast-icon { background-color: alpha(#26a269, 0.18); color: #2cae72; }
             .toast-close { min-width: 28px; min-height: 28px; padding: 2px; border-radius: 999px; }
+            .toast-update { border-color: alpha(@waypoint_accent, 0.6); padding: 14px; }
+            .toast-update .toast-icon { background-color: alpha(@waypoint_accent, 0.18); color: @waypoint_accent; }
+            .update-title { font-weight: bold; }
             /* Manijas de resize de columna: sin resaltado al pasar el
             mouse (pedido real) — el único indicio es que el cursor
             cambia a una flecha de resize (ver set_cursor_from_name). */

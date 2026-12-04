@@ -707,6 +707,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         let upd_status = gtk::Label::new(Some(&format!("Build {}", crate::updater::current_build())));
         upd_status.add_css_class("dim-label");
         upd_status.set_wrap(true);
+        upd_status.set_width_chars(18);
         upd_status.set_max_width_chars(30);
         upd_status.set_xalign(1.0);
         let upd_btn = gtk::Button::with_label(crate::i18n::tr("Buscar"));
@@ -753,10 +754,8 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                             Ok((None, None)) => upd_status.set_label(crate::i18n::tr("Ya tienes la última versión")),
                             Ok((_, Some(bin))) => {
                                 upd_status.set_label(crate::i18n::tr("Instalada, reiniciando…"));
-                                if crate::preferences::relaunch_after_exit(&bin) {
-                                    gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(500), || std::process::exit(0));
-                                } else {
-                                    upd_status.set_label(crate::i18n::tr("Instalada. Cierra y vuelve a abrir Waypoint Explorer."));
+                                if !crate::update_notice::restart(&bin) {
+                                    upd_status.set_label(crate::i18n::tr("Instalada. Se aplica cuando cierres todas las ventanas."));
                                 }
                             }
                             Err(e) => upd_status.set_label(&e),
@@ -834,7 +833,17 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 &[setting_row(crate::i18n::tr("Configuración, notas, etiquetas y marcadores"), crate::i18n::tr("Guarda o restaura todo lo tuyo en un solo archivo."), &ctl)],
             ));
         }
-        page.append(&group(crate::i18n::tr("Actualizaciones"), &[setting_row(crate::i18n::tr("Buscar actualizaciones"), crate::i18n::tr("Compara tu build con la última publicada en GitHub."), &upd_ctl)]));
+        let notices_sw = switch_for(prefs.update_notices, {
+            let notify = notify.clone();
+            move |v| update_prefs(&notify, |p| p.update_notices = v)
+        });
+        page.append(&group(
+            crate::i18n::tr("Actualizaciones"),
+            &[
+                setting_row(crate::i18n::tr("Avisar cuando haya una versión nueva"), crate::i18n::tr("Consulta GitHub al abrir la app y muestra un aviso para instalarla."), &notices_sw),
+                setting_row(crate::i18n::tr("Buscar actualizaciones"), crate::i18n::tr("Compara tu build con la última publicada en GitHub."), &upd_ctl),
+            ],
+        ));
         stack.add_titled(&page_scroller(&page), Some("system"), "Sistema");
     }
 

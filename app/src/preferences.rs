@@ -185,6 +185,9 @@ pub struct AppPrefs {
     /// preguntar si mover o copiar. Con Ctrl apretado nunca pregunta (copia).
     #[serde(default = "default_true")]
     pub ask_on_external_drop: bool,
+    /// Avisar cuando haya una versión nueva publicada (consulta GitHub al abrir la app).
+    #[serde(default = "default_true")]
+    pub update_notices: bool,
     /// Carpetas antes que archivos al ordenar.
     #[serde(default = "default_true")]
     pub folders_first: bool,
@@ -262,6 +265,7 @@ pub fn load() -> AppPrefs {
         p.confirm_delete_in_archives = true;
         p.restore_tabs = true;
         p.folders_first = true;
+        p.update_notices = true;
         p.ask_on_external_drop = true;
         p.search_recursive_default = true;
         p.two_row_layout = true;
@@ -795,6 +799,9 @@ pub fn show_dev_updater(parent: &gtk::Window) {
 
 /// Relanza la app DESPUÉS de que este proceso termine: con una sola instancia, un lanzamiento
 /// mientras el viejo sigue vivo se le entregaría al viejo (con el programa viejo) y no abriría nada.
+/// Espera a que el proceso desaparezca (o quede como zombi), no un tiempo fijo: puede tardar si
+/// queda una ventana pidiendo confirmación.
 pub fn relaunch_after_exit(binary: &impl AsRef<std::ffi::OsStr>) -> bool {
-    std::process::Command::new("sh").arg("-c").arg("sleep 1.2; exec \"$0\"").arg(binary).spawn().is_ok()
+    const WAIT: &str = "while [ -e /proc/$1/status ] && ! grep -q '^State:.*Z' /proc/$1/status; do sleep 0.2; done; sleep 0.3; exec \"$0\"";
+    std::process::Command::new("sh").arg("-c").arg(WAIT).arg(binary).arg(std::process::id().to_string()).spawn().is_ok()
 }

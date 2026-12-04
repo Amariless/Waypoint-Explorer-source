@@ -880,3 +880,19 @@ Borrar búsqueda	Suche löschen
 Buscar en todo el equipo	Auf dem ganzen Computer suchen
 «{}» se movió a la papelera · Ctrl+Z lo recupera	„{}“ in den Papierkorb verschoben · Strg+Z holt es zurück
 {} elementos se movieron a la papelera · Ctrl+Z los recupera	{} Elemente in den Papierkorb verschoben · Strg+Z holt sie zurück
+Más tarde	Später
+Hay una versión nueva de Waypoint Explorer	Eine neue Version von Waypoint Explorer ist verfügbar
+Descargando la versión nueva…	Neue Version wird heruntergeladen…
+No se pudo actualizar	Aktualisierung fehlgeschlagen
+Reintentar	Erneut versuchen
+Versión nueva instalada	Neue Version installiert
+Hay una operación en curso. Cuando termine, pulsa {}.	Ein Vorgang läuft noch. Wenn er fertig ist, drücke {}.
+Reiniciar	Neu starten
+Se aplica al reiniciar.	Wird nach dem Neustart wirksam.
+Avisar cuando haya una versión nueva	Bei neuer Version benachrichtigen
+Consulta GitHub al abrir la app y muestra un aviso para instalarla.	Fragt beim Öffnen bei GitHub nach und bietet die Installation an.
+Instalada. Se aplica cuando cierres todas las ventanas.	Installiert. Wird wirksam, wenn alle Fenster geschlossen sind.
+Buscando actualizaciones…	Suche nach Updates…
+Ya tienes la última versión (build {}).	Du hast bereits die neueste Version (Build {}).
+Descargando la build {}…	Build {} wird heruntergeladen…
+Instalada la build {}. Cierra todas las ventanas de Waypoint Explorer y vuelve a abrirlo para usarla.	Build {} installiert. Schließe alle Fenster von Waypoint Explorer und öffne es erneut.

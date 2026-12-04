@@ -95,7 +95,13 @@ Para usarlo como explorador predeterminado y con el atajo Meta+E (solo KDE Plasm
 
 ## Actualizar
 
-Dentro de la app: menú de tres puntos, **Preferencias, Sistema, Buscar actualizaciones**. Compara tu versión con la última publicada, la descarga y se reinicia sola.
+Al abrir la app, si hay una versión nueva aparece un aviso con el botón **Instalar y reiniciar**. Para eso la app consulta GitHub; se puede apagar en **Preferencias, Sistema, Avisar cuando haya una versión nueva**.
+
+También se puede buscar a mano en **Preferencias, Sistema, Buscar actualizaciones**, o desde una terminal:
+
+```bash
+waypoint-explorer --update
+```
 
 ## Desinstalar
 

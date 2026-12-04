@@ -897,3 +897,19 @@ Borrar búsqueda	Clear search
 Buscar en todo el equipo	Search the whole computer
 «{}» se movió a la papelera · Ctrl+Z lo recupera	“{}” moved to the trash · Ctrl+Z brings it back
 {} elementos se movieron a la papelera · Ctrl+Z los recupera	{} items moved to the trash · Ctrl+Z brings them back
+Más tarde	Later
+Hay una versión nueva de Waypoint Explorer	A new version of Waypoint Explorer is available
+Descargando la versión nueva…	Downloading the new version…
+No se pudo actualizar	Could not update
+Reintentar	Retry
+Versión nueva instalada	New version installed
+Hay una operación en curso. Cuando termine, pulsa {}.	An operation is still running. When it finishes, press {}.
+Reiniciar	Restart
+Se aplica al reiniciar.	It takes effect after restarting.
+Avisar cuando haya una versión nueva	Notify me when a new version is available
+Consulta GitHub al abrir la app y muestra un aviso para instalarla.	Checks GitHub when the app opens and shows a notice to install it.
+Instalada. Se aplica cuando cierres todas las ventanas.	Installed. It takes effect once you close all windows.
+Buscando actualizaciones…	Checking for updates…
+Ya tienes la última versión (build {}).	You already have the latest version (build {}).
+Descargando la build {}…	Downloading build {}…
+Instalada la build {}. Cierra todas las ventanas de Waypoint Explorer y vuelve a abrirlo para usarla.	Build {} installed. Close all Waypoint Explorer windows and open it again to use it.
