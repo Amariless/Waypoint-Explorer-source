@@ -788,7 +788,7 @@ impl SplitPaneModel {
 
     /// Abre el menú contextual en (x, y), coordenadas de la vista activa. El
     /// popover se cuelga del Stack que contiene las dos vistas (nunca de la
-    /// lista/grilla: ver el gotcha de popovers en CLAUDE.md).
+    /// lista/grilla: ver el gotcha de popovers en las notas de desarrollo).
     fn popup_context_menu(&self, x: f64, y: f64) {
         let active: gtk::Widget = self.active().widget().clone();
         let Some(stack) = active.ancestor(gtk::Stack::static_type()) else { return };

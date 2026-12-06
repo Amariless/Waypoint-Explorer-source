@@ -176,7 +176,7 @@ pub fn build_section(
         context_popover.set_has_arrow(true);
         // El padre es una Box envoltorio, NUNCA el FlowBox: un widget que no es FlowBoxChild
         // dentro de un FlowBox cuelga el `while first_child { remove }` de GTK al destruirlo
-        // (bucle infinito de "Tried to remove non-child", ver CLAUDE.md).
+        // (bucle infinito de "Tried to remove non-child", ver las notas de desarrollo).
         let flow_wrap = gtk::Box::new(gtk::Orientation::Vertical, 0);
         flow_wrap.append(&flow);
         crate::helpers::pin_popover(&context_popover, &flow_wrap);

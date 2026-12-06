@@ -43,5 +43,8 @@ mkdir -p "$LEGACY_STAGE"
 cp target/release/waypoint-explorer "$LEGACY_STAGE/explorador-gtk"
 tar -czf "$TMP/$LEGACY_ASSET" -C "$LEGACY_STAGE" .
 
-gh release create "build-$BUILD" "$TMP/$ASSET" "$TMP/$LEGACY_ASSET" --repo "$DEPLOY_REPO" --title "Build $BUILD" --notes "$NOTES"
+# Código fuente (del último commit), para el apartado "Source code" de la página pública.
+./source-package.sh "$TMP" >/dev/null
+
+gh release create "build-$BUILD" "$TMP/$ASSET" "$TMP/$LEGACY_ASSET" "$TMP/waypoint-explorer-source.tar.gz" --repo "$DEPLOY_REPO" --title "Build $BUILD" --notes "$NOTES"
 echo "Publicado: build-$BUILD en $DEPLOY_REPO"

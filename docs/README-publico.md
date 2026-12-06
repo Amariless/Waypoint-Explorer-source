@@ -1,87 +1,95 @@
-# Waypoint Explorer
+<p align="center">
+  <img src="docs/icon.png" width="96" alt="Waypoint Explorer icon">
+</p>
 
-Waypoint Explorer es un explorador de archivos para Linux, hecho con GTK4 y Rust. Pensado para KDE Plasma sobre Wayland, aunque funciona en otros escritorios que tengan GTK4.
+<h1 align="center">Waypoint Explorer</h1>
 
-Este repositorio solo contiene los ejecutables. En la pestaña **Releases** está siempre la última versión.
+<p align="center">
+  A file manager for Linux that does the things other file managers leave to you.
+</p>
 
-## Qué hace
+<p align="center">
+  <a href="https://github.com/Amariless/waypoint-explorer-releases/releases/latest/download/waypoint-explorer-linux-x86_64.tar.gz"><img src="https://img.shields.io/badge/Linux-Download_.tar.gz-17161c?style=for-the-badge&labelColor=1f8ad2&logo=linux&logoColor=white" alt="Download for Linux"></a>
+</p>
 
-**Navegación**
-- Pestañas de ancho parejo, con ícono de carpeta, que se pueden arrastrar a una ventana propia y volver a unir.
-- Las pestañas se animan al abrirse y cerrarse, y se reparten el ancho disponible.
-- Dos filas de herramientas: arriba atrás, adelante, subir, actualizar, la ruta y el buscador; debajo una barra de comandos con Nuevo, cortar, copiar, pegar, renombrar, enviar, eliminar, extraer, Ordenar, Ver y un menú con más opciones. La barra se puede personalizar o reemplazar por el diseño de una sola fila.
-- Vista de lista y de grilla, con zoom usando Ctrl y la rueda del mouse. Cada carpeta puede recordar su propia vista, orden y zoom.
-- Pantalla dividida con dos paneles independientes.
-- Barra de ruta con migas de pan que se puede editar escribiendo o pegando una ruta.
-- Barra lateral con carpetas del usuario, favoritos, marcadores, etiquetas, carpetas recientes, unidades montadas y lugares de red. Las secciones se pueden reordenar y esconder.
-- Panel de carpetas en árbol (F7) y panel de información con vista previa y datos del archivo (F11).
-- Conexión a servidores sftp, ftp, smb y webdav, y apertura de carpetas como administrador.
-- Vista compacta, y agrupar por tipo, fecha o tamaño.
-- Búsqueda por nombre y por contenido, en la carpeta actual o en subcarpetas, con filtros de tipo, tamaño y fecha, y en todo el equipo si tienes `plocate`. Ignora mayúsculas y acentos, acepta varias palabras y comodines como `*.png`. Las búsquedas se pueden guardar en la barra lateral.
+<p align="center">
+  <img src="docs/screenshot.png" width="820" alt="Waypoint Explorer showing a 3D project, with each texture and Blender file grouped with its related files">
+</p>
 
-**Archivos**
-- Copiar, cortar, pegar y arrastrar y soltar, con barra de progreso y botón para cancelar. Al comprimir y extraer también se ve el avance.
-- Papelera real, con restaurar (recrea la carpeta original si ya no existe) y vaciado automático por antigüedad.
-- Confirmación de borrado según el caso: solo pregunta cuando son muchos archivos, una carpeta grande o algo que no pasa por la papelera.
-- Al dejar el mouse sobre un archivo se ve un resumen: tipo, tamaño o cantidad de elementos, fechas de creación y modificación y datos propios del tipo.
-- Renombrado en el mismo lugar, renombrado en lote y deshacer de la última acción.
-- Selección múltiple con Ctrl, Shift y arrastrando sobre el espacio vacío, también mientras se desplaza la lista.
-- Comprimidos (zip, 7z, tar y otros) que se recorren como carpetas.
-- Detección de carpetas sin permiso, marcadas con un candado. Los enlaces simbólicos llevan una flecha sobre el ícono.
-- Etiquetas de color (también compatibles con otras aplicaciones del escritorio), "Enviar a...", "Abrir con" con las aplicaciones recientes y comparación de dos archivos o dos carpetas.
-- Si un archivo tiene en el nombre caracteres que no son válidos (pasa con zips viejos o discos de Windows), el clic derecho ofrece "Corregir nombre".
-- Copias que se pueden pausar, cola de operaciones y verificación opcional de lo copiado.
+## What makes it different
 
-**Organización**
-- Notas en cualquier archivo o carpeta.
-- Archivos relacionados agrupados bajo uno principal, por ejemplo un `.blend` con sus copias de seguridad o un mapa de texturas con su base. Las reglas se pueden editar.
-- Ocultar archivos y carpetas sin cambiar su nombre.
-- Vista simple, que esconde lo que no hace falta ver en Descargas. Aparte se puede activar la sección de aplicaciones y juegos instalados de Steam, Heroic, Flatpak y AppImage que se muestra debajo de Descargas.
-- Renombrar los accesos de aplicaciones instaladas sin tocar el paquete original.
-- Iconos propios por carpeta o archivo, y temas de iconos editables. Vienen varios temas incluidos: carpetas de colores e iconos de Breeze y Adwaita.
+<table>
+  <tr>
+    <td width="50%">
+      <h3>Rename any app on your system</h3>
+      <p>Some launchers have names that tell you nothing. Right-click any installed app and give it a name you'll recognize, even Waypoint itself, so it can show up simply as "File Explorer".</p>
+      <p>The new name appears everywhere: the app menu, search and "Open with", not just inside Waypoint. The original app isn't touched.</p>
+    </td>
+    <td width="50%">
+      <h3>Files that belong together stay together</h3>
+      <p>A <code>.blend</code> file and its backups, or a texture and its normal, roughness and metallic maps, show up as a single item with a small counter. Open it to see the rest.</p>
+      <p>Moving or deleting the main file can take its companions along. You can write your own rules for any kind of file.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/apps.png" alt="Installed apps and games listed below the Downloads folder"></td>
+    <td width="50%">
+      <h3>Your apps and games, right in Downloads</h3>
+      <p>Below your downloads, Waypoint lists everything you have installed: Steam and Heroic games with their own icons, Flatpaks, AppImages and regular apps.</p>
+      <p>Open them, jump to where they're installed, rename them or uninstall them from the same place.</p>
+    </td>
+  </tr>
+</table>
 
-**Vista previa y detalles**
-- Miniaturas de imágenes, videos, documentos (PDF y similares), portadas de audio y archivos de Blender.
-- Imágenes AVIF, WebP, HEIC, SVG, RAW de cámara y muchos otros formatos, si están instaladas las herramientas opcionales.
-- Vista previa rápida con la barra espaciadora: imágenes, video (clic para pausar), música con reproductor, PDF por páginas, documentos (docx, odt, xlsx, pptx, rtf, markdown, csv) con su formato y código con colores según el lenguaje.
-- Propiedades en pestañas: general, permisos (también para todo el contenido de una carpeta, con los permisos extendidos si los hay), sumas de verificación y detalles propios de cada tipo de archivo. Con varios elementos seleccionados muestra el total.
+**Also unique to Waypoint**
 
-**Herramientas**
-- Atajos de teclado para casi todo (F1 muestra la lista), por ejemplo Ctrl+N para una ventana nueva y Ctrl+Mayús+C para copiar la ruta.
-- Buscador de archivos duplicados.
-- Analizador de espacio en disco.
-- Abrir una terminal en la carpeta actual.
-- Si es tu explorador predeterminado, la opción "Mostrar en la carpeta" de otras aplicaciones (navegadores, Discord, Steam y similares) abre una pestaña en Explorador.
-- Preferencias para el idioma (español, inglés, portugués, francés y alemán), el tema claro u oscuro, el estilo del resaltado de lo seleccionado (neutro, suave, contorno o acento), el diseño de las barras, la carpeta de inicio, las confirmaciones de borrado y la búsqueda.
+- **Notes on any file or folder**, to remember what something is or what's left to do with it.
+- **Hide files without renaming them.** No need to add a dot to the name.
+- **Your own icon for any folder**, and full custom icon themes.
 
-## Requisitos
+## Everything else you'd expect
 
-- Linux de 64 bits con GTK 4.12 o más nuevo y glibc 2.39 o más nueva. Eso incluye Arch y derivadas (CachyOS, Manjaro, EndeavourOS), Ubuntu 24.04 y posteriores, Linux Mint 22, Debian 13, Fedora 40 y posteriores y openSUSE Tumbleweed. En distribuciones más viejas (Ubuntu 22.04, Debian 12) no arranca por la versión de las bibliotecas del sistema.
-- Funciona en Wayland y en X11, con cualquier escritorio que tenga GTK 4. Los íconos usan el tema del sistema (KDE, GNOME y otros).
-- Meta+E como atajo global solo se puede asignar en KDE Plasma; en otros escritorios se asigna a mano desde la configuración de atajos del sistema.
+<details>
+<summary><b>Getting around</b></summary>
+<br>
 
-Herramientas opcionales. Si faltan, la función correspondiente simplemente no aparece:
+- Tabs you can drag out into their own window, and a split view with two panes.
+- A path bar where you can type or paste any address.
+- Search by name or by content, ignoring case and accents, with wildcards like `*.png`.
+- Quick preview with the space bar.
+- Set it as your default file manager. In KDE Plasma it also takes over <kbd>Meta</kbd>+<kbd>E</kbd>, and "Show in folder" from your browser, Discord or Steam opens a tab in Waypoint.
 
-| Herramienta | Para qué sirve |
-|---|---|
-| `p7zip` o `7zip` (`7z`, `7zz`, `7za`) | Recorrer y modificar comprimidos |
-| `ffmpeg`, `ffmpegthumbnailer` | Miniaturas de video y de formatos de imagen poco comunes |
-| `imagemagick` | Miniaturas de PSD, TIFF, RAW y otros |
-| `librsvg` (`rsvg-convert`) | Miniaturas de SVG |
-| `libavif` (`avifdec`) | Miniaturas de AVIF |
-| `exiv2` | Datos EXIF de fotos |
-| `poppler` (`pdfinfo`) | Datos de archivos PDF |
+</details>
 
-En Arch y derivadas:
+<details>
+<summary><b>Working with files</b></summary>
+<br>
 
-```bash
-sudo pacman -S p7zip ffmpeg ffmpegthumbnailer imagemagick librsvg libavif exiv2 poppler
-```
+- Copy, move and drag with a progress bar and a cancel button.
+- A real trash bin with restore, batch renaming and undo.
+- Open archives (zip, 7z, tar and more) as if they were folders.
+- Thumbnails for photos, videos, album covers and Blender files, including AVIF, HEIC and camera RAW.
 
-## Instalación
+</details>
 
-1. Descarga `waypoint-explorer-linux-x86_64.tar.gz` desde la última release.
-2. Extráelo y ejecuta el instalador:
+<details>
+<summary><b>Built-in tools</b></summary>
+<br>
+
+- A duplicate file finder.
+- A disk usage analyzer to see what's taking up space.
+- Properties with permissions, checksums and details for each type of file.
+
+</details>
+
+## Download
+
+Waypoint Explorer runs on 64-bit Linux with GTK 4.12 or newer and glibc 2.39 or newer. That covers Arch and its derivatives, Ubuntu 24.04 or later, Linux Mint 22, Debian 13, Fedora 40 or later and openSUSE Tumbleweed. Older releases such as Ubuntu 22.04 or Debian 12 can't run it.
+
+It's made for KDE Plasma but works on any desktop. The interface is available in Spanish, English, Portuguese, French and German.
+
+1. [Download the .tar.gz](https://github.com/Amariless/waypoint-explorer-releases/releases/latest/download/waypoint-explorer-linux-x86_64.tar.gz).
+2. Extract it and run the installer:
 
 ```bash
 mkdir waypoint-explorer && tar -xzf waypoint-explorer-linux-x86_64.tar.gz -C waypoint-explorer
@@ -89,34 +97,57 @@ cd waypoint-explorer
 ./instalar.sh
 ```
 
-El instalador no pide permisos de administrador. Copia el programa a `~/.local/bin`, registra el ícono y agrega "Waypoint Explorer" al menú de aplicaciones.
+It doesn't ask for an administrator password: it installs into your home folder and adds itself to the app menu. To make it your default file manager, go to *Preferences → System*.
 
-Para usarlo como explorador predeterminado y con el atajo Meta+E (solo KDE Plasma), abre el menú de tres puntos de la barra de comandos, **Preferencias, Sistema, Waypoint Explorer predeterminado y Meta+E**.
+To uninstall it, run `./desinstalar.sh` from the same folder. Your notes, bookmarks and preferences stay in `~/.local/share/waypoint-explorer` in case you come back.
 
-## Actualizar
-
-Al abrir la app, si hay una versión nueva aparece un aviso con el botón **Instalar y reiniciar**. Para eso la app consulta GitHub; se puede apagar en **Preferencias, Sistema, Avisar cuando haya una versión nueva**.
-
-También se puede buscar a mano en **Preferencias, Sistema, Buscar actualizaciones**, o desde una terminal:
+When there's a new version, Waypoint shows a notice with an **Install and restart** button. To find out, the app asks GitHub; you can turn this off in *Preferences → System → Notify me when a new version is available*. You can also look for updates by hand in *Preferences → System → Check for updates*, or from a terminal:
 
 ```bash
 waypoint-explorer --update
 ```
 
-## Desinstalar
+<details>
+<summary><b>Optional programs for extra features</b></summary>
+<br>
 
-Desde la carpeta extraída:
+Some features use other programs. If one isn't installed, that feature just doesn't show up.
+
+| Program | Used for |
+|---|---|
+| `p7zip` | Opening and editing archives |
+| `ffmpeg`, `ffmpegthumbnailer` | Video thumbnails and unusual formats |
+| `imagemagick`, `librsvg`, `libavif` | Thumbnails for PSD, RAW, SVG and AVIF |
+| `exiv2`, `poppler` | Photo and PDF details |
+
+On Arch and its derivatives you can install all of them with:
 
 ```bash
-./desinstalar.sh
+sudo pacman -S p7zip ffmpeg ffmpegthumbnailer imagemagick librsvg libavif exiv2 poppler
 ```
 
-Los datos de la app (notas, marcadores, preferencias) quedan en `~/.local/share/waypoint-explorer`. Puedes borrar esa carpeta si no los quieres conservar.
+</details>
 
-## Licencia
+## Source code
 
-Waypoint Explorer es software libre y gratuito, con licencia MIT (archivo `LICENSE`). Puedes usarlo, modificarlo y compartirlo. Si haces un fork o reutilizas parte del código, debes conservar el aviso de derechos de autor y dar crédito al proyecto original, con un enlace a este repositorio. Los detalles están en `CREDITOS.md`.
+The source code is open. [Download the source (.tar.gz)](https://github.com/Amariless/waypoint-explorer-releases/releases/latest/download/waypoint-explorer-source.tar.gz). It's a snapshot of the code behind each release, without the development history, and its `README.md` explains how to build it.
 
-## Problemas y sugerencias
+GitHub adds its own "Source code" links to every release in this repository. Ignore those: they only contain this page. The real source is the file above.
 
-Se pueden abrir desde la pestaña **Issues** de este repositorio.
+## License
+
+Waypoint Explorer is free and open source, released under the MIT license. You can use it, change it and share it. If you fork it or reuse part of its code, keep the copyright notice and give visible credit to Waypoint Explorer by Amariless, with a link to this page. The full text comes with both downloads, in the `LICENSE` and `CREDITOS.md` files.
+
+## Feedback
+
+Found a bug, have an idea or just want to say something? Each button opens a short form.
+
+<p>
+  <a href="https://github.com/Amariless/waypoint-explorer-releases/issues/new?template=bug.yml"><img src="https://img.shields.io/badge/Report_a_bug-1f8ad2?style=for-the-badge" alt="Report a bug"></a>
+  <a href="https://github.com/Amariless/waypoint-explorer-releases/issues/new?template=idea.yml"><img src="https://img.shields.io/badge/Suggest_an_idea-1f8ad2?style=for-the-badge" alt="Suggest an idea"></a>
+  <a href="https://github.com/Amariless/waypoint-explorer-releases/issues/new?template=comment.yml"><img src="https://img.shields.io/badge/Leave_a_comment-1f8ad2?style=for-the-badge" alt="Leave a comment"></a>
+</p>
+
+---
+
+<sub>This repository hosts the downloads. The source code comes as a package with every release.</sub>

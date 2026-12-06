@@ -102,10 +102,12 @@ Los archivos `pt.txt`, `fr.txt` y `de.txt` se armaron a partir de `en.txt`: al a
 ## Repositorios y publicación
 
 - **Código fuente** (privado): `Amariless/waypoint-explorer`. Este repositorio.
-- **Ejecutables** (público): `Amariless/waypoint-explorer-releases`. Solo tiene un
-  README y las releases con el binario. La fuente de verdad de ese README
-  es `docs/README-publico.md`; si cambia, hay que copiarlo a mano al repo
-  público.
+- **Ejecutables y código fuente** (público): `Amariless/waypoint-explorer-releases`. Solo tiene un
+  README y las releases. Cada release lleva el binario y `waypoint-explorer-source.tar.gz`
+  (una copia del código sin historial, armada por `source-package.sh` con una lista fija de
+  archivos; las notas de trabajo, el banco de pruebas y `CLAUDE.md` no salen). La fuente de verdad
+  del README público (en inglés) es `docs/README-publico.md`; si cambia, hay que copiarlo a mano al repo
+  público. El README del paquete de código es `docs/README-codigo-fuente.md`.
 
 El número de build es la hora Unix de la compilación (`app/build.rs`) y la
 etiqueta de cada release es `build-<número>`. El actualizador de la app
