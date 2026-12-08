@@ -45,6 +45,68 @@ pub fn set_compact(on: bool) {
     COMPACT.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Si la cuenta de elementos de una carpeta incluye los ocultos (sigue a «mostrar ocultos»).
+static COUNT_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_count_hidden(on: bool) {
+    COUNT_HIDDEN.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A partir de acá no se sigue contando.
+const COUNT_CAP: usize = 5000;
+
+fn count_items(path: &str, hidden: bool) -> Option<usize> {
+    use std::os::unix::ffi::OsStrExt;
+    let entries = std::fs::read_dir(path).ok()?;
+    Some(entries.flatten().filter(|e| hidden || !e.file_name().as_bytes().starts_with(b".")).take(COUNT_CAP + 1).count())
+}
+
+fn count_text(n: usize) -> String {
+    if n > COUNT_CAP {
+        crate::i18n::tr("más de 5000 elementos").to_string()
+    } else {
+        crate::i18n::tr_dyn(&format!("{n} elemento{}", if n == 1 { "" } else { "s" }))
+    }
+}
+
+thread_local! {
+    /// Cuentas ya hechas, por (carpeta, fecha de cambio, con ocultos).
+    static COUNTS: RefCell<HashMap<(String, i64, bool), usize>> = RefCell::new(HashMap::new());
+}
+
+/// Pone en la columna Tamaño cuántas cosas hay dentro de una carpeta. Se cuenta fuera del hilo
+/// de la ventana y solo para las filas que se ven, así abrir una carpeta enorme no se demora.
+fn show_folder_count(label: &gtk::Label, e: &EntryMeta) {
+    let hidden = COUNT_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
+    let key = (e.path.clone(), e.modified, hidden);
+    // La fila se recicla: el nombre del widget dice para qué carpeta es la cuenta pendiente.
+    label.set_widget_name(&e.path);
+    if let Some(n) = COUNTS.with(|c| c.borrow().get(&key).copied()) {
+        label.set_label(&count_text(n));
+        return;
+    }
+    label.set_label("");
+    let weak = label.downgrade();
+    glib::spawn_future_local(async move {
+        // Si la fila ya pasó a otra carpeta (se desplazó rápido), ni se cuenta.
+        if weak.upgrade().is_none_or(|l| l.widget_name() != key.0.as_str()) {
+            return;
+        }
+        let path = key.0.clone();
+        let Ok(Some(n)) = gio::spawn_blocking(move || count_items(&path, hidden)).await else { return };
+        COUNTS.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.len() > 20_000 {
+                c.clear();
+            }
+            c.insert(key.clone(), n);
+        });
+        if let Some(l) = weak.upgrade().filter(|l| l.widget_name() == key.0.as_str()) {
+            l.set_label(&count_text(n));
+        }
+    });
+}
+
 /// Columna extra de la lista: qué muestra ("" = ninguna) y si hay lugar para mostrarla.
 static EXTRA_KIND: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 static EXTRA_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -69,7 +131,9 @@ impl RowData {
     /// nada. La parte antes del \u{1} es la ruta (identidad de la fila).
     fn key(&self, icon_size: i32) -> String {
         let e = &self.entry;
-        format!("{}\u{1}{}|{}|{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}", e.path, e.modified, e.size, self.secondary_count, self.cut, icon_size, compact(), crate::format::date_format_id(), extra_now(), e.icon_path, e.inner_icon_path, e.note, self.subpath, e.tags)
+        // Al mostrar u ocultar los ocultos cambia la cuenta de las carpetas: hay que redibujarlas.
+        let counting_hidden = e.is_dir && COUNT_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
+        format!("{}\u{1}{}|{}|{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{counting_hidden}", e.path, e.modified, e.size, self.secondary_count, self.cut, icon_size, compact(), crate::format::date_format_id(), extra_now(), e.icon_path, e.inner_icon_path, e.note, self.subpath, e.tags)
     }
 }
 
@@ -877,10 +941,7 @@ fn tooltip_card(d: &RowData) -> gtk::Box {
     let mut rows: Vec<(&str, String)> = vec![("Tipo", entry_row::kind_description(e))];
     if e.is_dir {
         if e.accessible {
-            let mut n = 0usize;
-            if let Ok(rd) = std::fs::read_dir(&e.path) {
-                n = rd.take(5001).count();
-            }
+            let n = count_items(&e.path, COUNT_HIDDEN.load(std::sync::atomic::Ordering::Relaxed)).unwrap_or(0);
             rows.push(("Contenido", if n > 5000 { "más de 5000 elementos".to_string() } else { format!("{n} elemento{}", if n == 1 { "" } else { "s" }) }));
         }
     } else {
@@ -1114,7 +1175,12 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
         if let (Some(date), Some(kind), Some(size)) = (&state.date, &state.kind, &state.size) {
             date.set_label(&entry_row::format_modified(e.modified));
             kind.set_label(&entry_row::kind_label(e));
-            size.set_label(&entry_row::human_size(e));
+            if e.is_dir && e.accessible && vs {
+                show_folder_count(size, e);
+            } else {
+                size.set_widget_name("");
+                size.set_label(&entry_row::human_size(e));
+            }
             date.set_width_request(wd);
             kind.set_width_request(wk);
             size.set_width_request(ws);

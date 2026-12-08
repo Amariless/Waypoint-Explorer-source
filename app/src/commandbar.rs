@@ -574,6 +574,7 @@ impl CommandBar {
         action(&pop, &p_tools, sender, crate::i18n::tr("Temas de íconos…"), "applications-graphics-symbolic", || AppMsg::OpenIconThemes);
 
         b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        action(&pop, &b, sender, crate::i18n::tr("Paleta de comandos…"), "system-search-symbolic", || AppMsg::OpenPalette);
         action(&pop, &b, sender, crate::i18n::tr("Atajos de teclado…"), "input-keyboard-symbolic", || AppMsg::OpenShortcuts);
         action(&pop, &b, sender, crate::i18n::tr("Preferencias…"), "preferences-system-symbolic", || AppMsg::OpenPreferencesWindow);
         action(&pop, &b, sender, crate::i18n::tr("Acerca de Waypoint Explorer"), "help-about-symbolic", || AppMsg::OpenAbout);

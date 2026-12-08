@@ -706,7 +706,8 @@ pub fn show_shortcuts(parent: &gtk::Window) {
                 ("Alt + Enter", "Propiedades"),
                 ("Ctrl + Z", "Deshacer"),
                 ("Ctrl + Shift + Z  /  Ctrl + Y", "Rehacer"),
-                ("Ctrl + P", "Ir a carpeta (búsqueda rápida)"),
+                ("Ctrl + P", "Ir a carpeta (primero las que más usas)"),
+                ("Ctrl + Shift + P", "Paleta de comandos"),
                 ("Ctrl + Shift + N", "Nueva carpeta"),
                 ("Ctrl + N", "Nueva ventana"),
                 ("Ctrl + Shift + C", "Copiar la ruta (texto)"),
@@ -914,22 +915,29 @@ pub fn show_conflicts(
 /// Devuelve un puntaje (menor = mejor) o `None` si no coincide. Premia que las letras estén
 /// juntas y que caigan en el nombre de la carpeta (lo último de la ruta).
 fn fuzzy_score(query: &str, path: &str) -> Option<i32> {
-    let q: Vec<char> = query.to_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
+    // Sin distinguir mayúsculas ni acentos: «pestana» encuentra «pestaña».
+    let path = fs_ops::fold_search(path);
+    let path = path.as_str();
+    let q: Vec<char> = fs_ops::fold_search(query).chars().filter(|c| !c.is_whitespace()).collect();
     if q.is_empty() {
         return Some(0);
     }
     let name_start = path.rfind('/').map(|i| i + 1).unwrap_or(0);
     // Lo que empieza igual que el nombre de la carpeta, o lo contiene seguido, va primero.
-    let name_lower = path[name_start..].to_lowercase();
-    let q_str: String = q.iter().collect();
-    if name_lower == q_str {
+    let name_lower = &path[name_start..];
+    let typed = fs_ops::fold_search(query);
+    let typed = typed.trim();
+    if name_lower == typed {
         return Some(-300);
-    } else if name_lower.starts_with(&q_str) {
+    } else if name_lower.starts_with(typed) {
         return Some(-200 + name_lower.len() as i32);
-    } else if name_lower.contains(&q_str) {
+    } else if name_lower.contains(typed) {
         return Some(-100 + name_lower.len() as i32);
+    } else if typed.split_whitespace().all(|word| name_lower.contains(word)) {
+        // Varias palabras sueltas, en cualquier orden.
+        return Some(-50 + name_lower.len() as i32);
     }
-    let lower: Vec<char> = path.to_lowercase().chars().collect();
+    let lower: Vec<char> = path.chars().collect();
     let name_start_chars = path[..name_start].chars().count();
     let mut qi = 0;
     let mut score = 0i32;
@@ -951,26 +959,66 @@ fn fuzzy_score(query: &str, path: &str) -> Option<i32> {
     (qi == q.len()).then_some(score + (lower.len() as i32) / 8)
 }
 
+/// Una fila del selector con filtro.
+pub struct PickItem {
+    pub icon: String,
+    pub title: String,
+    /// Segunda línea en gris (puede ir vacía).
+    pub detail: String,
+    /// Atajo de teclado, a la derecha (puede ir vacío).
+    pub keys: String,
+    /// Contra qué texto se filtra.
+    pub search: String,
+}
+
 /// "Ir a carpeta" (Ctrl+P): cuadro de búsqueda difusa sobre carpetas recientes, marcadores y las
 /// carpetas de tu usuario. Enter (o un clic) navega.
 pub fn quick_go(parent: &gtk::Window, candidates: Vec<String>, on_pick: impl Fn(String) + 'static) {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let items = candidates
+        .iter()
+        .map(|path| PickItem {
+            icon: "folder-symbolic".to_string(),
+            title: std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone()),
+            detail: path.strip_prefix(&home).map(|r| format!("~{r}")).unwrap_or_else(|| path.clone()),
+            keys: String::new(),
+            search: path.clone(),
+        })
+        .collect();
+    picker(parent, "Ir a carpeta", "Escribe parte del nombre de una carpeta…", items, move |i| {
+        if let Some(p) = candidates.get(i) {
+            on_pick(p.clone());
+        }
+    });
+}
+
+/// Ventana con un cuadro de texto y una lista que se filtra al escribir. Sin texto se respeta el
+/// orden en que llegan. `on_pick` recibe la posición del elegido en `items`.
+pub fn picker(parent: &gtk::Window, title: &str, placeholder: &str, items: Vec<PickItem>, on_pick: impl Fn(usize) + 'static) {
     let win = gtk::Window::builder()
         .transient_for(parent)
         .modal(true)
         .icon_name("waypoint-explorer")
-        .title(crate::i18n::tr("Ir a carpeta"))
+        .title(crate::i18n::tr_dyn(title))
         .default_width(560)
         .default_height(420)
         .build();
+    slim_titlebar(&win, &crate::i18n::tr_dyn(title));
     bind_escape_to_close(&win);
     let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
     root.set_margin_all(12);
     let entry = gtk::SearchEntry::new();
-    entry.set_placeholder_text(Some(crate::i18n::tr("Escribe parte del nombre de una carpeta…")));
+    entry.set_placeholder_text(Some(&crate::i18n::tr_dyn(placeholder)));
+    // El cuadro de búsqueda se queda con Escape: hay que pedirle que cierre.
+    {
+        let win = win.clone();
+        entry.connect_stop_search(move |_| win.close());
+    }
     root.append(&entry);
     let list = gtk::ListBox::new();
     list.set_selection_mode(gtk::SelectionMode::Single);
     list.add_css_class("navigation-sidebar");
+    list.add_css_class("picker-list");
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_vexpand(true);
     scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
@@ -978,38 +1026,45 @@ pub fn quick_go(parent: &gtk::Window, candidates: Vec<String>, on_pick: impl Fn(
     root.append(&scroll);
     win.set_child(Some(&root));
 
-    let home = std::env::var("HOME").unwrap_or_default();
-    let shown = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let shown = std::rc::Rc::new(std::cell::RefCell::new(Vec::<usize>::new()));
     let refill = {
-        let (list, shown, candidates, home) = (list.clone(), shown.clone(), std::rc::Rc::new(candidates), home);
+        let (list, shown, items) = (list.clone(), shown.clone(), std::rc::Rc::new(items));
         move |query: &str| {
             while let Some(c) = list.first_child() {
                 list.remove(&c);
             }
-            let mut scored: Vec<(i32, usize, &String)> =
-                candidates.iter().enumerate().filter_map(|(i, p)| fuzzy_score(query, p).map(|s| (s, i, p))).collect();
-            // Sin texto se respeta el orden original (recientes primero).
-            scored.sort_by_key(|(s, i, _)| (*s, *i));
+            let mut scored: Vec<(i32, usize)> = items.iter().enumerate().filter_map(|(i, it)| fuzzy_score(query, &it.search).map(|s| (s, i))).collect();
+            scored.sort();
             let mut out = Vec::new();
-            for (_, _, path) in scored.into_iter().take(60) {
+            for (_, i) in scored.into_iter().take(60) {
+                let it = &items[i];
                 let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
                 row.set_margin_all(4);
-                row.append(&gtk::Image::from_icon_name("folder-symbolic"));
+                row.append(&gtk::Image::from_icon_name(&it.icon));
                 let text = gtk::Box::new(gtk::Orientation::Vertical, 0);
-                let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
-                let nl = gtk::Label::new(Some(&name));
+                text.set_hexpand(true);
+                text.set_valign(gtk::Align::Center);
+                let nl = gtk::Label::new(Some(&it.title));
                 nl.set_xalign(0.0);
+                nl.set_ellipsize(gtk::pango::EllipsizeMode::End);
                 text.append(&nl);
-                let shown_path = path.strip_prefix(&home).map(|r| format!("~{r}")).unwrap_or_else(|| path.clone());
-                let pl = gtk::Label::new(Some(&shown_path));
-                pl.set_xalign(0.0);
-                pl.add_css_class("dim-label");
-                pl.add_css_class("caption");
-                pl.set_ellipsize(gtk::pango::EllipsizeMode::Start);
-                text.append(&pl);
+                if !it.detail.is_empty() {
+                    let pl = gtk::Label::new(Some(&it.detail));
+                    pl.set_xalign(0.0);
+                    pl.add_css_class("dim-label");
+                    pl.add_css_class("caption");
+                    pl.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+                    text.append(&pl);
+                }
                 row.append(&text);
+                if !it.keys.is_empty() {
+                    let k = gtk::Label::new(Some(&it.keys));
+                    k.add_css_class("dim-label");
+                    k.add_css_class("caption");
+                    row.append(&k);
+                }
                 list.append(&row);
-                out.push(path.clone());
+                out.push(i);
             }
             *shown.borrow_mut() = out;
             if let Some(first) = list.row_at_index(0) {
@@ -1026,10 +1081,10 @@ pub fn quick_go(parent: &gtk::Window, candidates: Vec<String>, on_pick: impl Fn(
     let pick = {
         let (win, shown, on_pick) = (win.clone(), shown.clone(), on_pick.clone());
         move |index: i32| {
-            let path = shown.borrow().get(index.max(0) as usize).cloned();
-            if let Some(p) = path {
+            let chosen = shown.borrow().get(index.max(0) as usize).copied();
+            if let Some(i) = chosen {
                 win.close();
-                on_pick(p);
+                on_pick(i);
             }
         }
     };
@@ -1187,4 +1242,17 @@ pub fn compress_options(parent: &gtk::Window, default_name: &str, on_confirm: im
     win.present();
     name.grab_focus();
     name.select_region(0, -1);
+}
+
+#[cfg(test)]
+mod picker_tests {
+    #[test]
+    fn el_filtro_entiende_acentos_y_varias_palabras() {
+        let score = |q: &str, t: &str| super::fuzzy_score(q, t);
+        assert!(score("pestana", "Nueva pestaña").is_some());
+        assert!(score("con lo", "Nueva carpeta con lo seleccionado").is_some_and(|s| s < 0));
+        assert!(score("con lo", "Copiar al otro panel").is_none());
+        assert!(score("panel mover", "Mover al otro panel").is_some_and(|s| s < 0));
+        assert!(score("zzz", "Copiar").is_none());
+    }
 }

@@ -922,3 +922,23 @@ Buscar un atajo	Search shortcuts
 Ningún atajo coincide	No matching shortcut
 Color de la carpeta	Folder color
 Eliminado	Deleted
+Paleta de comandos	Command palette
+Paleta de comandos…	Command palette…
+Escribe lo que quieres hacer…	Type what you want to do…
+Ir a carpeta (primero las que más usas)	Go to folder (your most used first)
+Nuevo archivo	New file
+Nueva carpeta con lo seleccionado	New folder with selection
+Copiar al otro panel	Copy to the other pane
+Mover al otro panel	Move to the other pane
+Abrir la papelera	Open the trash
+Ventana nueva	New window
+Mostrar u ocultar archivos ocultos	Show or hide hidden files
+Cambiar entre lista y cuadrícula	Switch between list and grid
+Árbol de carpetas	Folder tree
+Pegar imagen como archivo	Paste image as file
+Pegar texto como archivo	Paste text as file
+Imagen pegada.png	Pasted image.png
+Texto pegado.txt	Pasted text.txt
+En esta carpeta no se puede pegar	You cannot paste in this folder
+No se pudo mover todo a la carpeta nueva: {}	Could not move everything into the new folder: {}
+Retroceso	Backspace

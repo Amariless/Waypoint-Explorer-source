@@ -31,6 +31,7 @@ mod info_panel;
 mod kwin;
 mod installed_apps;
 mod pathbar;
+mod palette;
 mod taskbar;
 mod preferences;
 mod preferences_window;
@@ -184,6 +185,10 @@ enum UndoAction {
     Create { path: String },
     // Copias creadas (se mandan a la papelera al deshacer).
     Copy(Vec<String>),
+    /// «Nueva carpeta con lo seleccionado»: la carpeta y (de dónde, a dónde) de cada cosa.
+    Gather { dir: String, pairs: Vec<(String, String)> },
+    /// La inversa: volver a crear la carpeta y meter esto.
+    Regather { dir: String, sources: Vec<String> },
 }
 
 
@@ -831,9 +836,21 @@ enum AppMsg {
     // (ver find_paste_conflicts) y recién con la respuesta se sabe qué
     // ConflictMode usar. Corre en un hilo aparte (revisión a fondo:
     // pegar algo grande trababa la ventana entera).
-    PerformPasteReal(ClipMode, Vec<(String, fs_ops::ConflictMode)>, String),
+    /// El último dato: si viene del portapapeles (un «mover» entonces lo vacía).
+    PerformPasteReal(ClipMode, Vec<(String, fs_ops::ConflictMode)>, String, bool),
     /// El último dato: si algún archivo se REEMPLAZÓ (entonces no se ofrece deshacer).
-    PasteRealDone(Result<Vec<(String, String)>, String>, ClipMode, bool),
+    PasteRealDone(Result<Vec<(String, String)>, String>, ClipMode, bool, bool),
+    /// Ctrl+Shift+P.
+    OpenPalette,
+    /// Copiar (true) o mover lo seleccionado a la carpeta del otro panel.
+    ToOtherPane(bool),
+    /// Lo mismo, pedido desde el otro panel: (rutas, ¿copiar?).
+    FromOtherPane(Vec<String>, bool),
+    NewFolderFromSelection,
+    /// (carpeta creada, lo que se movió adentro, el error si algo no se pudo).
+    GatherDone(String, Vec<(String, String)>, Option<String>),
+    /// Imagen o texto del portapapeles: (nombre propuesto, contenido).
+    PasteContent(String, Vec<u8>),
     VerifyDone(Result<u64, String>),
     // Mismo criterio que PasteRealDone, para los 3 casos de Pegar que
     // involucran un comprimido (real<->archivo, archivo<->archivo) — acá
@@ -1322,6 +1339,7 @@ impl SimpleComponent for AppModel {
                         (Key::f, true, false, false) => Some(AppMsg::FocusSearch),
                         (Key::l, true, false, false) => Some(AppMsg::EnterPathEditMode),
                         (Key::p, true, false, false) => Some(AppMsg::QuickGo),
+                        (Key::p, true, true, false) => Some(AppMsg::OpenPalette),
                         (Key::t, true, false, false) => Some(AppMsg::NewTab),
                         (Key::d, true, false, false) => Some(AppMsg::DuplicateTab(usize::MAX)),
                         (Key::w, true, false, false) => Some(AppMsg::CloseActiveTab),
@@ -3174,6 +3192,7 @@ impl SimpleComponent for AppModel {
         format::set_date_format(&startup_prefs.date_format);
         waypoint_core::icon_resolve::set_thumbnail_policy(!startup_prefs.thumbnails_off, startup_prefs.thumb_max_mb as u64);
         vlist::set_compact(startup_prefs.compact_grid);
+        vlist::set_count_hidden(startup_prefs.show_hidden);
         vlist::set_extra(&startup_prefs.extra_column, !startup_prefs.extra_column.is_empty());
         grouping::set(grouping::GroupBy::from_code(&startup_prefs.group_by));
         // Limpia el cache de tamaños de la papelera (queda con carpetas que ya no están).
@@ -3393,6 +3412,7 @@ impl SimpleComponent for AppModel {
         let split_pane_controller = SplitPaneModel::builder().launch(home.clone()).forward(sender.input_sender(), |out| match out {
                 split_pane::SplitPaneOutput::Open(p) => AppMsg::Navigate(p),
                 split_pane::SplitPaneOutput::NewTab(p) => AppMsg::NewTabBackground(p),
+                split_pane::SplitPaneOutput::Transfer(paths, copy) => AppMsg::FromOtherPane(paths, copy),
             });
         split_pane_controller.emit(split_pane::SplitPaneMsg::SetSimpleMode(startup_prefs.simple_mode));
         split_pane_controller.emit(split_pane::SplitPaneMsg::SetViewGrid(startup_prefs.view_mode == "grid"));
@@ -4949,8 +4969,12 @@ impl SimpleComponent for AppModel {
                 self.fill_background_services(targets, &sender);
                 if let Some(menu) = &self.background_menu {
                     let parent_writable = std::path::Path::new(&self.current_path).parent().is_some_and(|p| fs_ops::dir_writable(&p.to_string_lossy()));
-                    let has_clipboard = self.clipboard.is_some() || sysclip::has_files();
-                    menu.adapt(context_menu::Place::of(&self.current_path), parent_writable, has_clipboard);
+                    let paste_label = if self.clipboard.is_some() || sysclip::has_files() {
+                        sysclip::new_file_label().or(Some("Pegar"))
+                    } else {
+                        sysclip::new_file_label()
+                    };
+                    menu.adapt(context_menu::Place::of(&self.current_path), parent_writable, paste_label);
                 }
                 self.reparent_popover_to_active_view(&self.background_popover.clone());
                 let rect = gtk::gdk::Rectangle::new(wx as i32, wy as i32, 1, 1);
@@ -5594,6 +5618,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::ToggleHidden => {
                 self.show_hidden = !self.show_hidden;
+                vlist::set_count_hidden(self.show_hidden);
                 // Pedido real: "la app debería poder recordar si tengo la
                 // vista simple activa o no, además de otras configs" —
                 // antes esto vivía solo en memoria, se perdía al reabrir.
@@ -6641,8 +6666,50 @@ impl SimpleComponent for AppModel {
             AppMsg::OpenShortcuts => {
                 dialogs::show_shortcuts(&self.window);
             }
+            AppMsg::OpenPalette => {
+                let ctx = palette::Context {
+                    folder: matches!(self.mode, Mode::Folder),
+                    here: self.here,
+                    selected: self.selected_entries().len(),
+                    other_pane: self.other_pane_dir().is_some(),
+                    searching: !self.search_query.is_empty(),
+                };
+                palette::show(&self.window, &sender, &ctx);
+            }
+            AppMsg::ToOtherPane(copy) => {
+                if let Some(dest) = self.other_pane_dir() {
+                    let paths = self.selected_paths_cascaded(|g| g.cascade_move);
+                    if !paths.is_empty() {
+                        let mode = if copy { ClipMode::Copy } else { ClipMode::Cut };
+                        self.transfer_real(mode, paths, dest, false, &sender);
+                    }
+                }
+            }
+            AppMsg::FromOtherPane(paths, copy) => {
+                let dest = self.current_path.clone();
+                let here = context_menu::Place::of(&dest);
+                if !matches!(self.mode, Mode::Folder) || !here.real || !here.can_paste {
+                    self.error = Some("En esta carpeta no se puede pegar".to_string());
+                } else if !paths.is_empty() {
+                    let mode = if copy { ClipMode::Copy } else { ClipMode::Cut };
+                    self.transfer_real(mode, paths, dest, false, &sender);
+                }
+            }
+            AppMsg::NewFolderFromSelection => self.gather_selection(&sender),
+            AppMsg::GatherDone(dir, pairs, error) => {
+                if let Some(e) = error {
+                    self.error = Some(format!("No se pudo mover todo a la carpeta nueva: {e}"));
+                }
+                if !pairs.is_empty() {
+                    self.push_undo(UndoAction::Gather { dir: dir.clone(), pairs });
+                }
+                self.pending_rename_after_load = Some(dir);
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
+            }
+            AppMsg::PasteContent(name, bytes) => self.create_from_clipboard(name, bytes, &sender),
             AppMsg::QuickGo => {
-                // Candidatas: recientes, marcadores, y las carpetas de tu usuario hasta 2 niveles.
+                // Candidatas: las más usadas, marcadores, y las carpetas de tu usuario hasta 2 niveles.
                 let mut seen = std::collections::HashSet::new();
                 let mut cands: Vec<String> = Vec::new();
                 let mut add = |p: String| {
@@ -6650,8 +6717,10 @@ impl SimpleComponent for AppModel {
                         cands.push(p);
                     }
                 };
-                for p in waypoint_core::recents::recent_folders(30, &[]) {
-                    add(p);
+                for p in waypoint_core::recents::frequent_folders(40) {
+                    if p != self.current_path {
+                        add(p);
+                    }
                 }
                 for b in waypoint_core::bookmarks::list_bookmarks() {
                     add(b.path);
@@ -6873,23 +6942,7 @@ impl SimpleComponent for AppModel {
                         // CUALQUIER choque de nombre, sin ninguna forma
                         // de decir "no, reemplazalo de verdad". Ahora se
                         // pregunta primero si hace falta.
-                        (None, None) => {
-                            let conflicts = fs_ops::find_paste_conflicts(&paths, &dest);
-                            if conflicts.is_empty() {
-                                let plan = paths.into_iter().map(|p| (p, fs_ops::ConflictMode::AutoRename)).collect();
-                                sender.input(AppMsg::PerformPasteReal(mode, plan, dest));
-                            } else {
-                                let infos = fs_ops::describe_paste_conflicts(&paths, &dest);
-                                let s = sender.clone();
-                                let dest_for_dialog = dest.clone();
-                                dialogs::show_conflicts(&self.window, &dest_for_dialog, infos, move |choices| {
-                                    // Lo que no tuvo conflicto se copia/mueve igual (nombre libre).
-                                    let plan: Vec<(String, fs_ops::ConflictMode)> =
-                                        paths.iter().map(|p| (p.clone(), choices.get(p).copied().unwrap_or(fs_ops::ConflictMode::AutoRename))).collect();
-                                    s.input(AppMsg::PerformPasteReal(mode, plan, dest.clone()));
-                                });
-                            }
-                        }
+                        (None, None) => self.transfer_real(mode, paths, dest, true, &sender),
                     }
                 }
             }
@@ -6938,7 +6991,7 @@ impl SimpleComponent for AppModel {
                 self.op_queue.retain(|(qid, _, _)| *qid != id);
                 self.rebuild_queue_ui(&sender);
             }
-            AppMsg::PerformPasteReal(mode, plan, dest) => {
+            AppMsg::PerformPasteReal(mode, plan, dest, from_clipboard) => {
                 let qlabel = format!("{} {} → {}", if matches!(mode, ClipMode::Cut) { "Mover" } else { "Copiar" }, plan.len(), std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| dest.to_string()));
                 self.run_or_queue(&sender, qlabel, move |me, sender| {
                 let had_overwrite = plan.iter().any(|(_, m)| *m == fs_ops::ConflictMode::Overwrite);
@@ -6964,11 +7017,11 @@ impl SimpleComponent for AppModel {
                         ClipMode::Copy => fs_ops::copy_paths_plan(plan, dest, Some(&progress)),
                         ClipMode::Cut => fs_ops::move_paths_plan(plan, dest, Some(&progress)),
                     };
-                    s.input(AppMsg::PasteRealDone(result, mode, had_overwrite));
+                    s.input(AppMsg::PasteRealDone(result, mode, had_overwrite, from_clipboard));
                 });
                 });
             }
-            AppMsg::PasteRealDone(result, mode, had_overwrite) => {
+            AppMsg::PasteRealDone(result, mode, had_overwrite, from_clipboard) => {
                 self.op_progress = None;
                 taskbar::set_progress(None);
                 if result.is_ok() && !self.window.is_active() {
@@ -6987,8 +7040,10 @@ impl SimpleComponent for AppModel {
                             std::thread::spawn(move || s.input(AppMsg::VerifyDone(fs_ops::verify_copies(&pairs))));
                         }
                         if matches!(mode, ClipMode::Cut) {
-                            self.clipboard = None;
-                            sysclip::clear();
+                            if from_clipboard {
+                                self.clipboard = None;
+                                sysclip::clear();
+                            }
                             // Sin grabar undo si hubo Overwrite de por medio
                             // — lo que se pisó ya se fue a la papelera, y
                             // este diseño de Ctrl+Z no sabe traerlo de

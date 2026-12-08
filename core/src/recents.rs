@@ -4,16 +4,20 @@
 // hora de la última visita.
 use crate::sidecar;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
 const FILE: &str = "recents.json";
 /// Cuántas carpetas se recuerdan en disco (de ahí se muestran unas pocas).
-const MAX_KEPT: usize = 30;
+const MAX_KEPT: usize = 120;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 struct Visit {
     path: String,
     last_ms: i64,
+    /// Cuántas veces se entró (para «Ir a carpeta»).
+    #[serde(default)]
+    count: u32,
 }
 
 fn store() -> &'static Mutex<Vec<Visit>> {
@@ -32,8 +36,12 @@ pub fn record_visit(path: &str) {
         return;
     }
     let mut list = store().lock().unwrap_or_else(|e| e.into_inner());
+    // Volver a leer la carpeta que ya se estaba viendo no cuenta como otra visita.
+    let again = list.first().is_some_and(|v| v.path == path);
+    let before = list.iter().find(|v| v.path == path).map_or(0, |v| v.count);
     list.retain(|v| v.path != path);
-    list.insert(0, Visit { path: path.to_string(), last_ms: now_ms() });
+    let count = if again { before.max(1) } else { before.saturating_add(1) };
+    list.insert(0, Visit { path: path.to_string(), last_ms: now_ms(), count });
     list.truncate(MAX_KEPT);
     let _ = sidecar::save(FILE, &*list);
 }
@@ -49,8 +57,36 @@ pub fn recent_folders(n: usize, exclude: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// Cuánto «pesa» una carpeta: las veces que se entró, rebajadas según hace cuánto fue la última.
+fn score(count: u32, age_ms: i64) -> f64 {
+    const HOUR: i64 = 3_600_000;
+    let recency = match age_ms {
+        a if a < HOUR => 4.0,
+        a if a < 24 * HOUR => 2.0,
+        a if a < 7 * 24 * HOUR => 1.0,
+        _ => 0.25,
+    };
+    f64::from(count.max(1)) * recency
+}
+
+/// Las carpetas que más se usan, primero las de más peso. Solo las que siguen existiendo.
+pub fn frequent_folders(n: usize) -> Vec<String> {
+    let list = store().lock().unwrap_or_else(|e| e.into_inner());
+    let now = now_ms();
+    let mut all: Vec<(f64, &Visit)> = list.iter().map(|v| (score(v.count, now - v.last_ms), v)).collect();
+    all.sort_by(|a, b| b.0.total_cmp(&a.0));
+    all.into_iter().map(|(_, v)| v.path.clone()).filter(|p| Path::new(p).is_dir()).take(n).collect()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn lo_muy_usado_pesa_mas_que_lo_visto_una_vez() {
+        const DAY: i64 = 86_400_000;
+        assert!(super::score(20, 2 * DAY) > super::score(1, 0));
+        assert!(super::score(1, 0) > super::score(1, 30 * DAY));
+    }
+
     #[test]
     fn rejects_virtual_and_missing_paths() {
         super::record_visit("/no/existe/esto");

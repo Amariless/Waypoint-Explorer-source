@@ -905,3 +905,23 @@ Buscar un atajo	Kürzel suchen
 Ningún atajo coincide	Kein passendes Kürzel
 Color de la carpeta	Ordnerfarbe
 Eliminado	Gelöscht
+Paleta de comandos	Befehlspalette
+Paleta de comandos…	Befehlspalette…
+Escribe lo que quieres hacer…	Gib ein, was du tun möchtest…
+Ir a carpeta (primero las que más usas)	Gehe zu Ordner (meistgenutzte zuerst)
+Nuevo archivo	Neue Datei
+Nueva carpeta con lo seleccionado	Neuer Ordner mit Auswahl
+Copiar al otro panel	In den anderen Bereich kopieren
+Mover al otro panel	In den anderen Bereich verschieben
+Abrir la papelera	Papierkorb öffnen
+Ventana nueva	Neues Fenster
+Mostrar u ocultar archivos ocultos	Versteckte Dateien ein- oder ausblenden
+Cambiar entre lista y cuadrícula	Zwischen Liste und Raster wechseln
+Árbol de carpetas	Ordnerbaum
+Pegar imagen como archivo	Bild als Datei einfügen
+Pegar texto como archivo	Text als Datei einfügen
+Imagen pegada.png	Eingefügtes Bild.png
+Texto pegado.txt	Eingefügter Text.txt
+En esta carpeta no se puede pegar	In diesen Ordner kann nicht eingefügt werden
+No se pudo mover todo a la carpeta nueva: {}	Nicht alles konnte in den neuen Ordner verschoben werden: {}
+Retroceso	Rücktaste

@@ -2146,7 +2146,7 @@ const SEARCH_RESULT_LIMIT: usize = 3000;
 /// Minúsculas y sin acentos comunes del español/portugués/francés, para que
 /// "camion" encuentre "Camión" y "ano" no se confunda con "año" al revés
 /// (los dos lados pasan por la misma función).
-fn fold_search(s: &str) -> String {
+pub fn fold_search(s: &str) -> String {
     s.chars()
         .flat_map(|c| c.to_lowercase())
         .map(|c| match c {

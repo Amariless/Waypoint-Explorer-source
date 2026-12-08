@@ -70,6 +70,10 @@ pub(crate) struct Target {
     /// La fila agrupa otros archivos (texturas, copias de seguridad...).
     pub grouped: bool,
     pub can_paste: bool,
+    /// Hay otro panel abierto en una carpeta distinta.
+    pub other_pane: bool,
+    /// Se puede juntar la selección en una carpeta nueva.
+    pub gather: bool,
 }
 
 struct Sub {
@@ -92,6 +96,9 @@ pub(crate) struct ContextMenu {
     rename: gtk::Button,
     delete: gtk::Button,
     paste_into: gtk::Button,
+    copy_other: gtk::Button,
+    move_other: gtk::Button,
+    gather: gtk::Button,
     extras: gtk::Box,
     fixname: gtk::Button,
     extract: gtk::Button,
@@ -208,6 +215,9 @@ impl ContextMenu {
         let copy = act("Copiar", "edit-copy-symbolic", AppMsg::ContextCopy);
         let paste_into = act("Pegar dentro", "edit-paste-symbolic", AppMsg::ContextPasteInto);
         let rename = act("Renombrar", "document-edit-symbolic", AppMsg::ContextRename);
+        let copy_other = act("Copiar al otro panel", "view-split-left-right-symbolic", AppMsg::ToOtherPane(true));
+        let move_other = act("Mover al otro panel", "go-jump-symbolic", AppMsg::ToOtherPane(false));
+        let gather = act("Nueva carpeta con lo seleccionado", "folder-new-symbolic", AppMsg::NewFolderFromSelection);
 
         // Solo para nombres con bytes que no son UTF-8 (ver fs_ops::fix_invalid_name).
         let fixname = act("Corregir nombre", "dialog-warning-symbolic", AppMsg::ContextFixName);
@@ -291,7 +301,7 @@ impl ContextMenu {
         }
         let open_separator = separator();
         root.append(&open_separator);
-        for w in [&cut, &copy, &paste_into, &rename] {
+        for w in [&cut, &copy, &paste_into, &rename, &copy_other, &move_other, &gather] {
             root.append(w);
         }
         let extras = column();
@@ -328,6 +338,9 @@ impl ContextMenu {
             rename,
             delete,
             paste_into,
+            copy_other,
+            move_other,
+            gather,
             extras,
             fixname,
             extract,
@@ -440,6 +453,11 @@ impl ContextMenu {
         self.open_separator.set_visible([&self.open, &self.new_tab, &self.reveal, &self.original, &self.open_with, &self.more_open.trigger, &self.grouped.trigger].iter().any(|b| b.get_visible()));
         self.paste_into.set_visible(single && t.is_dir && t.can_paste && t.target_writable);
 
+        self.copy_other.set_visible(t.other_pane && real && alive);
+        self.move_other.set_visible(t.other_pane && real && t.can_change);
+        // Con un solo elemento no hace falta: el menú ya es largo.
+        self.gather.set_visible(t.gather && t.count > 1);
+
         for b in [&self.cut, &self.rename, &self.delete] {
             b.set_sensitive(t.can_change);
             b.set_tooltip_text((!t.can_change).then(|| crate::i18n::tr("No hay permiso para cambiar esta carpeta")));
@@ -516,7 +534,7 @@ pub(crate) struct BackgroundMenu {
 }
 
 impl BackgroundMenu {
-    pub(crate) fn adapt(&self, place: Place, parent_writable: bool, has_clipboard: bool) {
+    pub(crate) fn adapt(&self, place: Place, parent_writable: bool, paste_label: Option<&str>) {
         self.new_btn.set_visible(place.can_create);
         self.folder_tools.set_visible(place.real);
         // Abrir como administrador solo hace falta donde no se puede escribir.
@@ -524,7 +542,8 @@ impl BackgroundMenu {
         // El .zip de la carpeta se crea al lado de ella.
         self.compress.set_visible(parent_writable);
         self.paste.set_visible(place.can_paste);
-        self.paste.set_sensitive(has_clipboard);
+        self.paste.set_sensitive(paste_label.is_some());
+        set_label(&self.paste, paste_label.unwrap_or("Pegar"));
         self.properties.set_visible(place.real);
     }
 }

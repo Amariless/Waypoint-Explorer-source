@@ -54,6 +54,51 @@ pub fn has_files() -> bool {
     })
 }
 
+/// Qué se crearía al pegar si en el portapapeles no hay archivos sino una imagen o un texto.
+pub fn new_file_label() -> Option<&'static str> {
+    if has_files() {
+        return None;
+    }
+    let formats = gdk::Display::default()?.clipboard().formats();
+    if has_image(&formats) {
+        Some("Pegar imagen como archivo")
+    } else if has_text(&formats) {
+        Some("Pegar texto como archivo")
+    } else {
+        None
+    }
+}
+
+fn has_image(f: &gdk::ContentFormats) -> bool {
+    f.contains_type(gdk::Texture::static_type()) || f.mime_types().iter().any(|m| m.starts_with("image/"))
+}
+
+fn has_text(f: &gdk::ContentFormats) -> bool {
+    f.contains_type(glib::Type::STRING) || f.mime_types().iter().any(|m| m.starts_with("text/plain"))
+}
+
+/// Imagen o texto del portapapeles, como (nombre propuesto, contenido del archivo).
+pub fn read_content(done: impl FnOnce(Option<(String, Vec<u8>)>) + 'static) {
+    glib::spawn_future_local(async move { done(content().await) });
+}
+
+async fn content() -> Option<(String, Vec<u8>)> {
+    let clipboard = gdk::Display::default()?.clipboard();
+    let formats = clipboard.formats();
+    if has_image(&formats) {
+        if let Ok(Some(texture)) = clipboard.read_texture_future().await {
+            return Some((crate::i18n::tr("Imagen pegada.png").to_string(), texture.save_to_png_bytes().to_vec()));
+        }
+    }
+    if has_text(&formats) {
+        let text = clipboard.read_text_future().await.ok()??;
+        if !text.is_empty() {
+            return Some((crate::i18n::tr("Texto pegado.txt").to_string(), text.as_bytes().to_vec()));
+        }
+    }
+    None
+}
+
 pub fn read(done: impl FnOnce(Option<(bool, Vec<String>)>) + 'static) {
     glib::spawn_future_local(async move { done(read_files().await) });
 }

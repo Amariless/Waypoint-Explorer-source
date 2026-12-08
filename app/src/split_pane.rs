@@ -73,6 +73,8 @@ pub enum SplitPaneOutput {
     /// Abrir esta ruta (la raíz de un comprimido: este panel no navega adentro de ellos).
     Open(String),
     NewTab(String),
+    /// Copiar (true) o mover estas rutas a la carpeta del panel principal.
+    Transfer(Vec<String>, bool),
 }
 
 #[derive(Debug, Clone)]
@@ -121,6 +123,8 @@ pub enum SplitPaneMsg {
     PasteFromSystem(bool, Vec<String>),
     PasteDone(Result<(), String>, ClipMode),
     ContextProperties,
+    /// Copiar (true) o mover lo seleccionado al panel principal.
+    ContextToMain(bool),
     // Espejo de la vista simple del panel principal (ver el campo) —
     // main.rs lo manda al inicializar y en cada ToggleSimpleMode.
     SetSimpleMode(bool),
@@ -412,6 +416,8 @@ impl SimpleComponent for SplitPaneModel {
             let paste_btn = mk(crate::i18n::tr("Pegar"), "edit-paste-symbolic", &[]);
             let rename_btn = mk(crate::i18n::tr("Renombrar"), "document-edit-symbolic", &[]);
             let props_btn = mk(crate::i18n::tr("Propiedades"), "document-properties-symbolic", &[]);
+            let copy_main_btn = mk(crate::i18n::tr("Copiar al otro panel"), "view-split-left-right-symbolic", &[]);
+            let move_main_btn = mk(crate::i18n::tr("Mover al otro panel"), "go-jump-symbolic", &[]);
             let delete_btn = mk(crate::i18n::tr("Eliminar"), "user-trash-symbolic", &["destructive-action"]);
             menu.append(&open_btn);
             menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -419,6 +425,8 @@ impl SimpleComponent for SplitPaneModel {
             menu.append(&cut_btn);
             menu.append(&paste_btn);
             menu.append(&rename_btn);
+            menu.append(&copy_main_btn);
+            menu.append(&move_main_btn);
             menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
             menu.append(&props_btn);
             menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -430,7 +438,7 @@ impl SimpleComponent for SplitPaneModel {
             // tienen sentido sin un ítem puntual (Pegar sí, pega en
             // self.current_path); se deshabilitan a mano cuando el menú
             // se abre sobre fondo vacío (ver ContextMenuAtBackground).
-            model.context_item_only_btns = std::rc::Rc::new(vec![open_btn.clone(), copy_btn.clone(), cut_btn.clone(), rename_btn.clone(), props_btn.clone(), delete_btn.clone()]);
+            model.context_item_only_btns = std::rc::Rc::new(vec![open_btn.clone(), copy_btn.clone(), cut_btn.clone(), rename_btn.clone(), props_btn.clone(), delete_btn.clone(), copy_main_btn.clone(), move_main_btn.clone()]);
 
             for (btn, msg) in [
                 (&open_btn, SplitPaneMsg::ContextOpen),
@@ -439,6 +447,8 @@ impl SimpleComponent for SplitPaneModel {
                 (&paste_btn, SplitPaneMsg::ContextPaste),
                 (&rename_btn, SplitPaneMsg::ContextRename),
                 (&props_btn, SplitPaneMsg::ContextProperties),
+                (&copy_main_btn, SplitPaneMsg::ContextToMain(true)),
+                (&move_main_btn, SplitPaneMsg::ContextToMain(false)),
                 (&delete_btn, SplitPaneMsg::ContextDelete),
             ] {
                 let popover_ref = model.context_popover.clone();
@@ -639,6 +649,12 @@ impl SimpleComponent for SplitPaneModel {
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
             }
+            SplitPaneMsg::ContextToMain(copy) => {
+                let paths = self.selected_paths();
+                if !paths.is_empty() {
+                    let _ = sender.output(SplitPaneOutput::Transfer(paths, copy));
+                }
+            }
             SplitPaneMsg::ContextCopy => {
                 let paths = self.selected_paths();
                 if !paths.is_empty() {
@@ -733,6 +749,14 @@ impl SimpleComponent for SplitPaneModel {
                     return; // resultado viejo
                 }
                 self.loading = false;
+                // Una carpeta vacía (o que no se pudo leer) no manda ninguna tanda: sin esto
+                // quedaban a la vista los archivos de la carpeta anterior.
+                if self.load_gen_cleared != gen {
+                    self.rows.clear();
+                    self.list.clear();
+                    self.grid_list.clear();
+                    self.load_gen_cleared = gen;
+                }
                 self.sync_view();
                 match result {
                     Ok(()) => {
@@ -751,6 +775,11 @@ impl SimpleComponent for SplitPaneModel {
 }
 
 impl SplitPaneModel {
+    /// La carpeta que muestra este panel.
+    pub fn current_path(&self) -> &str {
+        &self.current_path
+    }
+
     /// Rutas de TODO lo seleccionado ahora mismo — usado por Copiar/
     /// Cortar/Eliminar (mismo criterio que selected_entries() en
     /// main.rs, ahora que este panel tiene selección múltiple de verdad).

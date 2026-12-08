@@ -37,6 +37,56 @@ tecla() { $T/vt.sh key K "$1" 1 K "$1" 0; }
 con_ctrl() { $T/vt.sh key K 29 1 K "$1" 1 K "$1" 0 K 29 0; }
 ok() { if eval "$2"; then echo "  ok   $1"; pass=$((pass+1)); else echo "  FALLA $1"; fail=$((fail+1)); fi; }
 
+# Paleta de comandos: Ctrl+Shift+P, escribir "con lo", Enter.
+paleta_juntar() {
+  $T/vt.sh key K 29 1 K 42 1 K 25 1 K 25 0 K 42 0 K 29 0
+  sleep 1.2
+  $T/vt.sh key K 46 1 K 46 0 K 24 1 K 24 0 K 49 1 K 49 0 K 57 1 K 57 0 K 38 1 K 38 0 K 24 1 K 24 0
+  sleep 0.8
+}
+
+esc_juntar_en_carpeta() {
+  preparar
+  $T/vt.sh click 400 221        # a.txt
+  $T/vt.sh sclick 400 259       # hasta b.txt
+  paleta_juntar
+  $T/vt.sh shot esc/paleta
+  tecla 28                      # Enter
+  sleep 2.5
+  ok "a y b quedaron en la carpeta nueva" '[ -f "$W/Carpeta nueva/a.txt" ] && [ -f "$W/Carpeta nueva/b.txt" ] && [ ! -f "$W/a.txt" ]'
+  $T/vt.sh shot esc/juntar
+  tecla 1                       # Esc: salir del renombrado
+  sleep 0.5
+  con_ctrl 44                   # Ctrl+Z
+  sleep 2
+  ok "deshacer devuelve a y b y quita la carpeta" '[ -f "$W/a.txt" ] && [ -f "$W/b.txt" ] && [ ! -e "$W/Carpeta nueva" ]'
+}
+
+esc_pegar_texto() {
+  preparar
+  ( source $T/vbus.env; printf 'hola desde fuera' | WAYLAND_DISPLAY=wl-vtest timeout 20 wl-copy -f >/dev/null 2>&1 ) &
+  sleep 1.5
+  $T/vt.sh click 400 450        # vacio
+  con_ctrl 47                   # Ctrl+V
+  sleep 2.5
+  ok "el texto pegado queda en un archivo" 'grep -q "hola desde fuera" "$W/Texto pegado.txt" 2>/dev/null'
+  $T/vt.sh shot esc/pegar_texto
+}
+
+# F3, el panel derecho entra en carpeta y a.txt se copia desde el izquierdo con el clic derecho.
+esc_copiar_al_otro_panel() {
+  preparar
+  tecla 61                      # F3
+  sleep 1.5
+  $T/vt.sh dclick 686 187       # carpeta, en el panel derecho
+  sleep 1.5
+  $T/vt.sh rclick 312 221       # a.txt, en el izquierdo
+  $T/vt.sh click 396 201        # "Copiar al otro panel"
+  sleep 2
+  ok "a.txt se copio a la carpeta del otro panel" '[ -f "$W/carpeta/a.txt" ] && [ -f "$W/a.txt" ]'
+  $T/vt.sh shot esc/otro_panel
+}
+
 esc_copiar_pegar() {
   preparar
   $T/vt.sh click 400 221        # a.txt
@@ -133,7 +183,7 @@ esc_panel_dividido() {
   $T/vt.sh shot esc/panel_dividido
 }
 
-todos="panel_dividido copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual"
+todos="panel_dividido copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual juntar_en_carpeta pegar_texto copiar_al_otro_panel"
 lista=${*:-$todos}
 for e in $lista; do
   echo "== $e"

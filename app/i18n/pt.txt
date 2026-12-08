@@ -905,3 +905,23 @@ Buscar un atajo	Buscar um atalho
 Ningún atajo coincide	Nenhum atalho corresponde
 Color de la carpeta	Cor da pasta
 Eliminado	Excluído
+Paleta de comandos	Paleta de comandos
+Paleta de comandos…	Paleta de comandos…
+Escribe lo que quieres hacer…	Digite o que você quer fazer…
+Ir a carpeta (primero las que más usas)	Ir para pasta (as mais usadas primeiro)
+Nuevo archivo	Novo arquivo
+Nueva carpeta con lo seleccionado	Nova pasta com a seleção
+Copiar al otro panel	Copiar para o outro painel
+Mover al otro panel	Mover para o outro painel
+Abrir la papelera	Abrir a lixeira
+Ventana nueva	Nova janela
+Mostrar u ocultar archivos ocultos	Mostrar ou ocultar arquivos ocultos
+Cambiar entre lista y cuadrícula	Alternar entre lista e grade
+Árbol de carpetas	Árvore de pastas
+Pegar imagen como archivo	Colar imagem como arquivo
+Pegar texto como archivo	Colar texto como arquivo
+Imagen pegada.png	Imagem colada.png
+Texto pegado.txt	Texto colado.txt
+En esta carpeta no se puede pegar	Não é possível colar nesta pasta
+No se pudo mover todo a la carpeta nueva: {}	Não foi possível mover tudo para a nova pasta: {}
+Retroceso	Backspace

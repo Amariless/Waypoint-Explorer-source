@@ -234,6 +234,8 @@ impl AppModel {
             invalid_name: fs_ops::has_invalid_name(&entry.path),
             grouped: !group.secondary.is_empty() || self.swapped_primaries.contains(&entry.path),
             can_paste: self.clipboard.is_some() || sysclip::has_files(),
+            other_pane: self.other_pane_dir().is_some(),
+            gather: can_change && self.here.real && self.here.can_create && self.search_query.is_empty(),
         })
     }
 
@@ -286,8 +288,96 @@ impl AppModel {
             let s = sender.clone();
             sysclip::read(move |found| match found {
                 Some((cut, paths)) => s.input(AppMsg::PasteFromSystem(cut, paths)),
-                None => s.input(AppMsg::PasteInternal),
+                // Sin archivos: una imagen o un texto copiados se guardan como archivo nuevo.
+                None => sysclip::read_content(move |content| match content {
+                    Some((name, bytes)) => s.input(AppMsg::PasteContent(name, bytes)),
+                    None => s.input(AppMsg::PasteInternal),
+                }),
             });
+        }
+    }
+
+    /// Guarda lo pegado desde el portapapeles (imagen o texto) como archivo nuevo y deja el
+    /// nombre listo para cambiarlo.
+    pub(crate) fn create_from_clipboard(&mut self, name: String, bytes: Vec<u8>, sender: &ComponentSender<Self>) {
+        let dest = self.paste_dest.take().unwrap_or_else(|| self.current_path.clone());
+        let here = context_menu::Place::of(&dest);
+        if !matches!(self.mode, Mode::Folder) || !here.real || !here.can_create {
+            self.error = Some("En esta carpeta no se puede pegar".to_string());
+            return;
+        }
+        let name = fs_ops::unique_create_name(&dest, &name);
+        let path = std::path::Path::new(&dest).join(&name);
+        let written = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).and_then(|mut f| std::io::Write::write_all(&mut f, &bytes));
+        match written {
+            Ok(()) => {
+                let path = path.to_string_lossy().to_string();
+                self.push_undo(UndoAction::Create { path: path.clone() });
+                self.pending_rename_after_load = Some(path);
+            }
+            Err(e) => self.error = Some(format!("No se pudo crear el archivo: {e}")),
+        }
+        let cur = self.current_path.clone();
+        self.load(&cur, sender);
+    }
+
+    /// Carpeta del otro panel, si está abierto, es distinta de la que se mira y se puede escribir.
+    pub(crate) fn other_pane_dir(&self) -> Option<String> {
+        if !self.split_view || !matches!(self.mode, Mode::Folder) || waypoint_core::archive::parse_virtual_path(&self.current_path).is_some() {
+            return None;
+        }
+        let dir = self.split_pane.model().current_path().to_string();
+        (dir != self.current_path && std::path::Path::new(&dir).is_dir() && fs_ops::dir_writable(&dir)).then_some(dir)
+    }
+
+    /// Copia o mueve archivos reales a `dest`, preguntando primero si algún nombre ya existe.
+    /// `from_clipboard`: un «mover» que vino de Cortar vacía el portapapeles al terminar.
+    pub(crate) fn transfer_real(&mut self, mode: ClipMode, paths: Vec<String>, dest: String, from_clipboard: bool, sender: &ComponentSender<Self>) {
+        if fs_ops::find_paste_conflicts(&paths, &dest).is_empty() {
+            let plan = paths.into_iter().map(|p| (p, fs_ops::ConflictMode::AutoRename)).collect();
+            sender.input(AppMsg::PerformPasteReal(mode, plan, dest, from_clipboard));
+            return;
+        }
+        let infos = fs_ops::describe_paste_conflicts(&paths, &dest);
+        let s = sender.clone();
+        let dest_for_dialog = dest.clone();
+        dialogs::show_conflicts(&self.window, &dest_for_dialog, infos, move |choices| {
+            // Lo que no tuvo conflicto se copia/mueve igual (nombre libre).
+            let plan: Vec<(String, fs_ops::ConflictMode)> =
+                paths.iter().map(|p| (p.clone(), choices.get(p).copied().unwrap_or(fs_ops::ConflictMode::AutoRename))).collect();
+            s.input(AppMsg::PerformPasteReal(mode, plan, dest.clone(), from_clipboard));
+        });
+    }
+
+    /// Crea una carpeta aquí y mete adentro lo seleccionado.
+    pub(crate) fn gather_selection(&mut self, sender: &ComponentSender<Self>) {
+        if !matches!(self.mode, Mode::Folder) || !self.here.real || !self.here.can_create || !self.search_query.is_empty() {
+            return;
+        }
+        let paths = self.selected_paths_cascaded(|g| g.cascade_move);
+        if paths.is_empty() {
+            return;
+        }
+        let parent = self.current_path.clone();
+        let name = fs_ops::unique_create_name(&parent, "Carpeta nueva");
+        match fs_ops::create_dir(parent, name) {
+            Ok(dir) => {
+                let s = sender.clone();
+                std::thread::spawn(move || {
+                    let (mut pairs, mut error) = (Vec::new(), None);
+                    for p in paths {
+                        match fs_ops::move_paths(vec![p], dir.clone(), fs_ops::ConflictMode::AutoRename) {
+                            Ok(done) => pairs.extend(done),
+                            Err(e) => {
+                                error = Some(e);
+                                break;
+                            }
+                        }
+                    }
+                    s.input(AppMsg::GatherDone(dir, pairs, error));
+                });
+            }
+            Err(e) => self.error = Some(format!("No se pudo crear la carpeta: {e}")),
         }
     }
 

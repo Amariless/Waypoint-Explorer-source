@@ -550,6 +550,25 @@ pub(crate) fn perform_undo(action: UndoAction) -> Result<UndoAction, String> {
             let items: Result<Vec<_>, String> = copies.iter().map(|c| name_and_parent(c)).collect();
             Ok(UndoAction::Delete(items?))
         }
+        UndoAction::Gather { dir, pairs } => {
+            let mut sources = Vec::new();
+            for (original, moved_to) in pairs {
+                let parent = std::path::Path::new(&original).parent().ok_or("Ruta inválida")?.to_string_lossy().to_string();
+                let done = fs_ops::move_paths(vec![moved_to], parent, fs_ops::ConflictMode::AutoRename)?;
+                sources.push(done.into_iter().next().map(|(_, to)| to).unwrap_or(original));
+            }
+            // Solo se quita si quedó vacía: lo que se haya agregado después no se toca.
+            let _ = std::fs::remove_dir(&dir);
+            Ok(UndoAction::Regather { dir, sources })
+        }
+        UndoAction::Regather { dir, sources } => {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let mut pairs = Vec::new();
+            for source in sources {
+                pairs.extend(fs_ops::move_paths(vec![source], dir.clone(), fs_ops::ConflictMode::AutoRename)?);
+            }
+            Ok(UndoAction::Gather { dir, pairs })
+        }
     }
 }
 

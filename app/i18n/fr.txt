@@ -905,3 +905,23 @@ Buscar un atajo	Chercher un raccourci
 Ningún atajo coincide	Aucun raccourci ne correspond
 Color de la carpeta	Couleur du dossier
 Eliminado	Supprimé
+Paleta de comandos	Palette de commandes
+Paleta de comandos…	Palette de commandes…
+Escribe lo que quieres hacer…	Tapez ce que vous voulez faire…
+Ir a carpeta (primero las que más usas)	Aller au dossier (les plus utilisés d'abord)
+Nuevo archivo	Nouveau fichier
+Nueva carpeta con lo seleccionado	Nouveau dossier avec la sélection
+Copiar al otro panel	Copier vers l'autre panneau
+Mover al otro panel	Déplacer vers l'autre panneau
+Abrir la papelera	Ouvrir la corbeille
+Ventana nueva	Nouvelle fenêtre
+Mostrar u ocultar archivos ocultos	Afficher ou masquer les fichiers cachés
+Cambiar entre lista y cuadrícula	Basculer entre liste et grille
+Árbol de carpetas	Arborescence des dossiers
+Pegar imagen como archivo	Coller l'image en fichier
+Pegar texto como archivo	Coller le texte en fichier
+Imagen pegada.png	Image collée.png
+Texto pegado.txt	Texte collé.txt
+En esta carpeta no se puede pegar	Impossible de coller dans ce dossier
+No se pudo mover todo a la carpeta nueva: {}	Impossible de tout déplacer dans le nouveau dossier : {}
+Retroceso	Retour arrière

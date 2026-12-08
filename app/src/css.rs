@@ -223,6 +223,8 @@ pub(crate) const APP_CSS: &str = "
             descripción agrupadas, separadas por líneas finas. */
             /* Ventana de Preferencias */
             window.prefs-window { background-color: @waypoint_paper; }
+.picker-list, .picker-list row:not(:selected):not(:hover) { background-color: transparent; background-image: none; border-color: transparent; box-shadow: none; }
+.picker-list row { border-radius: 6px; }
             .prefs-nav-box { background-color: @waypoint_surface2; border-right: 1px solid @waypoint_hair; }
             .prefs-nav { background-color: transparent; }
             .prefs-nav row { border-radius: 0; padding: 9px 16px; border-left: 3px solid transparent; background-color: transparent; background-image: none; }
