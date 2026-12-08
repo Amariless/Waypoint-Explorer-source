@@ -419,6 +419,7 @@ impl AppModel {
             return; // resultado viejo — se navegó a otro lado mientras tanto
         }
         self.loading = false;
+        self.refresh_git(sender);
         // Acá (y no en cada repintado): el disco ya respondió al listar.
         self.here = context_menu::Place::of(&self.current_path);
         a11y::label_icon_buttons(&self.window);
@@ -852,10 +853,16 @@ impl AppModel {
         let icon_size = self.icon_size;
         let is_cut = |path: &str| self.is_cut_path(path);
         let searching = self.mode == Mode::Folder && !self.search_query.trim().is_empty();
+        // La marca de Git del archivo principal o, si no tiene, la de los que agrupa.
+        let git_mark = |g: &waypoint_core::relations::FileGroup| {
+            self.git.mark(&self.current_path, &g.primary.path, &g.primary.name).or_else(|| {
+                g.secondary.iter().find_map(|e| self.git.mark(&self.current_path, &e.path, &e.name).filter(|m| *m != gitmarks::Mark::Ignored))
+            })
+        };
         let rows: Vec<vlist::RowData> = self
             .groups
             .iter()
-            .map(|g| vlist::RowData { entry: g.primary.clone(), secondary_count: g.secondary.len(), cut: is_cut(&g.primary.path), subpath: if searching { relative_parent(&self.current_path, &g.primary.path) } else { None } })
+            .map(|g| vlist::RowData { entry: g.primary.clone(), secondary_count: g.secondary.len(), cut: is_cut(&g.primary.path), subpath: if searching { relative_parent(&self.current_path, &g.primary.path) } else { None }, git: git_mark(g) })
             .collect();
         match self.view_mode {
             ViewMode::List => {

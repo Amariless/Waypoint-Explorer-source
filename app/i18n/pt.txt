@@ -941,3 +941,17 @@ Pulsa las teclas…	Pressione as teclas…
 Sin atajo	Sem atalho
 {} lo tenía «{}»; ahora es de «{}».	{} era de «{}»; agora é de «{}».
 Personalizar atajos…	Personalizar atalhos…
+Hay cambios adentro	Há alterações dentro
+Nuevo, Git aún no lo sigue	Novo, o Git ainda não o acompanha
+Marcado para la próxima versión	Marcado para a próxima versão
+Conflicto sin resolver	Conflito por resolver
+Hay conflictos adentro	Há conflitos dentro
+Git lo ignora	Ignorado pelo Git
+rama {}	ramo {}
+sin rama ({})	sem ramo ({})
+sin cambios	sem alterações
+1 cambio	1 alteração
+{} cambios	{} alterações
+carpeta ignorada por Git	pasta ignorada pelo Git
+Estado de Git	Estado do Git
+En carpetas que son proyectos de Git, marcar lo modificado, nuevo o en conflicto y mostrar la rama. Solo consulta: no cambia nada del proyecto.	Em pastas que são projetos Git, marcar o que está modificado, novo ou em conflito e mostrar o ramo. Apenas consulta: nada do projeto é alterado.

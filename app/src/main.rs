@@ -21,6 +21,7 @@ mod dnd;
 mod dialogs;
 mod entry_row;
 mod fields;
+mod gitmarks;
 mod icon_chooser;
 mod format;
 mod grouping;
@@ -458,6 +459,8 @@ struct AppModel {
     search_recursive: bool,
     /// La carga cuyos resultados son nombres parecidos (ver AppMsg::SearchSimilar).
     similar_gen: u64,
+    /// Estado de Git de la carpeta que se ve.
+    git: gitmarks::Tracker,
     // Filtros de resultados de búsqueda (índices de los desplegables de la barra de filtros).
     filter_type: u32,
     filter_size: u32,
@@ -1027,6 +1030,9 @@ enum AppMsg {
     DirLoadBatch(u64, Vec<EntryMeta>),
     /// Lo que viene en esa carga no coincide exactamente: son nombres parecidos a lo buscado.
     SearchSimilar(u64),
+    /// Volver a consultar el estado de Git (ej. al volver a la ventana).
+    RefreshGit,
+    GitLoaded(String, Option<gitmarks::FolderStatus>),
     // El Ok trae opcionalmente un aviso NO fatal para mostrar (ej.
     // "búsqueda cortada" — ver fs_ops::search_dir) — reusa el mismo lugar
     // que ya muestra errores (self.error, la barra de dirección) en vez
@@ -3480,6 +3486,7 @@ impl SimpleComponent for AppModel {
             trash_columns: Default::default(),
             search_recursive: startup_prefs.search_recursive_default,
             similar_gen: u64::MAX,
+            git: Default::default(),
             filter_type: 0,
             filter_size: 0,
             filter_date: 0,
@@ -3612,6 +3619,15 @@ impl SimpleComponent for AppModel {
         list_band.attach(&widgets.list_wrap_box, &widgets.rubber_band, &model.list_widget);
         grid_band.attach(&widgets.grid_wrap_box, &widgets.rubber_band_grid, &model.grid_list);
         startup_mark("init: view_output listo");
+        // Al volver a la ventana: los cambios hechos desde una terminal o un editor.
+        root.connect_is_active_notify({
+            let sender = sender.clone();
+            move |w| {
+                if w.is_active() {
+                    sender.input(AppMsg::RefreshGit);
+                }
+            }
+        });
         for w in [entry_list.clone().upcast::<gtk::Widget>(), grid_widget.clone().upcast::<gtk::Widget>()] {
             if let Some(sw) = w.ancestor(gtk::ScrolledWindow::static_type()).and_then(|a| a.downcast::<gtk::ScrolledWindow>().ok()) {
                 dnd::install_autoscroll(&sw);
@@ -6029,6 +6045,19 @@ impl SimpleComponent for AppModel {
                 }
             }
             AppMsg::SearchSimilar(gen) => self.similar_gen = gen,
+            AppMsg::RefreshGit => {
+                self.refresh_git(&sender);
+                self.split_pane.emit(split_pane::SplitPaneMsg::RefreshGit);
+            }
+            AppMsg::GitLoaded(dir, status) => {
+                let (changed, again) = self.git.finished(dir, status, &self.current_path);
+                if changed && !self.loading && self.mode == Mode::Folder {
+                    self.populate_active_factory(false);
+                }
+                if again {
+                    self.refresh_git(&sender);
+                }
+            }
             AppMsg::DirLoadBatch(gen, batch) => {
                 self.handle_dir_load_batch(gen, batch);
             }
@@ -6929,6 +6958,7 @@ impl SimpleComponent for AppModel {
                     waypoint_core::icon_resolve::set_thumbnail_policy(!p.thumbnails_off, p.thumb_max_mb as u64);
                     sender.input(AppMsg::Refresh);
                 }
+                sender.input(AppMsg::RefreshGit);
                 let old_date = format::date_format_id();
                 format::set_date_format(&p.date_format);
                 if format::date_format_id() != old_date {

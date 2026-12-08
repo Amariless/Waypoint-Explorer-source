@@ -964,6 +964,19 @@ pub(crate) const APP_CSS: &str = "
                archivos sin colores nuevos. La clase la agrega post_view de
                entry_row.rs/grid_entry_row.rs solo si la entrada es_dir. */
             .row-name-dir { font-weight: 600; }
+            /* Marcas de Git. En la grilla van en una esquina del icono, con fondo para que se
+               lean sobre una miniatura. */
+            .git-mark { font-weight: bold; min-width: 14px; }
+            .git-mark.git-modified { color: #e0862c; }
+            .git-mark.git-new { color: #2fa34f; }
+            .git-mark.git-staged { color: #3b8eea; }
+            .git-mark.git-conflict { color: #e5484d; }
+            .git-mark.git-corner { color: #ffffff; border-radius: 999px; min-width: 17px; min-height: 17px; font-size: 0.8em; }
+            .git-mark.git-corner.git-modified { background-color: #e0862c; color: transparent; }
+            .git-mark.git-corner.git-new { background-color: #2fa34f; color: #ffffff; }
+            .git-mark.git-corner.git-staged { background-color: #3b8eea; color: #ffffff; }
+            .git-mark.git-corner.git-conflict { background-color: #e5484d; color: #ffffff; }
+            .git-ignored { opacity: 0.5; }
             /* Nombres de la GRILLA: alto reservado de 3 renglones (~52px a
                13px de cuerpo) — pedido real: los nombres todavía se ven
                afectados al cambiar el tamaño (al menos uno por fila). El

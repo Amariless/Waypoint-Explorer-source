@@ -5,6 +5,7 @@
 // que sí dependía de verdad de eso y quedó adaptado (ver el comentario
 // grande ahí).
 pub mod typo;
+pub mod git_status;
 pub mod app_groups;
 pub mod apps;
 pub mod archive;

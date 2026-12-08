@@ -10,6 +10,7 @@
 // contextual más abajo) y con su PROPIO portapapeles (no comparte el del
 // panel principal — copiar acá y pegar en el otro panel sigue siendo
 // cosa de arrastrar y soltar, que ya funciona bien para eso).
+use crate::gitmarks;
 use waypoint_core::fs_ops;
 use gtk::prelude::*;
 use relm4::prelude::*;
@@ -42,6 +43,7 @@ pub struct SplitPaneModel {
     // verdad.
     load_gen: u64,
     load_gen_cleared: u64,
+    git: gitmarks::Tracker,
     loading: bool,
     pending_history_push: Option<String>,
     // Debounce del auto-refresh — mismo criterio que watch_gen en
@@ -85,6 +87,8 @@ pub enum SplitPaneMsg {
     EntryActivated(i32),
     Dropped(String),
     Refresh,
+    RefreshGit,
+    GitLoaded(String, Option<gitmarks::FolderStatus>),
     /// Clic con la rueda: lo abre el panel principal en una pestaña nueva.
     NewTab(String),
     DirLoadBatch(u64, Vec<fs_ops::EntryMeta>),
@@ -371,6 +375,7 @@ impl SimpleComponent for SplitPaneModel {
             last_sync: std::time::Instant::now(),
             load_gen: 0,
             load_gen_cleared: 0,
+            git: Default::default(),
             loading: false,
             pending_history_push: None,
             watch_gen: std::rc::Rc::new(std::cell::Cell::new(0)),
@@ -744,11 +749,22 @@ impl SimpleComponent for SplitPaneModel {
                     });
                 }
             }
+            SplitPaneMsg::RefreshGit => self.refresh_git(&sender),
+            SplitPaneMsg::GitLoaded(dir, status) => {
+                let (changed, again) = self.git.finished(dir, status, &self.current_path);
+                if changed && !self.loading {
+                    self.sync_view();
+                }
+                if again {
+                    self.refresh_git(&sender);
+                }
+            }
             SplitPaneMsg::DirLoadDone(gen, path, result) => {
                 if gen != self.load_gen {
                     return; // resultado viejo
                 }
                 self.loading = false;
+                self.refresh_git(&sender);
                 // Una carpeta vacía (o que no se pudo leer) no manda ninguna tanda: sin esto
                 // quedaban a la vista los archivos de la carpeta anterior.
                 if self.load_gen_cleared != gen {
@@ -797,6 +813,17 @@ impl SplitPaneModel {
         self.active().selected_indices().into_iter().filter_map(|i| self.rows.get(i).map(|e| e.path.clone())).collect()
     }
 
+    fn refresh_git(&mut self, sender: &ComponentSender<Self>) {
+        if crate::preferences::load().git_off {
+            if self.git.clear() {
+                self.sync_view();
+            }
+            return;
+        }
+        let s = sender.clone();
+        self.git.request(&self.current_path, move |dir, status| s.input(SplitPaneMsg::GitLoaded(dir, status)));
+    }
+
     /// La lista que se está viendo (detalles o grilla).
     fn active(&self) -> &vlist::FileList {
         if self.grid { &self.grid_list } else { &self.list }
@@ -806,7 +833,7 @@ impl SplitPaneModel {
     fn sync_view(&mut self) {
         self.last_sync = std::time::Instant::now();
         let icon_size = if self.grid { 48 } else { 20 };
-        let rows: Vec<vlist::RowData> = self.rows.iter().map(|e| vlist::RowData { entry: e.clone(), secondary_count: 0, cut: false, subpath: None }).collect();
+        let rows: Vec<vlist::RowData> = self.rows.iter().map(|e| vlist::RowData { entry: e.clone(), secondary_count: 0, cut: false, subpath: None, git: self.git.mark(&self.current_path, &e.path, &e.name) }).collect();
         self.active().sync(rows, icon_size);
     }
 

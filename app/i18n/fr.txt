@@ -941,3 +941,17 @@ Pulsa las teclas…	Appuyez sur les touches…
 Sin atajo	Aucun raccourci
 {} lo tenía «{}»; ahora es de «{}».	{} était à «{}» ; il est maintenant à «{}».
 Personalizar atajos…	Personnaliser les raccourcis…
+Hay cambios adentro	Contient des modifications
+Nuevo, Git aún no lo sigue	Nouveau, pas encore suivi par Git
+Marcado para la próxima versión	Prêt pour la prochaine version
+Conflicto sin resolver	Conflit non résolu
+Hay conflictos adentro	Contient des conflits
+Git lo ignora	Ignoré par Git
+rama {}	branche {}
+sin rama ({})	sans branche ({})
+sin cambios	aucune modification
+1 cambio	1 modification
+{} cambios	{} modifications
+carpeta ignorada por Git	dossier ignoré par Git
+Estado de Git	État Git
+En carpetas que son proyectos de Git, marcar lo modificado, nuevo o en conflicto y mostrar la rama. Solo consulta: no cambia nada del proyecto.	Dans les dossiers qui sont des projets Git, marquer ce qui est modifié, nouveau ou en conflit et afficher la branche. Lecture seule : rien n'est modifié dans le projet.

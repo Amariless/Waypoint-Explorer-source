@@ -941,3 +941,17 @@ Pulsa las teclas…	Tasten drücken…
 Sin atajo	Kein Kürzel
 {} lo tenía «{}»; ahora es de «{}».	{} gehörte zu «{}»; jetzt gehört es zu «{}».
 Personalizar atajos…	Kürzel anpassen…
+Hay cambios adentro	Enthält Änderungen
+Nuevo, Git aún no lo sigue	Neu, wird von Git noch nicht verfolgt
+Marcado para la próxima versión	Für den nächsten Commit vorgemerkt
+Conflicto sin resolver	Ungelöster Konflikt
+Hay conflictos adentro	Enthält Konflikte
+Git lo ignora	Von Git ignoriert
+rama {}	Branch {}
+sin rama ({})	kein Branch ({})
+sin cambios	keine Änderungen
+1 cambio	1 Änderung
+{} cambios	{} Änderungen
+carpeta ignorada por Git	Ordner von Git ignoriert
+Estado de Git	Git-Status
+En carpetas que son proyectos de Git, marcar lo modificado, nuevo o en conflicto y mostrar la rama. Solo consulta: no cambia nada del proyecto.	In Ordnern, die Git-Projekte sind, Geändertes, Neues und Konflikte markieren und den Branch anzeigen. Nur lesend: am Projekt wird nichts geändert.

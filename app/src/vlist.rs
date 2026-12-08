@@ -36,6 +36,8 @@ pub struct RowData {
     pub cut: bool,
     /// Carpeta del archivo relativa a la que se mira (solo en resultados de búsqueda).
     pub subpath: Option<String>,
+    /// Estado de Git, si la carpeta es parte de un proyecto.
+    pub git: Option<crate::gitmarks::Mark>,
 }
 
 /// Vista compacta de la grilla: el nombre va al lado del ícono (varias columnas de filas bajas).
@@ -133,7 +135,7 @@ impl RowData {
         let e = &self.entry;
         // Al mostrar u ocultar los ocultos cambia la cuenta de las carpetas: hay que redibujarlas.
         let counting_hidden = e.is_dir && COUNT_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
-        format!("{}\u{1}{}|{}|{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{counting_hidden}", e.path, e.modified, e.size, self.secondary_count, self.cut, icon_size, compact(), crate::format::date_format_id(), extra_now(), e.icon_path, e.inner_icon_path, e.note, self.subpath, e.tags)
+        format!("{}\u{1}{}|{}|{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{counting_hidden}|{:?}", e.path, e.modified, e.size, self.secondary_count, self.cut, icon_size, compact(), crate::format::date_format_id(), extra_now(), e.icon_path, e.inner_icon_path, e.note, self.subpath, e.tags, self.git)
     }
 }
 
@@ -229,6 +231,8 @@ struct RowState {
     /// Puntos de color de las etiquetas (a la derecha del nombre en lista, sobre el ícono en grilla).
     tag_box: gtk::Box,
     tag_sig: RefCell<String>,
+    /// Signo de Git (al final de la columna del nombre en lista, esquina del ícono en grilla).
+    git_mark: gtk::Label,
     lock: gtk::Image,
     link: gtk::Image,
     name_label: gtk::Label,
@@ -431,6 +435,8 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
     link.set_valign(gtk::Align::End);
     link.set_visible(false);
     overlay.add_overlay(&link);
+    let git_mark = lbl(&["git-mark"]);
+    git_mark.set_visible(false);
     chip.append(&overlay);
     let (name_label, cut_chip, date, kind, size);
     let mut extra: Option<gtk::Label> = None;
@@ -449,6 +455,8 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             cc.set_label(crate::i18n::tr("cortado"));
             cc.set_margin_start(4);
             entry_row.append(&cc);
+            git_mark.set_margin_start(6);
+            entry_row.append(&git_mark);
 
             let make_col = |css: &str, align: gtk::Align| {
                 let l = lbl(&["dim-label", "tabular-data", css]);
@@ -494,6 +502,10 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             tag_box.set_halign(gtk::Align::Start);
             tag_box.set_valign(gtk::Align::End);
             overlay.add_overlay(&tag_box);
+            git_mark.add_css_class("git-corner");
+            git_mark.set_halign(gtk::Align::End);
+            git_mark.set_valign(gtk::Align::Start);
+            overlay.add_overlay(&git_mark);
             let nl = lbl(&["grid-name-label"]);
             nl.set_ellipsize(gtk::pango::EllipsizeMode::End);
             nl.set_wrap(true);
@@ -826,6 +838,7 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
         count_badge,
         tag_box,
         tag_sig: RefCell::new(String::new()),
+        git_mark,
         lock,
         link,
         name_label,
@@ -970,6 +983,9 @@ fn tooltip_card(d: &RowData) -> gtk::Box {
             }
         }
     }
+    if let Some(mark) = d.git {
+        rows.push(("Git", crate::gitmarks::describe(mark, e.is_dir).to_string()));
+    }
     let grid = gtk::Grid::new();
     grid.set_column_spacing(12);
     grid.set_row_spacing(2);
@@ -1102,6 +1118,20 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
             state.tag_box.set_visible(!e.tags.is_empty() || note.is_some());
             *state.tag_sig.borrow_mut() = sig;
         }
+    }
+    for class in ["git-modified", "git-new", "git-staged", "git-conflict"] {
+        state.git_mark.remove_css_class(class);
+    }
+    let badge = d.git.and_then(crate::gitmarks::badge);
+    state.git_mark.set_visible(badge.is_some());
+    if let Some((sign, class)) = badge {
+        state.git_mark.set_label(sign);
+        state.git_mark.add_css_class(class);
+    }
+    if d.git == Some(crate::gitmarks::Mark::Ignored) {
+        state.name_label.add_css_class("git-ignored");
+    } else {
+        state.name_label.remove_css_class("git-ignored");
     }
     let locked = e.is_dir && !e.accessible;
     state.lock.set_visible(locked);

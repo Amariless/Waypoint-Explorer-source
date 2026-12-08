@@ -177,6 +177,9 @@ pub struct AppPrefs {
     /// Comparar con una suma SHA-256 cada archivo copiado contra el original al terminar.
     #[serde(default)]
     pub verify_copies: bool,
+    /// No mostrar el estado de Git en la lista ni en la barra inferior.
+    #[serde(default)]
+    pub git_off: bool,
     /// Vaciar solo lo que lleva en la papelera más de N días (0 = nunca).
     #[serde(default)]
     pub trash_auto_empty_days: u32,

@@ -195,8 +195,27 @@ impl AppModel {
         !self.search_global && *HAS_INDEX.get_or_init(|| waypoint_core::fs_ops::plocate_age_secs().is_some())
     }
 
+    /// Consulta el estado de Git de lo que se ve (en otro hilo; llega como `GitLoaded`).
+    pub(crate) fn refresh_git(&mut self, sender: &ComponentSender<Self>) {
+        let path = &self.current_path;
+        let eligible = self.mode == Mode::Folder && path.starts_with('/') && waypoint_core::archive::parse_virtual_path(path).is_none();
+        if !eligible || preferences::load().git_off {
+            if self.git.clear() && self.mode == Mode::Folder {
+                self.populate_active_factory(false);
+            }
+            return;
+        }
+        let s = sender.clone();
+        self.git.request(path, move |dir, status| s.input(AppMsg::GitLoaded(dir, status)));
+    }
+
     pub(crate) fn status_label_text(&self) -> String {
-        let base = crate::i18n::tr_dyn(&self.status_text());
+        let mut base = crate::i18n::tr_dyn(&self.status_text());
+        if self.mode == Mode::Folder {
+            if let Some(status) = self.git.of(&self.current_path) {
+                base = format!("{base} · {}", gitmarks::summary(status));
+            }
+        }
         let path = &self.current_path;
         if self.mode == Mode::Trash || !path.starts_with('/') || waypoint_core::archive::parse_virtual_path(path).is_some() {
             return base;

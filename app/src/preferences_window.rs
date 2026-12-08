@@ -357,6 +357,10 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             let notify = notify.clone();
             move |v| update_prefs(&notify, |p| p.verify_copies = v)
         });
+        let git_sw = switch_for(!prefs.git_off, {
+            let notify = notify.clone();
+            move |v| update_prefs(&notify, |p| p.git_off = !v)
+        });
         let date_seg = segmented(
             match prefs.date_format.as_str() {
                 "dmy" => "dmy",
@@ -413,6 +417,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 setting_row(crate::i18n::tr("Densidad de la lista"), crate::i18n::tr("Alto de cada fila en la vista de lista: compacta entran más archivos, amplia es más cómoda para tocar."), &density_seg),
                 setting_row(crate::i18n::tr("Formato de fecha"), crate::i18n::tr("Cómo se escribe la fecha de la columna Modificado. Relativa muestra Hoy y Ayer."), &date_seg),
                 setting_row(crate::i18n::tr("Verificar las copias"), crate::i18n::tr("Al terminar de copiar, compara cada archivo con el original (suma SHA-256) y avisa si algo no coincide. Tarda más; útil para discos externos."), &verify_sw),
+                setting_row(crate::i18n::tr("Estado de Git"), crate::i18n::tr("En carpetas que son proyectos de Git, marcar lo modificado, nuevo o en conflicto y mostrar la rama. Solo consulta: no cambia nada del proyecto."), &git_sw),
                 setting_row(crate::i18n::tr("Vaciar la papelera sola"), crate::i18n::tr("Al abrir la app se borra para siempre lo que lleva en la papelera más que este tiempo."), &trash_seg),
                 setting_row(crate::i18n::tr("Carpetas primero"), crate::i18n::tr("Mostrar las carpetas antes que los archivos al ordenar."), &folders_first_sw),
             ],
