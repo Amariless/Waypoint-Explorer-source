@@ -610,7 +610,7 @@ pub fn show_about(parent: &gtk::Window) {
     GtkWindowExt::set_focus(&about, gtk::Widget::NONE);
 }
 
-pub fn show_shortcuts(parent: &gtk::Window) {
+pub fn show_shortcuts(parent: &gtk::Window, on_customize: impl Fn() + 'static) {
     let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").title(crate::i18n::tr("Atajos de teclado")).default_width(480).default_height(680).build();
     slim_titlebar(&win, crate::i18n::tr("Atajos de teclado"));
     // Bug real reportado: "la ventana se puede aplastar mucho, haciendo
@@ -661,84 +661,58 @@ pub fn show_shortcuts(parent: &gtk::Window) {
     let list = gtk::Box::new(gtk::Orientation::Vertical, 12);
     scroll.set_child(Some(&list));
     root.append(&scroll);
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let customize = gtk::Button::with_label(crate::i18n::tr("Personalizar atajos…"));
+    customize.set_hexpand(true);
+    customize.set_halign(gtk::Align::Start);
+    {
+        let win = win.clone();
+        customize.connect_clicked(move |_| {
+            win.close();
+            on_customize();
+        });
+    }
+    buttons.append(&customize);
     let close_btn = gtk::Button::with_label(crate::i18n::tr("Cerrar"));
-    close_btn.set_halign(gtk::Align::End);
-    root.append(&close_btn);
+    buttons.append(&close_btn);
+    root.append(&buttons);
     win.set_child(Some(&root));
 
-    let groups: &[(&str, &[(&str, &str)])] = &[
-        (
-            "Navegación",
-            &[
-                ("Retroceso  /  Alt + ↑", "Subir un nivel"),
-                ("Alt + Inicio", "Ir a la carpeta personal"),
-                ("Alt + ←  /  Alt + →", "Atrás / Adelante"),
-                ("Botones laterales del mouse", "Atrás / Adelante"),
-                ("Ctrl + L  /  F6", "Editar la ruta a mano"),
-                ("Ctrl + F", "Buscar"),
-                ("F5  /  Ctrl + R", "Refrescar"),
-                ("F3", "Dividir / juntar la pantalla"),
-                ("F4", "Abrir una terminal aquí"),
-            ],
-        ),
-        (
-            "Pestañas",
-            &[
-                ("Ctrl + T", "Nueva pestaña (carpeta de inicio)"),
-                ("Ctrl + D", "Duplicar la pestaña actual"),
-                ("Ctrl + W", "Cerrar pestaña"),
-                ("Ctrl + Shift + T", "Reabrir la última pestaña cerrada"),
-                ("Ctrl + Tab  /  Ctrl + Shift + Tab", "Siguiente / anterior pestaña"),
-                ("Ctrl + 1 … Ctrl + 9", "Ir a la pestaña N"),
-                ("Clic con la rueda en una carpeta", "Abrirla en una pestaña nueva"),
-            ],
-        ),
-        (
-            "Archivos",
-            &[
-                ("Ctrl + A", "Seleccionar todo"),
-                ("Ctrl + Shift + A", "Invertir selección"),
-                ("Ctrl + S", "Seleccionar por patrón (*.png, foto?)"),
-                ("Ctrl + C  /  Ctrl + X  /  Ctrl + V", "Copiar / Cortar / Pegar"),
-                ("F2", "Renombrar"),
-                ("Supr", "Eliminar (a la papelera)"),
-                ("Shift + Supr", "Eliminar para siempre (pide confirmación)"),
-                ("Alt + Enter", "Propiedades"),
-                ("Ctrl + Z", "Deshacer"),
-                ("Ctrl + Shift + Z  /  Ctrl + Y", "Rehacer"),
-                ("Ctrl + P", "Ir a carpeta (primero las que más usas)"),
-                ("Ctrl + Shift + P", "Paleta de comandos"),
-                ("Ctrl + Shift + N", "Nueva carpeta"),
-                ("Ctrl + N", "Nueva ventana"),
-                ("Ctrl + Shift + C", "Copiar la ruta (texto)"),
-                ("Espacio", "Vista previa rápida"),
-                ("F11", "Panel de información"),
-                ("F7", "Panel de carpetas (árbol)"),
-                ("←  /  →  (con la vista previa abierta)", "Archivo anterior / siguiente"),
-            ],
-        ),
-        (
-            "Vista",
-            &[
-                ("Ctrl + H", "Mostrar/ocultar ocultos"),
-                ("Ctrl + rueda del mouse", "Acercar/alejar íconos"),
-            ],
-        ),
+    // Lo que se puede cambiar sale de la tabla de atajos (con lo que valga ahora); aparte van los
+    // gestos del mouse y las teclas fijas.
+    let fixed: [(&str, &[(&str, &str)]); 4] = [
+        ("Navegación", &[("Botones laterales del mouse", "Atrás / Adelante")]),
+        ("Pestañas", &[("Ctrl + 1 … Ctrl + 9", "Ir a la pestaña N"), ("Clic con la rueda en una carpeta", "Abrirla en una pestaña nueva")]),
+        ("Archivos", &[("←  /  →  (con la vista previa abierta)", "Archivo anterior / siguiente")]),
+        ("Vista", &[("Ctrl + rueda del mouse", "Acercar/alejar íconos")]),
     ];
+    let groups: Vec<(&str, Vec<(String, &str)>)> = fixed
+        .iter()
+        .map(|(title, extra)| {
+            let mut rows: Vec<(String, &str)> = crate::shortcuts::ACTIONS
+                .iter()
+                .filter(|a| a.group == *title)
+                .map(|a| (crate::shortcuts::keys_of(a.id), a.label))
+                .filter(|(keys, _)| !keys.is_empty())
+                .collect();
+            rows.extend(extra.iter().map(|(keys, what)| (crate::i18n::tr_dyn(keys), *what)));
+            (*title, rows)
+        })
+        .collect();
 
     // Cada grupo con sus filas y el texto por el que se filtra cada una.
     let mut sections: Vec<(gtk::Label, gtk::ListBox, Vec<(gtk::Box, String)>)> = Vec::new();
-    for (title, shortcuts) in groups {
+    for (title, shortcuts) in &groups {
         let mut rows = Vec::new();
         let heading = gtk::Label::builder().label(crate::i18n::tr_dyn(title)).halign(gtk::Align::Start).css_classes(["heading"]).build();
         list.append(&heading);
         let group_list = gtk::ListBox::new();
         group_list.set_selection_mode(gtk::SelectionMode::None);
         group_list.add_css_class("boxed-list");
-        for (keys, desc) in *shortcuts {
+        for (keys, desc) in shortcuts {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
             row.set_margin_all(8);
-            let keys_lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(keys)));
+            let keys_lbl = gtk::Label::new(Some(keys));
             keys_lbl.add_css_class("tabular-data");
             keys_lbl.set_halign(gtk::Align::Start);
             let desc_lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(desc)));
@@ -1034,6 +1008,14 @@ pub fn picker(parent: &gtk::Window, title: &str, placeholder: &str, items: Vec<P
                 list.remove(&c);
             }
             let mut scored: Vec<(i32, usize)> = items.iter().enumerate().filter_map(|(i, it)| fuzzy_score(query, &it.search).map(|s| (s, i))).collect();
+            // Nada coincide: se prueba perdonando errores de tecleo, solo los más parecidos.
+            if scored.is_empty() {
+                if let Some(typo) = waypoint_core::typo::Query::new(query) {
+                    scored = items.iter().enumerate().filter_map(|(i, it)| typo.cost(&it.title).map(|c| (c as i32, i))).collect();
+                    let best = scored.iter().map(|(c, _)| *c).min();
+                    scored.retain(|(c, _)| Some(*c) == best);
+                }
+            }
             scored.sort();
             let mut out = Vec::new();
             for (_, i) in scored.into_iter().take(60) {

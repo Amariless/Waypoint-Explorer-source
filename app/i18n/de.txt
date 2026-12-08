@@ -925,3 +925,19 @@ Texto pegado.txt	Eingefügter Text.txt
 En esta carpeta no se puede pegar	In diesen Ordner kann nicht eingefügt werden
 No se pudo mover todo a la carpeta nueva: {}	Nicht alles konnte in den neuen Ordner verschoben werden: {}
 Retroceso	Rücktaste
+Nada coincide con «{}». Estos nombres se parecen:	Nichts passt zu «{}». Diese Namen sind ähnlich:
+Siguiente pestaña	Nächster Tab
+Pestaña anterior	Vorheriger Tab
+Atajos	Tastenkürzel
+Fin	Ende
+Menú	Menü
+Duplicar pestaña	Tab duplizieren
+Ctrl + 1 … 9 ya cambian de pestaña	Strg + 1 … 9 wechseln bereits den Tab
+Esa tecla sola sirve para escribir o moverse: combínala con Ctrl o Alt	Diese Taste allein dient zum Tippen oder Bewegen: kombiniere sie mit Strg oder Alt
+Haz clic en un atajo y pulsa las teclas nuevas. Esc cancela.	Klicke auf ein Kürzel und drücke die neuen Tasten. Esc bricht ab.
+Quitar el atajo	Kürzel entfernen
+Restablecer todos los atajos	Alle Kürzel zurücksetzen
+Pulsa las teclas…	Tasten drücken…
+Sin atajo	Kein Kürzel
+{} lo tenía «{}»; ahora es de «{}».	{} gehörte zu «{}»; jetzt gehört es zu «{}».
+Personalizar atajos…	Kürzel anpassen…

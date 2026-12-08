@@ -942,3 +942,19 @@ Texto pegado.txt	Pasted text.txt
 En esta carpeta no se puede pegar	You cannot paste in this folder
 No se pudo mover todo a la carpeta nueva: {}	Could not move everything into the new folder: {}
 Retroceso	Backspace
+Nada coincide con «{}». Estos nombres se parecen:	Nothing matches «{}». These names are similar:
+Siguiente pestaña	Next tab
+Pestaña anterior	Previous tab
+Atajos	Shortcuts
+Fin	End
+Menú	Menu
+Duplicar pestaña	Duplicate tab
+Ctrl + 1 … 9 ya cambian de pestaña	Ctrl + 1 … 9 already switch tabs
+Esa tecla sola sirve para escribir o moverse: combínala con Ctrl o Alt	That key alone is for typing or moving: combine it with Ctrl or Alt
+Haz clic en un atajo y pulsa las teclas nuevas. Esc cancela.	Click a shortcut and press the new keys. Esc cancels.
+Quitar el atajo	Remove shortcut
+Restablecer todos los atajos	Reset all shortcuts
+Pulsa las teclas…	Press the keys…
+Sin atajo	No shortcut
+{} lo tenía «{}»; ahora es de «{}».	{} belonged to «{}»; it now belongs to «{}».
+Personalizar atajos…	Customize shortcuts…

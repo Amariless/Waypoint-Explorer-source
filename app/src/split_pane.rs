@@ -160,15 +160,15 @@ impl SimpleComponent for SplitPaneModel {
             // archivo).
             add_controller = gtk::EventControllerKey {
                 connect_key_pressed[sender] => move |_, key, _, state| {
-                    use gtk::gdk::{Key, ModifierType};
-                    let ctrl = state.contains(ModifierType::CONTROL_MASK);
-                    let msg = match (key, ctrl) {
-                        (Key::Delete, _) => Some(SplitPaneMsg::ContextDelete),
-                        (Key::F2, _) => Some(SplitPaneMsg::ContextRename),
-                        (Key::a, true) => Some(SplitPaneMsg::SelectAll),
-                        (Key::c, true) => Some(SplitPaneMsg::ContextCopy),
-                        (Key::x, true) => Some(SplitPaneMsg::ContextCut),
-                        (Key::v, true) => Some(SplitPaneMsg::ContextPaste),
+                    let msg = match crate::shortcuts::action_for(key, state) {
+                        Some("delete" | "delete_forever") => Some(SplitPaneMsg::ContextDelete),
+                        Some("rename") => Some(SplitPaneMsg::ContextRename),
+                        Some("select_all") => Some(SplitPaneMsg::SelectAll),
+                        Some("copy") => Some(SplitPaneMsg::ContextCopy),
+                        Some("cut") => Some(SplitPaneMsg::ContextCut),
+                        Some("paste") => Some(SplitPaneMsg::ContextPaste),
+                        Some("copy_other") => Some(SplitPaneMsg::ContextToMain(true)),
+                        Some("move_other") => Some(SplitPaneMsg::ContextToMain(false)),
                         _ => None,
                     };
                     match msg {

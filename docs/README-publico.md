@@ -55,7 +55,8 @@
 
 - Tabs you can drag out into their own window, and a split view with two panes.
 - A path bar where you can type or paste any address.
-- Search by name or by content, ignoring case and accents, with wildcards like `*.png`.
+- Search by name or by content, ignoring case and accents, with wildcards like `*.png`. If nothing matches because of a typo, it shows the names that are close.
+- Keyboard shortcuts you can change.
 - Quick preview with the space bar.
 - A command palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) with every action, and "Go to folder" (<kbd>Ctrl</kbd>+<kbd>P</kbd>) with your most used folders first.
 - Set it as your default file manager. In KDE Plasma it also takes over <kbd>Meta</kbd>+<kbd>E</kbd>, and "Show in folder" from your browser, Discord or Steam opens a tab in Waypoint.

@@ -925,3 +925,19 @@ Texto pegado.txt	Texto colado.txt
 En esta carpeta no se puede pegar	Não é possível colar nesta pasta
 No se pudo mover todo a la carpeta nueva: {}	Não foi possível mover tudo para a nova pasta: {}
 Retroceso	Backspace
+Nada coincide con «{}». Estos nombres se parecen:	Nada corresponde a «{}». Estes nomes são parecidos:
+Siguiente pestaña	Próxima aba
+Pestaña anterior	Aba anterior
+Atajos	Atalhos
+Fin	End
+Menú	Menu
+Duplicar pestaña	Duplicar aba
+Ctrl + 1 … 9 ya cambian de pestaña	Ctrl + 1 … 9 já trocam de aba
+Esa tecla sola sirve para escribir o moverse: combínala con Ctrl o Alt	Essa tecla sozinha serve para digitar ou mover: combine com Ctrl ou Alt
+Haz clic en un atajo y pulsa las teclas nuevas. Esc cancela.	Clique em um atalho e pressione as novas teclas. Esc cancela.
+Quitar el atajo	Remover o atalho
+Restablecer todos los atajos	Redefinir todos os atalhos
+Pulsa las teclas…	Pressione as teclas…
+Sin atajo	Sem atalho
+{} lo tenía «{}»; ahora es de «{}».	{} era de «{}»; agora é de «{}».
+Personalizar atajos…	Personalizar atalhos…

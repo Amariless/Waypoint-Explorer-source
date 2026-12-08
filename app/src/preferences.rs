@@ -33,6 +33,8 @@ pub fn context_order(saved: &[String]) -> Vec<&'static str> {
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct AppPrefs {
+    /// Atajos cambiados por el usuario (ver `shortcuts`).
+    pub shortcuts: crate::shortcuts::Overrides,
     /// "system" | "light" | "dark"
     pub theme: String,
     /// "system" | "custom" — pedido real: los botones de minimizar/

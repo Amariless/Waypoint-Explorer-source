@@ -2294,27 +2294,7 @@ pub fn search_dir_progressive(
     let search_content = search_content && !opts.regex;
     // Para la búsqueda en contenido se usa la frase completa en minúscula.
     let content_needle = query.trim().to_lowercase();
-    let skip_pseudo = root == "/";
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 8);
-
-    let mut builder = ignore::WalkBuilder::new(&root);
-    builder.standard_filters(false).follow_links(false).threads(threads);
-    if !recursive {
-        builder.max_depth(Some(1));
-    }
-    builder.filter_entry(move |e| {
-        if e.depth() == 0 {
-            return true;
-        }
-        let name = e.file_name().to_string_lossy();
-        if !include_hidden && name.starts_with('.') {
-            return false; // ni entra a carpetas ocultas (.git, .cache...)
-        }
-        if skip_pseudo && e.depth() == 1 && SEARCH_SKIP_FROM_ROOT.contains(&name.as_ref()) {
-            return false;
-        }
-        true
-    });
+    let builder = search_walker(&root, recursive, include_hidden);
 
     // Los hilos del recorrido buscan y arman cada EntryMeta; los resultados
     // llegan por un canal y se entregan en tandas desde ESTE hilo (on_batch
@@ -2390,6 +2370,71 @@ pub fn search_dir_progressive(
         return Ok(false);
     }
     Ok(truncated.load(Ordering::Relaxed))
+}
+
+/// El recorrido de una búsqueda: qué carpetas se miran y con cuántos hilos.
+fn search_walker(root: &str, recursive: bool, include_hidden: bool) -> ignore::WalkBuilder {
+    let skip_pseudo = root == "/";
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 8);
+    let mut builder = ignore::WalkBuilder::new(root);
+    builder.standard_filters(false).follow_links(false).threads(threads);
+    if !recursive {
+        builder.max_depth(Some(1));
+    }
+    builder.filter_entry(move |e| {
+        if e.depth() == 0 {
+            return true;
+        }
+        let name = e.file_name().to_string_lossy();
+        if !include_hidden && name.starts_with('.') {
+            return false; // ni entra a carpetas ocultas (.git, .cache...)
+        }
+        if skip_pseudo && e.depth() == 1 && SEARCH_SKIP_FROM_ROOT.contains(&name.as_ref()) {
+            return false;
+        }
+        true
+    });
+    builder
+}
+
+/// Cuántos nombres parecidos se muestran como mucho.
+const SIMILAR_LIMIT: usize = 100;
+
+/// Para cuando la búsqueda por nombre no encontró nada: los nombres que se parecen a lo escrito
+/// (ver `typo`). Solo devuelve los más cercanos: si hay con un error, los de dos no salen.
+pub fn search_similar(root: &str, query: &str, recursive: bool, include_hidden: bool, is_cancelled: impl Fn() -> bool + Sync) -> Vec<EntryMeta> {
+    let Some(query) = crate::typo::Query::new(query) else { return Vec::new() };
+    let (tx, rx) = std::sync::mpsc::channel::<(usize, std::path::PathBuf)>();
+    let (query_r, cancel_r) = (&query, &is_cancelled);
+    search_walker(root, recursive, include_hidden).build_parallel().run(|| {
+        let tx = tx.clone();
+        Box::new(move |entry| {
+            if cancel_r() {
+                return ignore::WalkState::Quit;
+            }
+            if let Ok(e) = entry {
+                if e.depth() > 0 {
+                    if let Some(cost) = query_r.cost(&e.file_name().to_string_lossy()) {
+                        let _ = tx.send((cost, e.into_path()));
+                    }
+                }
+            }
+            ignore::WalkState::Continue
+        })
+    });
+    drop(tx);
+    if is_cancelled() {
+        return Vec::new();
+    }
+    let mut found: Vec<(usize, std::path::PathBuf)> = rx.into_iter().collect();
+    let Some(best) = found.iter().map(|(cost, _)| *cost).min() else { return Vec::new() };
+    found.retain(|(cost, _)| *cost == best);
+    // Primero los menos escondidos: lo que está más cerca de donde se busca.
+    found.sort_by(|a, b| (a.1.components().count(), &a.1).cmp(&(b.1.components().count(), &b.1)));
+    found.truncate(SIMILAR_LIMIT);
+    let hidden_set = crate::hidden::hidden_set();
+    let dirs = crate::user_dirs::get_user_dirs();
+    found.into_iter().filter_map(|(_, path)| build_entry(&path, &hidden_set, &dirs)).collect()
 }
 
 fn sha256_file(path: &Path) -> std::io::Result<[u8; 32]> {
@@ -3306,3 +3351,19 @@ mod pause_tests {
     }
 }
 
+
+#[cfg(test)]
+mod similar_tests {
+    #[test]
+    fn solo_devuelve_los_mas_parecidos() {
+        let dir = std::env::temp_dir().join(format!("waypoint-similar-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        for name in ["sub/Presupuesto.ods", "Presupasta.txt", "otra cosa.txt"] {
+            std::fs::write(dir.join(name), "x").unwrap();
+        }
+        let found = super::search_similar(&dir.to_string_lossy(), "presupesto", true, false, || false);
+        let names: Vec<&str> = found.iter().map(|e| e.name.as_str()).collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(names, ["Presupuesto.ods"]);
+    }
+}

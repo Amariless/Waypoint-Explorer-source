@@ -925,3 +925,19 @@ Texto pegado.txt	Texte collé.txt
 En esta carpeta no se puede pegar	Impossible de coller dans ce dossier
 No se pudo mover todo a la carpeta nueva: {}	Impossible de tout déplacer dans le nouveau dossier : {}
 Retroceso	Retour arrière
+Nada coincide con «{}». Estos nombres se parecen:	Rien ne correspond à «{}». Ces noms se ressemblent :
+Siguiente pestaña	Onglet suivant
+Pestaña anterior	Onglet précédent
+Atajos	Raccourcis
+Fin	Fin
+Menú	Menu
+Duplicar pestaña	Dupliquer l'onglet
+Ctrl + 1 … 9 ya cambian de pestaña	Ctrl + 1 … 9 changent déjà d'onglet
+Esa tecla sola sirve para escribir o moverse: combínala con Ctrl o Alt	Cette touche seule sert à écrire ou se déplacer : combinez-la avec Ctrl ou Alt
+Haz clic en un atajo y pulsa las teclas nuevas. Esc cancela.	Cliquez sur un raccourci et appuyez sur les nouvelles touches. Échap annule.
+Quitar el atajo	Retirer le raccourci
+Restablecer todos los atajos	Réinitialiser tous les raccourcis
+Pulsa las teclas…	Appuyez sur les touches…
+Sin atajo	Aucun raccourci
+{} lo tenía «{}»; ahora es de «{}».	{} était à «{}» ; il est maintenant à «{}».
+Personalizar atajos…	Personnaliser les raccourcis…

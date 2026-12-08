@@ -246,16 +246,30 @@ impl AppModel {
                     }
                     return;
                 }
+                let stopped = move || cancel.load(std::sync::atomic::Ordering::Relaxed) != gen;
+                let mut found = 0usize;
                 let result = fs_ops::search_dir_progressive(
                     path_owned.clone(),
-                    search_query,
+                    search_query.clone(),
                     search_recursive,
                     search_content,
                     show_hidden,
                     search_opts,
-                    move || cancel.load(std::sync::atomic::Ordering::Relaxed) != gen,
-                    |batch| batch_sender.input(AppMsg::DirLoadBatch(gen, batch)),
+                    &stopped,
+                    |batch| {
+                        found += batch.len();
+                        batch_sender.input(AppMsg::DirLoadBatch(gen, batch));
+                    },
                 );
+                // Sin ningún resultado: se buscan nombres parecidos, por si fue un error al escribir.
+                // Con expresiones regulares o distinguiendo mayúsculas se pide exactitud: ahí no.
+                if result.is_ok() && found == 0 && !search_opts.regex && !search_opts.case_sensitive {
+                    let similar = fs_ops::search_similar(&path_owned, &search_query, search_recursive, show_hidden, &stopped);
+                    if !similar.is_empty() {
+                        s.input(AppMsg::SearchSimilar(gen));
+                        s.input(AppMsg::DirLoadBatch(gen, similar));
+                    }
+                }
                 match result {
                     Ok(truncated) => {
                         let note = truncated.then(|| "Hay más de 3000 resultados, mostrando los primeros. Prueba con una búsqueda más específica.".to_string());

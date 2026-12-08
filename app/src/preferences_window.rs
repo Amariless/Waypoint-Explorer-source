@@ -230,7 +230,7 @@ fn extension_editor(notify: Rc<dyn Fn()>) -> gtk::Box {
     root
 }
 
-pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, current_startup_folder: &str, current_two_rows: bool, cb: PrefsCallbacks) {
+pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, current_startup_folder: &str, current_two_rows: bool, start_page: Option<&str>, cb: PrefsCallbacks) {
     let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").default_width(780).default_height(580).build();
     win.add_css_class("prefs-window");
     crate::dialogs::bind_escape_to_close(&win);
@@ -876,6 +876,12 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         stack.add_titled(&page_scroller(&page), Some("tools"), "Herramientas");
     }
 
+    // --- Atajos
+    {
+        let page = crate::shortcuts::editor(&win, notify.clone());
+        stack.add_titled(&page_scroller(&page), Some("shortcuts"), crate::i18n::tr("Atajos"));
+    }
+
     // Una fila de la navegación por cada página del Stack.
     let pages = stack.pages();
     for i in 0..pages.n_items() {
@@ -896,9 +902,15 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             }
         });
     }
-    if let Some(first) = nav.row_at_index(0) {
-        nav.select_row(Some(&first));
+    let mut wanted = nav.row_at_index(0);
+    let mut i = 0;
+    while let Some(row) = nav.row_at_index(i) {
+        if start_page.is_some_and(|p| row.widget_name() == p) {
+            wanted = Some(row);
+        }
+        i += 1;
     }
+    nav.select_row(wanted.as_ref());
     let hbox = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     let nav_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
     nav_box.add_css_class("prefs-nav-box");

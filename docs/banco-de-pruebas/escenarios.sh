@@ -87,6 +87,23 @@ esc_copiar_al_otro_panel() {
   $T/vt.sh shot esc/otro_panel
 }
 
+# Con «Nueva carpeta» cambiada a F8: F8 la crea y el atajo de fabrica ya no hace nada.
+poner_atajos() { python3 -I -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["shortcuts"]=json.loads(sys.argv[2]); json.dump(d,open(p,"w"))' "$PREFS" "$1"; }
+
+esc_atajo_cambiado() {
+  poner_atajos '{"new_folder": ["F8"]}'
+  preparar
+  $T/vt.sh click 400 450        # vacio
+  $T/vt.sh key K 29 1 K 42 1 K 49 1 K 49 0 K 42 0 K 29 0   # Ctrl+Shift+N
+  sleep 2
+  ok "el atajo de fabrica ya no crea carpeta" '[ ! -e "$W/Carpeta nueva" ]'
+  tecla 66                      # F8
+  sleep 2
+  ok "F8 crea la carpeta" '[ -d "$W/Carpeta nueva" ]'
+  $T/vt.sh shot esc/atajo
+  poner_atajos '{}'
+}
+
 esc_copiar_pegar() {
   preparar
   $T/vt.sh click 400 221        # a.txt
@@ -183,7 +200,7 @@ esc_panel_dividido() {
   $T/vt.sh shot esc/panel_dividido
 }
 
-todos="panel_dividido copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual juntar_en_carpeta pegar_texto copiar_al_otro_panel"
+todos="panel_dividido copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado"
 lista=${*:-$todos}
 for e in $lista; do
   echo "== $e"

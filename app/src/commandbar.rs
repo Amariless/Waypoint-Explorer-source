@@ -360,10 +360,13 @@ impl CommandBar {
         root.append(&sep1);
 
         // ---- portapapeles / archivo
-        let cut = icon_button("edit-cut-symbolic", "Cortar  Ctrl+X", || AppMsg::CutSelected, sender);
-        let copy = icon_button("edit-copy-symbolic", "Copiar  Ctrl+C", || AppMsg::CopySelected, sender);
-        let paste = icon_button("edit-paste-symbolic", "Pegar  Ctrl+V", || AppMsg::Paste, sender);
-        let rename = icon_button("document-edit-symbolic", "Renombrar  F2", || AppMsg::RenameSelected, sender);
+        let cut = icon_button("edit-cut-symbolic", "", || AppMsg::CutSelected, sender);
+        let copy = icon_button("edit-copy-symbolic", "", || AppMsg::CopySelected, sender);
+        let paste = icon_button("edit-paste-symbolic", "", || AppMsg::Paste, sender);
+        let rename = icon_button("document-edit-symbolic", "", || AppMsg::RenameSelected, sender);
+        for (button, label, id) in [(&cut, "Cortar", "cut"), (&copy, "Copiar", "copy"), (&paste, "Pegar", "paste"), (&rename, "Renombrar", "rename")] {
+            crate::shortcuts::tooltip(button, label, id);
+        }
         for (id, w) in [("cut", &cut), ("copy", &copy), ("paste", &paste), ("rename", &rename)] {
             root.append(w);
             widgets.push((id, w.clone().upcast()));
@@ -388,7 +391,8 @@ impl CommandBar {
         root.append(&send);
         widgets.push(("send", send.clone().upcast()));
 
-        let delete = icon_button("user-trash-symbolic", "Eliminar  Supr", || AppMsg::DeleteSelected, sender);
+        let delete = icon_button("user-trash-symbolic", "", || AppMsg::DeleteSelected, sender);
+        crate::shortcuts::tooltip(&delete, "Eliminar", "delete");
         root.append(&delete);
         widgets.push(("delete", delete.clone().upcast()));
 

@@ -4,6 +4,7 @@
 // borrada), con las dependencias de esa API sacadas — salvo watch.rs,
 // que sí dependía de verdad de eso y quedó adaptado (ver el comentario
 // grande ahí).
+pub mod typo;
 pub mod app_groups;
 pub mod apps;
 pub mod archive;

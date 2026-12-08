@@ -39,6 +39,7 @@ mod preview_dialog;
 mod properties;
 mod rich_view;
 mod rules_dialog;
+mod shortcuts;
 mod sidebar;
 mod split_pane;
 mod sysclip;
@@ -455,6 +456,8 @@ struct AppModel {
     // sorprender a nadie que ya se acostumbró — son dos checkboxes nuevos
     // en "⋮" (ver ToggleSearchRecursive/ToggleSearchContent).
     search_recursive: bool,
+    /// La carga cuyos resultados son nombres parecidos (ver AppMsg::SearchSimilar).
+    similar_gen: u64,
     // Filtros de resultados de búsqueda (índices de los desplegables de la barra de filtros).
     filter_type: u32,
     filter_size: u32,
@@ -966,6 +969,8 @@ enum AppMsg {
     SetWindowButtonStyle(String),
     OpenDefaultAppSettings,
     OpenShortcuts,
+    /// Preferencias abierta en la página de atajos.
+    OpenShortcutEditor,
     OpenAbout,
     NewWindow,
     CopyPath,
@@ -1020,6 +1025,8 @@ enum AppMsg {
     // a medida que se van resolviendo, en vez de un solo mensaje gigante
     // al final — pedido real: "cárgalos de manera progresiva y en orden".
     DirLoadBatch(u64, Vec<EntryMeta>),
+    /// Lo que viene en esa carga no coincide exactamente: son nombres parecidos a lo buscado.
+    SearchSimilar(u64),
     // El Ok trae opcionalmente un aviso NO fatal para mostrar (ej.
     // "búsqueda cortada" — ver fs_ops::search_dir) — reusa el mismo lugar
     // que ya muestra errores (self.error, la barra de dirección) en vez
@@ -1302,78 +1309,13 @@ impl SimpleComponent for AppModel {
             add_controller = gtk::EventControllerKey {
                 connect_key_pressed[sender] => move |_, key, _, state| {
                     use gtk::gdk::{Key, ModifierType};
-                    let ctrl = state.contains(ModifierType::CONTROL_MASK);
-                    let shift = state.contains(ModifierType::SHIFT_MASK);
-                    let alt = state.contains(ModifierType::ALT_MASK);
-                    // Con Shift apretado GDK entrega la letra en mayúscula (Ctrl+Shift+T
-                    // llega como `T`): se normaliza para que los atajos con Shift y letra
-                    // coincidan siempre. Shift+Tab llega como ISO_Left_Tab.
-                    let left_tab = key == Key::ISO_Left_Tab;
-                    let key = if left_tab { Key::Tab } else { key.to_lower() };
-                    let shift = shift || left_tab;
-                    let msg = match (key, ctrl, shift, alt) {
-                        (Key::Up, false, false, true) => Some(AppMsg::GoUp),
-                        (Key::Home, false, false, true) => Some(AppMsg::GoHome),
-                        (Key::F6, ..) => Some(AppMsg::EnterPathEditMode),
-                        (Key::F3, ..) => Some(AppMsg::ToggleSplitView),
-                        (Key::F4, ..) => Some(AppMsg::BackgroundOpenTerminal),
-                        (Key::r, true, false, false) => Some(AppMsg::Refresh),
-                        (Key::t, true, true, false) => Some(AppMsg::ReopenClosedTab),
-                        (Key::Return | Key::KP_Enter, false, false, true) => Some(AppMsg::PropertiesSelected),
-                        (Key::BackSpace, false, _, false) => Some(AppMsg::GoUp),
-                        (Key::F5, ..) => Some(AppMsg::Refresh),
-                        (Key::Delete, _, true, false) => Some(AppMsg::DeleteSelectedPermanent),
-                        (Key::Delete, ..) => Some(AppMsg::DeleteSelected),
-                        (Key::F2, ..) => Some(AppMsg::RenameSelected),
-                        (Key::Menu, ..) | (Key::F10, false, true, false) => Some(AppMsg::KeyboardMenu),
-                        (Key::c, true, false, false) => Some(AppMsg::CopySelected),
-                        (Key::c, true, true, false) => Some(AppMsg::CopyPath),
-                        (Key::n, true, false, false) => Some(AppMsg::NewWindow),
-                        (Key::x, true, false, false) => Some(AppMsg::CutSelected),
-                        (Key::v, true, false, false) => Some(AppMsg::Paste),
-                        (Key::h, true, false, false) => Some(AppMsg::ToggleHidden),
-                        (Key::n, true, true, false) => Some(AppMsg::NewFolder),
-                        (Key::a, true, false, false) => Some(AppMsg::SelectAll),
-                        (Key::a, true, true, false) => Some(AppMsg::InvertSelection),
-                        (Key::s, true, false, false) => Some(AppMsg::SelectByPatternPrompt),
-                        (Key::f, true, false, false) => Some(AppMsg::FocusSearch),
-                        (Key::l, true, false, false) => Some(AppMsg::EnterPathEditMode),
-                        (Key::p, true, false, false) => Some(AppMsg::QuickGo),
-                        (Key::p, true, true, false) => Some(AppMsg::OpenPalette),
-                        (Key::t, true, false, false) => Some(AppMsg::NewTab),
-                        (Key::d, true, false, false) => Some(AppMsg::DuplicateTab(usize::MAX)),
-                        (Key::w, true, false, false) => Some(AppMsg::CloseActiveTab),
-                        (Key::z, true, false, false) => Some(AppMsg::Undo),
-                        (Key::z | Key::Z, true, true, false) | (Key::y, true, false, false) => Some(AppMsg::Redo),
-                        (Key::space, false, false, false) => Some(AppMsg::TogglePreview),
-                        (Key::F11, ..) => Some(AppMsg::ToggleInfoPanel),
-                        (Key::F7, ..) => Some(AppMsg::ToggleTreePanel),
-                        (Key::Left, false, false, true) => Some(AppMsg::GoBack),
-                        (Key::Right, false, false, true) => Some(AppMsg::GoForward),
-                        // Pedido real (revisión de comodidad): "las
-                        // pestañas no tienen atajos de teclado" — antes
-                        // solo se podían cambiar con el mouse. Mismo
-                        // Ctrl+Tab/Ctrl+Shift+Tab que cualquier navegador,
-                        // más Ctrl+1..9 para ir directo a una puntual
-                        // (SwitchTab ya ignora sola un índice fuera de
-                        // rango, no hace falta chequear acá cuántas hay).
-                        (Key::Tab, true, false, false) => Some(AppMsg::NextTab),
-                        (Key::Tab, true, true, false) => Some(AppMsg::PrevTab),
-                        (Key::_1, true, false, false) => Some(AppMsg::SwitchTab(0)),
-                        (Key::_2, true, false, false) => Some(AppMsg::SwitchTab(1)),
-                        (Key::_3, true, false, false) => Some(AppMsg::SwitchTab(2)),
-                        (Key::_4, true, false, false) => Some(AppMsg::SwitchTab(3)),
-                        (Key::_5, true, false, false) => Some(AppMsg::SwitchTab(4)),
-                        (Key::_6, true, false, false) => Some(AppMsg::SwitchTab(5)),
-                        (Key::_7, true, false, false) => Some(AppMsg::SwitchTab(6)),
-                        (Key::_8, true, false, false) => Some(AppMsg::SwitchTab(7)),
-                        (Key::_9, true, false, false) => Some(AppMsg::SwitchTab(8)),
-                        // Pedido real (revisión de comodidad): "no hay
-                        // ninguna lista de atajos en ningún lado" — F1 es
-                        // la convención casi universal de "ayuda",
-                        // descubrible sin haber leído nada antes.
-                        (Key::F1, ..) => Some(AppMsg::OpenShortcuts),
-                        _ => None,
+                    // Ctrl+1..9 (ir a la pestaña N) es fijo; el resto sale de la tabla de atajos,
+                    // que el usuario puede cambiar (ver shortcuts.rs).
+                    let only_ctrl = state.contains(ModifierType::CONTROL_MASK) && !state.intersects(ModifierType::SHIFT_MASK | ModifierType::ALT_MASK);
+                    let tab = [Key::_1, Key::_2, Key::_3, Key::_4, Key::_5, Key::_6, Key::_7, Key::_8, Key::_9].iter().position(|k| *k == key);
+                    let msg = match tab {
+                        Some(n) if only_ctrl => Some(AppMsg::SwitchTab(n)),
+                        _ => shortcuts::action_for(key, state).and_then(shortcuts::message),
                     };
                     match msg {
                         Some(m) => { sender.input(m); gtk::glib::Propagation::Stop }
@@ -1496,9 +1438,9 @@ impl SimpleComponent for AppModel {
                             },
                         },
 
+                        #[name(refresh_button)]
                         gtk::Button {
                             set_icon_name: "view-refresh-symbolic",
-                            set_tooltip_text: Some(crate::i18n::tr("Actualizar  F5")),
                             add_css_class: "flat",
                             set_valign: gtk::Align::Center,
                             connect_clicked[sender] => move |_| sender.input(AppMsg::Refresh),
@@ -1716,12 +1658,14 @@ impl SimpleComponent for AppModel {
                                     },
                                     gtk::Separator { set_orientation: gtk::Orientation::Horizontal },
                                     gtk::Button {
-                                        set_label: crate::i18n::tr("Seleccionar por patrón…  Ctrl+S"),
+                                        #[watch]
+                                        set_label: &shortcuts::with_hint("Seleccionar por patrón…", "pattern"),
                                         add_css_class: "flat",
                                         connect_clicked[sender] => move |_| sender.input(AppMsg::SelectByPatternPrompt),
                                     },
                                     gtk::Button {
-                                        set_label: crate::i18n::tr("Invertir selección  Ctrl+Shift+A"),
+                                        #[watch]
+                                        set_label: &shortcuts::with_hint("Invertir selección", "invert"),
                                         add_css_class: "flat",
                                         connect_clicked[sender] => move |_| sender.input(AppMsg::InvertSelection),
                                     },
@@ -2062,6 +2006,20 @@ impl SimpleComponent for AppModel {
                                 connect_clicked[sender] => move |_| sender.input(AppMsg::SaveSearchPrompt),
                             },
                         },
+                    },
+
+                    // Aviso cuando lo que se ve no coincide exactamente con lo buscado.
+                    gtk::Label {
+                        add_css_class: "similar-note",
+                        set_xalign: 0.0,
+                        set_wrap: true,
+                        set_margin_start: 32,
+                        set_margin_end: 32,
+                        set_margin_bottom: 6,
+                        #[watch]
+                        set_visible: model.searching() && model.similar_gen == model.load_gen && !model.groups.is_empty(),
+                        #[watch]
+                        set_label: &i18n::trf("Nada coincide con «{}». Estos nombres se parecen:", &[model.search_query.trim()]),
                     },
 
                     // Cabecera de columnas "a la Windows" — clic ordena
@@ -3019,7 +2977,7 @@ impl SimpleComponent for AppModel {
                                 },
                                 gtk::Label {
                                     #[watch]
-                                    set_label: &i18n::tr_dyn(model.notice.as_deref().unwrap_or("")),
+                                    set_label: &helpers::with_undo_keys(i18n::tr_dyn(model.notice.as_deref().unwrap_or(""))),
                                     set_wrap: true,
                                     set_wrap_mode: gtk::pango::WrapMode::WordChar,
                                     set_max_width_chars: 64,
@@ -3193,6 +3151,7 @@ impl SimpleComponent for AppModel {
         waypoint_core::icon_resolve::set_thumbnail_policy(!startup_prefs.thumbnails_off, startup_prefs.thumb_max_mb as u64);
         vlist::set_compact(startup_prefs.compact_grid);
         vlist::set_count_hidden(startup_prefs.show_hidden);
+        shortcuts::reload(&startup_prefs.shortcuts);
         vlist::set_extra(&startup_prefs.extra_column, !startup_prefs.extra_column.is_empty());
         grouping::set(grouping::GroupBy::from_code(&startup_prefs.group_by));
         // Limpia el cache de tamaños de la papelera (queda con carpetas que ya no están).
@@ -3520,6 +3479,7 @@ impl SimpleComponent for AppModel {
             trash_orphans: 0,
             trash_columns: Default::default(),
             search_recursive: startup_prefs.search_recursive_default,
+            similar_gen: u64::MAX,
             filter_type: 0,
             filter_size: 0,
             filter_date: 0,
@@ -3814,8 +3774,7 @@ impl SimpleComponent for AppModel {
             let space = gtk::EventControllerKey::new();
             space.set_propagation_phase(gtk::PropagationPhase::Capture);
             space.connect_key_pressed(move |_, key, _, state| {
-                use gtk::gdk::ModifierType;
-                if key != gtk::gdk::Key::space || state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SHIFT_MASK) {
+                if shortcuts::action_for(key, state) != Some("preview") {
                     return gtk::glib::Propagation::Proceed;
                 }
                 // Solo cuando el foco está en la lista/grilla de archivos (o en ningún lado).
@@ -3834,6 +3793,7 @@ impl SimpleComponent for AppModel {
             });
             root.add_controller(space);
         }
+        shortcuts::tooltip(&widgets.refresh_button, "Actualizar", "refresh");
         model.list_overlay = widgets.list_overlay.clone();
         model.grid_overlay = widgets.grid_overlay.clone();
 
@@ -4290,8 +4250,8 @@ impl SimpleComponent for AppModel {
                     s.input(AppMsg::CancelRename);
                     return gtk::glib::Propagation::Stop;
                 }
-                if keyval == gtk::gdk::Key::F2
-                    && !state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SHIFT_MASK)
+                if shortcuts::action_for(keyval, state) == Some("rename")
+                    || (keyval == gtk::gdk::Key::F2 && !state.intersects(ModifierType::CONTROL_MASK | ModifierType::ALT_MASK | ModifierType::SHIFT_MASK))
                 {
                     // Ciclo: 0 nombre → 1 extensión → 2 todo → 0...
                     let next = (sel_state.get() + 1) % 3;
@@ -6068,6 +6028,7 @@ impl SimpleComponent for AppModel {
                     }
                 }
             }
+            AppMsg::SearchSimilar(gen) => self.similar_gen = gen,
             AppMsg::DirLoadBatch(gen, batch) => {
                 self.handle_dir_load_batch(gen, batch);
             }
@@ -6325,7 +6286,8 @@ impl SimpleComponent for AppModel {
             AppMsg::OpenDiskUsage => {
                 utility_dialogs::show_disk_usage(&self.window, self.current_path.clone());
             }
-            AppMsg::OpenPreferencesWindow => {
+            AppMsg::OpenPreferencesWindow | AppMsg::OpenShortcutEditor => {
+                let start_page = matches!(msg, AppMsg::OpenShortcutEditor).then_some("shortcuts");
                 let s1 = sender.clone();
                 let s2 = sender.clone();
                 let s3 = sender.clone();
@@ -6345,6 +6307,7 @@ impl SimpleComponent for AppModel {
                     &self.winbtn_pref,
                     &startup_folder,
                     two_rows,
+                    start_page,
                     preferences_window::PrefsCallbacks {
                         on_set_theme: Rc::new(move |t| s1.input(AppMsg::SetTheme(t))),
                         on_set_winbtn: Rc::new(move |w| s2.input(AppMsg::SetWindowButtonStyle(w))),
@@ -6664,7 +6627,8 @@ impl SimpleComponent for AppModel {
                 sender.input(AppMsg::ShowNotice(i18n::tr_dyn(if sel.len() > 1 { "Rutas copiadas" } else { "Ruta copiada" })));
             }
             AppMsg::OpenShortcuts => {
-                dialogs::show_shortcuts(&self.window);
+                let s = sender.clone();
+                dialogs::show_shortcuts(&self.window, move || s.input(AppMsg::OpenShortcutEditor));
             }
             AppMsg::OpenPalette => {
                 let ctx = palette::Context {

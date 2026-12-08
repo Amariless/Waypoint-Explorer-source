@@ -458,8 +458,8 @@ impl AppModel {
             let tear_popover = gtk::Popover::new();
             crate::helpers::pin_popover(&tear_popover, &btn);
             let tear_btn = gtk::Button::builder().label(crate::i18n::tr("Abrir en ventana nueva")).css_classes(["flat"]).build();
-            let dup_btn = gtk::Button::builder().label(crate::i18n::tr("Duplicar pestaña  Ctrl+D")).css_classes(["flat"]).build();
-            let close_btn_menu = gtk::Button::builder().label(crate::i18n::tr("Cerrar pestaña  Ctrl+W")).css_classes(["flat"]).build();
+            let dup_btn = gtk::Button::builder().label(crate::shortcuts::with_hint("Duplicar pestaña", "dup_tab")).css_classes(["flat"]).build();
+            let close_btn_menu = gtk::Button::builder().label(crate::shortcuts::with_hint("Cerrar pestaña", "close_tab")).css_classes(["flat"]).build();
             let close_others_btn = gtk::Button::builder().label(crate::i18n::tr("Cerrar las demás")).css_classes(["flat"]).build();
             let close_right_btn = gtk::Button::builder().label(crate::i18n::tr("Cerrar las de la derecha")).css_classes(["flat"]).build();
             close_others_btn.set_sensitive(self.tabs.len() > 1);
