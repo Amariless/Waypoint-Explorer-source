@@ -159,6 +159,14 @@ fn stem_and_ext(name: &str) -> (String, String) {
     }
 }
 
+/// `stem_and_ext` sin copiar nada, para descartar rápido.
+fn split_name(name: &str) -> (&str, &str) {
+    match name.rfind('.') {
+        Some(idx) if idx > 0 => (&name[..idx], &name[idx + 1..]),
+        _ => (name, ""),
+    }
+}
+
 pub fn compute_groups(entries: &[crate::fs_ops::EntryMeta], rules: &[RelationRule]) -> Vec<FileGroup> {
     let files: Vec<&crate::fs_ops::EntryMeta> = entries.iter().filter(|e| !e.is_dir).collect();
     let dirs: Vec<&crate::fs_ops::EntryMeta> = entries.iter().filter(|e| e.is_dir).collect();
@@ -174,10 +182,11 @@ pub fn compute_groups(entries: &[crate::fs_ops::EntryMeta], rules: &[RelationRul
                     if used.contains(&f.path) {
                         continue;
                     }
-                    let (stem, ext) = stem_and_ext(&f.name);
+                    let ext = split_name(&f.name).1.to_lowercase();
                     if !wanted.contains(&ext) {
                         continue;
                     }
+                    let stem = split_name(&f.name).0;
                     by_stem.entry(stem.to_lowercase()).or_default().push(f);
                 }
                 for mut siblings in by_stem.into_values() {
@@ -203,6 +212,15 @@ pub fn compute_groups(entries: &[crate::fs_ops::EntryMeta], rules: &[RelationRul
             }
             RuleKind::SuffixGroup { strip_suffixes } => {
                 let suffixes: Vec<String> = strip_suffixes.iter().map(|s| s.to_lowercase()).collect();
+                // Sin ningún archivo con sufijo no puede haber grupo (ver más abajo): se evita
+                // armar el índice de toda la carpeta, que en 100.000 archivos se nota.
+                let any_suffixed = files.iter().filter(|f| !used.contains(&f.path)).any(|f| {
+                    let stem = split_name(&f.name).0.to_lowercase();
+                    suffixes.iter().any(|suf| stem.ends_with(suf.as_str()))
+                });
+                if !any_suffixed {
+                    continue;
+                }
                 let mut by_base: std::collections::HashMap<String, Vec<(&crate::fs_ops::EntryMeta, bool)>> = std::collections::HashMap::new();
                 for f in &files {
                     if used.contains(&f.path) {
@@ -263,8 +281,9 @@ pub fn compute_groups(entries: &[crate::fs_ops::EntryMeta], rules: &[RelationRul
         }
     }
 
+    groups.reserve(files.len() + dirs.len());
     for f in &files {
-        if !used.contains(&f.path) {
+        if used.is_empty() || !used.contains(&f.path) {
             groups.push(FileGroup { primary: (*f).clone(), secondary: Vec::new(), rule_id: None, cascade_delete: false, cascade_move: false });
         }
     }

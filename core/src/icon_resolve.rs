@@ -1256,11 +1256,63 @@ fn tool_thumb_paths(path: &str, subdir: &str) -> Option<(String, String)> {
     let home = std::env::var("HOME").ok()?;
     let dir = format!("{home}/.cache/thumbnails/{subdir}");
     let meta = std::fs::metadata(path).ok()?;
+    let final_path = format!("{dir}/{}", tool_thumb_name(path, &meta));
+    Some((dir, final_path))
+}
+
+fn tool_thumb_name(path: &str, meta: &std::fs::Metadata) -> String {
     let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
     let key = format!("file://{}|{}|{}", percent_encode_path(path), mtime, meta.len());
-    let hash = format!("{:x}", md5::compute(key.as_bytes()));
-    let final_path = format!("{dir}/{hash}.png");
-    Some((dir, final_path))
+    format!("{:x}.png", md5::compute(key.as_bytes()))
+}
+
+fn uri_thumb_name(path: &str) -> String {
+    format!("{:x}.png", md5::compute(format!("file://{}", percent_encode_path(path)).as_bytes()))
+}
+
+/// Los nombres que hay en las cachés de miniaturas, leídos de una vez. Al listar una carpeta de
+/// miles de archivos evita preguntarle al disco, archivo por archivo, por miniaturas que casi
+/// nunca existen; si el nombre está, se valida igual que siempre.
+pub struct ThumbIndex {
+    system: std::collections::HashSet<String>,
+    tool: std::collections::HashSet<String>,
+    document: std::collections::HashSet<String>,
+    audio: std::collections::HashSet<String>,
+}
+
+impl ThumbIndex {
+    pub fn read() -> Self {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let names = |subdirs: &[&str]| -> std::collections::HashSet<String> {
+            subdirs
+                .iter()
+                .filter_map(|sub| std::fs::read_dir(format!("{home}/.cache/thumbnails/{sub}")).ok())
+                .flat_map(|read| read.flatten().filter_map(|e| e.file_name().into_string().ok()))
+                .collect()
+        };
+        Self {
+            system: names(&["normal", "large"]),
+            tool: names(&["waypoint-img"]),
+            document: names(&["waypoint-doc"]),
+            audio: names(&["waypoint-cover"]),
+        }
+    }
+
+    pub fn system(&self, path: &str) -> Option<String> {
+        (!self.system.is_empty() && self.system.contains(&uri_thumb_name(path))).then(|| cached_thumbnail(path)).flatten()
+    }
+
+    pub fn audio_cover(&self, path: &str) -> Option<String> {
+        (!self.audio.is_empty() && self.audio.contains(&uri_thumb_name(path))).then(|| cached_audio_cover(path)).flatten()
+    }
+
+    pub fn tool(&self, path: &str, meta: &std::fs::Metadata) -> Option<String> {
+        (!self.tool.is_empty() && self.tool.contains(&tool_thumb_name(path, meta))).then(|| cached_tool_thumbnail(path)).flatten()
+    }
+
+    pub fn document(&self, path: &str, meta: &std::fs::Metadata) -> Option<String> {
+        (!self.document.is_empty() && self.document.contains(&tool_thumb_name(path, meta))).then(|| cached_document_thumbnail(path)).flatten()
+    }
 }
 
 /// Solo mira la caché (barato, se llama por cada archivo al listar).

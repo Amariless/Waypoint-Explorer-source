@@ -600,7 +600,6 @@ impl AppModel {
                     .iter()
                     .flat_map(|g| std::iter::once(&g.primary).chain(g.secondary.iter()))
                     .filter(|e| !e.is_dir && e.extension.as_deref().is_some_and(waypoint_core::icon_resolve::is_audio_cover_extension))
-                    .filter(|e| waypoint_core::icon_resolve::audio_cover_needs_generation(&e.path))
                     .map(|e| e.path.clone())
                     .collect();
                 if !pending_covers.is_empty() {
@@ -619,6 +618,10 @@ impl AppModel {
                             }
                             let next = queue.lock().ok().and_then(|mut q| q.pop_front());
                             let Some(song) = next else { break };
+                            // Se mira acá y no antes: en miles de canciones trababa la ventana.
+                            if !waypoint_core::icon_resolve::audio_cover_needs_generation(&song) {
+                                continue;
+                            }
                             if let Ok(thumb) = waypoint_core::icon_resolve::generate_audio_cover_thumbnail(&song) {
                                 s.input(AppMsg::ThumbnailReady(gen, song, thumb));
                             }
@@ -642,8 +645,12 @@ impl AppModel {
                     let queue = std::sync::Arc::new(std::sync::Mutex::new(pending_tool));
                     for _ in 0..workers {
                         let queue = queue.clone();
+                        let cancel = self.search_cancel_gen.clone();
                         let s = sender.clone();
                         std::thread::spawn(move || loop {
+                            if cancel.load(std::sync::atomic::Ordering::Relaxed) != gen {
+                                break;
+                            }
                             let next = queue.lock().ok().and_then(|mut q| q.pop());
                             let Some(img_path) = next else { break };
                             if let Ok(thumb) = waypoint_core::icon_resolve::generate_tool_thumbnail(&img_path) {
@@ -667,8 +674,12 @@ impl AppModel {
                     let queue = std::sync::Arc::new(std::sync::Mutex::new(pending_docs));
                     for _ in 0..2 {
                         let queue = queue.clone();
+                        let cancel = self.search_cancel_gen.clone();
                         let s = sender.clone();
                         std::thread::spawn(move || loop {
+                            if cancel.load(std::sync::atomic::Ordering::Relaxed) != gen {
+                                break;
+                            }
                             let next = queue.lock().ok().and_then(|mut q| q.pop());
                             let Some((doc_path, mime)) = next else { break };
                             if let Ok(thumb) = waypoint_core::icon_resolve::generate_document_thumbnail(&doc_path, mime.as_deref()) {

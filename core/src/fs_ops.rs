@@ -255,7 +255,21 @@ fn special_folder_icon_name(path: &Path, dirs: &crate::user_dirs::UserDirs) -> O
     }
 }
 
+/// Lo que se averigua UNA sola vez por carpeta para no repetirlo en cada archivo.
+#[derive(Default)]
+struct FolderShared {
+    /// La carpeta ya resuelta (sin enlaces simbólicos): la clave de notas, etiquetas y demás de
+    /// un archivo común es esta ruta más su nombre, sin pedirle `canonicalize` al disco.
+    canon_dir: Option<PathBuf>,
+    /// Qué miniaturas ya existen. Solo en carpetas grandes.
+    thumbs: Option<crate::icon_resolve::ThumbIndex>,
+}
+
 fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs: &crate::user_dirs::UserDirs) -> Option<EntryMeta> {
+    build_entry_with(path, hidden_set, dirs, &FolderShared::default())
+}
+
+fn build_entry_with(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs: &crate::user_dirs::UserDirs, shared: &FolderShared) -> Option<EntryMeta> {
     let meta = fs::symlink_metadata(path).ok()?;
     let is_symlink = meta.file_type().is_symlink();
     let (real_meta, symlink_target) = if is_symlink {
@@ -277,7 +291,10 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
             mime = Some(sniffed);
         }
     }
-    let key = sidecar::canon_key_path(path);
+    let key = match (&shared.canon_dir, path.file_name()) {
+        (Some(dir), Some(file)) if !is_symlink => dir.join(file).to_string_lossy().into_owned(),
+        _ => sidecar::canon_key_path(path),
+    };
     let is_dir = real_meta.is_dir();
     // Carpetas: primero el mecanismo cross-explorador (.directory); si no
     // hay, el sidecar de esta app sirve igual como fallback. Archivos: no
@@ -374,7 +391,11 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
             if is_dir || !extension.as_deref().is_some_and(crate::icon_resolve::is_tool_image_extension) {
                 None
             } else {
-                crate::icon_resolve::cached_tool_thumbnail(&path.to_string_lossy())
+                let p = path.to_string_lossy();
+                match &shared.thumbs {
+                    Some(index) => index.tool(&p, &real_meta),
+                    None => crate::icon_resolve::cached_tool_thumbnail(&p),
+                }
             }
         })
         .or_else(|| {
@@ -385,7 +406,11 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
             if is_dir {
                 None
             } else {
-                crate::icon_resolve::cached_document_thumbnail(&path.to_string_lossy())
+                let p = path.to_string_lossy();
+                match &shared.thumbs {
+                    Some(index) => index.document(&p, &real_meta),
+                    None => crate::icon_resolve::cached_document_thumbnail(&p),
+                }
             }
         })
         .or_else(|| {
@@ -407,7 +432,11 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
             if is_dir {
                 None
             } else {
-                crate::icon_resolve::cached_thumbnail(&path.to_string_lossy())
+                let p = path.to_string_lossy();
+                match &shared.thumbs {
+                    Some(index) => index.system(&p),
+                    None => crate::icon_resolve::cached_thumbnail(&p),
+                }
             }
         })
         .or_else(|| {
@@ -431,7 +460,13 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
             // faltan las genera la app en segundo plano, de a poco (ver
             // handle_dir_load_done en main.rs).
             match extension.as_deref() {
-                Some(e) if crate::icon_resolve::is_audio_cover_extension(e) => crate::icon_resolve::cached_audio_cover(&path.to_string_lossy()),
+                Some(e) if crate::icon_resolve::is_audio_cover_extension(e) => {
+                    let p = path.to_string_lossy();
+                    match &shared.thumbs {
+                        Some(index) => index.audio_cover(&p),
+                        None => crate::icon_resolve::cached_audio_cover(&p),
+                    }
+                }
                 _ => None,
             }
         })
@@ -510,35 +545,35 @@ fn build_entry(path: &Path, hidden_set: &std::collections::HashSet<String>, dirs
 /// común para que el resultado sea siempre el mismo.
 pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     use std::cmp::Ordering;
-    let mut ai = a.chars().peekable();
-    let mut bi = b.chars().peekable();
+    // Sin reservar memoria: se llama millones de veces al ordenar una carpeta enorme.
+    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+    let (mut x, mut y) = (a, b);
     loop {
-        match (ai.peek().copied(), bi.peek().copied()) {
+        match (x.chars().next(), y.chars().next()) {
             (None, None) => return a.cmp(b),
             (None, Some(_)) => return Ordering::Less,
             (Some(_), None) => return Ordering::Greater,
             (Some(ca), Some(cb)) => {
                 if ca.is_ascii_digit() && cb.is_ascii_digit() {
-                    let mut na = String::new();
-                    while let Some(c) = ai.next_if(|c| c.is_ascii_digit()) {
-                        na.push(c);
-                    }
-                    let mut nb = String::new();
-                    while let Some(c) = bi.next_if(|c| c.is_ascii_digit()) {
-                        nb.push(c);
-                    }
-                    let (ta, tb) = (na.trim_start_matches('0'), nb.trim_start_matches('0'));
+                    let (na, nb) = (digits(x), digits(y));
+                    let (ta, tb) = (x[..na].trim_start_matches('0'), y[..nb].trim_start_matches('0'));
                     let ord = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb));
                     if ord != Ordering::Equal {
                         return ord;
                     }
+                    x = &x[na..];
+                    y = &y[nb..];
                 } else {
-                    let ord = ca.to_lowercase().cmp(cb.to_lowercase());
+                    let ord = if ca.is_ascii() && cb.is_ascii() {
+                        ca.to_ascii_lowercase().cmp(&cb.to_ascii_lowercase())
+                    } else {
+                        ca.to_lowercase().cmp(cb.to_lowercase())
+                    };
                     if ord != Ordering::Equal {
                         return ord;
                     }
-                    ai.next();
-                    bi.next();
+                    x = &x[ca.len_utf8()..];
+                    y = &y[cb.len_utf8()..];
                 }
             }
         }
@@ -597,38 +632,56 @@ pub fn list_dir_progressive(path: String, mut on_batch: impl FnMut(Vec<EntryMeta
     let hidden_set = crate::hidden::hidden_set();
     let dirs = crate::user_dirs::get_user_dirs();
 
-    let mut candidates: Vec<(PathBuf, bool)> = read
+    // El nombre se saca una vez por archivo, no en cada comparación del orden.
+    let mut candidates: Vec<(PathBuf, String, bool)> = read
         .flatten()
         .map(|e| {
             let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
-            (e.path(), is_dir)
+            (e.path(), e.file_name().to_string_lossy().into_owned(), is_dir)
         })
         .collect();
-    candidates.sort_by(|a, b| match (a.1, b.1) {
-        (true, false) => std::cmp::Ordering::Less,
-        (false, true) => std::cmp::Ordering::Greater,
-        _ => {
-            let na = a.0.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            let nb = b.0.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            natural_cmp(&na, &nb)
-        }
-    });
+    candidates.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| natural_cmp(&a.1, &b.1)));
 
-    const BATCH_SIZE: usize = 40;
-    let mut batch = Vec::with_capacity(BATCH_SIZE);
-    for (p, _) in candidates {
-        if let Some(m) = build_entry(&p, &hidden_set, &dirs) {
-            batch.push(m);
-        }
-        if batch.len() >= BATCH_SIZE {
-            on_batch(std::mem::take(&mut batch));
+    // En carpetas grandes conviene leer una vez qué miniaturas existen, en vez de preguntar
+    // al disco por cada archivo.
+    let shared = FolderShared {
+        canon_dir: fs::canonicalize(&dir).ok(),
+        thumbs: (candidates.len() > INDEX_THUMBS_FROM).then(crate::icon_resolve::ThumbIndex::read),
+    };
+    let build = |part: &[(PathBuf, String, bool)]| -> Vec<EntryMeta> {
+        part.iter().filter_map(|(p, _, _)| build_entry_with(p, &hidden_set, &dirs, &shared)).collect()
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+
+    // La primera tanda sale enseguida para pintar algo; las carpetas chicas siguen de a poco.
+    let small = candidates.len() < PARALLEL_FROM || threads < 2;
+    let first = if small { candidates.len() } else { FIRST_BATCH };
+    for part in candidates[..first].chunks(FIRST_BATCH) {
+        let batch = build(part);
+        if !batch.is_empty() {
+            on_batch(batch);
         }
     }
-    if !batch.is_empty() {
-        on_batch(batch);
+    // El resto de una carpeta grande se reparte entre varios hilos, conservando el orden.
+    for block in candidates[first..].chunks(PARALLEL_BLOCK) {
+        let batch = std::thread::scope(|scope| {
+            let workers: Vec<_> = block.chunks(block.len().div_ceil(threads)).map(|part| scope.spawn(|| build(part))).collect();
+            workers
+                .into_iter()
+                .flat_map(|w| w.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+                .collect::<Vec<_>>()
+        });
+        if !batch.is_empty() {
+            on_batch(batch);
+        }
     }
     Ok(())
 }
+
+const FIRST_BATCH: usize = 40;
+const INDEX_THUMBS_FROM: usize = 200;
+const PARALLEL_FROM: usize = 1000;
+const PARALLEL_BLOCK: usize = 4000;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Properties {
@@ -3150,6 +3203,37 @@ mod verify_tests {
         std::fs::write(d.join("c/a"), "hole").unwrap();
         assert!(verify_copies(&pairs).is_err());
         let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
+mod listing_tests {
+    use super::*;
+
+    /// El listado por lotes (en varios hilos y con atajos) tiene que dar lo mismo, y en el mismo
+    /// orden, que ir archivo por archivo.
+    #[test]
+    fn el_listado_en_paralelo_coincide_con_el_de_a_uno() {
+        let dir = std::env::temp_dir().join(format!("waypoint-listado-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("carpeta 2")).unwrap();
+        fs::create_dir_all(dir.join("carpeta 10")).unwrap();
+        for i in 0..(PARALLEL_FROM + PARALLEL_BLOCK + 37) {
+            fs::write(dir.join(format!("foto {i}.txt")), b"x").unwrap();
+        }
+        fs::write(dir.join("Árbol 02"), b"#!/bin/sh\n").unwrap();
+        fs::write(dir.join(".oculto"), b"").unwrap();
+        std::os::unix::fs::symlink(dir.join("foto 1.txt"), dir.join("enlace.txt")).unwrap();
+
+        let path = dir.to_string_lossy().to_string();
+        let mut batches = Vec::new();
+        list_dir_progressive(path.clone(), |b| batches.push(b)).unwrap();
+        assert_eq!(batches[0].len(), FIRST_BATCH);
+        let fast: Vec<String> = batches.iter().flatten().map(|e| format!("{e:?}")).collect();
+        let slow: Vec<String> = list_dir(path).unwrap().iter().map(|e| format!("{e:?}")).collect();
+        assert_eq!(fast.len(), slow.len());
+        assert!(fast == slow, "el listado rápido difiere del normal");
+        let _ = fs::remove_dir_all(&dir);
     }
 }
 
