@@ -8,27 +8,34 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/tmp".into()))
 }
 
-fn read_xdg_dirs() -> HashMap<String, String> {
+/// Entradas útiles de `user-dirs.dirs`. Una que apunta a la carpeta personal no vale: así queda
+/// una carpeta desactivada, y así la deja el sistema si al iniciar sesión no la encuentra (por
+/// ejemplo, un disco que todavía no se había montado). Ahí se busca por el nombre de siempre.
+fn parse_xdg_dirs(content: &str, home: &Path) -> HashMap<String, String> {
     let mut map = HashMap::new();
-    let config = home().join(".config/user-dirs.dirs");
-    if let Ok(content) = fs::read_to_string(&config) {
-        for line in content.lines() {
-            let line = line.trim();
-            let Some(rest) = line.strip_prefix("XDG_") else { continue };
-            let Some((key, val)) = rest.split_once('=') else { continue };
-            let cleaned = val.trim().trim_matches('"').replace("$HOME", &home().to_string_lossy());
-            if PathBuf::from(&cleaned).is_dir() {
-                map.insert(key.to_string(), cleaned);
-            }
+    for line in content.lines() {
+        let Some(rest) = line.trim().strip_prefix("XDG_") else { continue };
+        let Some((key, val)) = rest.split_once('=') else { continue };
+        let cleaned = val.trim().trim_matches('"').replace("$HOME", &home.to_string_lossy());
+        // Sin la barra final: las rutas se comparan como texto (marca del panel lateral).
+        let cleaned = cleaned.trim_end_matches('/').to_string();
+        let dir = PathBuf::from(&cleaned);
+        if dir != home && dir.is_dir() {
+            map.insert(key.to_string(), cleaned);
         }
     }
     map
+}
+
+fn read_xdg_dirs() -> HashMap<String, String> {
+    let home = home();
+    fs::read_to_string(home.join(".config/user-dirs.dirs")).map(|c| parse_xdg_dirs(&c, &home)).unwrap_or_default()
 }
 
 fn resolve(map: &HashMap<String, String>, key: &str, candidates: &[&str]) -> Option<String> {
@@ -108,5 +115,21 @@ pub fn get_user_dirs() -> UserDirs {
         videos: resolve(&map, "VIDEOS_DIR", &["Vídeos", "Videos"]),
         public: resolve(&map, "PUBLICSHARE_DIR", &["Público", "Public"]),
         templates: resolve(&map, "TEMPLATES_DIR", &["Plantillas", "Templates"]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn una_carpeta_que_apunta_a_la_personal_no_cuenta() {
+        let home = std::env::temp_dir().join(format!("waypoint-dirs-{}", std::process::id()));
+        fs::create_dir_all(home.join("Musica")).unwrap();
+        let map = parse_xdg_dirs("XDG_DOWNLOAD_DIR=\"$HOME/\"\nXDG_VIDEOS_DIR=\"$HOME\"\nXDG_MUSIC_DIR=\"$HOME/Musica/\"\n", &home);
+        assert!(!map.contains_key("DOWNLOAD_DIR"));
+        assert!(!map.contains_key("VIDEOS_DIR"));
+        assert_eq!(map["MUSIC_DIR"], home.join("Musica").to_string_lossy());
+        fs::remove_dir_all(&home).unwrap();
     }
 }
