@@ -5220,25 +5220,11 @@ impl SimpleComponent for AppModel {
                 if new_name.trim().is_empty() || unchanged {
                     return;
                 }
-                // Pedido real: "pida confirmación al cambiarle la
-                // extensión al archivo" — comparado sin mayúsculas/
-                // minúsculas (".JPG" -> ".jpg" no es un cambio de
-                // verdad), y solo para archivos (ver renaming_is_dir).
-                let old_ext = std::path::Path::new(&path).extension().map(|e| e.to_string_lossy().to_lowercase());
-                let new_ext = std::path::Path::new(&new_name).extension().map(|e| e.to_string_lossy().to_lowercase());
-                if !self.renaming_is_dir && old_ext != new_ext {
+                // Cambiar la extensión de un archivo se pregunta (las carpetas no tienen).
+                if !self.renaming_is_dir && dialogs::changes_extension(&path, &new_name) {
                     let s = sender.clone();
-                    let path2 = path.clone();
-                    let new_name2 = new_name.clone();
-                    let old_name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    dialogs::confirm(
-                        &self.window,
-                        "Cambiar extensión",
-                        &format!("¿Cambiar la extensión de «{old_name}» a «{new_name}»?"),
-                        "Cambiar",
-                        true,
-                        move || s.input(AppMsg::ConfirmedRename(path2.clone(), new_name2.clone())),
-                    );
+                    let (path2, new_name2) = (path.clone(), new_name.clone());
+                    dialogs::ask_extension_change(&self.window, &path, &new_name, move || s.input(AppMsg::ConfirmedRename(path2.clone(), new_name2.clone())));
                 } else {
                     self.perform_rename_and_record_undo(path, new_name);
                     let cur = self.current_path.clone();

@@ -636,7 +636,8 @@ pub fn list_dir_progressive(path: String, mut on_batch: impl FnMut(Vec<EntryMeta
     let mut candidates: Vec<(PathBuf, String, bool)> = read
         .flatten()
         .map(|e| {
-            let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            // Un enlace a una carpeta va con las carpetas (solo los enlaces cuestan una consulta).
+            let is_dir = e.file_type().map(|t| t.is_dir() || (t.is_symlink() && e.path().is_dir())).unwrap_or(false);
             (e.path(), e.file_name().to_string_lossy().into_owned(), is_dir)
         })
         .collect();
@@ -3365,5 +3366,22 @@ mod similar_tests {
         let names: Vec<&str> = found.iter().map(|e| e.name.as_str()).collect();
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(names, ["Presupuesto.ods"]);
+    }
+}
+
+#[cfg(test)]
+mod symlink_order_tests {
+    use super::*;
+
+    #[test]
+    fn un_enlace_a_carpeta_va_con_las_carpetas() {
+        let dir = std::env::temp_dir().join(format!("waypoint-enlaces-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("zeta")).unwrap();
+        std::fs::write(dir.join("a.txt"), "a").unwrap();
+        std::os::unix::fs::symlink(dir.join("zeta"), dir.join("enlace")).unwrap();
+        let mut names = Vec::new();
+        list_dir_progressive(dir.to_string_lossy().into_owned(), |batch| names.extend(batch.into_iter().map(|e| e.name))).unwrap();
+        assert_eq!(names, ["enlace", "zeta", "a.txt"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

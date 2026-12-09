@@ -200,7 +200,74 @@ esc_panel_dividido() {
   $T/vt.sh shot esc/panel_dividido
 }
 
-todos="panel_dividido copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado"
+# Renombra la fila a la altura Y a «LETRA.md» (LETRA como código de tecla).
+renombrar_a_md() {
+  $T/vt.sh click 400 "$1"
+  tecla 60                      # F2
+  sleep 0.6
+  con_ctrl 30                   # Ctrl+A: nombre y extensión
+  $T/vt.sh key K "$2" 1 K "$2" 0 K 52 1 K 52 0 K 50 1 K 50 0 K 32 1 K 32 0
+  tecla 28
+  sleep 1.5
+}
+
+# La pregunta al cambiar la extensión: cancelar, aceptar, la casilla y que vuelva al reabrir.
+esc_cambiar_extension() {
+  preparar
+  renombrar_a_md 221 44         # a.txt -> z.md
+  $T/vt.sh shot esc/extension
+  $T/vt.sh click 560 371        # Cancelar
+  sleep 1
+  ok "cancelar deja el nombre como estaba" '[ -f "$W/a.txt" ] && [ ! -e "$W/z.md" ]'
+  renombrar_a_md 221 44
+  $T/vt.sh click 634 371        # Cambiar
+  sleep 1.5
+  ok "aceptar cambia la extension" '[ -f "$W/z.md" ] && [ ! -e "$W/a.txt" ]'
+  renombrar_a_md 221 21         # b.txt -> y.md
+  ok "sin la casilla vuelve a preguntar" '[ -f "$W/b.txt" ]'
+  $T/vt.sh click 345 331        # casilla
+  $T/vt.sh click 634 371
+  sleep 1.5
+  ok "con la casilla marcada cambia" '[ -f "$W/y.md" ]'
+  renombrar_a_md 221 45         # c.txt -> x.md
+  ok "despues ya no pregunta" '[ -f "$W/x.md" ] && [ ! -e "$W/c.txt" ]'
+  cerrar
+  preparar
+  renombrar_a_md 221 44
+  ok "al abrir de nuevo la app vuelve a preguntar" '[ -f "$W/a.txt" ] && [ ! -e "$W/z.md" ]'
+}
+
+poner_prefs() { python3 -I -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.update(json.loads(sys.argv[2])); json.dump(d,open(p,"w"))' "$PREFS" "$1"; }
+
+# Muchos archivos y una carpeta con mas de 50: seleccionar todo y Supr.
+borrar_todo() {
+  preparar
+  mkdir -p "$W/grande"
+  for i in $(seq 1 60); do echo $i > "$W/grande/$i"; done
+  for i in $(seq 1 15); do echo $i > "$W/n$i.txt"; done
+  sleep 2
+  $T/vt.sh click 400 183
+  con_ctrl 30
+  sleep 0.5
+  tecla 111
+  sleep 3
+}
+
+esc_borrar_mucho() {
+  # Quien venia con el valor de fabrica anterior ya no ve la pregunta.
+  poner_prefs '{"confirm_delete_mode": "smart", "trash_confirm_migrated": false}'
+  borrar_todo
+  ok "borrar muchas cosas no pregunta" '[ -z "$(ls "$W")" ]'
+  cerrar
+  # Quien la elige a proposito la conserva.
+  poner_prefs '{"confirm_delete_mode": "smart", "trash_confirm_migrated": true}'
+  borrar_todo
+  ok "elegida en Preferencias, sigue preguntando" '[ -d "$W/grande" ] && [ -f "$W/n1.txt" ]'
+  $T/vt.sh shot esc/borrar_mucho
+  poner_prefs '{"confirm_delete_mode": "never"}'
+}
+
+todos="panel_dividido copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
 lista=${*:-$todos}
 for e in $lista; do
   echo "== $e"

@@ -906,3 +906,4 @@ Al abrir la app, borra para siempre lo más antiguo.	When the app opens, permane
 "Según el caso": 10 o más elementos, carpetas de más de 50 archivos o más de 1 GB.	"Depends": 10 or more items, folders with over 50 files or more than 1 GB.
 Más lento.	Slower.
 Ignora mayúsculas y acentos. Admite varias palabras y comodines (*.png, foto?).	Ignores case and accents. Accepts several words and wildcards (*.png, photo?).
+No volver a preguntar en esta sesión	Don't ask again this session

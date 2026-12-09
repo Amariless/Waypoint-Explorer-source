@@ -889,3 +889,4 @@ Al abrir la app, borra para siempre lo más antiguo.	Löscht beim Start Älteres
 "Según el caso": 10 o más elementos, carpetas de más de 50 archivos o más de 1 GB.	"Je nach Fall": ab 10 Elementen, Ordner mit über 50 Dateien oder mehr als 1 GB.
 Más lento.	Langsamer.
 Ignora mayúsculas y acentos. Admite varias palabras y comodines (*.png, foto?).	Ignoriert Groß-/Kleinschreibung und Akzente. Mehrere Wörter und Platzhalter (*.png, foto?) möglich.
+No volver a preguntar en esta sesión	In dieser Sitzung nicht mehr fragen

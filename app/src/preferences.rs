@@ -123,6 +123,9 @@ pub struct AppPrefs {
     /// el flujo; borrados sin papelera siempre preguntan.
     #[serde(default = "default_confirm_mode")]
     pub confirm_delete_mode: String,
+    /// Ya se pasó el antiguo valor de fábrica («según el caso») a no preguntar.
+    #[serde(default)]
+    pub trash_confirm_migrated: bool,
     /// Confirmar antes de borrar algo de ADENTRO de un comprimido (ahí no
     /// hay papelera, no se puede deshacer).
     #[serde(default = "default_true")]
@@ -227,7 +230,7 @@ fn default_true() -> bool {
     true
 }
 fn default_confirm_mode() -> String {
-    "smart".to_string()
+    "never".to_string()
 }
 fn default_sort_field() -> String {
     "name".to_string()
@@ -252,6 +255,14 @@ pub fn load() -> AppPrefs {
     // 0/false la ventana salía sin columnas y sin tamaño.
     let is_first_run = std::fs::read_to_string(sidecar::data_dir().join(FILE)).map(|t| serde_json::from_str::<AppPrefs>(&t).is_err()).unwrap_or(true);
     let mut p: AppPrefs = sidecar::load(FILE);
+    // Una sola vez: lo que va a la papelera se recupera, así que de fábrica no se pregunta. Quien
+    // quiera la pregunta la vuelve a elegir en Preferencias y ya no se toca.
+    if !p.trash_confirm_migrated {
+        if p.confirm_delete_mode == "smart" {
+            p.confirm_delete_mode = default_confirm_mode();
+        }
+        p.trash_confirm_migrated = true;
+    }
     if p.theme.is_empty() {
         p.theme = "system".to_string();
     }

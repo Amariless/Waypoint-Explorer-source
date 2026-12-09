@@ -244,7 +244,7 @@ pub(crate) const APP_CSS: &str = "
                 background-image: none; background-color: #FFFFFF; box-shadow: 0 1px 2px alpha(#000000, 0.35);
             }
             check, radio {
-                min-width: 16px; min-height: 16px; border: 1.5px solid alpha(currentColor, 0.5);
+                min-width: 16px; min-height: 16px; border: 1.5px solid #868d96;
                 background-image: none; background-color: transparent; box-shadow: none; color: #FFFFFF;
             }
             check { border-radius: 4px; }

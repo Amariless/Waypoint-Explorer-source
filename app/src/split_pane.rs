@@ -606,8 +606,15 @@ impl SimpleComponent for SplitPaneModel {
                         if let Some(window) = self.window() {
                             let old_path = entry.path.clone();
                             let s = sender.clone();
+                            let (is_dir, parent) = (entry.is_dir, window.clone());
                             dialogs::prompt_file_name(&window, "Renombrar", "Nombre:", &entry.name, entry.is_dir, move |new_name| {
-                                s.input(SplitPaneMsg::PerformRename(old_path.clone(), new_name));
+                                let (s, old_path) = (s.clone(), old_path.clone());
+                                if !is_dir && dialogs::changes_extension(&old_path, &new_name) {
+                                    let (path, name) = (old_path.clone(), new_name.clone());
+                                    dialogs::ask_extension_change(&parent, &old_path, &new_name, move || s.input(SplitPaneMsg::PerformRename(path.clone(), name.clone())));
+                                } else {
+                                    s.input(SplitPaneMsg::PerformRename(old_path, new_name));
+                                }
                             });
                         }
                     }

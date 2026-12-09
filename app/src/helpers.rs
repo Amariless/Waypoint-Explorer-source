@@ -396,7 +396,7 @@ pub(crate) fn is_big_delete(path: &std::path::Path) -> bool {
     false
 }
 
-/// Reglas de confirmación al eliminar (modo "smart", el predeterminado, parecido a
+/// Reglas de confirmación al eliminar. De fábrica no se pregunta ("never"); "smart" es parecido a
 /// Windows con papelera): a la papelera se va sin preguntar mientras sea poco y
 /// liviano (se recupera y además está Ctrl+Z); se pregunta si son 10 o más ítems, si
 /// hay una carpeta con más de 50 archivos o la selección pasa 1 GiB, si el tipo está

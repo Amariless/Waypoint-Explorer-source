@@ -440,6 +440,61 @@ pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl F
     num_base.select_region(0, -1);
 }
 
+/// Si renombrar `path` a `new_name` cambia la extensión (sin contar mayúsculas).
+pub fn changes_extension(path: &str, new_name: &str) -> bool {
+    let ext = |p: &str| std::path::Path::new(p).extension().map(|e| e.to_string_lossy().to_lowercase());
+    ext(path) != ext(new_name)
+}
+
+/// «No volver a preguntar»: vale hasta que se cierre la app (todas las ventanas).
+static EXTENSION_UNASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Pregunta si se quiere cambiar la extensión y, si es que sí, llama a `on_yes`.
+pub fn ask_extension_change(parent: &gtk::Window, path: &str, new_name: &str, on_yes: impl Fn() + 'static) {
+    use std::sync::atomic::Ordering::Relaxed;
+    if EXTENSION_UNASKED.load(Relaxed) {
+        on_yes();
+        return;
+    }
+    let old_name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let win = modal_window(parent, crate::i18n::tr("Cambiar extensión"));
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    body.set_margin_all(12);
+    let lbl = gtk::Label::new(Some(&crate::i18n::trf("¿Cambiar la extensión de «{}» a «{}»?", &[&old_name, new_name])));
+    lbl.set_wrap(true);
+    lbl.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    lbl.set_max_width_chars(48);
+    lbl.set_xalign(0.0);
+    body.append(&lbl);
+    let again = gtk::CheckButton::with_label(crate::i18n::tr("No volver a preguntar en esta sesión"));
+    body.append(&again);
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    buttons.set_halign(gtk::Align::End);
+    let cancel = gtk::Button::with_label(crate::i18n::tr("Cancelar"));
+    let accept = gtk::Button::with_label(crate::i18n::tr("Cambiar"));
+    accept.add_css_class("suggested-action");
+    buttons.append(&cancel);
+    buttons.append(&accept);
+    body.append(&buttons);
+    win.set_child(Some(&body));
+    win.set_default_widget(Some(&accept));
+    {
+        let win = win.clone();
+        cancel.connect_clicked(move |_| win.close());
+    }
+    {
+        let win = win.clone();
+        accept.connect_clicked(move |_| {
+            // Solo cuenta si se aceptó: marcar y cancelar no debe dejar cambios sin preguntar.
+            EXTENSION_UNASKED.store(again.is_active(), Relaxed);
+            on_yes();
+            win.close();
+        });
+    }
+    win.present();
+    accept.grab_focus();
+}
+
 /// Confirmación simple sí/no, con el botón de confirmar en rojo cuando
 /// `danger` (mismo criterio que `confirmDialog` de la versión web: borrar
 /// sí, restaurar no).
