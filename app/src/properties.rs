@@ -660,7 +660,6 @@ pub fn show(parent: &gtk::Window, props: Properties, on_changed: impl Fn() + 'st
     if !props.is_dir {
         let body = page();
         let sums = card(Some("Sumas de verificación"));
-        sums.append(&hint("Sirven para comprobar que un archivo es idéntico al original. En archivos grandes puede tardar."));
         let results = gtk::Box::new(gtk::Orientation::Vertical, 10);
         let calculate = gtk::Button::with_label(tr("Calcular"));
         calculate.add_css_class("suggested-action");

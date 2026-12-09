@@ -99,10 +99,10 @@ impl AppModel {
         let is_virtual = paths.first().is_some_and(|p| waypoint_core::archive::parse_virtual_path(p).is_some());
         let name = std::path::Path::new(&paths[0]).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let msg = match (is_virtual, n) {
-            (true, 1) => format!("'{name}' se va a borrar del comprimido. Esto NO se puede deshacer. ¿Continuar?"),
-            (true, _) => format!("{n} ítems se van a borrar del comprimido. Esto NO se puede deshacer. ¿Continuar?"),
-            (false, 1) => format!("'{name}' va a la papelera. ¿Continuar?"),
-            (false, _) => format!("{n} ítems van a la papelera. ¿Continuar?"),
+            (true, 1) => format!("¿Eliminar «{name}» del comprimido? No pasa por la papelera."),
+            (true, _) => format!("¿Eliminar {n} elementos del comprimido? No pasan por la papelera."),
+            (false, 1) => format!("¿Mover «{name}» a la papelera?"),
+            (false, _) => format!("¿Mover {n} elementos a la papelera?"),
         };
         dialogs::confirm(&self.window, "Eliminar", &msg, "Eliminar", true, move || {
             s.input(AppMsg::PerformDelete(paths.clone()));
@@ -385,11 +385,9 @@ impl AppModel {
         let s = sender.clone();
         std::thread::spawn(move || {
             let ok = std::process::Command::new("plasma-apply-wallpaperimage").arg(&path).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|st| st.success());
-            s.input(if ok {
-                AppMsg::ShowNotice("Fondo de pantalla cambiado".to_string())
-            } else {
-                AppMsg::ServiceFailed("No se pudo cambiar el fondo de pantalla".to_string())
-            });
+            if !ok {
+                s.input(AppMsg::ServiceFailed("No se pudo cambiar el fondo de pantalla".to_string()));
+            }
         });
     }
 

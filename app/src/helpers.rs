@@ -502,17 +502,6 @@ pub(crate) fn name_and_parent(path: &str) -> Result<(String, String), String> {
     Ok((name, parent))
 }
 
-/// Los avisos dicen «Ctrl+Z»: si se cambió el atajo de deshacer, que digan el que vale.
-pub(crate) fn with_undo_keys(text: String) -> String {
-    if !text.contains("Ctrl+Z") {
-        return text;
-    }
-    match shortcuts::short("undo") {
-        keys if keys.is_empty() => text.replace("Ctrl+Z", i18n::tr("Deshacer")),
-        keys => text.replace("Ctrl+Z", &keys),
-    }
-}
-
 /// Revierte una `UndoAction` de verdad — función libre (no método de AppModel) porque corre en un
 /// hilo de fondo (ver AppMsg::Undo), sin acceso a `self`. Devuelve la acción INVERSA: la que, al
 /// revertirse a su vez, vuelve a aplicar lo que se acaba de revertir (así Rehacer es lo mismo que

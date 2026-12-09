@@ -171,7 +171,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             let id = selected_id.borrow().clone();
             if id == DEFAULT_THEME_ID {
                 activate_btn.set_visible(false);
-                let lbl = gtk::Label::new(Some(crate::i18n::tr("El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elige o crea un tema de la izquierda para personalizar íconos.")));
+                let lbl = gtk::Label::new(Some(crate::i18n::tr("El tema predeterminado usa los íconos del sistema y no se edita.")));
                 lbl.set_wrap(true);
                 lbl.add_css_class("dim-label");
                 editor_box.append(&lbl);
@@ -429,7 +429,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             let draft = draft.clone();
             let dirty = dirty.clone();
             let on_changed = on_changed.clone();
-            crate::dialogs::confirm(&win, "Eliminar tema", "¿Eliminar este tema de íconos? Los archivos/carpetas que lo usaban vuelven al ícono del sistema.", "Eliminar", true, move || {
+            crate::dialogs::confirm(&win, "Eliminar tema", "¿Eliminar este tema de íconos?", "Eliminar", true, move || {
                 icon_themes::delete_icon_theme(id.clone());
                 *selected_id.borrow_mut() = DEFAULT_THEME_ID.to_string();
                 *draft.borrow_mut() = None;

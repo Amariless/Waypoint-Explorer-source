@@ -541,7 +541,7 @@ pub fn show_default_app_settings(parent: &gtk::Window) {
     // atajo a Dolphin sin avisar" — el texto de abajo solo mencionaba el
     // requisito de KDE/KWin, nunca que apretar el botón le quita Meta+E a
     // lo que sea que lo tenga hoy (típicamente Dolphin).
-    let note = gtk::Label::new(Some(crate::i18n::tr("Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo aquí se lo quita a la app que lo tenga ahora (normalmente Dolphin).")));
+    let note = gtk::Label::new(Some(crate::i18n::tr("Meta+E solo en KDE Plasma. Se le quita a la app que lo tenga ahora.")));
     note.add_css_class("dim-label");
     note.add_css_class("caption");
     note.set_wrap(true);
@@ -567,20 +567,9 @@ pub fn show_default_app_settings(parent: &gtk::Window) {
     }
     {
         let refresh = refresh.clone();
-        let win = win.clone();
         winkey_btn.connect_clicked(move |_| {
-            let refresh = refresh.clone();
-            crate::dialogs::confirm(
-                &win,
-                "¿Asignar Meta+E?",
-                "Esto le va a quitar el atajo Meta+E a la app que lo tenga ahora (normalmente Dolphin) y se lo va a dar a Waypoint Explorer. ¿Continuar?",
-                "Asignar",
-                false,
-                move || {
-                    let _ = default_app::take_over_win_e_shortcut();
-                    refresh();
-                },
-            );
+            let _ = default_app::take_over_win_e_shortcut();
+            refresh();
         });
     }
 

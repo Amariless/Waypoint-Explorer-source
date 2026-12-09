@@ -19,12 +19,8 @@ Agregar	Add
 Agregar como plantilla…	Add as template…
 Agrupa archivos relacionados (ej. un .blend con sus copias de seguridad, o texturas con su base), solo se ve el "principal", el resto queda como "Abrir también" en el menú.	Groups related files (e.g. a .blend with its backups, or textures with their base); only the "main" one is shown and the rest appear as "Also open" in the menu.
 Agrupar archivos que van juntos	Group files that belong together
-Ahí no hay papelera: borrar no se puede deshacer.	There is no trash there: deleting cannot be undone.
-Al abrir la app se borra para siempre lo que lleva en la papelera más que este tiempo.	When the app starts, anything that has been in the trash longer than this is deleted for good.
-Al cerrar se recuerdan las pestañas abiertas y se vuelven a abrir. Apagado: siempre arranca con una sola.	Open tabs are remembered on close and reopened. Off: always starts with a single tab.
 Al iniciar	On startup
 Al mandar a la papelera	When moving to the trash
-Al soltar archivos que vienen del escritorio u otra aplicación, ofrece Mover aquí o Copiar aquí. Con Ctrl apretado siempre copia sin preguntar.	When dropping files from the desktop or another app, offers Move here or Copy here. With Ctrl held it always copies without asking.
 Algo falló arrancando la build.	Something went wrong starting the build.
 Algo falló buscando duplicados.	Something went wrong looking for duplicates.
 Apps y juegos instalados	Installed apps and games
@@ -45,7 +41,6 @@ Buscar	Search
 Buscar actualizaciones	Check for updates
 Buscar dentro del contenido	Search inside file contents
 Buscar también en subcarpetas	Also search in subfolders
-Cada carpeta conserva su lista o grilla, su orden y su zoom. Apagado: la vista es la misma en todas.	Each folder keeps its own list or grid, sort order and zoom. Off: the view is the same everywhere.
 Calculando…	Calculating…
 Calcular	Calculate
 Cambiar nombre…	Rename…
@@ -64,9 +59,7 @@ Cerrar las de la derecha	Close tabs to the right
 Cerrar las demás	Close other tabs
 Cerrar pestaña	Close tab
 Cerrar pestaña  Ctrl+W	Close tab  Ctrl+W
-Claro, oscuro, o el que use tu escritorio.	Light, dark, or whatever your desktop uses.
 Columnas (vista de lista)	Columns (list view)
-Compara tu build con la última publicada en GitHub.	Compares your build with the latest one published on GitHub.
 Compilando (esto puede tardar un rato)…	Building (this may take a while)…
 Compiló bien pero no pude relanzar, ábrela a mano.	Built fine but I could not relaunch it, please open it by hand.
 Comprimir carpeta	Compress folder
@@ -78,7 +71,6 @@ Copiar	Copy
 Copiar tema seleccionado	Copy selected theme
 Cortar	Cut
 Crear carpeta o archivo	Create a folder or file
-Crear y activar temas propios.	Create and activate your own themes.
 Cómo se ven los archivos	How files are displayed
 Datos JSON	JSON data
 Dentro de comprimidos	Inside archives
@@ -89,7 +81,6 @@ Documento Markdown	Markdown document
 Documento de texto	Text document
 Duplicar pestaña  Ctrl+D	Duplicate tab  Ctrl+D
 Editar	Edit
-El predeterminado usa los íconos del tema del sistema (el mismo que ya trae KDE), no tiene nada propio que editar. Elige o crea un tema de la izquierda para personalizar íconos.	The default uses the system theme icons (the same ones KDE already provides) and has nothing of its own to edit. Pick or create a theme on the left to customize icons.
 Elegir archivo de imagen…	Choose image file…
 Elegir carpeta de inicio	Choose startup folder
 Elegir carpeta…	Choose folder…
@@ -126,10 +117,8 @@ Instalada. Cierra y vuelve a abrir Waypoint Explorer.	Installed. Close and reope
 Instalar y reiniciar	Install and restart
 Invertir selección	Invert selection
 Invertir selección  Ctrl+Shift+A	Invert selection  Ctrl+Shift+A
-La búsqueda ignora mayúsculas y acentos, acepta varias palabras (todas deben estar) y comodines como *.png o foto?.	Search ignores case and accents, accepts several words (all must match) and wildcards such as *.png or photo?.
 Las carpetas no tienen detalles propios.	Folders have no details of their own.
 Leyendo detalles…	Reading details…
-Lista o grilla en las carpetas nuevas.	List or grid in new folders.
 Listado	File list
 Listo, reiniciando…	Done, restarting…
 MODIFICADO	MODIFIED
@@ -137,16 +126,12 @@ Mandar esta copia a la papelera	Send this copy to the trash
 Mantener 1ra copia, borrar el resto	Keep the first copy, delete the rest
 Markdown	Markdown
 Maximizar/restaurar	Maximize/restore
-Meta+E solo funciona bajo KDE Plasma/KWin (usa kglobalaccel vía D-Bus). Asignarlo aquí se lo quita a la app que lo tenga ahora (normalmente Dolphin).	Meta+E only works under KDE Plasma/KWin (it uses kglobalaccel over D-Bus). Assigning it here takes it away from whichever app has it now (usually Dolphin).
 Minimizar	Minimize
 Mis temas	My themes
 Mismo nombre, distinta extensión (ej. .blend + .blend1)	Same name, different extension (e.g. .blend + .blend1)
 Modificado	Modified
-Mostrar la sección Recientes con las últimas carpetas que visitaste.	Show the Recent section with the last folders you visited.
-Mostrar las carpetas antes que los archivos al ordenar.	Show folders before files when sorting.
 Mover/copiar los agrupados junto con el principal	Move/copy grouped files along with the main one
 Muestra las apps y juegos instalados debajo de Descargas	Shows installed apps and games below Downloads
-Más lento: lee los archivos de texto. Se puede cambiar desde la barra de búsqueda.	Slower: reads text files. Can be changed from the search bar.
 Más opciones de vista	More view options
 Más opciones y ajustes	More options and settings
 NOMBRE	NAME
@@ -186,7 +171,6 @@ Página web (HTML)	Web page (HTML)
 Quitar	Remove
 Quitar (usar predeterminado)	Remove (use default)
 Quitar marcador	Remove bookmark
-Qué se abre al lanzar Waypoint Explorer sin una carpeta puntual (menú, Meta+E, buscador de KDE).	What opens when Waypoint Explorer is launched without a specific folder (menu, Meta+E, KDE search).
 Recompila esta app desde una carpeta de desarrollo y la relanza, para seguir iterando sobre la copia instalada sin reinstalar a mano cada vez.	Rebuilds this app from a development folder and relaunches it, so you can keep iterating on the installed copy without reinstalling by hand each time.
 Recordar la vista por carpeta	Remember the view per folder
 Reglas de agrupamiento…	Grouping rules…
@@ -198,7 +182,6 @@ Restaurar pestañas	Restore tabs
 Restaurar seleccionados	Restore selected
 Script de Python	Python script
 Script de shell	Shell script
-Se puede cambiar en cualquier momento desde la barra de búsqueda.	Can be changed at any time from the search bar.
 Seleccionar por patrón…	Select by pattern…
 Seleccionar por patrón…  Ctrl+S	Select by pattern…  Ctrl+S
 Si se apaga, solo busca entre lo que se ve en esta carpeta	If turned off, it only searches what is visible in this folder
@@ -216,8 +199,6 @@ Tienes cambios de íconos sin guardar en este tema.	You have unsaved icon change
 Tipo	Type
 Tipo:	Type:
 Todavía no hay plantillas. Agrega una desde Propiedades de cualquier archivo.	There are no templates yet. Add one from the Properties of any file.
-Un clic abre carpetas y archivos (como en KDE por defecto). Apagado: doble clic. Ctrl o Shift + clic siguen seleccionando.	A single click opens folders and files (like KDE by default). Off: double click. Ctrl or Shift + click still select.
-Usar Waypoint Explorer para abrir carpetas y asignarle el atajo Meta+E (solo KDE Plasma).	Use Waypoint Explorer to open folders and give it the Meta+E shortcut (KDE Plasma only).
 Uso de disco…	Disk usage…
 Vaciar	Empty
 Vaciar la papelera sola	Empty the trash automatically
@@ -234,8 +215,6 @@ Volver al archivo principal original	Back to the original main file
 Waypoint Explorer predeterminado	Waypoint Explorer as default
 Waypoint Explorer predeterminado y Meta+E	Waypoint Explorer as default and Meta+E
 Ya tienes la última versión	You already have the latest version
-"Del sistema" copia el estilo de KDE; "Personalizado" usa los de Waypoint Explorer.	"System" copies the KDE style; "Custom" uses Waypoint Explorer's own.
-"Según el caso" solo pregunta si son 10 o más ítems, una carpeta con más de 50 archivos o más de 1 GB. Lo que va a la papelera se puede recuperar (y deshacer con Ctrl+Z).	"Case by case" only asks for 10 or more items, a folder with more than 50 files, or more than 1 GB. Whatever goes to the trash can be recovered (and undone with Ctrl+Z).
 cortado	cut
 ej. blend, psd, zip	e.g. blend, psd, zip
 extensión (ej. pdf)	extension (e.g. pdf)
@@ -245,7 +224,6 @@ extensión (ej. pdf)	extension (e.g. pdf)
 Íconos más grandes	Larger icons
 Nuevo tema de íconos	New icon theme
 Eliminar tema	Delete theme
-¿Eliminar este tema de íconos? Los archivos/carpetas que lo usaban vuelven al ícono del sistema.	Delete this icon theme? Files/folders that used it go back to the system icon.
 Imágenes	Pictures
 Música	Music
 Vídeos	Videos
@@ -336,14 +314,9 @@ Moviendo…	Moving…
 Vaciando papelera…	Emptying trash…
 Trabajando…	Working…
 {} {}% · {}	{} {}% · {}
-Compresión cancelada	Compression cancelled
-Extracción cancelada	Extraction cancelled
-Comprimido en '{}'	Compressed to '{}'
-Extraído en '{}'	Extracted to '{}'
 No se pudo comprimir: {}	Could not compress: {}
 No se pudo extraer: {}	Could not extract: {}
 No se puede comprimir esta carpeta	This folder cannot be compressed
-Papelera vaciada	Trash emptied
 No se pudo vaciar la papelera: {}	Could not empty the trash: {}
 No se pudo eliminar: {}	Could not delete: {}
 No se pudo restaurar: {}	Could not restore: {}
@@ -367,25 +340,13 @@ No se pudo abrir '{}': {}	Could not open '{}': {}
 No se pudieron restaurar algunos ítems	Some items could not be restored
 Se terminó de mover	Finished moving
 Se terminó de copiar	Finished copying
-Hay más de 3000 resultados, mostrando los primeros. Prueba con una búsqueda más específica.	There are more than 3000 results, showing the first ones. Try a more specific search.
 Operación en curso	Operation in progress
-Todavía se está copiando o moviendo algo. Si sales ahora, podría quedar a medias.\n\n¿Salir igual?	Something is still being copied or moved. If you quit now it may be left half done.\n\nQuit anyway?
 Abrir en pestaña nueva	Open in new tab
 Mostrar en su carpeta	Show in its folder
 Abrir con…	Open with…
 Cambiar extensión	Change extension
-¿Cambiar la extensión de '{}' a '{}'? El archivo puede dejar de abrirse con el programa que lo abre ahora.	Change the extension of '{}' to '{}'? The file may stop opening with the program that opens it now.
 Seleccionar por patrón	Select by pattern
 Nombre o patrón (ej. *.png, foto?):	Name or pattern (e.g. *.png, photo?):
-Todo lo que hay en la papelera se va a borrar para siempre. Esto NO se puede deshacer. ¿Continuar?	Everything in the trash will be deleted permanently. This CANNOT be undone. Continue?
-'{}' se va a borrar para siempre, no va a quedar en ningún lado. Esto NO se puede deshacer. ¿Continuar?	'{}' will be deleted permanently and will not be kept anywhere. This CANNOT be undone. Continue?
-{} elementos se van a borrar para siempre, no van a quedar en ningún lado. Esto NO se puede deshacer. ¿Continuar?	{} items will be deleted permanently and will not be kept anywhere. This CANNOT be undone. Continue?
-'{}' se va a borrar del comprimido. Esto NO se puede deshacer. ¿Continuar?	'{}' will be deleted from the archive. This CANNOT be undone. Continue?
-{} ítems se van a borrar del comprimido. Esto NO se puede deshacer. ¿Continuar?	{} items will be deleted from the archive. This CANNOT be undone. Continue?
-'{}' va a la papelera. ¿Continuar?	'{}' will be moved to the trash. Continue?
-{} ítems van a la papelera. ¿Continuar?	{} items will be moved to the trash. Continue?
-{} ítems se van a borrar para siempre, sin pasar por la papelera. Esto NO se puede deshacer.	{} items will be deleted permanently, bypassing the trash. This CANNOT be undone.
- (se recreó la carpeta, ya no existía)	 (the folder was recreated, it no longer existed)
 Nombre base para los {} archivos seleccionados:	Base name for the {} selected files:
 Nuevo nombre	New name
 Navegación	Navigation
@@ -423,7 +384,6 @@ Eliminar regla	Delete rule
 ¿Eliminar esta regla de relación?	Delete this relation rule?
 Nueva regla	New rule
 Meta+E ya apunta aquí ✓	Meta+E already points here ✓
-¿Asignar Meta+E?	Assign Meta+E?
 No se pudo montar la unidad: {}	Could not mount the drive: {}
 No se pudo expulsar la unidad: {}	Could not eject the drive: {}
 … y {} más	… and {} more
@@ -449,7 +409,6 @@ Contorno	Outline
 Acento	Accent
 Resaltado	Highlight
 Selección y botón Nuevo	Selection and New button
-Cómo se marca lo seleccionado: gris neutro, un toque de color, solo un contorno, o el color de acento sólido.	How selected items are marked: neutral gray, a hint of color, just an outline, or the solid accent color.
 Numerar	Number
 Buscar y reemplazar	Find and replace
 Mayúsculas	Case
@@ -491,11 +450,7 @@ Audio	Audio
 Tasa de bits	Bitrate
 Rehacer	Redo
 Ctrl + Shift + Z  /  Ctrl + Y	Ctrl + Shift + Z  /  Ctrl + Y
-No hay nada que rehacer	Nothing to redo
-Rehecho	Redone
 No se pudo rehacer: {}	Could not redo: {}
-Deshecho	Undone
-No hay nada que deshacer	Nothing to undo
 Ir a carpeta	Go to folder
 Escribe parte del nombre de una carpeta…	Type part of a folder name…
 Ctrl + P	Ctrl + P
@@ -518,7 +473,6 @@ Red	Network
 Conectar a servidor…	Connect to server
 Conectar a servidor	Connect to server
 Dirección del servidor	Server address
-Ejemplos: sftp://servidor, smb://servidor/recurso, ftp://servidor, davs://servidor/ruta. Si hace falta usuario y contraseña, se piden al conectar.	Examples: sftp://server, smb://server/share, ftp://server, davs://server/path. If a user name and password are needed, they are asked for when connecting.
 Conectar	Connect
 Conectando a {}…	Connecting to {}…
 No se pudo conectar: {}	Could not connect: {}
@@ -574,15 +528,10 @@ tar.gz (estándar en Linux)	tar.gz (Linux standard)
 tar.xz (comprime mucho, lento)	tar.xz (very small, slow)
 tar.zst (rápido y bueno)	tar.zst (fast and good)
 Verificar las copias	Verify copies
-Al terminar de copiar, compara cada archivo con el original (suma SHA-256) y avisa si algo no coincide. Tarda más; útil para discos externos.	When a copy finishes, compares every file with the original (SHA-256) and warns if anything differs. Slower; useful for external drives.
 Unidades	Drives
 Etiquetas	Tags
 Búsquedas guardadas	Saved searches
 Red	Network
-Mostrar la sección de discos y unidades.	Show the drives section.
-Mostrar la sección de etiquetas de color.	Show the color tags section.
-Mostrar la sección de búsquedas guardadas.	Show the saved searches section.
-Mostrar la sección de red y conexión a servidores.	Show the network and server connection section.
 Distinguir mayúsculas y acentos	Match case and accents
 Expresión regular	Regular expression
 El texto de búsqueda es una expresión regular aplicada al nombre (apaga la búsqueda en contenido)	The search text is a regular expression applied to the name (turns off content search)
@@ -606,20 +555,10 @@ Hoy	Today
 Ayer	Yesterday
 Relativa	Relative
 Formato de fecha	Date format
-Cómo se escribe la fecha de la columna Modificado. Relativa muestra Hoy y Ayer.	How the date in the Modified column is written. Relative shows Today and Yesterday.
 Densidad de la lista	List density
 Compacta	Compact
 Amplia	Roomy
-Alto de cada fila en la vista de lista: compacta entran más archivos, amplia es más cómoda para tocar.	Height of each row in list view: compact fits more files, roomy is easier to tap.
-Nombre del marcador (Enter para cambiarlo)	Bookmark name (press Enter to change it)
 Menú contextual	Context menu
-Elegir con qué aplicación abrir el archivo.	Choose which application opens the file.
-Poner la carpeta en el panel lateral.	Put the folder in the side panel.
-Crear un enlace al archivo.	Create a link to the file.
-Comprimir la selección en un zip.	Compress the selection into a zip.
-Elegir formato, nivel y contraseña.	Choose format, level and password.
-Submenú de etiquetas de color.	Color tags submenu.
-Submenú para compartir por correo, Bluetooth o KDE Connect.	Submenu to share by email, Bluetooth or KDE Connect.
 Agregar a marcadores	Add to bookmarks
 Crear acceso directo	Create shortcut
 Compartir	Share
@@ -630,9 +569,7 @@ en pausa	paused
 faltan	remaining
 de	of
 Miniaturas	Thumbnails
-Mostrar el contenido de imágenes, videos, PDF y portadas en vez del ícono del tipo.	Show the content of images, videos, PDFs and covers instead of the type icon.
 Tamaño máximo para miniaturas	Maximum size for thumbnails
-No hacer miniaturas de archivos más pesados que esto (acelera carpetas con archivos enormes o discos lentos).	Do not make thumbnails of files heavier than this (speeds up folders with huge files or slow disks).
 Sin límite	No limit
 
 Compartir por correo	Share by email
@@ -661,31 +598,18 @@ Ya está:  {}	Already there:  {}
 Nuevo:    {}{}	New:      {}{}
 Ruta inválida	Invalid path
 Argumentos inválidos	Invalid arguments
-Nombre (se actualiza en toda la app, no solo aquí):	Name (updated across the whole system, not just here):
-Nombre (solo cosmético, solo se ve aquí dentro):	Name (cosmetic only, only seen in here):
 Cambiar nombre	Rename
-¿Eliminar '{}'? Esto puede borrar la app de verdad, no solo un acceso directo.	Delete '{}'? This may really remove the app, not just a shortcut.
 Cualquier tipo	Any type
 Buscar en este panel	Search in this panel
 Salir igual	Quit anyway
-{} elemento{} restaurado{}	{1} item{2} restored
-Eliminado para siempre	Deleted for good
-'{}' se va a borrar para siempre, sin pasar por la papelera. Esto NO se puede deshacer.	'{}' will be deleted for good, without going to the trash. This CANNOT be undone.
-Este lugar no tiene papelera (carpeta de red, dispositivo o similar), así que no se puede mandar el archivo ahí.\n\n¿Eliminarlo para siempre? Esto NO se puede deshacer.	This place has no trash (network folder, device or similar), so the file cannot be sent there.\n\nDelete it for good? This CANNOT be undone.
-Este lugar no tiene papelera (carpeta de red, dispositivo o similar).\n\n¿Eliminar {} ítems para siempre? Esto NO se puede deshacer.	This place has no trash (network folder, device or similar).\n\nDelete {} items for good? This CANNOT be undone.
-'{}' restaurado en {}{}	'{}' restored to {}{}
-Cambiar de todas formas	Change anyway
-{} elemento(s) coinciden con "{}"	{} item(s) match "{}"
 Carpeta nueva	New folder
 Documento nuevo.txt	New document.txt
-Búsqueda guardada en la barra lateral	Search saved in the side panel
 No se pudo guardar la búsqueda: {}	Could not save the search: {}
 La carpeta de esa búsqueda ya no existe	The folder of that search no longer exists
 Se conectó, pero el sistema no lo expone como carpeta (¿falta gvfs-fuse?)	Connected, but the system does not expose it as a folder (is gvfs-fuse missing?)
  (¿falta instalar el soporte de ese tipo de servidor? en Arch: gvfs-smb, gvfs-mtp...)	 (is support for that kind of server missing? on Arch: gvfs-smb, gvfs-mtp...)
 No se pudo conectar: {}{}	Could not connect: {}{}
 No se pudo {}: {}	Could not {}: {}
-App predeterminada actualizada	Default app updated
 No se pudo mover/copiar entre comprimidos: {}	Could not move/copy between archives: {}
 Se copió al destino, pero no se pudo borrar del comprimido de origen: {}	Copied to the destination, but could not delete from the source archive: {}
 No se pudo agregar al comprimido: {}	Could not add to the archive: {}
@@ -695,13 +619,11 @@ Se copió afuera, pero no se pudo borrar del comprimido: {}	Copied out, but coul
 Verificando la copia…	Verifying the copy…
 Copia verificada: {} archivo(s) idénticos al original	Copy verified: {} file(s) identical to the original
 Migración de nombres lista.	Name migration done.
-Búsqueda en todo el equipo: índice actualizado hace {}, no incluye lo creado después	Search across the whole computer: index updated {} ago, does not include anything created after
 El renombrado en lote no funciona adentro de un comprimido	Batch rename does not work inside an archive
 Ya es la app predeterminada para este tipo	It is already the default app for this type
 Poner como predeterminada para este tipo	Make default for this type
 Ya es el predeterminado ✓	It is already the default ✓
 No es el predeterminado	It is not the default
-Esto le va a quitar el atajo Meta+E a la app que lo tenga ahora (normalmente Dolphin) y se lo va a dar a Waypoint Explorer. ¿Continuar?	This will take the Meta+E shortcut away from the app that has it now (usually Dolphin) and give it to Waypoint Explorer. Continue?
 (sin elegir)	(none chosen)
 La build terminó pero no encontré el binario.	The build finished but I could not find the binary.
 La build falló, revisa la terminal donde corre la app para ver el error de compilación.	The build failed, check the terminal where the app runs to see the compile error.
@@ -718,7 +640,6 @@ Estaba en: {}	Was in: {}
 1 elemento en la papelera	1 item in the trash
 {} elementos en la papelera	{} items in the trash
 {} (sin montar)	{} (not mounted)
-No hay nada copiado/cortado en este panel para pegar	Nothing copied/cut in this panel to paste
 No se pudo ejecutar curl: {}	Could not run curl: {}
 No se pudo consultar GitHub (¿sin internet, o todavía no hay ninguna release publicada?).	Could not query GitHub (no internet, or no release published yet?).
 Respuesta inesperada de GitHub: {}	Unexpected response from GitHub: {}
@@ -748,14 +669,10 @@ Usadas hace poco	Recently used
 Todas las aplicaciones…	All applications…
 Copiar o mover a:	Copy or move to:
 Enviar a…	Send to…
-Copiar o mover la selección a un lugar conocido.	Copy or move the selection to a known place.
 Favoritos	Favorites
 Clic derecho para quitar de favoritos	Right-click to remove from favorites
 Quitar de favoritos	Remove from favorites
 Agregar a favoritos	Add to favorites
-Agregado a favoritos	Added to favorites
-Quitado de favoritos	Removed from favorites
-Destacar el archivo o carpeta en el panel lateral.	Highlight the file or folder in the side panel.
 Se abre con	Opens with
 Mover	Move
 Desconocido	Unknown
@@ -802,8 +719,6 @@ Descargas y novedades	Downloads and news
 Corregir nombre	Fix name
 Nueva ventana	New window
 Copiar la ruta (texto)	Copy the path (text)
-Rutas copiadas	Paths copied
-Ruta copiada	Path copied
 Retroceso  /  Alt + ↑	Backspace  /  Alt + ↑
 Alt + Inicio	Alt + Home
 Supr	Del
@@ -817,14 +732,11 @@ Aplicar también a todo el contenido	Apply to everything inside as well
 ACL	ACL
 Carpetas anteriores	Previous folders
 Hay {} archivos sueltos sin información de origen. Vaciar la papelera también los borra.	There are {} stray files with no origin information. Emptying the trash deletes them too.
-Todo lo que hay en la papelera, incluidos {} archivos sueltos que no aparecen en la lista, se va a borrar para siempre. Esto NO se puede deshacer. ¿Continuar?	Everything in the trash, including {} stray files that are not listed, will be permanently deleted. This can NOT be undone. Continue?
 La papelera está vacía	The trash is empty
 Nada en la papelera coincide con la búsqueda	Nothing in the trash matches the search
-Lo que borres aparecerá aquí hasta que la vacíes.	What you delete will show up here until you empty it.
 Paneles	Panels
 Opciones de búsqueda	Search options
 Botones de la barra de comandos	Command bar buttons
-Desmarca los que no uses.	Uncheck the ones you do not use.
 A otro lugar…	Somewhere else…
 Agregar a	Add to
 Archivos agrupados	Grouped files
@@ -835,7 +747,6 @@ En una terminal	In a terminal
 En ventana nueva	In a new window
 Enviar y compartir	Send and share
 Extraer aquí	Extract here
-Fondo de pantalla cambiado	Wallpaper changed
 Mostrar como principal: {}	Show as main: {}
 Más acciones	More actions
 Más formas de abrir	More ways to open
@@ -857,7 +768,6 @@ Usar el predeterminado	Use the default
 Queda disponible en Nuevo > Desde plantilla	Available under New > From template
 Quién puede hacer qué	Who can do what
 Sumas de verificación	Checksums
-Sirven para comprobar que un archivo es idéntico al original. En archivos grandes puede tardar.	They let you check that a file is identical to the original. Large files may take a while.
 Ícono actual	Current icon
 Buscar por nombre (en inglés: red, music, game…)	Search by name (red, music, game…)
 Buscando íconos…	Looking for icons…
@@ -895,8 +805,6 @@ Audio {}	{} audio
 No hay resultados para «{}»	No results for “{}”
 Borrar búsqueda	Clear search
 Buscar en todo el equipo	Search the whole computer
-«{}» se movió a la papelera · Ctrl+Z lo recupera	“{}” moved to the trash · Ctrl+Z brings it back
-{} elementos se movieron a la papelera · Ctrl+Z los recupera	{} items moved to the trash · Ctrl+Z brings them back
 Más tarde	Later
 Hay una versión nueva de Waypoint Explorer	A new version of Waypoint Explorer is available
 Descargando la versión nueva…	Downloading the new version…
@@ -907,7 +815,6 @@ Hay una operación en curso. Cuando termine, pulsa {}.	An operation is still run
 Reiniciar	Restart
 Se aplica al reiniciar.	It takes effect after restarting.
 Avisar cuando haya una versión nueva	Notify me when a new version is available
-Consulta GitHub al abrir la app y muestra un aviso para instalarla.	Checks GitHub when the app opens and shows a notice to install it.
 Instalada. Se aplica cuando cierres todas las ventanas.	Installed. It takes effect once you close all windows.
 Buscando actualizaciones…	Checking for updates…
 Ya tienes la última versión (build {}).	You already have the latest version (build {}).
@@ -971,4 +878,31 @@ sin cambios	no changes
 {} cambios	{} changes
 carpeta ignorada por Git	folder ignored by Git
 Estado de Git	Git status
-En carpetas que son proyectos de Git, marcar lo modificado, nuevo o en conflicto y mostrar la rama. Solo consulta: no cambia nada del proyecto.	In folders that are Git projects, mark what is modified, new or in conflict and show the branch. Read only: nothing in the project is changed.
+¿Vaciar la papelera? Incluye {} archivos sueltos que no aparecen en la lista.	Empty the trash? It includes {} loose files that are not listed.
+¿Vaciar la papelera?	Empty the trash?
+¿Eliminar «{}» para siempre?	Delete “{}” permanently?
+¿Eliminar {} elementos para siempre?	Delete {} items permanently?
+Aquí no hay papelera. ¿Eliminar «{}» para siempre?	There is no trash here. Delete “{}” permanently?
+Aquí no hay papelera. ¿Eliminar {} elementos para siempre?	There is no trash here. Delete {} items permanently?
+¿Eliminar «{}» del comprimido? No pasa por la papelera.	Delete “{}” from the archive? It does not go to the trash.
+¿Eliminar {} elementos del comprimido? No pasan por la papelera.	Delete {} items from the archive? They do not go to the trash.
+¿Mover «{}» a la papelera?	Move “{}” to the trash?
+¿Mover {} elementos a la papelera?	Move {} items to the trash?
+Cambiar	Change
+¿Cambiar la extensión de «{}» a «{}»?	Change the extension of “{}” to “{}”?
+Hay una copia o un movimiento en curso. ¿Salir igual?	A copy or move is in progress. Quit anyway?
+¿Eliminar este tema de íconos?	Delete this icon theme?
+¿Desinstalar «{}»?	Uninstall “{}”?
+Nombre (en todo el sistema):	Name (system-wide):
+Nombre (solo aquí):	Name (here only):
+Meta+E solo en KDE Plasma. Se le quita a la app que lo tenga ahora.	Meta+E on KDE Plasma only. It is taken from whichever app has it now.
+Nombre del marcador	Bookmark name
+Ejemplos: sftp://servidor, smb://servidor/recurso, ftp://servidor, davs://servidor/ruta	Examples: sftp://server, smb://server/share, ftp://server, davs://server/path
+El tema predeterminado usa los íconos del sistema y no se edita.	The default theme uses the system icons and cannot be edited.
+Se muestran los primeros 3000 resultados.	Showing the first 3000 results.
+Con Ctrl siempre copia.	With Ctrl it always copies.
+Compara cada copia con el original (SHA-256). Tarda más.	Compares each copy with the original (SHA-256). Slower.
+Al abrir la app, borra para siempre lo más antiguo.	When the app opens, permanently deletes anything older.
+"Según el caso": 10 o más elementos, carpetas de más de 50 archivos o más de 1 GB.	"Depends": 10 or more items, folders with over 50 files or more than 1 GB.
+Más lento.	Slower.
+Ignora mayúsculas y acentos. Admite varias palabras y comodines (*.png, foto?).	Ignores case and accents. Accepts several words and wildcards (*.png, photo?).

@@ -237,10 +237,8 @@ impl AppModel {
                     );
                     match result {
                         Ok(truncated) => {
-                            let age = fs_ops::plocate_age_secs().map(|a| if a < 3600 { format!("{} min", a / 60) } else { format!("{} h", a / 3600) });
-                            let note = truncated.then(|| "Hay más de 3000 resultados, mostrando los primeros. Prueba con una búsqueda más específica.".to_string());
+                            let note = truncated.then(|| "Se muestran los primeros 3000 resultados.".to_string());
                             s.input(AppMsg::DirLoadDone(gen, path_owned, Ok(note)));
-                            s.input(AppMsg::ShowNotice(format!("Búsqueda en todo el equipo: índice actualizado hace {}, no incluye lo creado después", age.unwrap_or_else(|| "?".into()))));
                         }
                         Err(e) => s.input(AppMsg::DirLoadDone(gen, path_owned, Err(e))),
                     }
@@ -272,7 +270,7 @@ impl AppModel {
                 }
                 match result {
                     Ok(truncated) => {
-                        let note = truncated.then(|| "Hay más de 3000 resultados, mostrando los primeros. Prueba con una búsqueda más específica.".to_string());
+                        let note = truncated.then(|| "Se muestran los primeros 3000 resultados.".to_string());
                         s.input(AppMsg::DirLoadDone(gen, path_owned, Ok(note)));
                     }
                     Err(e) => s.input(AppMsg::DirLoadDone(gen, path_owned, Err(e))),

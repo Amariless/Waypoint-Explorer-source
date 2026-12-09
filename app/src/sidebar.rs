@@ -873,16 +873,11 @@ impl SidebarModel {
         // no un menú de sistema).
         let add_removable_row = |label: &str, icon: &str, path: String, bookmark_id: String| {
             let btn = add_row(label, icon, path.clone(), None, Some(bookmark_id.clone()));
-            // Pedido real (revisión de comodidad): "quitar un marcador no
-            // es descubrible" — nada en la fila sugiere que el clic
-            // derecho hace algo. El tooltip ya puesto por add_row (arriba)
-            // solo mostraba la ruta; acá se le agrega la pista.
-            btn.set_tooltip_text(Some(&format!("{path}\n\nClic derecho para renombrar o quitar este marcador\nArrastrar para reordenar")));
             let remove_btn = gtk::Button::builder().label(crate::i18n::tr("Quitar marcador")).css_classes(["flat"]).build();
             let pop_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
             let name_entry = gtk::Entry::new();
             name_entry.set_text(label);
-            name_entry.set_tooltip_text(Some(crate::i18n::tr("Nombre del marcador (Enter para cambiarlo)")));
+            name_entry.set_tooltip_text(Some(crate::i18n::tr("Nombre del marcador")));
             name_entry.set_width_chars(18);
             {
                 let (s, id) = (sender.clone(), bookmark_id.clone());

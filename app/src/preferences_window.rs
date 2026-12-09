@@ -340,9 +340,9 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         page.append(&group(
             crate::i18n::tr("Al iniciar"),
             &[
-                setting_row(crate::i18n::tr("Carpeta de inicio"), crate::i18n::tr("Qué se abre al lanzar Waypoint Explorer sin una carpeta puntual (menú, Meta+E, buscador de KDE)."), &folder_ctl),
-                setting_row(crate::i18n::tr("Restaurar pestañas"), crate::i18n::tr("Al cerrar se recuerdan las pestañas abiertas y se vuelven a abrir. Apagado: siempre arranca con una sola."), &restore_sw),
-                setting_row(crate::i18n::tr("Vista predeterminada"), crate::i18n::tr("Lista o grilla en las carpetas nuevas."), &view_seg),
+                setting_row(crate::i18n::tr("Carpeta de inicio"), "", &folder_ctl),
+                setting_row(crate::i18n::tr("Restaurar pestañas"), "", &restore_sw),
+                setting_row(crate::i18n::tr("Vista predeterminada"), "", &view_seg),
             ],
         ));
         let ask_drop_sw = switch_for(prefs.ask_on_external_drop, {
@@ -409,32 +409,32 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         page.append(&group(
             crate::i18n::tr("Listado"),
             &[
-                setting_row(crate::i18n::tr("Preguntar al soltar desde otras apps"), crate::i18n::tr("Al soltar archivos que vienen del escritorio u otra aplicación, ofrece Mover aquí o Copiar aquí. Con Ctrl apretado siempre copia sin preguntar."), &ask_drop_sw),
-                setting_row(crate::i18n::tr("Abrir con un clic"), crate::i18n::tr("Un clic abre carpetas y archivos (como en KDE por defecto). Apagado: doble clic. Ctrl o Shift + clic siguen seleccionando."), &single_click_sw),
-                setting_row(crate::i18n::tr("Recordar la vista por carpeta"), crate::i18n::tr("Cada carpeta conserva su lista o grilla, su orden y su zoom. Apagado: la vista es la misma en todas."), &folder_view_sw),
-                setting_row(crate::i18n::tr("Miniaturas"), crate::i18n::tr("Mostrar el contenido de imágenes, videos, PDF y portadas en vez del ícono del tipo."), &thumbs_sw),
-                setting_row(crate::i18n::tr("Tamaño máximo para miniaturas"), crate::i18n::tr("No hacer miniaturas de archivos más pesados que esto (acelera carpetas con archivos enormes o discos lentos)."), &thumb_max_seg),
-                setting_row(crate::i18n::tr("Densidad de la lista"), crate::i18n::tr("Alto de cada fila en la vista de lista: compacta entran más archivos, amplia es más cómoda para tocar."), &density_seg),
-                setting_row(crate::i18n::tr("Formato de fecha"), crate::i18n::tr("Cómo se escribe la fecha de la columna Modificado. Relativa muestra Hoy y Ayer."), &date_seg),
-                setting_row(crate::i18n::tr("Verificar las copias"), crate::i18n::tr("Al terminar de copiar, compara cada archivo con el original (suma SHA-256) y avisa si algo no coincide. Tarda más; útil para discos externos."), &verify_sw),
-                setting_row(crate::i18n::tr("Estado de Git"), crate::i18n::tr("En carpetas que son proyectos de Git, marcar lo modificado, nuevo o en conflicto y mostrar la rama. Solo consulta: no cambia nada del proyecto."), &git_sw),
-                setting_row(crate::i18n::tr("Vaciar la papelera sola"), crate::i18n::tr("Al abrir la app se borra para siempre lo que lleva en la papelera más que este tiempo."), &trash_seg),
-                setting_row(crate::i18n::tr("Carpetas primero"), crate::i18n::tr("Mostrar las carpetas antes que los archivos al ordenar."), &folders_first_sw),
+                setting_row(crate::i18n::tr("Preguntar al soltar desde otras apps"), crate::i18n::tr("Con Ctrl siempre copia."), &ask_drop_sw),
+                setting_row(crate::i18n::tr("Abrir con un clic"), "", &single_click_sw),
+                setting_row(crate::i18n::tr("Recordar la vista por carpeta"), "", &folder_view_sw),
+                setting_row(crate::i18n::tr("Miniaturas"), "", &thumbs_sw),
+                setting_row(crate::i18n::tr("Tamaño máximo para miniaturas"), "", &thumb_max_seg),
+                setting_row(crate::i18n::tr("Densidad de la lista"), "", &density_seg),
+                setting_row(crate::i18n::tr("Formato de fecha"), "", &date_seg),
+                setting_row(crate::i18n::tr("Verificar las copias"), crate::i18n::tr("Compara cada copia con el original (SHA-256). Tarda más."), &verify_sw),
+                setting_row(crate::i18n::tr("Estado de Git"), "", &git_sw),
+                setting_row(crate::i18n::tr("Vaciar la papelera sola"), crate::i18n::tr("Al abrir la app, borra para siempre lo más antiguo."), &trash_seg),
+                setting_row(crate::i18n::tr("Carpetas primero"), "", &folders_first_sw),
             ],
         ));
         // Opciones del menú contextual: interruptor para esconder y flechas para reordenar
         // (Abrir con va siempre primero, con las acciones principales).
-        let ctx_info = |id: &str| -> (&'static str, &'static str) {
+        let ctx_info = |id: &str| -> &'static str {
             match id {
-                "openwith" => ("Abrir con…", "Elegir con qué aplicación abrir el archivo."),
-                "bookmark" => ("Agregar a marcadores", "Poner la carpeta en el panel lateral."),
-                "shortcut" => ("Crear acceso directo", "Crear un enlace al archivo."),
-                "compress" => ("Comprimir", "Comprimir la selección en un zip."),
-                "compressopts" => ("Comprimir con opciones…", "Elegir formato, nivel y contraseña."),
-                "tags" => ("Etiquetas", "Submenú de etiquetas de color."),
-                "share" => ("Compartir", "Submenú para compartir por correo, Bluetooth o KDE Connect."),
-                "favorite" => ("Agregar a favoritos", "Destacar el archivo o carpeta en el panel lateral."),
-                _ => ("Enviar a…", "Copiar o mover la selección a un lugar conocido."),
+                "openwith" => "Abrir con…",
+                "bookmark" => "Agregar a marcadores",
+                "shortcut" => "Crear acceso directo",
+                "compress" => "Comprimir",
+                "compressopts" => "Comprimir con opciones…",
+                "tags" => "Etiquetas",
+                "share" => "Compartir",
+                "favorite" => "Agregar a favoritos",
+                _ => "Enviar a…",
             }
         };
         let make_switch = |id: &'static str| {
@@ -457,7 +457,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             preferences::CONTEXT_ORDERABLE
                 .iter()
                 .map(|&id| {
-                    let (name, desc) = ctx_info(id);
+                    let name = ctx_info(id);
                     let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
                     for (icon, delta, tip) in [("go-up-symbolic", -1i32, "Subir opción"), ("go-down-symbolic", 1, "Bajar opción")] {
                         let b = gtk::Button::from_icon_name(icon);
@@ -502,13 +502,13 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                         controls.append(&b);
                     }
                     controls.append(&make_switch(id));
-                    let row = setting_row(crate::i18n::tr(name), crate::i18n::tr(desc), &controls);
+                    let row = setting_row(crate::i18n::tr(name), "", &controls);
                     row.set_widget_name(&format!("ctx-{id}"));
                     (id, row)
                 })
                 .collect::<std::collections::HashMap<_, _>>();
-        let (oname, odesc) = ctx_info("openwith");
-        let open_row = setting_row(crate::i18n::tr(oname), crate::i18n::tr(odesc), &make_switch("openwith"));
+        let oname = ctx_info("openwith");
+        let open_row = setting_row(crate::i18n::tr(oname), "", &make_switch("openwith"));
         open_row.set_widget_name("ctx-openwith");
         let mut ctx_rows: Vec<gtk::Box> = vec![open_row];
         for id in order.borrow().iter() {
@@ -520,11 +520,11 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         page.append(&group(
             crate::i18n::tr("Panel lateral"),
             &[
-                setting_row(crate::i18n::tr("Carpetas recientes"), crate::i18n::tr("Mostrar la sección Recientes con las últimas carpetas que visitaste."), &recents_sw),
-                setting_row(crate::i18n::tr("Unidades"), crate::i18n::tr("Mostrar la sección de discos y unidades."), &units_sw),
-                setting_row(crate::i18n::tr("Etiquetas"), crate::i18n::tr("Mostrar la sección de etiquetas de color."), &tags_sw),
-                setting_row(crate::i18n::tr("Búsquedas guardadas"), crate::i18n::tr("Mostrar la sección de búsquedas guardadas."), &searches_sw),
-                setting_row(crate::i18n::tr("Red"), crate::i18n::tr("Mostrar la sección de red y conexión a servidores."), &net_sw),
+                setting_row(crate::i18n::tr("Carpetas recientes"), "", &recents_sw),
+                setting_row(crate::i18n::tr("Unidades"), "", &units_sw),
+                setting_row(crate::i18n::tr("Etiquetas"), "", &tags_sw),
+                setting_row(crate::i18n::tr("Búsquedas guardadas"), "", &searches_sw),
+                setting_row(crate::i18n::tr("Red"), "", &net_sw),
             ],
         ));
         stack.add_titled(&page_scroller(&page), Some("general"), "General");
@@ -538,8 +538,8 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         page.append(&group(
             "",
             &[
-                setting_row(crate::i18n::tr("Tema"), crate::i18n::tr("Claro, oscuro, o el que use tu escritorio."), &theme_seg),
-                setting_row(crate::i18n::tr("Botones de ventana"), crate::i18n::tr("\"Del sistema\" copia el estilo de KDE; \"Personalizado\" usa los de Waypoint Explorer."), &winbtn_seg),
+                setting_row(crate::i18n::tr("Tema"), "", &theme_seg),
+                setting_row(crate::i18n::tr("Botones de ventana"), "", &winbtn_seg),
             ],
         ));
         let lang_codes: Vec<&str> = std::iter::once("auto").chain(crate::i18n::LANGUAGES.iter().map(|(c, _)| *c)).collect();
@@ -584,8 +584,8 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         page.append(&group(
             crate::i18n::tr("Barras"),
             &[
-                setting_row(crate::i18n::tr("Diseño de la barra superior"), "\"Dos filas\" agrega una barra de comandos (Nuevo, copiar, ordenar, ver\u{2026}) bajo la barra de dirección. \"Una sola\" junta todo en una fila.", &layout_seg),
-                setting_row(crate::i18n::tr("Botones de la barra de comandos"), crate::i18n::tr("Desmarca los que no uses."), &bar_items),
+                setting_row(crate::i18n::tr("Diseño de la barra superior"), "", &layout_seg),
+                setting_row(crate::i18n::tr("Botones de la barra de comandos"), "", &bar_items),
             ],
         ));
         let highlight_seg = segmented(
@@ -608,7 +608,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             crate::i18n::tr("Resaltado"),
             &[setting_row(
                 crate::i18n::tr("Selección y botón Nuevo"),
-                crate::i18n::tr("Cómo se marca lo seleccionado: gris neutro, un toque de color, solo un contorno, o el color de acento sólido."),
+                "",
                 &highlight_seg,
             )],
         ));
@@ -616,7 +616,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             let f = cb.on_open_icon_themes.clone();
             move || f()
         });
-        page.append(&group(crate::i18n::tr("Íconos"), &[setting_row(crate::i18n::tr("Íconos de carpetas y tipos de archivo"), crate::i18n::tr("Crear y activar temas propios."), &icons_btn)]));
+        page.append(&group(crate::i18n::tr("Íconos"), &[setting_row(crate::i18n::tr("Íconos de carpetas y tipos de archivo"), "", &icons_btn)]));
         stack.add_titled(&page_scroller(&page), Some("appearance"), "Apariencia");
     }
 
@@ -642,8 +642,8 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         page.append(&group(
             crate::i18n::tr("Confirmar antes de eliminar"),
             &[
-                setting_row(crate::i18n::tr("Al mandar a la papelera"), crate::i18n::tr("\"Según el caso\" solo pregunta si son 10 o más ítems, una carpeta con más de 50 archivos o más de 1 GB. Lo que va a la papelera se puede recuperar (y deshacer con Ctrl+Z)."), &confirm_seg),
-                setting_row(crate::i18n::tr("Dentro de comprimidos"), crate::i18n::tr("Ahí no hay papelera: borrar no se puede deshacer."), &archives_sw),
+                setting_row(crate::i18n::tr("Al mandar a la papelera"), crate::i18n::tr("\"Según el caso\": 10 o más elementos, carpetas de más de 50 archivos o más de 1 GB."), &confirm_seg),
+                setting_row(crate::i18n::tr("Dentro de comprimidos"), "", &archives_sw),
             ],
         ));
         let ext_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -683,11 +683,11 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         page.append(&group(
             crate::i18n::tr("Valores iniciales de la búsqueda"),
             &[
-                setting_row(crate::i18n::tr("Buscar también en subcarpetas"), crate::i18n::tr("Se puede cambiar en cualquier momento desde la barra de búsqueda."), &rec_sw),
-                setting_row(crate::i18n::tr("Buscar dentro del contenido"), crate::i18n::tr("Más lento: lee los archivos de texto. Se puede cambiar desde la barra de búsqueda."), &content_sw),
+                setting_row(crate::i18n::tr("Buscar también en subcarpetas"), "", &rec_sw),
+                setting_row(crate::i18n::tr("Buscar dentro del contenido"), crate::i18n::tr("Más lento."), &content_sw),
             ],
         ));
-        let tip = gtk::Label::new(Some(crate::i18n::tr("La búsqueda ignora mayúsculas y acentos, acepta varias palabras (todas deben estar) y comodines como *.png o foto?.")));
+        let tip = gtk::Label::new(Some(crate::i18n::tr("Ignora mayúsculas y acentos. Admite varias palabras y comodines (*.png, foto?).")));
         tip.set_wrap(true);
         tip.set_xalign(0.0);
         tip.add_css_class("dim-label");
@@ -705,7 +705,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         });
         page.append(&group(
             "",
-            &[setting_row(crate::i18n::tr("Waypoint Explorer predeterminado y Meta+E"), crate::i18n::tr("Usar Waypoint Explorer para abrir carpetas y asignarle el atajo Meta+E (solo KDE Plasma)."), &default_btn)],
+            &[setting_row(crate::i18n::tr("Waypoint Explorer predeterminado y Meta+E"), "", &default_btn)],
         ));
 
         // Actualizaciones: consulta las releases públicas (ver updater.rs).
@@ -845,8 +845,8 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         page.append(&group(
             crate::i18n::tr("Actualizaciones"),
             &[
-                setting_row(crate::i18n::tr("Avisar cuando haya una versión nueva"), crate::i18n::tr("Consulta GitHub al abrir la app y muestra un aviso para instalarla."), &notices_sw),
-                setting_row(crate::i18n::tr("Buscar actualizaciones"), crate::i18n::tr("Compara tu build con la última publicada en GitHub."), &upd_ctl),
+                setting_row(crate::i18n::tr("Avisar cuando haya una versión nueva"), crate::i18n::tr("Consulta GitHub al abrir la app."), &notices_sw),
+                setting_row(crate::i18n::tr("Buscar actualizaciones"), "", &upd_ctl),
             ],
         ));
         stack.add_titled(&page_scroller(&page), Some("system"), "Sistema");

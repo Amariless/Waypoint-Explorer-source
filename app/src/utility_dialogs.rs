@@ -152,11 +152,18 @@ pub fn show_disk_usage(parent: &gtk::Window, start_path: String) {
                                         del_btn.connect_clicked(move |_| {
                                             let path = path.clone();
                                             let gtk_row3 = gtk_row2.clone();
-                                            crate::dialogs::confirm(&win, "Eliminar", &format!("'{name}' va a la papelera. ¿Continuar?"), "Eliminar", true, move || {
-                                                if fs_ops::delete_to_trash(vec![path.clone()]).is_ok() {
+                                            let paths = vec![path.clone()];
+                                            let ask = crate::helpers::needs_delete_confirmation(&paths);
+                                            let delete = move || {
+                                                if fs_ops::delete_to_trash(paths.clone()).is_ok() {
                                                     gtk_row3.set_visible(false);
                                                 }
-                                            });
+                                            };
+                                            if ask {
+                                                crate::dialogs::confirm(&win, "Eliminar", &format!("¿Mover «{name}» a la papelera?"), "Eliminar", true, delete);
+                                            } else {
+                                                delete();
+                                            }
                                         });
                                     }
                                     gtk_row.set_child(Some(&row_box));

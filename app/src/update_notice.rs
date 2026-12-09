@@ -215,6 +215,7 @@ pub fn card(busy: &Rc<Cell<bool>>) -> gtk::Revealer {
     body.append(&buttons);
 
     let revealer = gtk::Revealer::new();
+    revealer.set_halign(gtk::Align::Center);
     revealer.set_transition_type(gtk::RevealerTransitionType::SlideUp);
     revealer.set_transition_duration(140);
     revealer.set_child(Some(&body));

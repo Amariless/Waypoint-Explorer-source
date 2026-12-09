@@ -451,9 +451,9 @@ pub fn build_section(
                         // antes; ahora el texto de arriba del campo dice
                         // el alcance real de este cambio en cada caso.
                         let label = if has_real_desktop {
-                            "Nombre (se actualiza en toda la app, no solo aquí):"
+                            "Nombre (en todo el sistema):"
                         } else {
-                            "Nombre (solo cosmético, solo se ve aquí dentro):"
+                            "Nombre (solo aquí):"
                         };
                         crate::dialogs::prompt_text(&window, "Cambiar nombre", label, &name, move |new_name| {
                             if has_real_desktop {
@@ -486,7 +486,7 @@ pub fn build_section(
                         crate::dialogs::confirm(
                             &window,
                             "Eliminar",
-                            &format!("¿Eliminar '{name}'? Esto puede borrar la app de verdad, no solo un acceso directo."),
+                            &format!("¿Desinstalar «{name}»?"),
                             "Eliminar",
                             true,
                             move || {

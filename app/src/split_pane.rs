@@ -77,6 +77,7 @@ pub enum SplitPaneOutput {
     NewTab(String),
     /// Copiar (true) o mover estas rutas a la carpeta del panel principal.
     Transfer(Vec<String>, bool),
+    Delete(Vec<String>),
 }
 
 #[derive(Debug, Clone)]
@@ -118,8 +119,6 @@ pub enum SplitPaneMsg {
     RenameDone(Result<String, String>),
     SelectAll,
     ContextDelete,
-    PerformDelete(Vec<String>),
-    DeleteDone(Result<(), String>),
     ContextCopy,
     ContextCut,
     ContextPaste,
@@ -632,27 +631,9 @@ impl SimpleComponent for SplitPaneModel {
                 if paths.is_empty() {
                     return;
                 }
-                let Some(window) = self.window() else { return };
-                let n = paths.len();
-                let name = std::path::Path::new(&paths[0]).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                let msg = if n == 1 { format!("'{name}' va a la papelera. ¿Continuar?") } else { format!("{n} ítems van a la papelera. ¿Continuar?") };
-                let s = sender.clone();
-                dialogs::confirm(&window, "Eliminar", &msg, "Eliminar", true, move || {
-                    s.input(SplitPaneMsg::PerformDelete(paths.clone()));
-                });
-            }
-            SplitPaneMsg::PerformDelete(paths) => {
-                let s = sender.clone();
-                std::thread::spawn(move || {
-                    s.input(SplitPaneMsg::DeleteDone(fs_ops::delete_to_trash(paths)));
-                });
-            }
-            SplitPaneMsg::DeleteDone(result) => {
-                if let Err(e) = result {
-                    self.error = Some(format!("No se pudo eliminar: {e}"));
-                }
-                let cur = self.current_path.clone();
-                self.load(&cur, &sender);
+                // Lo hace el panel principal: así valen la misma confirmación, Ctrl+Z y el aviso
+                // de «aquí no hay papelera».
+                let _ = sender.output(SplitPaneOutput::Delete(paths));
             }
             SplitPaneMsg::ContextToMain(copy) => {
                 let paths = self.selected_paths();
@@ -698,15 +679,6 @@ impl SimpleComponent for SplitPaneModel {
                         };
                         s.input(SplitPaneMsg::PasteDone(result, mode));
                     });
-                } else {
-                    // Pedido real (revisión de comodidad): "el
-                    // portapapeles del panel dividido falla en silencio
-                    // si está vacío" — este panel tiene su propio
-                    // portapapeles, separado del principal (ver el
-                    // comentario grande de ClipMode más arriba); pegar
-                    // sin haber copiado/cortado ACÁ antes antes no
-                    // avisaba nada.
-                    self.error = Some("No hay nada copiado/cortado en este panel para pegar".to_string());
                 }
             }
             SplitPaneMsg::PasteDone(result, mode) => {

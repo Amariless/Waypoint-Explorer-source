@@ -1113,7 +1113,7 @@ pub fn connect_to_server(parent: &gtk::Window, on_connect: impl Fn(String) + 'st
     entry.set_placeholder_text(Some("sftp://usuario@servidor/carpeta"));
     entry.set_activates_default(true);
     root.append(&entry);
-    let hint = gtk::Label::new(Some(crate::i18n::tr("Ejemplos: sftp://servidor, smb://servidor/recurso, ftp://servidor, davs://servidor/ruta. Si hace falta usuario y contraseña, se piden al conectar.")));
+    let hint = gtk::Label::new(Some(crate::i18n::tr("Ejemplos: sftp://servidor, smb://servidor/recurso, ftp://servidor, davs://servidor/ruta")));
     hint.add_css_class("dim-label");
     hint.set_wrap(true);
     hint.set_xalign(0.0);

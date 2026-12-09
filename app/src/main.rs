@@ -736,7 +736,7 @@ enum AppMsg {
     // Resultado del lote de restauraciones (corre en un hilo aparte:
     // restaurar muchos ítems de la papelera era sincrónico en el handler) —
     // (cantidad restaurada en total, si alguna falló).
-    RestoreSelectedTrashDone(usize, bool),
+    RestoreSelectedTrashDone(bool),
     ConfirmDeleteSelectedTrashForever,
     PerformDeleteSelectedTrashForever(Vec<(String, String)>),
     EntryActivatedIndex(i32),
@@ -787,6 +787,7 @@ enum AppMsg {
     CloseTabsRight(usize),
     RestoreTrashItem(TrashEntry),
     PerformDelete(Vec<String>),
+    DeleteFromOtherPane(Vec<String>),
     /// El lugar no tiene papelera: pide confirmar el borrado definitivo.
     DeleteNoTrash(Vec<String>),
     DeleteNoTrashAsk(Vec<String>),
@@ -2880,14 +2881,6 @@ impl SimpleComponent for AppModel {
                                     #[watch]
                                     set_label: crate::i18n::tr(if model.search_query.trim().is_empty() { "La papelera está vacía" } else { "Nada en la papelera coincide con la búsqueda" }),
                                 },
-                                gtk::Label {
-                                    set_label: crate::i18n::tr("Lo que borres aparecerá aquí hasta que la vacíes."),
-                                    set_wrap: true,
-                                    set_justify: gtk::Justification::Center,
-                                    add_css_class: "dim-label",
-                                    #[watch]
-                                    set_visible: model.search_query.trim().is_empty() && model.trash_orphans == 0,
-                                },
                             },
                         },
                     }
@@ -2928,6 +2921,8 @@ impl SimpleComponent for AppModel {
                         // Aviso de error: lee model.error en cualquier vista y se cierra a mano.
                         #[name(error_revealer)]
                         gtk::Revealer {
+                            // Sin esto una tarjeta toma el ancho de otra (aun oculta) y su X queda lejos del borde.
+                            set_halign: gtk::Align::Center,
                             set_transition_type: gtk::RevealerTransitionType::SlideUp,
                             set_transition_duration: 140,
                             #[watch]
@@ -2950,6 +2945,7 @@ impl SimpleComponent for AppModel {
                                     set_wrap_mode: gtk::pango::WrapMode::WordChar,
                                     set_max_width_chars: 64,
                                     set_xalign: 0.0,
+                                    set_hexpand: true,
                                     set_selectable: true,
                                 },
                                 gtk::Button {
@@ -2966,6 +2962,7 @@ impl SimpleComponent for AppModel {
                         // Aviso positivo: se cierra solo (ver AppMsg::ShowNotice).
                         #[name(notice_revealer)]
                         gtk::Revealer {
+                            set_halign: gtk::Align::Center,
                             set_transition_type: gtk::RevealerTransitionType::SlideUp,
                             set_transition_duration: 140,
                             #[watch]
@@ -2983,7 +2980,8 @@ impl SimpleComponent for AppModel {
                                 },
                                 gtk::Label {
                                     #[watch]
-                                    set_label: &helpers::with_undo_keys(i18n::tr_dyn(model.notice.as_deref().unwrap_or(""))),
+                                    set_label: &i18n::tr_dyn(model.notice.as_deref().unwrap_or("")),
+                                    set_hexpand: true,
                                     set_wrap: true,
                                     set_wrap_mode: gtk::pango::WrapMode::WordChar,
                                     set_max_width_chars: 64,
@@ -3259,7 +3257,7 @@ impl SimpleComponent for AppModel {
                     dialogs::confirm(
                         &root_for_close,
                         "Operación en curso",
-                        "Todavía se está copiando o moviendo algo. Si sales ahora, podría quedar a medias.\n\n¿Salir igual?",
+                        "Hay una copia o un movimiento en curso. ¿Salir igual?",
                         "Salir igual",
                         true,
                         move || {
@@ -3378,6 +3376,7 @@ impl SimpleComponent for AppModel {
                 split_pane::SplitPaneOutput::Open(p) => AppMsg::Navigate(p),
                 split_pane::SplitPaneOutput::NewTab(p) => AppMsg::NewTabBackground(p),
                 split_pane::SplitPaneOutput::Transfer(paths, copy) => AppMsg::FromOtherPane(paths, copy),
+                split_pane::SplitPaneOutput::Delete(paths) => AppMsg::DeleteFromOtherPane(paths),
             });
         split_pane_controller.emit(split_pane::SplitPaneMsg::SetSimpleMode(startup_prefs.simple_mode));
         split_pane_controller.emit(split_pane::SplitPaneMsg::SetViewGrid(startup_prefs.view_mode == "grid"));
@@ -4637,9 +4636,9 @@ impl SimpleComponent for AppModel {
                     &self.window,
                     "Vaciar papelera",
                     &if self.trash_orphans > 0 {
-                        i18n::tr_dyn(&format!("Todo lo que hay en la papelera, incluidos {} archivos sueltos que no aparecen en la lista, se va a borrar para siempre. Esto NO se puede deshacer. ¿Continuar?", self.trash_orphans))
+                        i18n::tr_dyn(&format!("¿Vaciar la papelera? Incluye {} archivos sueltos que no aparecen en la lista.", self.trash_orphans))
                     } else {
-                        i18n::tr("Todo lo que hay en la papelera se va a borrar para siempre. Esto NO se puede deshacer. ¿Continuar?").to_string()
+                        i18n::tr("¿Vaciar la papelera?").to_string()
                     },
                     "Vaciar papelera",
                     true,
@@ -4662,9 +4661,8 @@ impl SimpleComponent for AppModel {
             AppMsg::EmptyTrashDone(result) => {
                 self.busy_label = None;
                 self.busy_flag.set(false);
-                match result {
-                    Err(e) => self.error = Some(format!("No se pudo vaciar la papelera: {e}")),
-                    Ok(()) => sender.input(AppMsg::ShowNotice("Papelera vaciada".to_string())),
+                if let Err(e) = result {
+                    self.error = Some(format!("No se pudo vaciar la papelera: {e}"));
                 }
                 self.reload_trash();
                 self.sidebar.emit(sidebar::SidebarMsg::Refresh);
@@ -4674,7 +4672,6 @@ impl SimpleComponent for AppModel {
                 if entries.is_empty() {
                     return;
                 }
-                let n = entries.len();
                 // Corre en un hilo aparte — restaurar cientos de ítems era
                 // un loop sincrónico en el handler (un .trashinfo por ítem).
                 let s = sender.clone();
@@ -4685,14 +4682,12 @@ impl SimpleComponent for AppModel {
                             had_error = true;
                         }
                     }
-                    s.input(AppMsg::RestoreSelectedTrashDone(n, had_error));
+                    s.input(AppMsg::RestoreSelectedTrashDone(had_error));
                 });
             }
-            AppMsg::RestoreSelectedTrashDone(n, had_error) => {
+            AppMsg::RestoreSelectedTrashDone(had_error) => {
                 if had_error {
                     self.error = Some("No se pudieron restaurar algunos ítems".to_string());
-                } else {
-                    sender.input(AppMsg::ShowNotice(format!("{n} elemento{} restaurado{}", if n == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" })));
                 }
                 self.reload_trash();
                 self.sidebar.emit(sidebar::SidebarMsg::Refresh);
@@ -4704,9 +4699,9 @@ impl SimpleComponent for AppModel {
                 }
                 let n = pairs.len();
                 let msg = if n == 1 {
-                    format!("'{}' se va a borrar para siempre, no va a quedar en ningún lado. Esto NO se puede deshacer. ¿Continuar?", pairs[0].0)
+                    format!("¿Eliminar «{}» para siempre?", pairs[0].0)
                 } else {
-                    format!("{n} elementos se van a borrar para siempre, no van a quedar en ningún lado. Esto NO se puede deshacer. ¿Continuar?")
+                    format!("¿Eliminar {n} elementos para siempre?")
                 };
                 let s = sender.clone();
                 dialogs::confirm(&self.window, "Eliminar para siempre", &msg, "Eliminar para siempre", true, move || {
@@ -4714,9 +4709,8 @@ impl SimpleComponent for AppModel {
                 });
             }
             AppMsg::PerformDeleteSelectedTrashForever(pairs) => {
-                match fs_ops::delete_trash_items_forever(pairs) {
-                    Ok(()) => sender.input(AppMsg::ShowNotice("Eliminado para siempre".to_string())),
-                    Err(e) => self.error = Some(format!("No se pudo eliminar: {e}")),
+                if let Err(e) = fs_ops::delete_trash_items_forever(pairs) {
+                    self.error = Some(format!("No se pudo eliminar: {e}"));
                 }
                 self.reload_trash();
                 self.sidebar.emit(sidebar::SidebarMsg::Refresh);
@@ -5119,14 +5113,21 @@ impl SimpleComponent for AppModel {
                 }
             }
             AppMsg::PerformDelete(paths) => self.delete_paths(paths, &sender),
+            AppMsg::DeleteFromOtherPane(paths) => {
+                if needs_delete_confirmation(&paths) {
+                    self.confirm_delete(paths, &sender);
+                } else {
+                    self.delete_paths(paths, &sender);
+                }
+            }
             AppMsg::DeleteNoTrashAsk(paths) => {
                 let s = sender.clone();
                 let n = paths.len();
                 let msg = if n == 1 {
                     let name = std::path::Path::new(&paths[0]).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    format!("'{name}' se va a borrar para siempre, sin pasar por la papelera. Esto NO se puede deshacer.")
+                    format!("¿Eliminar «{name}» para siempre?")
                 } else {
-                    format!("{n} ítems se van a borrar para siempre, sin pasar por la papelera. Esto NO se puede deshacer.")
+                    format!("¿Eliminar {n} elementos para siempre?")
                 };
                 dialogs::confirm(&self.window, "Eliminar para siempre", &msg, "Eliminar para siempre", true, move || {
                     s.input(AppMsg::PerformDeletePermanent(paths.clone()));
@@ -5136,9 +5137,10 @@ impl SimpleComponent for AppModel {
                 let s = sender.clone();
                 let n = paths.len();
                 let msg = if n == 1 {
-                    "Este lugar no tiene papelera (carpeta de red, dispositivo o similar), así que no se puede mandar el archivo ahí.\n\n¿Eliminarlo para siempre? Esto NO se puede deshacer.".to_string()
+                    let name = std::path::Path::new(&paths[0]).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    format!("Aquí no hay papelera. ¿Eliminar «{name}» para siempre?")
                 } else {
-                    format!("Este lugar no tiene papelera (carpeta de red, dispositivo o similar).\n\n¿Eliminar {n} ítems para siempre? Esto NO se puede deshacer.")
+                    format!("Aquí no hay papelera. ¿Eliminar {n} elementos para siempre?")
                 };
                 dialogs::confirm(&self.window, "Eliminar para siempre", &msg, "Eliminar para siempre", true, move || {
                     s.input(AppMsg::PerformDeletePermanent(paths.clone()));
@@ -5160,33 +5162,18 @@ impl SimpleComponent for AppModel {
                     // saltaba a la cabecera de las columnas.
                     self.focus_index_after_load = min_index;
                     if !undo_items.is_empty() {
-                        sender.input(AppMsg::ShowNotice(match undo_items.as_slice() {
-                            [(name, _)] => format!("«{name}» se movió a la papelera · Ctrl+Z lo recupera"),
-                            many => format!("{} elementos se movieron a la papelera · Ctrl+Z los recupera", many.len()),
-                        }));
                         self.push_undo(UndoAction::Delete(undo_items));
+                    }
+                    if self.split_view {
+                        self.split_pane.emit(split_pane::SplitPaneMsg::Refresh);
                     }
                     let path = self.current_path.clone();
                     self.load(&path, &sender);
                 }
             }
             AppMsg::RestoreTrashItem(entry) => {
-                // Pedido real (revisión de comodidad): "restaurar de la
-                // papelera no avisa que funcionó" — antes de esto, el
-                // ítem solo desaparecía de la lista de la papelera sin
-                // ningún indicio de que de verdad volvió a su carpeta (o
-                // de a dónde volvió), a diferencia de todas las demás
-                // operaciones (deshacer, extraer, comprimir...) que ya
-                // usan ShowNotice para confirmar.
-                let name = entry.name.clone();
-                let original_path = entry.original_path.clone();
-                match fs_ops::restore_trash_item(entry.name, entry.original_path) {
-                    Ok(recreated) => {
-                        let folder_name = std::path::Path::new(&original_path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(original_path);
-                        let extra = if recreated { " (se recreó la carpeta, ya no existía)" } else { "" };
-                        sender.input(AppMsg::ShowNotice(format!("'{name}' restaurado en {folder_name}{extra}")));
-                    }
-                    Err(e) => self.error = Some(format!("No se pudo restaurar: {e}")),
+                if let Err(e) = fs_ops::restore_trash_item(entry.name, entry.original_path) {
+                    self.error = Some(format!("No se pudo restaurar: {e}"));
                 }
                 self.reload_trash();
                 self.sidebar.emit(sidebar::SidebarMsg::Refresh);
@@ -5247,8 +5234,8 @@ impl SimpleComponent for AppModel {
                     dialogs::confirm(
                         &self.window,
                         "Cambiar extensión",
-                        &format!("¿Cambiar la extensión de '{old_name}' a '{new_name}'? El archivo puede dejar de abrirse con el programa que lo abre ahora."),
-                        "Cambiar de todas formas",
+                        &format!("¿Cambiar la extensión de «{old_name}» a «{new_name}»?"),
+                        "Cambiar",
                         true,
                         move || s.input(AppMsg::ConfirmedRename(path2.clone(), new_name2.clone())),
                     );
@@ -5321,7 +5308,6 @@ impl SimpleComponent for AppModel {
                     ViewMode::List => self.list_widget.select_only(&matching),
                     ViewMode::Grid => self.grid_list.select_only(&matching),
                 }
-                sender.input(AppMsg::ShowNotice(format!("{} elemento(s) coinciden con \"{pattern}\"", matching.len())));
             }
             AppMsg::FocusSearch => {
                 let entry = self.search_entry_widget.clone();
@@ -5546,9 +5532,8 @@ impl SimpleComponent for AppModel {
                 self.finish_op_progress();
                 self.next_queued();
                 match result {
-                    Ok(name) => sender.input(AppMsg::ShowNotice(format!("Comprimido en '{name}'"))),
-                    Err(e) if e == "Cancelado" => sender.input(AppMsg::ShowNotice("Compresión cancelada".to_string())),
-                    Err(e) => self.error = Some(format!("No se pudo comprimir: {e}")),
+                    Err(e) if e != "Cancelado" => self.error = Some(format!("No se pudo comprimir: {e}")),
+                    _ => {}
                 }
             }
             AppMsg::ExtractDone(result) => {
@@ -5556,12 +5541,8 @@ impl SimpleComponent for AppModel {
                 self.finish_op_progress();
                 self.next_queued();
                 match result {
-                    Ok(dest) => {
-                        let folder_name = std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(dest);
-                        sender.input(AppMsg::ShowNotice(format!("Extraído en '{folder_name}'")));
-                    }
-                    Err(e) if e.ends_with("Cancelado") => sender.input(AppMsg::ShowNotice("Extracción cancelada".to_string())),
-                    Err(e) => self.error = Some(format!("No se pudo extraer: {e}")),
+                    Err(e) if !e.ends_with("Cancelado") => self.error = Some(format!("No se pudo extraer: {e}")),
+                    _ => {}
                 }
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
@@ -5669,7 +5650,6 @@ impl SimpleComponent for AppModel {
                     match waypoint_core::saved_searches::add(item) {
                         Ok(_) => {
                             let _ = sidebar.send(sidebar::SidebarMsg::Refresh);
-                            s.input(AppMsg::ShowNotice("Búsqueda guardada en la barra lateral".to_string()));
                         }
                         Err(e) => s.input(AppMsg::ServiceFailed(format!("No se pudo guardar la búsqueda: {e}"))),
                     }
@@ -5826,10 +5806,7 @@ impl SimpleComponent for AppModel {
             AppMsg::Undo | AppMsg::Redo => {
                 let is_redo = matches!(msg, AppMsg::Redo);
                 let stack = if is_redo { &mut self.redo_stack } else { &mut self.undo_stack };
-                let Some(action) = stack.pop() else {
-                    sender.input(AppMsg::ShowNotice(if is_redo { "No hay nada que rehacer" } else { "No hay nada que deshacer" }.to_string()));
-                    return;
-                };
+                let Some(action) = stack.pop() else { return };
                 let s = sender.clone();
                 std::thread::spawn(move || {
                     s.input(AppMsg::UndoDone(perform_undo(action), is_redo));
@@ -5843,7 +5820,6 @@ impl SimpleComponent for AppModel {
                     } else {
                         self.redo_stack.push(inverse);
                     }
-                    sender.input(AppMsg::ShowNotice(if was_redo { "Rehecho" } else { "Deshecho" }.to_string()));
                     let cur = self.current_path.clone();
                     self.load(&cur, &sender);
                 }
@@ -6185,9 +6161,8 @@ impl SimpleComponent for AppModel {
             AppMsg::ContextSendTo => self.show_send_to(&sender),
             AppMsg::ContextToggleFavorite => {
                 if let Some(entry) = self.context_entry() {
-                    let now = waypoint_core::favorites::toggle(&entry.path);
+                    waypoint_core::favorites::toggle(&entry.path);
                     self.sidebar.emit(sidebar::SidebarMsg::Refresh);
-                    sender.input(AppMsg::ShowNotice(if now { "Agregado a favoritos" } else { "Quitado de favoritos" }.to_string()));
                 }
             }
             AppMsg::SendToDest(dest, paths, copy) => {
@@ -6211,9 +6186,8 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::SetDefaultAppForMime(mime, desktop_id) => {
                 self.open_with_popover.popdown();
-                match waypoint_core::apps::set_default_app_for_mime(mime, desktop_id) {
-                    Ok(()) => sender.input(AppMsg::ShowNotice("App predeterminada actualizada".to_string())),
-                    Err(e) => self.error = Some(format!("No se pudo cambiar la app predeterminada: {e}")),
+                if let Err(e) = waypoint_core::apps::set_default_app_for_mime(mime, desktop_id) {
+                    self.error = Some(format!("No se pudo cambiar la app predeterminada: {e}"));
                 }
             }
             AppMsg::ContextAddBookmark => {
@@ -6517,7 +6491,6 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::CopyText(text) => {
                 gtk::prelude::WidgetExt::display(&self.window).clipboard().set_text(&text);
-                sender.input(AppMsg::ShowNotice(i18n::tr_dyn("Ruta copiada")));
             }
             AppMsg::PropertiesOf(path) => self.show_properties(path, &sender),
             AppMsg::NewTabAt(path) => {
@@ -6653,7 +6626,6 @@ impl SimpleComponent for AppModel {
                 let sel = self.selected_entries();
                 let text = if sel.is_empty() { self.current_path.clone() } else { sel.iter().map(|e| e.path.clone()).collect::<Vec<_>>().join("\n") };
                 gtk::prelude::WidgetExt::display(&self.window).clipboard().set_text(&text);
-                sender.input(AppMsg::ShowNotice(i18n::tr_dyn(if sel.len() > 1 { "Rutas copiadas" } else { "Ruta copiada" })));
             }
             AppMsg::OpenShortcuts => {
                 let s = sender.clone();
