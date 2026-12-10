@@ -7,9 +7,8 @@
 // subir/activar/soltar-para-mover — ahora suma las operaciones básicas de
 // archivo, con alcance más chico a propósito que el panel principal
 // (nada de notas/marcadores/plantillas/compartir/extraer — ver el menú
-// contextual más abajo) y con su PROPIO portapapeles (no comparte el del
-// panel principal — copiar acá y pegar en el otro panel sigue siendo
-// cosa de arrastrar y soltar, que ya funciona bien para eso).
+// contextual más abajo). Lo que cambia archivos (borrar, renombrar, pegar, soltar) lo hace la
+// ventana principal: así Ctrl+Z, el progreso y los choques de nombre son los mismos en los dos.
 use crate::gitmarks;
 use waypoint_core::fs_ops;
 use gtk::prelude::*;
@@ -17,12 +16,6 @@ use relm4::prelude::*;
 
 use crate::dialogs;
 use crate::vlist;
-
-#[derive(Clone, Copy, Debug)]
-pub enum ClipMode {
-    Copy,
-    Cut,
-}
 
 pub struct SplitPaneModel {
     current_path: String,
@@ -51,9 +44,6 @@ pub struct SplitPaneModel {
     // dispara un Refresh por cada evento suelto, solo el último de la
     // ráfaga).
     watch_gen: std::rc::Rc<std::cell::Cell<u64>>,
-    // Portapapeles PROPIO de este panel — ver el comentario grande al
-    // inicio del archivo sobre por qué no comparte el del panel principal.
-    clipboard: Option<(ClipMode, Vec<String>)>,
     // Espejo de la vista simple del panel principal — aplica el mismo
     // filtro de "ruido" (NOISE_EXTENSIONS en main.rs) que él. Antes este
     // panel ignoraba la vista simple: con ella prendida, el principal
@@ -78,6 +68,14 @@ pub enum SplitPaneOutput {
     /// Copiar (true) o mover estas rutas a la carpeta del panel principal.
     Transfer(Vec<String>, bool),
     Delete(Vec<String>),
+    /// (ruta, nombre nuevo)
+    Rename(String, String),
+    /// Ctrl+C (false) o Ctrl+X (true) sobre estas rutas.
+    Clip(Vec<String>, bool),
+    /// Pegar en esta carpeta.
+    Paste(String),
+    /// Lo soltado (carga del arrastre) y la carpeta donde cayó.
+    Drop(String, String),
 }
 
 #[derive(Debug, Clone)]
@@ -87,6 +85,8 @@ pub enum SplitPaneMsg {
     GoUp,
     EntryActivated(i32),
     Dropped(String),
+    /// Soltado sobre una fila-carpeta.
+    DroppedInto(String, String),
     Refresh,
     RefreshGit,
     GitLoaded(String, Option<gitmarks::FolderStatus>),
@@ -101,13 +101,6 @@ pub enum SplitPaneMsg {
     // watch::watch_dir_secondary (core) — watcher SEPARADO del panel
     // principal, para que navegar acá no le robe el watcher a ese panel.
     ExternalChangeDetected(String),
-    // Soltar un archivo arrastrado sobre una fila-carpeta ahora corre en
-    // un hilo aparte (ver entry_row.rs) — esto recibe el error si falló.
-    DropFailed(String),
-    // Resultado de mover lo soltado sobre el panel (Dropped) — el move
-    // corre en un hilo aparte porque era sincrónico en el hilo de GTK y
-    // congelaba la ventana entera con un archivo pesado.
-    DropMovedDone(Result<(), String>),
     // Menú contextual + operaciones básicas de archivo — ver el
     // comentario grande al inicio del archivo (paridad de funciones,
     // alcance más chico que el panel principal a propósito).
@@ -116,15 +109,11 @@ pub enum SplitPaneMsg {
     ContextOpen,
     ContextRename,
     PerformRename(String, String),
-    RenameDone(Result<String, String>),
     SelectAll,
     ContextDelete,
     ContextCopy,
     ContextCut,
     ContextPaste,
-    PasteInternal,
-    PasteFromSystem(bool, Vec<String>),
-    PasteDone(Result<(), String>, ClipMode),
     ContextProperties,
     /// Copiar (true) o mover lo seleccionado al panel principal.
     ContextToMain(bool),
@@ -345,10 +334,9 @@ impl SimpleComponent for SplitPaneModel {
                 on_context: std::rc::Rc::new(move |pos, x, y| s_ctx.input(SplitPaneMsg::ContextMenuAt(pos as i32, x, y))),
                 on_output: std::sync::Arc::new(move |out| {
                     let _ = s_out.send(match out {
-                        vlist::RowOutput::Refresh => SplitPaneMsg::Refresh,
                         vlist::RowOutput::OpenFolder(p) => SplitPaneMsg::Navigate(p),
                         vlist::RowOutput::NewTab(p) => SplitPaneMsg::NewTab(p),
-                        vlist::RowOutput::Error(e) => SplitPaneMsg::DropFailed(e),
+                        vlist::RowOutput::Drop(payload, dest) => SplitPaneMsg::DroppedInto(payload, dest),
                     });
                 }),
             }
@@ -378,7 +366,6 @@ impl SimpleComponent for SplitPaneModel {
             loading: false,
             pending_history_push: None,
             watch_gen: std::rc::Rc::new(std::cell::Cell::new(0)),
-            clipboard: None,
             context_popover: gtk::Popover::new(),
             context_idx: None,
             simple_mode: crate::preferences::load().simple_mode,
@@ -489,29 +476,11 @@ impl SimpleComponent for SplitPaneModel {
                 }
             }
             SplitPaneMsg::EntryActivated(idx) => self.activate_entry(idx, &sender),
-            SplitPaneMsg::Dropped(path) => {
-                let dest = self.current_path.clone();
-                let (paths, copy) = crate::dnd::parse(&path);
-                // Corre en un hilo aparte — esto era move_paths SINCRÓNICO en
-                // el handler: soltar un archivo/carpeta pesado congelaba la
-                // ventana entera (mismo criterio que el panel principal, que
-                // ya hace esto en hilo desde una revisión anterior).
-                let s = sender.clone();
-                std::thread::spawn(move || {
-                    let result = crate::dnd::transfer(paths, dest, copy);
-                    s.input(SplitPaneMsg::DropMovedDone(result));
-                });
+            SplitPaneMsg::Dropped(payload) => {
+                let _ = sender.output(SplitPaneOutput::Drop(payload, self.current_path.clone()));
             }
-            SplitPaneMsg::DropMovedDone(result) => {
-                match result {
-                    Ok(()) => {
-                        let cur = self.current_path.clone();
-                        self.load(&cur, &sender);
-                    }
-                    Err(e) => {
-                        self.error = Some(format!("No se pudo mover: {e}"));
-                    }
-                }
+            SplitPaneMsg::DroppedInto(payload, dest) => {
+                let _ = sender.output(SplitPaneOutput::Drop(payload, dest));
             }
             SplitPaneMsg::NewTab(path) => {
                 let _ = sender.output(SplitPaneOutput::NewTab(path));
@@ -560,9 +529,6 @@ impl SimpleComponent for SplitPaneModel {
                     let cur = self.current_path.clone();
                     self.load(&cur, &sender);
                 }
-            }
-            SplitPaneMsg::DropFailed(e) => {
-                self.error = Some(format!("No se pudo mover: {e}"));
             }
             SplitPaneMsg::SetSimpleMode(on) => {
                 self.simple_mode = on;
@@ -621,17 +587,7 @@ impl SimpleComponent for SplitPaneModel {
                 }
             }
             SplitPaneMsg::PerformRename(old_path, new_name) => {
-                let s = sender.clone();
-                std::thread::spawn(move || {
-                    s.input(SplitPaneMsg::RenameDone(fs_ops::rename_path(old_path, new_name)));
-                });
-            }
-            SplitPaneMsg::RenameDone(result) => {
-                if let Err(e) = result {
-                    self.error = Some(format!("No se pudo renombrar: {e}"));
-                }
-                let cur = self.current_path.clone();
-                self.load(&cur, &sender);
+                let _ = sender.output(SplitPaneOutput::Rename(old_path, new_name));
             }
             SplitPaneMsg::ContextDelete => {
                 let paths = self.selected_paths();
@@ -648,57 +604,14 @@ impl SimpleComponent for SplitPaneModel {
                     let _ = sender.output(SplitPaneOutput::Transfer(paths, copy));
                 }
             }
-            SplitPaneMsg::ContextCopy => {
+            SplitPaneMsg::ContextCopy | SplitPaneMsg::ContextCut => {
                 let paths = self.selected_paths();
                 if !paths.is_empty() {
-                    crate::sysclip::publish(&paths, false);
-                    self.clipboard = Some((ClipMode::Copy, paths));
-                }
-            }
-            SplitPaneMsg::ContextCut => {
-                let paths = self.selected_paths();
-                if !paths.is_empty() {
-                    crate::sysclip::publish(&paths, true);
-                    self.clipboard = Some((ClipMode::Cut, paths));
+                    let _ = sender.output(SplitPaneOutput::Clip(paths, matches!(msg, SplitPaneMsg::ContextCut)));
                 }
             }
             SplitPaneMsg::ContextPaste => {
-                // El portapapeles del sistema manda (Escritorio, Dolphin,
-                // el panel principal); si no hay archivos ahí, el interno.
-                let s = sender.clone();
-                crate::sysclip::read(move |found| match found {
-                    Some((cut, paths)) => s.input(SplitPaneMsg::PasteFromSystem(cut, paths)),
-                    None => s.input(SplitPaneMsg::PasteInternal),
-                });
-            }
-            SplitPaneMsg::PasteFromSystem(cut, paths) => {
-                self.clipboard = Some((if cut { ClipMode::Cut } else { ClipMode::Copy }, paths));
-                sender.input(SplitPaneMsg::PasteInternal);
-            }
-            SplitPaneMsg::PasteInternal => {
-                if let Some((mode, paths)) = self.clipboard.clone() {
-                    let dest = self.current_path.clone();
-                    let s = sender.clone();
-                    std::thread::spawn(move || {
-                        let result = match mode {
-                            ClipMode::Copy => fs_ops::copy_paths(paths, dest, fs_ops::ConflictMode::AutoRename),
-                            ClipMode::Cut => fs_ops::move_paths(paths, dest, fs_ops::ConflictMode::AutoRename).map(|_pairs| ()),
-                        };
-                        s.input(SplitPaneMsg::PasteDone(result, mode));
-                    });
-                }
-            }
-            SplitPaneMsg::PasteDone(result, mode) => {
-                if let Err(e) = result {
-                    self.error = Some(format!("No se pudo pegar: {e}"));
-                } else {
-                    if matches!(mode, ClipMode::Cut) {
-                        self.clipboard = None;
-                        crate::sysclip::clear();
-                    }
-                    let cur = self.current_path.clone();
-                    self.load(&cur, &sender);
-                }
+                let _ = sender.output(SplitPaneOutput::Paste(self.current_path.clone()));
             }
             SplitPaneMsg::ContextProperties => {
                 if let Some(idx) = self.target_idx() {

@@ -122,6 +122,9 @@ esc_arrastrar_a_carpeta() {
   sleep 2
   ok "b.txt quedo dentro de carpeta" '[ -f "$W/carpeta/b.txt" ] && [ ! -f "$W/b.txt" ]'
   $T/vt.sh shot esc/arrastrar
+  con_ctrl 44                   # Ctrl+Z
+  sleep 2
+  ok "deshacer devuelve b.txt" '[ -f "$W/b.txt" ] && [ ! -e "$W/carpeta/b.txt" ]'
 }
 
 esc_renombrar() {
@@ -198,6 +201,53 @@ esc_panel_dividido() {
   sleep 1.5
   ok "renombrar en el panel derecho actua sobre su fila" '[ -f "$W/z.txt" ] && [ ! -f "$W/b.txt" ]'
   $T/vt.sh shot esc/panel_dividido
+  con_ctrl 44                   # Ctrl+Z
+  sleep 2
+  ok "deshacer el renombrado del panel derecho" '[ -f "$W/b.txt" ] && [ ! -e "$W/z.txt" ]'
+  con_ctrl 44
+  sleep 2
+  ok "deshacer lo arrastrado al panel derecho" '[ -f "$W/a.txt" ] && [ ! -e "$W/carpeta/a.txt" ]'
+}
+
+esc_arrastrar_a_papelera() {
+  preparar
+  $T/vt.sh drag 400 221 100 392 # a.txt sobre Papelera, en el panel lateral
+  sleep 2
+  ok "a.txt se fue a la papelera" '[ ! -e "$W/a.txt" ]'
+  $T/vt.sh shot esc/papelera_lateral
+  con_ctrl 44                   # Ctrl+Z
+  sleep 2
+  ok "deshacer lo devuelve" '[ -f "$W/a.txt" ]'
+}
+
+# Copiar y cortar a la izquierda, pegar a la derecha (dentro de carpeta), deshacer cada uno.
+esc_pegar_en_panel_derecho() {
+  preparar
+  tecla 61                      # F3
+  sleep 1.5
+  $T/vt.sh dclick 686 187       # carpeta, en el panel derecho
+  sleep 1.5
+  $T/vt.sh click 312 221        # a.txt, en el izquierdo
+  con_ctrl 46                   # Ctrl+C
+  sleep 0.5
+  $T/vt.sh click 683 187        # x.txt: el teclado pasa al panel derecho
+  con_ctrl 47                   # Ctrl+V
+  sleep 2
+  ok "pegar en el panel derecho copia" '[ -f "$W/carpeta/a.txt" ] && [ -f "$W/a.txt" ]'
+  $T/vt.sh shot esc/pegar_derecho
+  con_ctrl 44                   # Ctrl+Z
+  sleep 2
+  ok "deshacer quita la copia" '[ ! -e "$W/carpeta/a.txt" ] && [ -f "$W/a.txt" ]'
+  $T/vt.sh click 312 259        # b.txt, en el izquierdo
+  con_ctrl 45                   # Ctrl+X
+  sleep 0.5
+  $T/vt.sh click 683 187
+  con_ctrl 47
+  sleep 2
+  ok "cortar y pegar en el panel derecho mueve" '[ -f "$W/carpeta/b.txt" ] && [ ! -e "$W/b.txt" ]'
+  con_ctrl 44
+  sleep 2
+  ok "deshacer lo devuelve" '[ -f "$W/b.txt" ] && [ ! -e "$W/carpeta/b.txt" ]'
 }
 
 # Renombra la fila a la altura Y a «LETRA.md» (LETRA como código de tecla).
@@ -267,7 +317,7 @@ esc_borrar_mucho() {
   poner_prefs '{"confirm_delete_mode": "never"}'
 }
 
-todos="panel_dividido copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
+todos="panel_dividido pegar_en_panel_derecho arrastrar_a_papelera copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
 lista=${*:-$todos}
 for e in $lista; do
   echo "== $e"

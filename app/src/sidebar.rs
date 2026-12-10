@@ -190,15 +190,10 @@ pub struct SidebarModel {
 pub enum SidebarOutput {
     Navigate(String),
     OpenTrash,
-    /// Se soltó un archivo sobre una fila (mover a esa carpeta, o a la
-    /// papelera de verdad si `to_trash`) — el propio módulo hace la
-    /// operación (es solo un llamado a waypoint-core), pero el listado
-    /// que se ve en la ventana principal lo tiene que refrescar quien lo
-    /// esté mostrando, por eso el aviso.
-    FilesMoved,
-    // Igual que FilesMoved pero cuando la operación de fondo falló — antes
-    // se tragaba en silencio (.is_ok() nada más).
-    DropFailed(String),
+    /// Se soltó algo sobre una carpeta del panel: (carga del arrastre, carpeta).
+    Drop(String, String),
+    /// Se soltó algo sobre la Papelera.
+    Trash(Vec<String>),
     /// Un error para mostrar tal cual (montar/expulsar una unidad).
     Error(String),
     /// "Conectar a servidor…" (la fila de la sección Red).
@@ -234,8 +229,8 @@ pub enum SidebarMsg {
     /// (id arrastrado, id del marcador sobre el que se soltó) — ver
     /// add_removable_row/BOOKMARK_DRAG_PREFIX.
     ReorderBookmark(String, String),
-    FilesDropped,
-    DropFailed(String),
+    Dropped(String, String),
+    DroppedOnTrash(Vec<String>),
     /// La carpeta que se está viendo ahora cambió — recalcula cuál fila
     /// marcar como activa. No confundir con Refresh (que relee marcadores/
     /// unidades de disco; esto no necesita releer nada de eso, pero
@@ -510,11 +505,11 @@ impl SimpleComponent for SidebarModel {
                 let _ = waypoint_core::bookmarks::reorder_bookmark_before(&dragged_id, &target_id);
                 self.rebuild_in_place(&sender);
             }
-            SidebarMsg::FilesDropped => {
-                let _ = sender.output(SidebarOutput::FilesMoved);
+            SidebarMsg::Dropped(dragged, dest) => {
+                let _ = sender.output(SidebarOutput::Drop(dragged, dest));
             }
-            SidebarMsg::DropFailed(e) => {
-                let _ = sender.output(SidebarOutput::DropFailed(e));
+            SidebarMsg::DroppedOnTrash(paths) => {
+                let _ = sender.output(SidebarOutput::Trash(paths));
             }
             SidebarMsg::SetCurrentPath(path) => {
                 if path != self.current_path {
@@ -847,21 +842,11 @@ impl SidebarModel {
                 if crate::dnd::is_tab_payload(&dragged) {
                     return false;
                 }
-                // Acepta YA (true) y mueve de verdad en un hilo aparte —
-                // revisión a fondo: esto corría sincrónico, trabando la
-                // ventana entera con algo pesado. Mismo criterio que
-                // entry_row.rs/grid_entry_row.rs. Si viene de otra app,
-                // antes pregunta mover/copiar.
+                // Si viene de otra app, antes pregunta mover/copiar.
                 let s = s.clone();
                 let path = path.clone();
                 let dest_name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
-                crate::dnd::with_choice(target.widget(), external, dragged, &dest_name, move |dragged| {
-                    let (paths, copy) = crate::dnd::parse(&dragged);
-                    std::thread::spawn(move || match crate::dnd::transfer(paths, path, copy) {
-                        Ok(()) => s.input(SidebarMsg::FilesDropped),
-                        Err(e) => s.input(SidebarMsg::DropFailed(e)),
-                    });
-                });
+                crate::dnd::with_choice(target.widget(), external, dragged, &dest_name, move |dragged| s.input(SidebarMsg::Dropped(dragged, path.clone())));
                 true
             });
             btn.add_controller(drop);
@@ -1085,11 +1070,7 @@ impl SidebarModel {
                     return false;
                 }
                 let (paths, _copy) = crate::dnd::parse(&dragged);
-                let s = s.clone();
-                std::thread::spawn(move || match waypoint_core::fs_ops::delete_to_trash(paths) {
-                    Ok(()) => s.input(SidebarMsg::FilesDropped),
-                    Err(e) => s.input(SidebarMsg::DropFailed(e)),
-                });
+                s.input(SidebarMsg::DroppedOnTrash(paths));
                 true
             });
             btn.add_controller(drop);

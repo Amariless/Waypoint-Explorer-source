@@ -302,7 +302,8 @@ impl AppModel {
     pub(crate) fn create_from_clipboard(&mut self, name: String, bytes: Vec<u8>, sender: &ComponentSender<Self>) {
         let dest = self.paste_dest.take().unwrap_or_else(|| self.current_path.clone());
         let here = context_menu::Place::of(&dest);
-        if !matches!(self.mode, Mode::Folder) || !here.real || !here.can_create {
+        let in_main = dest == self.current_path;
+        if (in_main && !matches!(self.mode, Mode::Folder)) || !here.real || !here.can_create {
             self.error = Some("En esta carpeta no se puede pegar".to_string());
             return;
         }
@@ -313,10 +314,13 @@ impl AppModel {
             Ok(()) => {
                 let path = path.to_string_lossy().to_string();
                 self.push_undo(UndoAction::Create { path: path.clone() });
-                self.pending_rename_after_load = Some(path);
+                if in_main {
+                    self.pending_rename_after_load = Some(path);
+                }
             }
             Err(e) => self.error = Some(format!("No se pudo crear el archivo: {e}")),
         }
+        self.refresh_split();
         let cur = self.current_path.clone();
         self.load(&cur, sender);
     }
@@ -332,6 +336,13 @@ impl AppModel {
 
     /// Copia o mueve archivos reales a `dest`, preguntando primero si algún nombre ya existe.
     /// `from_clipboard`: un «mover» que vino de Cortar vacía el portapapeles al terminar.
+    /// El panel derecho se vuelve a leer: su vigilante no avisa en todos los discos (red, FUSE).
+    pub(crate) fn refresh_split(&self) {
+        if self.split_view {
+            self.split_pane.emit(split_pane::SplitPaneMsg::Refresh);
+        }
+    }
+
     pub(crate) fn transfer_real(&mut self, mode: ClipMode, paths: Vec<String>, dest: String, from_clipboard: bool, sender: &ComponentSender<Self>) {
         if fs_ops::find_paste_conflicts(&paths, &dest).is_empty() {
             let plan = paths.into_iter().map(|p| (p, fs_ops::ConflictMode::AutoRename)).collect();
@@ -563,11 +574,17 @@ impl AppModel {
                 if stays_selected {
                     self.pending_select_after_load = Some(new_path.clone());
                 }
+                let mut pairs = vec![(path, new_path)];
                 for (sec_path, sec_new_name) in related {
-                    let _ = fs_ops::rename_path(sec_path, sec_new_name);
+                    if let Ok(renamed) = fs_ops::rename_path(sec_path.clone(), sec_new_name) {
+                        pairs.push((sec_path, renamed));
+                    }
                 }
                 if !is_virtual {
-                    self.push_undo(UndoAction::Rename { old_path: path, new_path });
+                    self.push_undo(match <[_; 1]>::try_from(pairs) {
+                        Ok([(old_path, new_path)]) => UndoAction::Rename { old_path, new_path },
+                        Err(pairs) => UndoAction::BatchRename(pairs),
+                    });
                 }
             }
             Err(e) => self.error = Some(format!("No se pudo renombrar: {e}")),

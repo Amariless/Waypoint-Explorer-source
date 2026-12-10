@@ -246,14 +246,8 @@ pub enum Done {
     Copied(Vec<(String, String)>),
 }
 
-/// Mueve o copia `paths` a `dest`. Copiar solo aplica entre carpetas reales
-/// (adentro de comprimidos se sigue usando la lógica de move_paths_smart, que
-/// extrae/agrega según el caso).
-pub fn transfer(paths: Vec<String>, dest: String, copy: bool) -> Result<(), String> {
-    transfer_undoable(paths, dest, copy).map(|_| ())
-}
-
-/// Igual que `transfer`, pero devuelve lo que hizo (para Ctrl+Z).
+/// Mueve o copia `paths` a `dest` y devuelve lo que hizo (para Ctrl+Z). Copiar solo aplica entre
+/// carpetas reales (adentro de comprimidos se usa move_paths_smart, que extrae/agrega según el caso).
 pub fn transfer_undoable(paths: Vec<String>, dest: String, copy: bool) -> Result<Done, String> {
     // Arrastre con Ctrl+Mayús: enlaces simbólicos (el deshacer los quita como a una copia).
     if !paths.is_empty() && paths.iter().all(|p| p.starts_with(LINK_MARK)) {

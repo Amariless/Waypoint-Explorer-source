@@ -787,7 +787,11 @@ enum AppMsg {
     CloseTabsRight(usize),
     RestoreTrashItem(TrashEntry),
     PerformDelete(Vec<String>),
-    DeleteFromOtherPane(Vec<String>),
+    /// Borrar algo que no está seleccionado en la lista principal (panel derecho, panel lateral).
+    DeleteFromOutside(Vec<String>),
+    RenameInOtherPane(String, String),
+    ClipFromOtherPane(Vec<String>, bool),
+    PasteInOtherPane(String),
     /// El lugar no tiene papelera: pide confirmar el borrado definitivo.
     DeleteNoTrash(Vec<String>),
     DeleteNoTrashAsk(Vec<String>),
@@ -3287,8 +3291,8 @@ impl SimpleComponent for AppModel {
             .forward(sender.input_sender(), |out| match out {
                 SidebarOutput::Navigate(p) => AppMsg::Navigate(p),
                 SidebarOutput::OpenTrash => AppMsg::OpenTrash,
-                SidebarOutput::FilesMoved => AppMsg::Refresh,
-                SidebarOutput::DropFailed(e) => AppMsg::DropMoveDone(Err(e)),
+                SidebarOutput::Drop(payload, dest) => AppMsg::DroppedOnPath(dest, payload),
+                SidebarOutput::Trash(paths) => AppMsg::DeleteFromOutside(paths),
                 SidebarOutput::Error(e) => AppMsg::ServiceFailed(e),
                 SidebarOutput::ConnectServer => AppMsg::ConnectServer,
                 SidebarOutput::NewTab(p) => AppMsg::NewTabBackground(p),
@@ -3322,10 +3326,9 @@ impl SimpleComponent for AppModel {
                     on_context: Rc::new(move |pos, x, y| s_ctx.input(AppMsg::ContextMenuAt(pos as i32, x, y))),
                     on_output: std::sync::Arc::new(move |out| {
                         let _ = s_out.send(match out {
-                            vlist::RowOutput::Refresh => AppMsg::Refresh,
                             vlist::RowOutput::OpenFolder(p) => AppMsg::Navigate(p),
                             vlist::RowOutput::NewTab(p) => AppMsg::NewTabBackground(p),
-                            vlist::RowOutput::Error(e) => AppMsg::DropMoveDone(Err(e)),
+                            vlist::RowOutput::Drop(payload, dest) => AppMsg::DroppedOnPath(dest, payload),
                         });
                     }),
                 },
@@ -3346,10 +3349,9 @@ impl SimpleComponent for AppModel {
                     on_context: Rc::new(move |pos, x, y| s_ctx.input(AppMsg::ContextMenuAt(pos as i32, x, y))),
                     on_output: std::sync::Arc::new(move |out| {
                         let _ = s_out.send(match out {
-                            vlist::RowOutput::Refresh => AppMsg::Refresh,
                             vlist::RowOutput::OpenFolder(p) => AppMsg::Navigate(p),
                             vlist::RowOutput::NewTab(p) => AppMsg::NewTabBackground(p),
-                            vlist::RowOutput::Error(e) => AppMsg::DropMoveDone(Err(e)),
+                            vlist::RowOutput::Drop(payload, dest) => AppMsg::DroppedOnPath(dest, payload),
                         });
                     }),
                 },
@@ -3376,7 +3378,11 @@ impl SimpleComponent for AppModel {
                 split_pane::SplitPaneOutput::Open(p) => AppMsg::Navigate(p),
                 split_pane::SplitPaneOutput::NewTab(p) => AppMsg::NewTabBackground(p),
                 split_pane::SplitPaneOutput::Transfer(paths, copy) => AppMsg::FromOtherPane(paths, copy),
-                split_pane::SplitPaneOutput::Delete(paths) => AppMsg::DeleteFromOtherPane(paths),
+                split_pane::SplitPaneOutput::Delete(paths) => AppMsg::DeleteFromOutside(paths),
+                split_pane::SplitPaneOutput::Rename(path, name) => AppMsg::RenameInOtherPane(path, name),
+                split_pane::SplitPaneOutput::Clip(paths, cut) => AppMsg::ClipFromOtherPane(paths, cut),
+                split_pane::SplitPaneOutput::Paste(dest) => AppMsg::PasteInOtherPane(dest),
+                split_pane::SplitPaneOutput::Drop(payload, dest) => AppMsg::DroppedOnPath(dest, payload),
             });
         split_pane_controller.emit(split_pane::SplitPaneMsg::SetSimpleMode(startup_prefs.simple_mode));
         split_pane_controller.emit(split_pane::SplitPaneMsg::SetViewGrid(startup_prefs.view_mode == "grid"));
@@ -5113,7 +5119,7 @@ impl SimpleComponent for AppModel {
                 }
             }
             AppMsg::PerformDelete(paths) => self.delete_paths(paths, &sender),
-            AppMsg::DeleteFromOtherPane(paths) => {
+            AppMsg::DeleteFromOutside(paths) => {
                 if needs_delete_confirmation(&paths) {
                     self.confirm_delete(paths, &sender);
                 } else {
@@ -5164,9 +5170,7 @@ impl SimpleComponent for AppModel {
                     if !undo_items.is_empty() {
                         self.push_undo(UndoAction::Delete(undo_items));
                     }
-                    if self.split_view {
-                        self.split_pane.emit(split_pane::SplitPaneMsg::Refresh);
-                    }
+                    self.refresh_split();
                     let path = self.current_path.clone();
                     self.load(&path, &sender);
                 }
@@ -5806,6 +5810,7 @@ impl SimpleComponent for AppModel {
                     } else {
                         self.redo_stack.push(inverse);
                     }
+                    self.refresh_split();
                     let cur = self.current_path.clone();
                     self.load(&cur, &sender);
                 }
@@ -6094,6 +6099,7 @@ impl SimpleComponent for AppModel {
                             dnd::Done::Copied(pairs) if !pairs.is_empty() => self.push_undo(UndoAction::Copy(pairs.into_iter().map(|(_, copy)| copy).collect())),
                             _ => {}
                         }
+                        self.refresh_split();
                         let cur = self.current_path.clone();
                         self.load(&cur, &sender);
                     }
@@ -6646,6 +6652,25 @@ impl SimpleComponent for AppModel {
                     self.transfer_real(mode, paths, dest, false, &sender);
                 }
             }
+            AppMsg::RenameInOtherPane(path, new_name) => {
+                // Solo ese archivo: el panel derecho no agrupa los relacionados.
+                match fs_ops::rename_path(path.clone(), new_name) {
+                    Ok(new_path) if new_path != path => self.push_undo(UndoAction::Rename { old_path: path, new_path }),
+                    Ok(_) => {}
+                    Err(e) => self.error = Some(format!("No se pudo renombrar: {e}")),
+                }
+                self.refresh_split();
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
+            }
+            AppMsg::ClipFromOtherPane(paths, cut) => {
+                sysclip::publish(&paths, cut);
+                self.clipboard = Some((if cut { ClipMode::Cut } else { ClipMode::Copy }, paths));
+            }
+            AppMsg::PasteInOtherPane(dest) => {
+                self.paste_dest = Some(dest);
+                self.start_paste(&sender);
+            }
             AppMsg::NewFolderFromSelection => self.gather_selection(&sender),
             AppMsg::GatherDone(dir, pairs, error) => {
                 if let Some(e) = error {
@@ -7010,6 +7035,7 @@ impl SimpleComponent for AppModel {
                         }
                     }
                 }
+                self.refresh_split();
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
             }
@@ -7027,6 +7053,7 @@ impl SimpleComponent for AppModel {
                     self.clipboard = None;
                     sysclip::clear();
                 }
+                self.refresh_split();
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
             }

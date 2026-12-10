@@ -193,12 +193,13 @@ pub enum Kind {
 /// Lo que una fila le avisa al resto de la app (mismo contenido que
 /// EntryRowOutput de la lista vieja).
 pub enum RowOutput {
-    Refresh,
+    /// Se soltó algo sobre una fila-carpeta: (carga del arrastre, carpeta). Lo mueve la ventana
+    /// principal, que es la que sabe deshacerlo.
+    Drop(String, String),
     /// Se esperó arrastrando encima de una carpeta: abrirla.
     OpenFolder(String),
     /// Clic con la rueda sobre una carpeta o un comprimido: pestaña nueva.
     NewTab(String),
-    Error(String),
 }
 
 /// Dependencias que la lista toma de la ventana principal.
@@ -728,18 +729,10 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             if paths.iter().any(|p| p == &dest) {
                 return false;
             }
-            // Acepta ya y mueve en un hilo aparte (connect_drop tiene que
-            // contestar al instante; una carpeta pesada trababa la ventana).
             // Si viene de otra app, antes pregunta mover/copiar.
             let out = on_output.clone();
             let dest_name = cur.entry.name.clone();
-            crate::dnd::with_choice(target.widget(), external, dragged, &dest_name, move |dragged| {
-                let (paths, copy) = crate::dnd::parse(&dragged);
-                std::thread::spawn(move || match crate::dnd::transfer(paths, dest, copy) {
-                    Ok(()) => out(RowOutput::Refresh),
-                    Err(e) => out(RowOutput::Error(e)),
-                });
-            });
+            crate::dnd::with_choice(target.widget(), external, dragged, &dest_name, move |dragged| out(RowOutput::Drop(dragged, dest.clone())));
             true
         });
     }
