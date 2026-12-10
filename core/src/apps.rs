@@ -325,7 +325,8 @@ pub fn create_shortcut(target_path: String, name: String, save_dir: String) -> R
     // "Cliente/Servidor" como nombre de acceso directo intentaba crear
     // una subcarpeta "Cliente" en vez de fallar con un mensaje).
     let safe_filename = safe_name.replace('/', "-");
-    let dest = dest_dir.join(format!("{safe_filename}.desktop"));
+    // Nunca se pisa un acceso que ya exista con ese nombre.
+    let dest = crate::fs_ops::fresh_path(&dest_dir.join(format!("{safe_filename}.desktop")));
     fs::write(&dest, content).map_err(|e| e.to_string())?;
     let mut perms = fs::metadata(&dest).map_err(|e| e.to_string())?.permissions();
     use std::os::unix::fs::PermissionsExt;
@@ -661,4 +662,20 @@ pub fn uninstall_app(id: String, is_flatpak: bool) -> Result<String, String> {
     }
     crate::terminal::open_terminal_with_command(&cmd)?;
     Ok(format!("Se abrió una terminal con '{remove_cmd}' ({package}): confirma ahí con tu contraseña."))
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    #[test]
+    fn crear_un_acceso_no_pisa_otro_con_el_mismo_nombre() {
+        let dir = std::env::temp_dir().join(format!("waypoint-atajo-{}", std::process::id()));
+        let d = dir.to_string_lossy().to_string();
+        let a = super::create_shortcut("/tmp/uno".into(), "x".into(), d.clone()).unwrap();
+        let b = super::create_shortcut("/tmp/dos".into(), "x".into(), d).unwrap();
+        assert_ne!(a, b);
+        assert!(std::fs::read_to_string(&a).unwrap().contains("/tmp/uno"));
+        std::fs::remove_file(a).unwrap();
+        std::fs::remove_file(b).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
 }

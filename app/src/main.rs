@@ -841,6 +841,9 @@ enum AppMsg {
     // criterio que load()/list_dir_progressive — estos dos mensajes
     // llegan con el resultado ya listo.
     CompressDone(Result<String, String>),
+    ShortcutDone(Result<String, String>),
+    /// Borrado a la papelera desde «Espacio en disco» o «Duplicados».
+    TrashedInDialog(Vec<String>),
     ExtractDone(Result<String, String>),
     // Pegar de verdad (real→real, ya sin ambigüedad de si hay conflicto
     // o no) — separado de AppMsg::Paste porque primero hay que preguntar
@@ -5433,7 +5436,7 @@ impl SimpleComponent for AppModel {
                     let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
                 std::thread::spawn(move || {
                     let result = waypoint_core::archive::compress_dir_contents(&source, &dest.to_string_lossy(), Some(&progress))
-                        .map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                        .map(|()| dest.to_string_lossy().to_string());
                     if result.is_err() {
                         let _ = std::fs::remove_file(&dest);
                     }
@@ -5464,7 +5467,7 @@ impl SimpleComponent for AppModel {
                     let s = sender.clone();
                     let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
                 std::thread::spawn(move || {
-                    let result = waypoint_core::archive::compress_paths(&paths, &dest.to_string_lossy(), Some(&progress)).map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                    let result = waypoint_core::archive::compress_paths(&paths, &dest.to_string_lossy(), Some(&progress)).map(|()| dest.to_string_lossy().to_string());
                     if result.is_err() {
                         let _ = std::fs::remove_file(&dest);
                     }
@@ -5508,7 +5511,7 @@ impl SimpleComponent for AppModel {
                     let s = sender.clone();
                     let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
                     std::thread::spawn(move || {
-                        let result = waypoint_core::archive::compress_paths_with(&paths, &dest.to_string_lossy(), &opts, Some(&progress)).map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                        let result = waypoint_core::archive::compress_paths_with(&paths, &dest.to_string_lossy(), &opts, Some(&progress)).map(|()| dest.to_string_lossy().to_string());
                         if result.is_err() {
                             let _ = std::fs::remove_file(&dest);
                         }
@@ -5522,6 +5525,7 @@ impl SimpleComponent for AppModel {
                 self.finish_op_progress();
                 self.next_queued();
                 match result {
+                    Ok(path) => self.push_undo(UndoAction::Create { path }),
                     Err(e) if e != "Cancelado" => self.error = Some(format!("No se pudo comprimir: {e}")),
                     _ => {}
                 }
@@ -5531,9 +5535,11 @@ impl SimpleComponent for AppModel {
                 self.finish_op_progress();
                 self.next_queued();
                 match result {
+                    Ok(path) => self.push_undo(UndoAction::Create { path }),
                     Err(e) if !e.ends_with("Cancelado") => self.error = Some(format!("No se pudo extraer: {e}")),
                     _ => {}
                 }
+                self.refresh_split();
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
             }
@@ -5558,10 +5564,26 @@ impl SimpleComponent for AppModel {
                     let s = sender.clone();
                     let dest_dir = self.current_path.clone();
                     dialogs::prompt_file_name(&self.window, "Crear acceso directo", "Nombre:", &entry.name, entry.is_dir, move |name| {
-                        let _ = waypoint_core::apps::create_shortcut(entry.path.clone(), name, dest_dir.clone());
-                        s.input(AppMsg::Refresh);
+                        s.input(AppMsg::ShortcutDone(waypoint_core::apps::create_shortcut(entry.path.clone(), name, dest_dir.clone())));
                     });
                 }
+            }
+            AppMsg::ShortcutDone(result) => {
+                match result {
+                    Ok(path) => self.push_undo(UndoAction::Create { path }),
+                    Err(e) => self.error = Some(format!("No se pudo crear el acceso directo: {e}")),
+                }
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
+            }
+            AppMsg::TrashedInDialog(paths) => {
+                let items: Vec<(String, String)> = paths.iter().filter_map(|p| name_and_parent(p).ok()).collect();
+                if !items.is_empty() {
+                    self.push_undo(UndoAction::Delete(items));
+                }
+                self.refresh_split();
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
             }
             AppMsg::ToggleHidden => {
                 self.show_hidden = !self.show_hidden;
@@ -6243,7 +6265,7 @@ impl SimpleComponent for AppModel {
                     let s = sender.clone();
                     let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
                 std::thread::spawn(move || {
-                    let result = waypoint_core::archive::compress_paths(&paths, &dest.to_string_lossy(), Some(&progress)).map(|()| dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                    let result = waypoint_core::archive::compress_paths(&paths, &dest.to_string_lossy(), Some(&progress)).map(|()| dest.to_string_lossy().to_string());
                     if result.is_err() {
                         let _ = std::fs::remove_file(&dest);
                     }
@@ -6279,7 +6301,10 @@ impl SimpleComponent for AppModel {
                 });
             }
             AppMsg::OpenDiskUsage => {
-                utility_dialogs::show_disk_usage(&self.window, self.current_path.clone());
+                let s = sender.clone();
+                utility_dialogs::show_disk_usage(&self.window, self.current_path.clone(), move |paths| {
+                    s.input(AppMsg::TrashedInDialog(paths));
+                });
             }
             AppMsg::OpenPreferencesWindow | AppMsg::OpenShortcutEditor => {
                 let start_page = matches!(msg, AppMsg::OpenShortcutEditor).then_some("shortcuts");
@@ -6324,8 +6349,8 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::OpenDuplicates => {
                 let s = sender.clone();
-                utility_dialogs::show_duplicates(&self.window, self.current_path.clone(), move || {
-                    s.input(AppMsg::Refresh);
+                utility_dialogs::show_duplicates(&self.window, self.current_path.clone(), move |paths| {
+                    s.input(AppMsg::TrashedInDialog(paths));
                 });
             }
             AppMsg::NewTab => {

@@ -220,6 +220,37 @@ esc_arrastrar_a_papelera() {
   ok "deshacer lo devuelve" '[ -f "$W/a.txt" ]'
 }
 
+# Abre la paleta, escribe (códigos de tecla) y Enter.
+paleta() {
+  $T/vt.sh key K 29 1 K 42 1 K 25 1 K 25 0 K 42 0 K 29 0
+  sleep 1.2
+  for k in "$@"; do $T/vt.sh key K "$k" 1 K "$k" 0; done
+  sleep 0.8
+  tecla 28
+}
+
+esc_comprimir_extraer() {
+  preparar
+  $T/vt.sh click 400 221        # a.txt
+  paleta 46 24 50 25 19 23      # compri
+  sleep 3
+  ok "se crea a.zip" '[ -f "$W/a.zip" ]'
+  con_ctrl 44                   # Ctrl+Z
+  sleep 2
+  ok "deshacer quita el zip" '[ ! -e "$W/a.zip" ]'
+  $T/vt.sh click 400 221
+  paleta 46 24 50 25 19 23
+  sleep 3
+  $T/vt.sh click 400 259        # a.zip
+  paleta 18 45 20 19 30 18 19   # extraer
+  sleep 3
+  ok "se extrae en la carpeta a" '[ -f "$W/a/a.txt" ]'
+  $T/vt.sh shot esc/extraer
+  con_ctrl 44
+  sleep 2
+  ok "deshacer quita la carpeta extraida" '[ ! -e "$W/a" ] && [ -f "$W/a.zip" ]'
+}
+
 # Copiar y cortar a la izquierda, pegar a la derecha (dentro de carpeta), deshacer cada uno.
 esc_pegar_en_panel_derecho() {
   preparar
@@ -317,7 +348,7 @@ esc_borrar_mucho() {
   poner_prefs '{"confirm_delete_mode": "never"}'
 }
 
-todos="panel_dividido pegar_en_panel_derecho arrastrar_a_papelera copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
+todos="panel_dividido pegar_en_panel_derecho arrastrar_a_papelera comprimir_extraer copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
 lista=${*:-$todos}
 for e in $lista; do
   echo "== $e"

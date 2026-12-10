@@ -24,7 +24,8 @@ fn human_size(bytes: u64) -> String {
 /// Analizador de espacio — doble clic en una carpeta hija vuelve a
 /// analizar ADENTRO de ella (sin cerrar la ventana), como un treemap
 /// navegable pero en lista.
-pub fn show_disk_usage(parent: &gtk::Window, start_path: String) {
+pub fn show_disk_usage(parent: &gtk::Window, start_path: String, on_trashed: impl Fn(Vec<String>) + 'static) {
+    let on_trashed = Rc::new(on_trashed);
     let win = gtk::Window::builder()
         .transient_for(parent)
         .modal(true).icon_name("waypoint-explorer")
@@ -82,6 +83,7 @@ pub fn show_disk_usage(parent: &gtk::Window, start_path: String) {
         let gen = gen.clone();
         let cancelled = cancelled.clone();
         let win = win.clone();
+        let on_trashed = on_trashed.clone();
         Rc::new(move |path: String| {
             gen.set(gen.get() + 1);
             let my_gen = gen.get();
@@ -101,6 +103,7 @@ pub fn show_disk_usage(parent: &gtk::Window, start_path: String) {
             let gen = gen.clone();
             let cancelled = cancelled.clone();
             let win = win.clone();
+            let on_trashed = on_trashed.clone();
             gtk::glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
                 if cancelled.get() {
                     return gtk::glib::ControlFlow::Break;
@@ -149,14 +152,17 @@ pub fn show_disk_usage(parent: &gtk::Window, start_path: String) {
                                         let name = e.name.clone();
                                         let path = e.path.clone();
                                         let gtk_row2 = gtk_row.clone();
+                                        let on_trashed = on_trashed.clone();
                                         del_btn.connect_clicked(move |_| {
                                             let path = path.clone();
                                             let gtk_row3 = gtk_row2.clone();
                                             let paths = vec![path.clone()];
                                             let ask = crate::helpers::needs_delete_confirmation(&paths);
+                                            let on_trashed = on_trashed.clone();
                                             let delete = move || {
                                                 if fs_ops::delete_to_trash(paths.clone()).is_ok() {
                                                     gtk_row3.set_visible(false);
+                                                    on_trashed(paths.clone());
                                                 }
                                             };
                                             if ask {
@@ -216,8 +222,8 @@ pub fn show_disk_usage(parent: &gtk::Window, start_path: String) {
 /// Buscador de duplicados — cada grupo puede "mantener el primero y
 /// mandar el resto a la papelera" con un solo botón, sin tener que
 /// marcar de a uno.
-pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_changed: impl Fn() + 'static) {
-    let on_changed = Rc::new(on_changed);
+pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_trashed: impl Fn(Vec<String>) + 'static) {
+    let on_trashed = Rc::new(on_trashed);
     let win = gtk::Window::builder()
         .transient_for(parent)
         .modal(true).icon_name("waypoint-explorer")
@@ -311,12 +317,12 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_changed: impl
                                 del_btn.set_tooltip_text(Some(crate::i18n::tr("Mandar esta copia a la papelera")));
                                 {
                                     let path = p.clone();
-                                    let on_changed = on_changed.clone();
+                                    let on_trashed = on_trashed.clone();
                                     let path_row2 = path_row.clone();
                                     del_btn.connect_clicked(move |_| {
                                         if fs_ops::delete_to_trash(vec![path.clone()]).is_ok() {
                                             path_row2.set_visible(false);
-                                            on_changed();
+                                            on_trashed(vec![path.clone()]);
                                         }
                                     });
                                 }
@@ -325,12 +331,12 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_changed: impl
                             }
                             {
                                 let to_delete: Vec<String> = g.paths.iter().skip(1).cloned().collect();
-                                let on_changed = on_changed.clone();
+                                let on_trashed = on_trashed.clone();
                                 let group_box2 = group_box.clone();
                                 keep_btn.connect_clicked(move |_| {
                                     if fs_ops::delete_to_trash(to_delete.clone()).is_ok() {
                                         group_box2.set_visible(false);
-                                        on_changed();
+                                        on_trashed(to_delete.clone());
                                     }
                                 });
                             }
