@@ -1721,6 +1721,7 @@ pub fn normalize_location(arg: &str) -> String {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct TrashEntry {
+    /// La ficha del elemento en la papelera: lo único que distingue dos versiones del mismo archivo.
     pub id: String,
     pub name: String,
     pub original_path: String,
@@ -1758,6 +1759,7 @@ pub fn list_trash() -> Result<Vec<TrashEntry>, String> {
                 None => (false, 0),
             };
             let name = it.name.to_string_lossy().to_string();
+            let id = it.id.to_string_lossy().to_string();
             let icon_path = if is_dir {
                 crate::icon_resolve::resolve("folder", 128)
             } else {
@@ -1770,7 +1772,7 @@ pub fn list_trash() -> Result<Vec<TrashEntry>, String> {
             // nunca deja icon_path en None.
             .or_else(|| crate::icon_resolve::resolve("text-x-generic", 128));
             TrashEntry {
-                id: format!("{:?}", it.id),
+                id,
                 name,
                 original_path: it.original_parent.to_string_lossy().to_string(),
                 deleted_at: it.time_deleted,
@@ -1861,27 +1863,47 @@ pub fn prune_trash_directorysizes() -> usize {
     removed
 }
 
-/// Restaura un ítem. Si la carpeta donde estaba ya no existe, la vuelve a crear.
-/// Devuelve `true` cuando hubo que recrearla.
-pub fn restore_trash_item(name: String, original_path: String) -> Result<bool, String> {
-    let items = trash::os_limited::list().map_err(|e| e.to_string())?;
-    let matches: Vec<_> = items
-        .into_iter()
-        .filter(|it| {
-            it.name.to_string_lossy() == name
-                && it.original_parent.to_string_lossy() == original_path
+/// De los elementos de la papelera con ese nombre y carpeta, la ficha del borrado más reciente.
+fn newest_match<'a>(items: &'a [trash::TrashItem], name: &str, parent: &str) -> Option<&'a trash::TrashItem> {
+    items.iter().filter(|it| it.name.to_string_lossy() == name && it.original_parent.to_string_lossy() == parent).max_by_key(|it| it.time_deleted)
+}
+
+/// Fichas de lo que se acaba de mandar a la papelera desde esas rutas (para poder devolver justo eso).
+pub fn trashed_ids(paths: &[String]) -> Vec<String> {
+    let Ok(items) = trash::os_limited::list() else { return Vec::new() };
+    paths
+        .iter()
+        .filter_map(|p| {
+            let p = Path::new(p);
+            newest_match(&items, &p.file_name()?.to_string_lossy(), &p.parent()?.to_string_lossy()).map(|it| it.id.to_string_lossy().to_string())
         })
-        .collect();
-    if matches.is_empty() {
-        return Err("No se encontró el ítem en la papelera".into());
-    }
-    let recreated = !std::path::Path::new(&original_path).is_dir();
+        .collect()
+}
+
+fn restore(item: trash::TrashItem) -> Result<bool, String> {
+    let parent = item.original_parent.clone();
+    let recreated = !parent.is_dir();
     if recreated {
-        std::fs::create_dir_all(&original_path).map_err(|e| format!("no se pudo recrear la carpeta original: {e}"))?;
+        std::fs::create_dir_all(&parent).map_err(|e| format!("no se pudo recrear la carpeta original: {e}"))?;
     }
-    trash::os_limited::restore_all(matches).map_err(|e| format!("{e:?}"))?;
+    trash::os_limited::restore_all([item]).map_err(|e| format!("{e:?}"))?;
     prune_trash_directorysizes();
     Ok(recreated)
+}
+
+/// Restaura lo último que se borró con ese nombre desde esa carpeta (deshacer). Si la carpeta ya no
+/// existe, la vuelve a crear y devuelve `true`.
+pub fn restore_trash_item(name: String, original_path: String) -> Result<bool, String> {
+    let items = trash::os_limited::list().map_err(|e| e.to_string())?;
+    let item = newest_match(&items, &name, &original_path).cloned().ok_or("No se encontró el ítem en la papelera")?;
+    restore(item)
+}
+
+/// Restaura exactamente ese elemento de la papelera (la vista Papelera).
+pub fn restore_trash_entry(id: &str) -> Result<bool, String> {
+    let items = trash::os_limited::list().map_err(|e| e.to_string())?;
+    let item = items.into_iter().find(|it| it.id.to_string_lossy() == id).ok_or("No se encontró el ítem en la papelera")?;
+    restore(item)
 }
 
 /// Borra para siempre lo que lleva en la papelera más de `days` días. Devuelve cuántos
@@ -1911,15 +1933,15 @@ pub fn purge_trash_older_than(days: u32) -> Result<usize, String> {
 /// real (revisión de comodidad): "la papelera no tiene selección múltiple
 /// ni borrado permanente por ítem", solo "Restaurar" (uno a la vez) o
 /// "Vaciar papelera" (todo) existían antes. Mismo mecanismo
-/// (`trash::os_limited`) que `restore_trash_item`/`empty_trash`, filtrando
-/// a los que matchean (nombre, carpeta original) en vez de la papelera
+/// (`trash::os_limited`) que `restore_trash_entry`/`empty_trash`, filtrando
+/// por la ficha de cada uno (con nombre y carpeta se borraban también las otras versiones) en vez de la papelera
 /// entera — `purge_all` no es "vaciar TODA la papelera", es "purgar TODOS
 /// los ítems de esta lista", da igual si la lista es parcial.
-pub fn delete_trash_items_forever(items: Vec<(String, String)>) -> Result<(), String> {
+pub fn delete_trash_items_forever(ids: Vec<String>) -> Result<(), String> {
     let all = trash::os_limited::list().map_err(|e| e.to_string())?;
     let matches: Vec<_> = all
         .into_iter()
-        .filter(|it| items.iter().any(|(name, original_path)| it.name.to_string_lossy() == *name && it.original_parent.to_string_lossy() == *original_path))
+        .filter(|it| ids.iter().any(|id| it.id.to_string_lossy() == *id))
         .collect();
     if matches.is_empty() {
         return Err("No se encontraron los ítems en la papelera".into());
@@ -3221,6 +3243,28 @@ mod trash_restore_tests {
         let recreated = restore_trash_item("recuerdo.txt".into(), parent).unwrap();
         assert!(recreated);
         assert_eq!(std::fs::read(&file).unwrap(), b"hola");
+
+        // Varias versiones del mismo archivo: se actúa solo sobre la elegida.
+        let path = file.to_string_lossy().to_string();
+        let versions = || {
+            let mut v: Vec<_> = list_trash().unwrap().into_iter().filter(|e| e.original_path == sub.to_string_lossy()).collect();
+            v.sort_by_key(|e| e.deleted_at);
+            v
+        };
+        for text in ["uno", "dos", "tres"] {
+            std::fs::write(&file, text).unwrap();
+            delete_to_trash(vec![path.clone()]).unwrap();
+            // La papelera anota la hora al segundo.
+            std::thread::sleep(std::time::Duration::from_millis(1100));
+        }
+        assert_eq!(versions().len(), 3);
+        delete_trash_items_forever(vec![versions()[1].id.clone()]).unwrap();
+        assert_eq!(versions().len(), 2, "solo se borra la versión elegida");
+        restore_trash_item("recuerdo.txt".into(), sub.to_string_lossy().to_string()).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"tres", "deshacer trae la más reciente");
+        std::fs::remove_file(&file).unwrap();
+        restore_trash_entry(&versions()[0].id).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"uno");
         let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -559,6 +559,8 @@ pub(crate) const APP_CSS: &str = "
             /* Las listas virtualizadas traen fondo propio (color 'view' del tema): se saca, el fondo es el de la ventana. */
             listview, gridview, listview > row, gridview > child { background-color: transparent; background-image: none; }
             listview, gridview { background: none; }
+            /* El texto elegido de un desplegable es una fila: sin esto arrastraba un recuadro oscuro. */
+            dropdown > button row, dropdown > button row:hover, dropdown > button row:selected { background: none; box-shadow: none; }
             /* Pedido real, con captura: 'al seleccionar un archivo... por
             un segundo se ve un delineado blanco'. Es el anillo de foco
             nativo de Breeze (una fila ListBox/FlowBox agarra el foco de

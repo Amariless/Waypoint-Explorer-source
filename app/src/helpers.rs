@@ -509,6 +509,14 @@ pub(crate) fn name_and_parent(path: &str) -> Result<(String, String), String> {
 /// parte de un lote falla, se corta ahí.
 pub(crate) fn perform_undo(action: UndoAction) -> Result<UndoAction, String> {
     match action {
+        UndoAction::Replace { made, replaced } => {
+            perform_undo(*made)?;
+            for id in &replaced {
+                fs_ops::restore_trash_entry(id)?;
+            }
+            Ok(UndoAction::Nothing)
+        }
+        UndoAction::Nothing => Ok(UndoAction::Nothing),
         UndoAction::Rename { old_path, new_path } => {
             let name = std::path::Path::new(&old_path).file_name().ok_or("Ruta inválida")?.to_string_lossy().to_string();
             fs_ops::rename_path(new_path.clone(), name)?;

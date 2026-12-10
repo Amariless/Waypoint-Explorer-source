@@ -191,6 +191,10 @@ enum UndoAction {
     Gather { dir: String, pairs: Vec<(String, String)> },
     /// La inversa: volver a crear la carpeta y meter esto.
     Regather { dir: String, sources: Vec<String> },
+    /// Pegar reemplazando: deshacer lo pegado y devolver de la papelera lo reemplazado (sus fichas).
+    Replace { made: Box<UndoAction>, replaced: Vec<String> },
+    /// Lo que queda tras deshacer algo que no se puede rehacer.
+    Nothing,
 }
 
 
@@ -853,7 +857,8 @@ enum AppMsg {
     /// El último dato: si viene del portapapeles (un «mover» entonces lo vacía).
     PerformPasteReal(ClipMode, Vec<(String, fs_ops::ConflictMode)>, String, bool),
     /// El último dato: si algún archivo se REEMPLAZÓ (entonces no se ofrece deshacer).
-    PasteRealDone(Result<Vec<(String, String)>, String>, ClipMode, bool, bool),
+    /// (resultado, modo, cuántos se reemplazaban, sus fichas en la papelera, venía del portapapeles)
+    PasteRealDone(Result<Vec<(String, String)>, String>, ClipMode, usize, Vec<String>, bool),
     /// Ctrl+Shift+P.
     OpenPalette,
     /// Copiar (true) o mover lo seleccionado a la carpeta del otro panel.
@@ -4687,7 +4692,7 @@ impl SimpleComponent for AppModel {
                 std::thread::spawn(move || {
                     let mut had_error = false;
                     for entry in entries {
-                        if fs_ops::restore_trash_item(entry.name, entry.original_path).is_err() {
+                        if fs_ops::restore_trash_entry(&entry.id).is_err() {
                             had_error = true;
                         }
                     }
@@ -4702,7 +4707,7 @@ impl SimpleComponent for AppModel {
                 self.sidebar.emit(sidebar::SidebarMsg::Refresh);
             }
             AppMsg::ConfirmDeleteSelectedTrashForever => {
-                let pairs: Vec<(String, String)> = self.trash_entries.widget().selected_rows().into_iter().filter_map(|r| self.trash_entries.get(r.index() as usize).map(|row| (row.entry.name.clone(), row.entry.original_path.clone()))).collect();
+                let pairs: Vec<(String, String)> = self.trash_entries.widget().selected_rows().into_iter().filter_map(|r| self.trash_entries.get(r.index() as usize).map(|row| (row.entry.name.clone(), row.entry.id.clone()))).collect();
                 if pairs.is_empty() {
                     return;
                 }
@@ -4718,7 +4723,7 @@ impl SimpleComponent for AppModel {
                 });
             }
             AppMsg::PerformDeleteSelectedTrashForever(pairs) => {
-                if let Err(e) = fs_ops::delete_trash_items_forever(pairs) {
+                if let Err(e) = fs_ops::delete_trash_items_forever(pairs.into_iter().map(|(_, id)| id).collect()) {
                     self.error = Some(format!("No se pudo eliminar: {e}"));
                 }
                 self.reload_trash();
@@ -5179,7 +5184,7 @@ impl SimpleComponent for AppModel {
                 }
             }
             AppMsg::RestoreTrashItem(entry) => {
-                if let Err(e) = fs_ops::restore_trash_item(entry.name, entry.original_path) {
+                if let Err(e) = fs_ops::restore_trash_entry(&entry.id) {
                     self.error = Some(format!("No se pudo restaurar: {e}"));
                 }
                 self.reload_trash();
@@ -5827,7 +5832,8 @@ impl SimpleComponent for AppModel {
             AppMsg::UndoDone(result, was_redo) => match result {
                 Ok(inverse) => {
                     // La inversa va a la pila contraria (sin tocar la de rehacer al deshacer).
-                    if was_redo {
+                    if matches!(inverse, UndoAction::Nothing) {
+                    } else if was_redo {
                         self.undo_stack.push(inverse);
                     } else {
                         self.redo_stack.push(inverse);
@@ -6996,7 +7002,13 @@ impl SimpleComponent for AppModel {
             AppMsg::PerformPasteReal(mode, plan, dest, from_clipboard) => {
                 let qlabel = format!("{} {} → {}", if matches!(mode, ClipMode::Cut) { "Mover" } else { "Copiar" }, plan.len(), std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| dest.to_string()));
                 self.run_or_queue(&sender, qlabel, move |me, sender| {
-                let had_overwrite = plan.iter().any(|(_, m)| *m == fs_ops::ConflictMode::Overwrite);
+                let replaced: Vec<String> = plan
+                    .iter()
+                    .filter(|(_, m)| *m == fs_ops::ConflictMode::Overwrite)
+                    .filter_map(|(p, _)| Some(std::path::Path::new(&dest).join(std::path::Path::new(p).file_name()?)))
+                    .filter(|target| target.exists())
+                    .map(|target| target.to_string_lossy().to_string())
+                    .collect();
                 me.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
                 me.busy_flag.set(true);
                 let progress = std::sync::Arc::new(fs_ops::OpProgress::default());
@@ -7019,11 +7031,12 @@ impl SimpleComponent for AppModel {
                         ClipMode::Copy => fs_ops::copy_paths_plan(plan, dest, Some(&progress)),
                         ClipMode::Cut => fs_ops::move_paths_plan(plan, dest, Some(&progress)),
                     };
-                    s.input(AppMsg::PasteRealDone(result, mode, had_overwrite, from_clipboard));
+                    let ids = if replaced.is_empty() || result.is_err() { Vec::new() } else { fs_ops::trashed_ids(&replaced) };
+                    s.input(AppMsg::PasteRealDone(result, mode, replaced.len(), ids, from_clipboard));
                 });
                 });
             }
-            AppMsg::PasteRealDone(result, mode, had_overwrite, from_clipboard) => {
+            AppMsg::PasteRealDone(result, mode, replaced, replaced_ids, from_clipboard) => {
                 self.op_progress = None;
                 taskbar::set_progress(None);
                 if result.is_ok() && !self.window.is_active() {
@@ -7041,22 +7054,21 @@ impl SimpleComponent for AppModel {
                             let (s, pairs) = (sender.clone(), pairs.clone());
                             std::thread::spawn(move || s.input(AppMsg::VerifyDone(fs_ops::verify_copies(&pairs))));
                         }
-                        if matches!(mode, ClipMode::Cut) {
+                        let made = if matches!(mode, ClipMode::Cut) {
                             if from_clipboard {
                                 self.clipboard = None;
                                 sysclip::clear();
                             }
-                            // Sin grabar undo si hubo Overwrite de por medio
-                            // — lo que se pisó ya se fue a la papelera, y
-                            // este diseño de Ctrl+Z no sabe traerlo de
-                            // vuelta también (ver el comentario grande en
-                            // UndoAction) — mejor no ofrecer un "deshacer"
-                            // que deja las cosas a medias.
-                            if !pairs.is_empty() && !had_overwrite {
-                                self.push_undo(UndoAction::Move(pairs));
-                            }
-                        } else if !pairs.is_empty() && !had_overwrite {
-                            self.push_undo(UndoAction::Copy(pairs.into_iter().map(|(_, copy)| copy).collect()));
+                            (!pairs.is_empty()).then(|| UndoAction::Move(pairs))
+                        } else {
+                            (!pairs.is_empty()).then(|| UndoAction::Copy(pairs.into_iter().map(|(_, copy)| copy).collect()))
+                        };
+                        // Si de algo reemplazado no se encontró la ficha, mejor no ofrecer un
+                        // deshacer que deje las cosas a medias.
+                        match made {
+                            Some(made) if replaced == 0 => self.push_undo(made),
+                            Some(made) if replaced_ids.len() == replaced => self.push_undo(UndoAction::Replace { made: Box::new(made), replaced: replaced_ids }),
+                            _ => {}
                         }
                     }
                 }

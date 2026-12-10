@@ -251,6 +251,30 @@ esc_comprimir_extraer() {
   ok "deshacer quita la carpeta extraida" '[ ! -e "$W/a" ] && [ -f "$W/a.zip" ]'
 }
 
+# Pegar encima eligiendo «Reemplazar» y deshacer: vuelve el archivo que estaba.
+esc_reemplazar_y_deshacer() {
+  preparar
+  echo viejo > "$W/carpeta/a.txt"
+  $T/vt.sh click 400 221        # a.txt
+  con_ctrl 46                   # Ctrl+C
+  sleep 0.5
+  $T/vt.sh dclick 400 183       # carpeta
+  sleep 2
+  con_ctrl 47                   # Ctrl+V
+  sleep 2
+  $T/vt.sh click 697 331        # «Mantener los dos»
+  sleep 1
+  $T/vt.sh click 667 368        # «Reemplazar»
+  sleep 1
+  $T/vt.sh click 738 400        # «Continuar»
+  sleep 3
+  ok "queda el contenido nuevo" 'grep -q "contenido a" "$W/carpeta/a.txt"'
+  con_ctrl 44                   # Ctrl+Z
+  sleep 3
+  ok "deshacer devuelve el reemplazado" 'grep -q viejo "$W/carpeta/a.txt" && [ -f "$W/a.txt" ]'
+  $T/vt.sh shot esc/reemplazar
+}
+
 # Copiar y cortar a la izquierda, pegar a la derecha (dentro de carpeta), deshacer cada uno.
 esc_pegar_en_panel_derecho() {
   preparar
@@ -348,7 +372,7 @@ esc_borrar_mucho() {
   poner_prefs '{"confirm_delete_mode": "never"}'
 }
 
-todos="panel_dividido pegar_en_panel_derecho arrastrar_a_papelera comprimir_extraer copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
+todos="panel_dividido pegar_en_panel_derecho arrastrar_a_papelera comprimir_extraer reemplazar_y_deshacer copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
 lista=${*:-$todos}
 for e in $lista; do
   echo "== $e"
