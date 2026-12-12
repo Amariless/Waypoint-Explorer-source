@@ -1,5 +1,46 @@
 use super::*;
 
+/// Marca la ventana con `kbd-nav` mientras se maneja con el teclado y la quita con cualquier clic.
+/// GTK deja `:focus-visible` prendido después de un clic en algunos botones, así que el anillo de
+/// foco del CSS cuelga de esta clase y no del seudoestado.
+pub(crate) fn track_keyboard_focus(window: &gtk::Window) {
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let w = window.downgrade();
+    keys.connect_key_pressed(move |_, key, _, _| {
+        use gtk::gdk::Key;
+        let modifier = matches!(
+            key,
+            Key::Shift_L | Key::Shift_R | Key::Control_L | Key::Control_R | Key::Alt_L | Key::Alt_R | Key::Super_L | Key::Super_R | Key::Meta_L | Key::Meta_R
+        );
+        if !modifier {
+            if let Some(w) = w.upgrade() {
+                w.add_css_class("kbd-nav");
+            }
+        }
+        gtk::glib::Propagation::Proceed
+    });
+    window.add_controller(keys);
+    let clicks = gtk::GestureClick::new();
+    clicks.set_button(0);
+    clicks.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let w = window.downgrade();
+    clicks.connect_pressed(move |g, _, _, _| {
+        if let Some(w) = w.upgrade() {
+            w.remove_css_class("kbd-nav");
+        }
+        g.set_state(gtk::EventSequenceState::None);
+    });
+    window.add_controller(clicks);
+}
+
+/// Falso si el usuario pidió menos animación (ajuste de accesibilidad de la app o animaciones
+/// apagadas en el sistema). Lo de CSS, Revealer y Stack GTK ya lo respeta solo; las animaciones
+/// hechas a mano por cuadros tienen que mirarlo ellas.
+pub(crate) fn animations_on() -> bool {
+    gtk::Settings::default().is_none_or(|s| s.is_gtk_enable_animations())
+}
+
 /// El globito de un botón de menú se quedaba encima del menú recién abierto y tapaba la primera
 /// opción: mientras el menú está a la vista, el botón no muestra globito.
 pub(crate) fn quiet_while_open(button: &gtk::MenuButton) {
@@ -100,6 +141,11 @@ fn open_submenu(trigger: &gtk::Widget, submenu: &gtk::Popover) {
 /// ventanita (y lento): al llegarle ya transparente, esa animación no se ve.
 fn fade_popdown(pop: &gtk::Popover, then: impl FnOnce() + 'static) {
     const FADE_MS: f64 = 60.0;
+    if !animations_on() {
+        popdown_tree(pop);
+        then();
+        return;
+    }
     pop.add_css_class("fading");
     let start = std::time::Instant::now();
     let then: RefCell<Option<Box<dyn FnOnce()>>> = RefCell::new(Some(Box::new(then)));

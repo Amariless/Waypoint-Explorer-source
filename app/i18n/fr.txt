@@ -890,3 +890,6 @@ Al abrir la app, borra para siempre lo más antiguo.	À l'ouverture, supprime d�
 Más lento.	Plus lent.
 Ignora mayúsculas y acentos. Admite varias palabras y comodines (*.png, foto?).	Ignore la casse et les accents. Accepte plusieurs mots et jokers (*.png, photo?).
 No volver a preguntar en esta sesión	Ne plus demander pendant cette session
+Accesibilidad	Accessibilité
+Reducir animaciones	Réduire les animations
+Más contraste	Plus de contraste

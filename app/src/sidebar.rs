@@ -640,7 +640,7 @@ impl SidebarModel {
         }
         indicator.set_visible(true);
         let from = ind_top.get();
-        if from.is_nan() || (from - target).abs() < 0.5 {
+        if from.is_nan() || !crate::helpers::animations_on() || (from - target).abs() < 0.5 {
             indicator.set_margin_top(target as i32);
             ind_top.set(target);
             return;

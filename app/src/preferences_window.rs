@@ -612,6 +612,27 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 &highlight_seg,
             )],
         ));
+        let motion_sw = switch_for(prefs.reduce_motion, {
+            let notify = notify.clone();
+            move |v| {
+                preferences::apply_reduce_motion(v);
+                update_prefs(&notify, |p| p.reduce_motion = v)
+            }
+        });
+        let contrast_sw = switch_for(prefs.high_contrast, {
+            let notify = notify.clone();
+            move |v| {
+                preferences::apply_high_contrast(v);
+                update_prefs(&notify, |p| p.high_contrast = v)
+            }
+        });
+        page.append(&group(
+            crate::i18n::tr("Accesibilidad"),
+            &[
+                setting_row(crate::i18n::tr("Reducir animaciones"), "", &motion_sw),
+                setting_row(crate::i18n::tr("Más contraste"), "", &contrast_sw),
+            ],
+        ));
         let icons_btn = tool_button("Temas de íconos\u{2026}", "preferences-desktop-theme-symbolic", {
             let f = cb.on_open_icon_themes.clone();
             move || f()

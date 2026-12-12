@@ -196,6 +196,12 @@ pub struct AppPrefs {
     /// Avisar cuando haya una versión nueva publicada (consulta GitHub al abrir la app).
     #[serde(default = "default_true")]
     pub update_notices: bool,
+    /// Accesibilidad: apaga las animaciones de la app (además de respetar el ajuste del sistema).
+    #[serde(default)]
+    pub reduce_motion: bool,
+    /// Accesibilidad: textos atenuados y líneas separadoras con más contraste.
+    #[serde(default)]
+    pub high_contrast: bool,
     /// Carpetas antes que archivos al ordenar.
     #[serde(default = "default_true")]
     pub folders_first: bool,
@@ -368,6 +374,55 @@ pub fn apply_theme(theme: &str) {
             set_icon_variant(&settings, original_icons.as_deref(), None);
         }
     }
+}
+
+/// Menos animación: apaga las de GTK (transiciones de CSS, Revealer, Stack) para toda la app.
+/// Si el sistema ya las tiene apagadas se queda así aunque el ajuste de la app esté en no.
+pub fn apply_reduce_motion(reduce: bool) {
+    thread_local! {
+        static SYSTEM_VALUE: Cell<Option<bool>> = const { Cell::new(None) };
+    }
+    let Some(settings) = gtk::Settings::default() else { return };
+    let system = SYSTEM_VALUE.with(|c| match c.get() {
+        Some(v) => v,
+        None => {
+            let v = settings.is_gtk_enable_animations();
+            c.set(Some(v));
+            v
+        }
+    });
+    settings.set_gtk_enable_animations(system && !reduce);
+}
+
+/// Más contraste: sube lo atenuado y marca más las líneas. También se activa solo si el tema
+/// del sistema es uno de alto contraste.
+pub fn apply_high_contrast(on: bool) {
+    thread_local! {
+        static PROVIDER: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
+    }
+    let Some(display) = gtk::gdk::Display::default() else { return };
+    let system = gtk::Settings::default()
+        .and_then(|s| s.gtk_theme_name())
+        .is_some_and(|n| n.to_lowercase().contains("highcontrast"));
+    let css = if on || system {
+        ".dim-label, .tab-pill label, .group-header, .similar-note { opacity: 0.92; }
+         .tab-pill label:backdrop { opacity: 0.75; }
+         .command-bar > button:disabled, .command-bar > menubutton > button:disabled, .trash-actions button:disabled { color: alpha(currentColor, 0.65); }
+         .command-bar-host, .tree-panel-host, .info-panel-host, .trash-actions, .trash-note { border-color: alpha(currentColor, 0.45); }
+         .sidebar-paned > separator { background-color: alpha(currentColor, 0.45); }
+                .kbd-nav button:focus, .kbd-nav menubutton > button:focus, .kbd-nav togglebutton:focus, .kbd-nav .flat:focus { outline-width: 3px; }"
+    } else {
+        ""
+    };
+    PROVIDER.with(|p| {
+        let mut p = p.borrow_mut();
+        let provider = p.get_or_insert_with(|| {
+            let provider = gtk::CssProvider::new();
+            gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+            provider
+        });
+        provider.load_from_data(css);
+    });
 }
 
 /// Estilo del resaltado (archivo seleccionado, carpeta activa de la barra lateral, botón

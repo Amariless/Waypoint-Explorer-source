@@ -3120,6 +3120,7 @@ impl SimpleComponent for AppModel {
         startup_mark("init: tema aplicado");
         app_icon::install_taskbar_icon_best_effort();
         root.set_icon_name(Some("waypoint-explorer"));
+        helpers::track_keyboard_focus(root.upcast_ref());
         // CSS propio — la medallita de "archivos agrupados" (ver
         // entry_row.rs/grid_entry_row.rs) más un repaso de estilo real
         // (pedido: "se ve demasiado del sistema, estilizala"): la barra de
@@ -3144,6 +3145,11 @@ impl SimpleComponent for AppModel {
             }
         }
         preferences::apply_highlight_style(&preferences::load().highlight_style);
+        {
+            let p = preferences::load();
+            preferences::apply_reduce_motion(p.reduce_motion);
+            preferences::apply_high_contrast(p.high_contrast);
+        }
         // Recargar la paleta propia (@waypoint_bg/paper/hair, ver
         // theme_prefix) cada vez que cambia claro/oscuro EN VIVO — tanto
         // por el selector de Apariencia de la app (preferences::apply_theme

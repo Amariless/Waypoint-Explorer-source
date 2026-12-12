@@ -668,7 +668,7 @@ impl AppModel {
         let (tx, tw) = (b.x() as f64, b.width() as f64);
         indicator.set_visible(true);
         let (fx, fw) = pos.get();
-        if fx.is_nan() || ((fx - tx).abs() < 0.5 && (fw - tw).abs() < 0.5) {
+        if fx.is_nan() || !crate::helpers::animations_on() || ((fx - tx).abs() < 0.5 && (fw - tw).abs() < 0.5) {
             indicator.set_margin_start(tx.round() as i32);
             indicator.set_width_request(tw.round() as i32);
             pos.set((tx, tw));

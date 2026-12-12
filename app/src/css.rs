@@ -38,9 +38,16 @@ pub(crate) fn theme_prefix(dark: bool) -> String {
     // En claro, los archivos van sobre blanco: sobre el gris, los íconos de texto casi no se veían.
     let content = if dark { bg } else { "#FFFFFF" };
     let danger = if dark { "#ff7b80" } else { "#c01c28" };
+    // Marcas de Git como texto: sobre blanco los colores claros no llegan a 4,5:1.
+    let git_text = if dark {
+        ""
+    } else {
+        "window .git-mark.git-modified { color: #9a5408; } window .git-mark.git-new { color: #1f7a3a; } window .git-mark.git-staged { color: #2368c4; } window .git-mark.git-conflict { color: #c42b31; }"
+    };
     format!(
         "
         .dim-label {{ opacity: {dim}; }}
+        {git_text}
         @define-color waypoint_bg {bg};
         @define-color waypoint_paper {paper};
         @define-color waypoint_hair {hair};
@@ -57,7 +64,7 @@ pub(crate) fn theme_prefix(dark: bool) -> String {
         captura: 'todos los colores son distintos'. Ahora es el mismo
         azul fijo en claro y en oscuro, como en la maqueta. */
         @define-color waypoint_accent #27AEEC;
-        @define-color waypoint_accent_fg #FFFFFF;
+        @define-color waypoint_accent_fg #0b2230;
 
         /* Fondo recesado detrás de TODO — se ve donde list/flowbox son
         transparentes (regla más abajo) y en cualquier margen alrededor de
@@ -70,7 +77,7 @@ pub(crate) fn theme_prefix(dark: bool) -> String {
         fuente instalada (no viene con ningún Linux por default), esto cae
         solo a la pila de siempre sin romper nada, igual que en CSS de
         navegador. */
-        window {{ font-family: 'Archivo', -apple-system, 'Segoe UI', sans-serif; }}
+        window {{ font-family: 'Archivo', sans-serif; }}
         "
     )
 }
@@ -412,7 +419,7 @@ pub(crate) const APP_CSS: &str = "
             /* Ventana sin foco: las pestañas se apagan como el resto de la ventana. */
             .tab-indicator:backdrop { background-color: alpha(currentColor, 0.30); }
             .tab-hidden-count:backdrop { color: alpha(currentColor, 0.45); }
-            .tab-pill label:backdrop { opacity: 0.45; }
+            .tab-pill label:backdrop { opacity: 0.56; }
             .tab-pill.active-tab label:backdrop { opacity: 0.60; }
             .tab-pill image:backdrop { filter: grayscale(1) opacity(0.55); }
             /* Rectángulo de selección 'por goma elástica' (arrastrar
@@ -975,9 +982,9 @@ pub(crate) const APP_CSS: &str = "
             .git-mark.git-conflict { color: #e5484d; }
             .git-mark.git-corner { color: #ffffff; border-radius: 999px; min-width: 17px; min-height: 17px; font-size: 0.8em; }
             .git-mark.git-corner.git-modified { background-color: #e0862c; color: transparent; }
-            .git-mark.git-corner.git-new { background-color: #2fa34f; color: #ffffff; }
-            .git-mark.git-corner.git-staged { background-color: #3b8eea; color: #ffffff; }
-            .git-mark.git-corner.git-conflict { background-color: #e5484d; color: #ffffff; }
+            .git-mark.git-corner.git-new { background-color: #1f7a3a; color: #ffffff; }
+            .git-mark.git-corner.git-staged { background-color: #2368c4; color: #ffffff; }
+            .git-mark.git-corner.git-conflict { background-color: #cf2f35; color: #ffffff; }
             .git-ignored { opacity: 0.5; }
             /* Nombres de la GRILLA: alto reservado de 3 renglones (~52px a
                13px de cuerpo) — pedido real: los nombres todavía se ven
@@ -998,6 +1005,15 @@ pub(crate) const APP_CSS: &str = "
             menubutton > button:focus-visible, togglebutton:focus, togglebutton:focus-visible,
             .flat:focus, .flat:focus-visible {
                 outline: none; outline-width: 0; outline-color: transparent;
+            }
+            /* Quien navega con Tab SÍ necesita ver dónde está: anillo propio del acento, solo con teclado
+            (el clic del mouse no activa focus-visible). */
+            .kbd-nav button:focus, .kbd-nav menubutton > button:focus, .kbd-nav togglebutton:focus, .kbd-nav .flat:focus {
+                outline: 2px solid @waypoint_accent; outline-offset: -2px;
+            }
+            /* Fila con el cursor del teclado pero sin seleccionar (Ctrl+flechas): contorno fino. */
+            .kbd-nav row:focus:not(:selected), .kbd-nav flowboxchild:focus:not(:selected), .kbd-nav gridview > child:focus:not(:selected) {
+                outline: 1px solid alpha(@waypoint_accent, 0.9); outline-offset: -2px;
             }
             ";
 

@@ -890,3 +890,6 @@ Al abrir la app, borra para siempre lo más antiguo.	Ao abrir a aplicação, eli
 Más lento.	Mais lento.
 Ignora mayúsculas y acentos. Admite varias palabras y comodines (*.png, foto?).	Ignora maiúsculas e acentos. Aceita várias palavras e curingas (*.png, foto?).
 No volver a preguntar en esta sesión	Não voltar a perguntar nesta sessão
+Accesibilidad	Acessibilidade
+Reducir animaciones	Reduzir animações
+Más contraste	Mais contraste

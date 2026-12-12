@@ -890,3 +890,6 @@ Al abrir la app, borra para siempre lo más antiguo.	Löscht beim Start Älteres
 Más lento.	Langsamer.
 Ignora mayúsculas y acentos. Admite varias palabras y comodines (*.png, foto?).	Ignoriert Groß-/Kleinschreibung und Akzente. Mehrere Wörter und Platzhalter (*.png, foto?) möglich.
 No volver a preguntar en esta sesión	In dieser Sitzung nicht mehr fragen
+Accesibilidad	Bedienungshilfen
+Reducir animaciones	Animationen reduzieren
+Más contraste	Mehr Kontrast
