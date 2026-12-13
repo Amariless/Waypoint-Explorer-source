@@ -21,7 +21,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-DEPLOY_REPO="Amariless/waypoint-explorer-releases"
+DEPLOY_REPO="Amariless/Waypoint-Explorer"
 ASSET="waypoint-explorer-linux-x86_64.tar.gz"
 BRIDGE=0
 if [ "${1:-}" = "--puente" ]; then BRIDGE=1; shift; fi

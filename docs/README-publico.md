@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Amariless/waypoint-explorer-releases/releases/latest/download/waypoint-explorer-linux-x86_64.tar.gz"><img src="https://img.shields.io/badge/Linux-Download_.tar.gz-17161c?style=for-the-badge&labelColor=1f8ad2&logo=linux&logoColor=white" alt="Download for Linux"></a>
+  <a href="https://github.com/Amariless/Waypoint-Explorer/releases/latest/download/waypoint-explorer-linux-x86_64.tar.gz"><img src="https://img.shields.io/badge/Linux-Download_.tar.gz-17161c?style=for-the-badge&labelColor=1f8ad2&logo=linux&logoColor=white" alt="Download for Linux"></a>
 </p>
 
 <p align="center">
@@ -93,7 +93,7 @@ Waypoint Explorer runs on 64-bit Linux with GTK 4.12 or newer and glibc 2.39 or 
 
 It's made for KDE Plasma but works on any desktop. The interface is available in Spanish, English, Portuguese, French and German.
 
-1. [Download the .tar.gz](https://github.com/Amariless/waypoint-explorer-releases/releases/latest/download/waypoint-explorer-linux-x86_64.tar.gz).
+1. [Download the .tar.gz](https://github.com/Amariless/Waypoint-Explorer/releases/latest/download/waypoint-explorer-linux-x86_64.tar.gz).
 2. Extract it and run the installer:
 
 ```bash
@@ -135,7 +135,7 @@ sudo pacman -S p7zip ffmpeg ffmpegthumbnailer imagemagick librsvg libavif exiv2 
 
 ## Source code
 
-The source code is open. [Download the source (.tar.gz)](https://github.com/Amariless/waypoint-explorer-releases/releases/latest/download/waypoint-explorer-source.tar.gz). It's a snapshot of the code behind each release, without the development history, and its `README.md` explains how to build it.
+The source code is open. [Download the source (.tar.gz)](https://github.com/Amariless/Waypoint-Explorer/releases/latest/download/waypoint-explorer-source.tar.gz). It's a snapshot of the code behind each release, without the development history, and its `README.md` explains how to build it.
 
 GitHub adds its own "Source code" links to every release in this repository. Ignore those: they only contain this page. The real source is the file above.
 
@@ -148,9 +148,9 @@ Waypoint Explorer is free and open source, released under the MIT license. You c
 Found a bug, have an idea or just want to say something? Each button opens a short form.
 
 <p>
-  <a href="https://github.com/Amariless/waypoint-explorer-releases/issues/new?template=bug.yml"><img src="https://img.shields.io/badge/Report_a_bug-1f8ad2?style=for-the-badge" alt="Report a bug"></a>
-  <a href="https://github.com/Amariless/waypoint-explorer-releases/issues/new?template=idea.yml"><img src="https://img.shields.io/badge/Suggest_an_idea-1f8ad2?style=for-the-badge" alt="Suggest an idea"></a>
-  <a href="https://github.com/Amariless/waypoint-explorer-releases/issues/new?template=comment.yml"><img src="https://img.shields.io/badge/Leave_a_comment-1f8ad2?style=for-the-badge" alt="Leave a comment"></a>
+  <a href="https://github.com/Amariless/Waypoint-Explorer/issues/new?template=bug.yml"><img src="https://img.shields.io/badge/Report_a_bug-1f8ad2?style=for-the-badge" alt="Report a bug"></a>
+  <a href="https://github.com/Amariless/Waypoint-Explorer/issues/new?template=idea.yml"><img src="https://img.shields.io/badge/Suggest_an_idea-1f8ad2?style=for-the-badge" alt="Suggest an idea"></a>
+  <a href="https://github.com/Amariless/Waypoint-Explorer/issues/new?template=comment.yml"><img src="https://img.shields.io/badge/Leave_a_comment-1f8ad2?style=for-the-badge" alt="Leave a comment"></a>
 </p>
 
 ---

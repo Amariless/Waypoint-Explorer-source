@@ -10,7 +10,7 @@ Puedes usarlo, copiarlo, modificarlo, publicarlo y hasta venderlo. La única con
 
 Una forma sencilla de cumplirlo es dejar el archivo `LICENSE` tal cual y poner en tu README una línea como:
 
-> Basado en Waypoint Explorer de Amariless (https://github.com/Amariless/waypoint-explorer-releases).
+> Basado en Waypoint Explorer de Amariless (https://github.com/Amariless/Waypoint-Explorer).
 
 ## Software de terceros
 

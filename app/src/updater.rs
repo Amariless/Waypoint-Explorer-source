@@ -19,7 +19,7 @@ use crate::i18n::{tr, tr_dyn, trf};
 
 /// Repo público con las releases (owner/nombre). Cambiar acá si se mueve. (Se llamaba
 /// `explorador-releases`: GitHub redirige el nombre viejo.)
-pub const DEPLOY_REPO: &str = "Amariless/waypoint-explorer-releases";
+pub const DEPLOY_REPO: &str = "Amariless/Waypoint-Explorer";
 const ASSET_NAME: &str = "waypoint-explorer-linux-x86_64.tar.gz";
 
 /// Versión de esta copia (la de app/Cargo.toml).

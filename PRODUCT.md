@@ -28,7 +28,7 @@ Tres cosas que un explorador convencional no hace junto:
 - Se abre con Meta+E y por D-Bus (`org.freedesktop.FileManager1`) desde otras apps; una sola instancia con varias ventanas.
 - Trabajo con varias carpetas a la vez: pestañas, pantalla dividida, arrastrar y soltar entre paneles y desde/hacia otras apps.
 - Datos propios en `~/.local/share/waypoint-explorer` (JSON por ruta absoluta); no modifica los archivos del usuario para guardar notas/etiquetas (salvo xattr de etiquetas).
-- Distribución: releases en `Amariless/waypoint-explorer-releases` y actualizador interno; paquete AUR "-bin" sin probar.
+- Distribución: releases en `Amariless/Waypoint-Explorer` y actualizador interno; paquete AUR "-bin" sin probar.
 
 ## Capabilities and Constraints
 

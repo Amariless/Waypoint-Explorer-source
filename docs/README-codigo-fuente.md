@@ -23,7 +23,7 @@ Then, from this folder:
 
 The program ends up in `target/release/waypoint-explorer`. `install.sh` copies it to `~/.local/bin`, adds the icon and an entry in the app menu (it doesn't need administrator rights), and `uninstall.sh` undoes it. You can also just run `cargo run --release`.
 
-Some features use optional programs (`7z`, `ffmpeg`, `imagemagick`, `poppler` and others). If one is missing, that feature simply doesn't show up. The list is on the download page: <https://github.com/Amariless/waypoint-explorer-releases>
+Some features use optional programs (`7z`, `ffmpeg`, `imagemagick`, `poppler` and others). If one is missing, that feature simply doesn't show up. The list is on the download page: <https://github.com/Amariless/Waypoint-Explorer>
 
 ## Layout
 
@@ -36,6 +36,6 @@ The user interface and the code comments are in Spanish. Comments sometimes ment
 
 ## License and credit
 
-MIT license (see `LICENSE`). If you fork the project or reuse part of its code, keep the copyright notice and give visible credit to Waypoint Explorer by Amariless, with a link to <https://github.com/Amariless/waypoint-explorer-releases>. More details in `CREDITOS.md`.
+MIT license (see `LICENSE`). If you fork the project or reuse part of its code, keep the copyright notice and give visible credit to Waypoint Explorer by Amariless, with a link to <https://github.com/Amariless/Waypoint-Explorer>. More details in `CREDITOS.md`.
 
 Bugs and ideas are welcome in the Issues tab of that repository.

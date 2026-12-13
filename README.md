@@ -102,7 +102,7 @@ Los archivos `pt.txt`, `fr.txt` y `de.txt` se armaron a partir de `en.txt`: al a
 ## Repositorios y publicación
 
 - **Código fuente** (privado): `Amariless/waypoint-explorer`. Este repositorio.
-- **Ejecutables y código fuente** (público): `Amariless/waypoint-explorer-releases`. Solo tiene un
+- **Ejecutables y código fuente** (público): `Amariless/Waypoint-Explorer`. Solo tiene un
   README y las releases. Cada release lleva el binario y `waypoint-explorer-source.tar.gz`
   (una copia del código sin historial, armada por `source-package.sh` con una lista fija de
   archivos; las notas de trabajo, el banco de pruebas y `CLAUDE.md` no salen). La fuente de verdad
