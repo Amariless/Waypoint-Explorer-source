@@ -7180,7 +7180,7 @@ fn open_new_window(app: &gtk::Application, start_path: Option<String>, startup_i
 fn main() {
     startup_mark("main");
     i18n::init(&preferences::load().language);
-    // Usado por release.sh para etiquetar la release con el número de build real.
+    // Usado por release.sh para etiquetar la release con la versión real.
     if std::env::args().any(|a| a == "--build-number") {
         println!("{}", updater::current_build());
         return;
@@ -7190,7 +7190,7 @@ fn main() {
     // `--version`: sin abrir nada. El actualizador lo usa para comprobar que el binario nuevo
     // arranca en este equipo (bibliotecas, glibc) antes de reemplazar el que funciona.
     if std::env::args().any(|a| a == "--version") {
-        println!("waypoint-explorer build {}", updater::current_build());
+        println!("waypoint-explorer {} (build {})", updater::VERSION, updater::current_build());
         return;
     }
     // `--update`: actualiza desde la terminal, sin abrir ventanas.

@@ -817,9 +817,9 @@ Se aplica al reiniciar.	It takes effect after restarting.
 Avisar cuando haya una versión nueva	Notify me when a new version is available
 Instalada. Se aplica cuando cierres todas las ventanas.	Installed. It takes effect once you close all windows.
 Buscando actualizaciones…	Checking for updates…
-Ya tienes la última versión (build {}).	You already have the latest version (build {}).
-Descargando la build {}…	Downloading build {}…
-Instalada la build {}. Cierra todas las ventanas de Waypoint Explorer y vuelve a abrirlo para usarla.	Build {} installed. Close all Waypoint Explorer windows and open it again to use it.
+Ya tienes la última versión ({}).	You already have the latest version ({}).
+Descargando {}…	Downloading {}…
+Instalada la versión {}. Cierra todas las ventanas de Waypoint Explorer y vuelve a abrirlo para usarla.	Version {} installed. Close all Waypoint Explorer windows and open it again to use it.
 {} archivo{} · {} carpeta{} · {} con subcarpetas	{1} file{2} · {3} folder{4} · {5} including subfolders
 Restablecer	Reset
 Color y etiquetas	Color and tags

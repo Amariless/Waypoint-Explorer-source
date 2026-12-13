@@ -32,8 +32,8 @@ enum Notice {
 
 thread_local! {
     static NOTICE: RefCell<Notice> = const { RefCell::new(Notice::Hidden) };
-    /// Build que el usuario dejó para "Más tarde": no se vuelve a ofrecer hasta reiniciar la app.
-    static DISMISSED: Cell<u64> = const { Cell::new(0) };
+    /// Versión que el usuario dejó para "Más tarde": no se vuelve a ofrecer hasta reiniciar la app.
+    static DISMISSED: RefCell<String> = const { RefCell::new(String::new()) };
     static STARTED: Cell<bool> = const { Cell::new(false) };
     /// Repintar cada tarjeta; devuelve false cuando su ventana ya no existe.
     static CARDS: RefCell<Vec<Box<dyn Fn(&Notice) -> bool>>> = const { RefCell::new(Vec::new()) };
@@ -60,7 +60,7 @@ fn current() -> Notice {
 
 /// Muestra el aviso de una versión encontrada (por la consulta automática o la manual).
 fn offer(info: ReleaseInfo) {
-    if DISMISSED.get() == info.build {
+    if DISMISSED.with(|d| *d.borrow() == info.tag) {
         return;
     }
     if matches!(current(), Notice::Hidden | Notice::Offer(_) | Notice::Failed(..)) {
@@ -222,7 +222,7 @@ pub fn card(busy: &Rc<Cell<bool>>) -> gtk::Revealer {
 
     later.connect_clicked(|_| {
         if let Notice::Offer(info) | Notice::Failed(info, _) = current() {
-            DISMISSED.set(info.build);
+            DISMISSED.with(|d| *d.borrow_mut() = info.tag.clone());
         }
         set(Notice::Hidden);
     });
@@ -251,12 +251,12 @@ pub fn card(busy: &Rc<Cell<bool>>) -> gtk::Revealer {
             Notice::Offer(info) => {
                 title.set_label(tr("Hay una versión nueva de Waypoint Explorer"));
                 let notes = summary(&info.notes);
-                detail.set_label(&if notes.is_empty() { format!("Build {}", info.build) } else { notes });
+                detail.set_label(&if notes.is_empty() { crate::updater::tag_label(&info.tag) } else { notes });
                 action.set_label(tr("Instalar y reiniciar"));
             }
             Notice::Installing(info) => {
                 title.set_label(tr("Descargando la versión nueva…"));
-                detail.set_label(&format!("Build {}", info.build));
+                detail.set_label(&crate::updater::tag_label(&info.tag));
                 action.set_label(tr("Instalar y reiniciar"));
             }
             Notice::Failed(_, error) => {

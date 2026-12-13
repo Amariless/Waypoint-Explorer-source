@@ -6,8 +6,7 @@ publicas y lo instala en `/usr/bin` con su `.desktop` y sus iconos. **Esta sin p
 Para probarlo en local:
 
 ```bash
-cd packaging
-sed -i "s/BUILD_NUMBER/$(../target/release/waypoint-explorer --build-number)/" PKGBUILD
+cd packaging   # pkgver en PKGBUILD = la version de la release (vX.Y.Z)
 makepkg -si
 ```
 

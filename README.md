@@ -109,15 +109,20 @@ Los archivos `pt.txt`, `fr.txt` y `de.txt` se armaron a partir de `en.txt`: al a
   del README público (en inglés) es `docs/README-publico.md`; si cambia, hay que copiarlo a mano al repo
   público. El README del paquete de código es `docs/README-codigo-fuente.md`.
 
-El número de build es la hora Unix de la compilación (`app/build.rs`) y la
-etiqueta de cada release es `build-<número>`. El actualizador de la app
-compara su propio número contra el de la última release.
+La versión es la de `app/Cargo.toml` (y `core/Cargo.toml`, que va igual) y la etiqueta de cada release
+es `vX.Y.Z`. El actualizador de la app compara su versión contra la de la última release. Hasta la
+v0.2.0 las etiquetas eran `build-<número>` (la hora Unix de la compilación, `app/build.rs`, que se
+sigue calculando para fechar la copia en «Acerca de»); la app entiende las dos.
 
-Para publicar una build nueva:
+Para publicar una versión nueva: subir `version` en `app/Cargo.toml` y `core/Cargo.toml`, y
 
 ```bash
 ./release.sh "Notas de esta versión"
 ```
+
+La primera release con este esquema se publica con `./release.sh --puente "notas"`: sale titulada
+`v0.2.0` pero con una etiqueta `build-<número>`, para que las copias anteriores (que no entienden
+`vX.Y.Z`) puedan actualizarse una última vez.
 
 El script compila en release, arma `waypoint-explorer-linux-x86_64.tar.gz`
 (binario, íconos, `instalar.sh` y `desinstalar.sh`) y lo sube con `gh`.

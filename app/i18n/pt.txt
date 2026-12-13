@@ -800,9 +800,9 @@ Se aplica al reiniciar.	Entra em vigor ao reiniciar.
 Avisar cuando haya una versión nueva	Avisar quando houver uma nova versão
 Instalada. Se aplica cuando cierres todas las ventanas.	Instalada. Entra em vigor quando você fechar todas as janelas.
 Buscando actualizaciones…	Procurando atualizações…
-Ya tienes la última versión (build {}).	Você já tem a versão mais recente (build {}).
-Descargando la build {}…	Baixando a build {}…
-Instalada la build {}. Cierra todas las ventanas de Waypoint Explorer y vuelve a abrirlo para usarla.	Build {} instalada. Feche todas as janelas do Waypoint Explorer e abra novamente para usá-la.
+Ya tienes la última versión ({}).	Você já tem a versão mais recente ({}).
+Descargando {}…	Baixando {}…
+Instalada la versión {}. Cierra todas las ventanas de Waypoint Explorer y vuelve a abrirlo para usarla.	Versão {} instalada. Feche todas as janelas do Waypoint Explorer e abra de novo para usá-la.
 {} archivo{} · {} carpeta{} · {} con subcarpetas	{1} arquivo{2} · {3} pasta{4} · {5} com subpastas
 Restablecer	Redefinir
 Color y etiquetas	Cor e etiquetas

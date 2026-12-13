@@ -3,6 +3,15 @@
 # (el que consulta el actualizador de la app, ver app/src/updater.rs).
 #
 # Uso:  ./release.sh ["notas de la versión"]
+#       ./release.sh --puente ["notas"]   (ver abajo)
+#
+# La versión sale de app/Cargo.toml (`version = "0.2.0"` -> etiqueta `v0.2.0`): subirla ANTES de
+# publicar. Una versión ya publicada no se pisa.
+#
+# --puente: las copias anteriores a v0.2.0 solo reconocen etiquetas `build-<número>`. Con esta opción
+# la release sale con la etiqueta vieja (`build-<segundos Unix>`) pero titulada `v<versión>`, para que
+# esas copias puedan actualizarse una última vez; desde ahí la app ya entiende `vX.Y.Z`. Se usa una
+# sola vez (en el cambio de esquema); el resto de las releases van sin la opción.
 # Requiere: gh (GitHub CLI) con sesión iniciada, y que el repo público exista.
 #
 # El paquete es PLANO (sin carpeta contenedora): el actualizador de la app
@@ -14,13 +23,24 @@ cd "$(dirname "$0")"
 
 DEPLOY_REPO="Amariless/waypoint-explorer-releases"
 ASSET="waypoint-explorer-linux-x86_64.tar.gz"
-NOTES="${1:-Nueva build de Waypoint Explorer.}"
+BRIDGE=0
+if [ "${1:-}" = "--puente" ]; then BRIDGE=1; shift; fi
+NOTES="${1:-Nueva versión de Waypoint Explorer.}"
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Versión no válida en app/Cargo.toml: '$VERSION'" >&2; exit 1; }
 
 echo "== Build release =="
 cargo build --release
 
 BUILD=$(target/release/waypoint-explorer --build-number)
 [ -n "$BUILD" ] || { echo "No pude leer el número de build del binario" >&2; exit 1; }
+RUNNING=$(target/release/waypoint-explorer --version | awk '{print $2}')
+[ "$RUNNING" = "$VERSION" ] || { echo "El binario dice $RUNNING pero app/Cargo.toml dice $VERSION" >&2; exit 1; }
+if [ "$BRIDGE" = 1 ]; then TAG="build-$BUILD"; else TAG="v$VERSION"; fi
+if gh release view "$TAG" --repo "$DEPLOY_REPO" >/dev/null 2>&1 || gh release view "v$VERSION" --repo "$DEPLOY_REPO" >/dev/null 2>&1; then
+  echo "La versión v$VERSION ya está publicada: sube la versión en app/Cargo.toml" >&2
+  exit 1
+fi
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -46,5 +66,5 @@ tar -czf "$TMP/$LEGACY_ASSET" -C "$LEGACY_STAGE" .
 # Código fuente (del último commit), para el apartado "Source code" de la página pública.
 ./source-package.sh "$TMP" >/dev/null
 
-gh release create "build-$BUILD" "$TMP/$ASSET" "$TMP/$LEGACY_ASSET" "$TMP/waypoint-explorer-source.tar.gz" --repo "$DEPLOY_REPO" --title "Build $BUILD" --notes "$NOTES"
-echo "Publicado: build-$BUILD en $DEPLOY_REPO"
+gh release create "$TAG" "$TMP/$ASSET" "$TMP/$LEGACY_ASSET" "$TMP/waypoint-explorer-source.tar.gz" --repo "$DEPLOY_REPO" --title "v$VERSION" --notes "$NOTES"
+echo "Publicado: v$VERSION (etiqueta $TAG) en $DEPLOY_REPO"

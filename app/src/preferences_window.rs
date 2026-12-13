@@ -730,7 +730,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         ));
 
         // Actualizaciones: consulta las releases públicas (ver updater.rs).
-        let upd_status = gtk::Label::new(Some(&format!("Build {}", crate::updater::current_build())));
+        let upd_status = gtk::Label::new(Some(&format!("v{}", crate::updater::VERSION)));
         upd_status.add_css_class("dim-label");
         upd_status.set_wrap(true);
         upd_status.set_width_chars(18);

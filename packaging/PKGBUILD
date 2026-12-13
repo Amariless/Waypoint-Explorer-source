@@ -22,7 +22,7 @@ optdepends=(
 )
 provides=('waypoint-explorer')
 conflicts=('waypoint-explorer')
-source=("waypoint-explorer-$pkgver.tar.gz::$url/releases/download/build-$pkgver/waypoint-explorer-linux-x86_64.tar.gz")
+source=("waypoint-explorer-$pkgver.tar.gz::$url/releases/download/v$pkgver/waypoint-explorer-linux-x86_64.tar.gz")
 sha256sums=('SKIP')
 
 package() {

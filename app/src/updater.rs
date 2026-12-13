@@ -2,9 +2,13 @@
 //
 // Modelo: el código fuente vive en un repo privado; cada build que se quiere
 // distribuir se publica (release.sh) como una release del repo PÚBLICO
-// `DEPLOY_REPO` con la etiqueta `build-<número>` y un `.tar.gz` con el
-// binario. La app compara su propio número de build (app/build.rs) con el de
-// la última release y, si hay uno más nuevo, lo baja y reemplaza su binario.
+// `DEPLOY_REPO` con la etiqueta `vX.Y.Z` (la versión de app/Cargo.toml) y un
+// `.tar.gz` con el binario. La app compara su versión con la de la última
+// release y, si hay una más nueva, la baja y reemplaza su binario.
+// Compatibilidad: las instalaciones anteriores a v0.2.0 comparaban un número
+// de build (`build-<número>`, segundos Unix de la compilación, app/build.rs).
+// La release puente (`./release.sh --puente`) conserva esa etiqueta para que
+// ellas todavía la reconozcan; esta versión entiende los dos tipos de etiqueta.
 //
 // Sin dependencias nuevas: usa `curl` y `tar` del sistema (siempre presentes
 // en una instalación normal de Linux) y serde_json, que el core ya trae.
@@ -18,15 +22,51 @@ use crate::i18n::{tr, tr_dyn, trf};
 pub const DEPLOY_REPO: &str = "Amariless/waypoint-explorer-releases";
 const ASSET_NAME: &str = "waypoint-explorer-linux-x86_64.tar.gz";
 
+/// Versión de esta copia (la de app/Cargo.toml).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Segundos Unix de la compilación: solo sirve para fechar la copia y para comparar contra una
+/// etiqueta vieja `build-<número>`.
 pub fn current_build() -> u64 {
     env!("WAYPOINT_BUILD_NUMBER").parse().unwrap_or(0)
+}
+
+/// `v0.2.1`, `0.2.1` o `0.2.1-beta` -> (0, 2, 1). Las partes que falten valen 0.
+fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
+    let core = text.trim().trim_start_matches('v').split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next().map_or(Some(0), |p| p.parse().ok())?;
+    let patch = parts.next().map_or(Some(0), |p| p.parse().ok())?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
+/// ¿La etiqueta de la release es más nueva que esta copia?
+fn is_newer(tag: &str) -> Result<bool, String> {
+    if let Some(n) = tag.strip_prefix("build-") {
+        let n: u64 = n.parse().map_err(|_| format!("Etiqueta de release no reconocida: {tag}"))?;
+        return Ok(n > current_build());
+    }
+    let theirs = parse_version(tag).ok_or_else(|| format!("Etiqueta de release no reconocida: {tag}"))?;
+    let mine = parse_version(VERSION).unwrap_or((0, 0, 0));
+    Ok(theirs > mine)
+}
+
+/// Cómo se nombra una etiqueta en pantalla: `v0.2.1` tal cual, `build-123` como «build 123».
+pub fn tag_label(tag: &str) -> String {
+    match tag.strip_prefix("build-") {
+        Some(n) => format!("build {n}"),
+        None => format!("v{}", tag.trim_start_matches('v')),
+    }
 }
 
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
 pub struct ReleaseInfo {
     pub tag: String,
-    pub build: u64,
     pub notes: String,
     pub asset_url: String,
 }
@@ -43,8 +83,7 @@ pub fn check_latest() -> Result<Option<ReleaseInfo>, String> {
     }
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("Respuesta inesperada de GitHub: {e}"))?;
     let tag = json.get("tag_name").and_then(|t| t.as_str()).ok_or("La release no tiene etiqueta")?.to_string();
-    let build: u64 = tag.trim_start_matches("build-").parse().map_err(|_| format!("Etiqueta de release no reconocida: {tag}"))?;
-    if build <= current_build() {
+    if !is_newer(&tag)? {
         return Ok(None);
     }
     let asset_url = json
@@ -56,7 +95,7 @@ pub fn check_latest() -> Result<Option<ReleaseInfo>, String> {
         .ok_or("La release no trae el archivo para Linux")?
         .to_string();
     let notes = json.get("body").and_then(|b| b.as_str()).unwrap_or("").to_string();
-    Ok(Some(ReleaseInfo { tag, build, notes, asset_url }))
+    Ok(Some(ReleaseInfo { tag, notes, asset_url }))
 }
 
 /// El archivo del programa que está corriendo. Si ya lo reemplazaron en disco mientras seguía
@@ -84,7 +123,7 @@ pub fn run_cli() -> i32 {
     let info = match check_latest() {
         Ok(Some(info)) => info,
         Ok(None) => {
-            println!("{}", trf("Ya tienes la última versión (build {}).", &[&current_build().to_string()]));
+            println!("{}", trf("Ya tienes la última versión ({}).", &[&format!("v{VERSION}")]));
             return 0;
         }
         Err(e) => {
@@ -92,10 +131,10 @@ pub fn run_cli() -> i32 {
             return 1;
         }
     };
-    println!("{}", trf("Descargando la build {}…", &[&info.build.to_string()]));
+    println!("{}", trf("Descargando {}…", &[&tag_label(&info.tag)]));
     match install(&info) {
         Ok(_) => {
-            println!("{}", trf("Instalada la build {}. Cierra todas las ventanas de Waypoint Explorer y vuelve a abrirlo para usarla.", &[&info.build.to_string()]));
+            println!("{}", trf("Instalada la versión {}. Cierra todas las ventanas de Waypoint Explorer y vuelve a abrirlo para usarla.", &[&tag_label(&info.tag)]));
             0
         }
         Err(e) => {
@@ -150,4 +189,37 @@ pub fn install(info: &ReleaseInfo) -> Result<PathBuf, String> {
     std::fs::rename(&staged, &target).map_err(|e| format!("No se pudo reemplazar el binario: {e}"))?;
     let _ = std::fs::remove_dir_all(&work);
     Ok(target)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entiende_las_versiones_normales() {
+        assert_eq!(parse_version("v0.2.0"), Some((0, 2, 0)));
+        assert_eq!(parse_version("1.10"), Some((1, 10, 0)));
+        assert_eq!(parse_version("v0.3.1-beta.2"), Some((0, 3, 1)));
+        assert_eq!(parse_version("build-12"), None);
+        assert_eq!(parse_version("v1.2.3.4"), None);
+        assert!(parse_version("v0.10.0") > parse_version("v0.9.9"));
+    }
+
+    #[test]
+    fn solo_ofrece_lo_mas_nuevo() {
+        let mine = parse_version(VERSION).unwrap();
+        let newer = format!("v{}.{}.{}", mine.0, mine.1, mine.2 + 1);
+        assert_eq!(is_newer(&newer), Ok(true));
+        assert_eq!(is_newer(&format!("v{VERSION}")), Ok(false));
+        assert_eq!(is_newer("v0.0.1"), Ok(false));
+        assert_eq!(is_newer(&format!("build-{}", current_build() + 1)), Ok(true));
+        assert_eq!(is_newer(&format!("build-{}", current_build())), Ok(false));
+        assert!(is_newer("nightly").is_err());
+    }
+
+    #[test]
+    fn nombra_las_etiquetas() {
+        assert_eq!(tag_label("v0.2.1"), "v0.2.1");
+        assert_eq!(tag_label("build-1796925261"), "build 1796925261");
+    }
 }

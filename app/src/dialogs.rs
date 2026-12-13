@@ -650,7 +650,7 @@ pub fn show_about(parent: &gtk::Window) {
         .transient_for(parent)
         .modal(true)
         .program_name("Waypoint Explorer")
-        .version(format!("{} (build {}, {})", env!("CARGO_PKG_VERSION"), build, date))
+        .version(format!("{} ({})", crate::updater::VERSION, date))
         .comments(crate::i18n::tr("Explorador de archivos para Linux, hecho con GTK4."))
         .website(format!("https://github.com/{}", crate::updater::DEPLOY_REPO))
         .website_label(crate::i18n::tr("Descargas y novedades"))
