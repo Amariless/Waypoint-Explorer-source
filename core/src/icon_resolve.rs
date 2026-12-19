@@ -1156,7 +1156,7 @@ fn decode_jpeg_rgba_bytes(data: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     let info = decoder.info().ok_or("no se pudo leer el encabezado del .jpg")?;
     let (w, h) = (info.width as u32, info.height as u32);
     let rgba = match info.pixel_format {
-        jpeg_decoder::PixelFormat::RGB24 => pixels.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        jpeg_decoder::PixelFormat::RGB24 => pixels.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
         jpeg_decoder::PixelFormat::L8 => pixels.iter().flat_map(|&l| [l, l, l, 255]).collect(),
         other => return Err(format!("formato de .jpg no soportado: {other:?}")),
     };

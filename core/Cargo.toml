@@ -24,7 +24,6 @@ trash = "5"
 mime_guess = "2"
 libc = "0.2"
 base64 = "0.22"
-open = "5"
 anyhow = "1"
 uuid = { version = "1", features = ["v4"] }
 lofty = "0.22.2"
@@ -71,10 +70,13 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # incluidos TypeScript, TOML, Kotlin, Dockerfile...) y lectura de docx/odt/xlsx/pptx con formato.
 syntect = { version = "5", default-features = false, features = ["parsing", "regex-fancy"] }
 two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
-quick-xml = "0.37"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+quick-xml = "0.41"
 regex = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-users = "0.11"
+# `users` (ex-crate de este mismo nombre) está sin mantener y con avisos de
+# RustSec (unsound + "root" fantasma en listados de grupo): `uzers` es la
+# continuación mantenida, mismo autor del fork, misma API.
+uzers = "0.12"
 freedesktop-icons = "0.4"

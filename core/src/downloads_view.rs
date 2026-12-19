@@ -64,7 +64,7 @@ fn list_child_dirs(dir: &Path) -> Vec<InstalledItem> {
 }
 
 /// Valor de un campo de un .acf de Steam (formato VDF simple: pares
-/// "clave"	"valor" con tabs de por medio) — no hace falta un parser de VDF
+/// "clave" "valor" con un tab de por medio) — no hace falta un parser de VDF
 /// entero para esto, con leer línea por línea alcanza.
 fn acf_field(content: &str, key: &str) -> Option<String> {
     let needle = format!("\"{key}\"");

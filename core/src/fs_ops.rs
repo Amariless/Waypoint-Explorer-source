@@ -533,7 +533,7 @@ fn build_entry_with(path: &Path, hidden_set: &std::collections::HashSet<String>,
         custom_icon,
         icon_path,
         inner_icon_path,
-        accessible: !is_dir || is_accessible_dir(&path),
+        accessible: !is_dir || is_accessible_dir(path),
         executable: !is_dir && real_meta.permissions().mode() & 0o111 != 0,
     })
 }
@@ -716,14 +716,14 @@ fn effective_rwx(mode: u32, uid: u32, gid: u32) -> (bool, bool, bool) {
     }
     let in_group = gid == unsafe { libc::getegid() } || {
         let n = unsafe { libc::getgroups(0, std::ptr::null_mut()) };
-        let in_gids = if n <= 0 {
+        
+        if n <= 0 {
             false
         } else {
             let mut gids: Vec<libc::gid_t> = vec![0; n as usize];
             unsafe { libc::getgroups(n, gids.as_mut_ptr()) };
             gids.contains(&(gid as libc::gid_t))
-        };
-        in_gids
+        }
     };
     let shift = if uid == euid {
         6
@@ -740,10 +740,10 @@ pub fn get_properties(path: String) -> Result<Properties, String> {
     let p = PathBuf::from(&path);
     let meta = fs::metadata(&p).map_err(|e| e.to_string())?;
     let mode = meta.permissions().mode();
-    let owner = users::get_user_by_uid(meta.uid())
+    let owner = uzers::get_user_by_uid(meta.uid())
         .map(|u| u.name().to_string_lossy().to_string())
         .unwrap_or_else(|| meta.uid().to_string());
-    let group = users::get_group_by_gid(meta.gid())
+    let group = uzers::get_group_by_gid(meta.gid())
         .map(|g| g.name().to_string_lossy().to_string())
         .unwrap_or_else(|| meta.gid().to_string());
     let item_count = if meta.is_dir() {
@@ -1093,7 +1093,7 @@ pub fn batch_rename_rule(paths: Vec<String>, rule: &BatchRule) -> Result<(), Str
             // error para que el usuario sepa qué quedó mal.
             let mut stuck: Vec<String> = Vec::new();
             for (done_tmp, done_src) in done.iter().rev() {
-                if let Err(_) = fs::rename(done_tmp, done_src) {
+                if fs::rename(done_tmp, done_src).is_err() {
                     stuck.push(done_tmp.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
                 }
             }
@@ -2023,7 +2023,7 @@ fn has_executable_magic(path: &std::path::Path) -> bool {
     if f.read_exact(&mut buf).is_err() {
         return false;
     }
-    buf == [0x7f, b'E', b'L', b'F'] || buf[..2] == [b'#', b'!']
+    buf == [0x7f, b'E', b'L', b'F'] || buf[..2] == *b"#!"
 }
 
 /// Pedido real: "al intentar abrir ciertos archivos (como .AppImage), da
@@ -2571,8 +2571,8 @@ pub fn column_extra(kind: &str, path: &str) -> String {
                     format!("{s} ({:o})", mode & 0o777)
                 }
                 "owner" => {
-                    let user = users::get_user_by_uid(m.uid()).map(|u| u.name().to_string_lossy().to_string()).unwrap_or_else(|| m.uid().to_string());
-                    let group = users::get_group_by_gid(m.gid()).map(|g| g.name().to_string_lossy().to_string()).unwrap_or_else(|| m.gid().to_string());
+                    let user = uzers::get_user_by_uid(m.uid()).map(|u| u.name().to_string_lossy().to_string()).unwrap_or_else(|| m.uid().to_string());
+                    let group = uzers::get_group_by_gid(m.gid()).map(|g| g.name().to_string_lossy().to_string()).unwrap_or_else(|| m.gid().to_string());
                     format!("{user}:{group}")
                 }
                 _ => String::new(),

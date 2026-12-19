@@ -129,19 +129,14 @@ El script compila en release, arma `waypoint-explorer-linux-x86_64.tar.gz`
 
 ## Contexto para retomar el proyecto en otra sesión
 
-- [CLAUDE.md](CLAUDE.md): entorno real, ciclo de desarrollo obligatorio,
-  mapa del código y todos los gotchas ya pisados (gestos de GTK, CSS,
-  timing de layout). Leer primero.
+- [PRODUCT.md](PRODUCT.md): qué es la app, para quién, principios de producto.
 - [ROADMAP.md](ROADMAP.md): lo implementado y lo pendiente.
-- [INVESTIGACION-mejoras.md](INVESTIGACION-mejoras.md): librerías
-  recomendadas, revisión de UI y UX, funciones que faltan.
-- [auditoria-ui-ux-rediseno.md](auditoria-ui-ux-rediseno.md): auditoría de
-  diseño anterior.
+- [DESIGN.md](DESIGN.md): paleta y tokens visuales.
+- [docs/PROPUESTA-mejoras.md](docs/PROPUESTA-mejoras.md): comparativa con
+  otros exploradores y mejoras propuestas, con prioridad y esfuerzo estimado.
 - [docs/notas-de-sesion/](docs/notas-de-sesion/): copia de las notas de
   trabajo de las sesiones anteriores (bugs reportados, qué se arregló, qué
   quedó abierto).
-- `graphify-out/`: grafo de conocimiento del código (`GRAPH_REPORT.md`,
-  `graph.json`).
 
 ## Roadmap
 

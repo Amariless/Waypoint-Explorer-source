@@ -3,8 +3,8 @@
 // No necesita LibreOffice: docx, odt/ods/odp, pptx y xlsx son archivos ZIP con XML, y
 // markdown, csv y rtf son texto. Es una vista de lectura, no un editor: se pierde lo que
 // no ayuda a leer (márgenes, encabezados de página, imágenes, notas al pie).
-use quick_xml::events::{BytesStart, Event};
-use quick_xml::Reader;
+use quick_xml::events::{BytesRef, BytesStart, Event};
+use quick_xml::{Reader, XmlVersion};
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
@@ -232,7 +232,28 @@ fn member(z: &mut Zip, name: &str) -> Option<String> {
 }
 
 fn member_names(z: &Zip) -> Vec<String> {
-    z.file_names().map(|s| s.to_string()).collect()
+    // zip 9: file_names() da Result por si el nombre no es UTF-8 válido; esos
+    // pocos casos raros se descartan en vez de cortar el listado entero.
+    z.file_names().filter_map(|r| r.ok().map(|s| s.to_string())).collect()
+}
+
+/// quick-xml 0.41: un "&amp;"/"&#38;" dentro de un `w:t`/`text:p`/celda ya NO llega como parte
+/// del `Event::Text` (antes `BytesText::unescape` lo resolvía ahí mismo) — ahora es un evento
+/// `Event::GeneralRef` aparte. XML sin DTD solo define 5 entidades con nombre; cualquier otra
+/// referencia es numérica (`&#N;`/`&#xN;`). Sin esto, un "Tom & Jerry" dentro de un docx/odt/xlsx
+/// perdía el "&" en la vista previa.
+fn general_ref_text(r: &BytesRef) -> Option<String> {
+    if let Ok(Some(c)) = r.resolve_char_ref() {
+        return Some(c.to_string());
+    }
+    match r.decode().ok()?.as_ref() {
+        "amp" => Some("&".to_string()),
+        "lt" => Some("<".to_string()),
+        "gt" => Some(">".to_string()),
+        "quot" => Some("\"".to_string()),
+        "apos" => Some("'".to_string()),
+        _ => None,
+    }
 }
 
 fn reader(xml: &str) -> Reader<&[u8]> {
@@ -244,7 +265,8 @@ fn reader(xml: &str) -> Reader<&[u8]> {
 fn attr(e: &BytesStart, key: &str) -> Option<String> {
     for a in e.attributes().flatten() {
         if a.key.as_ref() == key.as_bytes() {
-            return a.unescape_value().ok().map(|v| v.into_owned());
+            // Los XML de docx/odt/xlsx/pptx nunca declaran versión: 1.0 implícita.
+            return a.normalized_value(XmlVersion::Implicit1_0).ok().map(|v| v.into_owned());
         }
     }
     None
@@ -438,8 +460,15 @@ fn parse_docx(z: &mut Zip) -> Option<RichDoc> {
             },
             Ok(Event::Text(t)) => {
                 if in_t {
-                    if let (Some(p), Ok(s)) = (cur.as_mut(), t.unescape()) {
+                    if let (Some(p), Ok(s)) = (cur.as_mut(), t.decode()) {
                         p.push(Run { text: s.into_owned(), ..run.clone() });
+                    }
+                }
+            }
+            Ok(Event::GeneralRef(r)) => {
+                if in_t {
+                    if let (Some(p), Some(s)) = (cur.as_mut(), general_ref_text(&r)) {
+                        p.push(Run { text: s, ..run.clone() });
                     }
                 }
             }
@@ -649,7 +678,12 @@ fn parse_odf(z: &mut Zip, ext: &str) -> Option<RichDoc> {
                 _ => {}
             },
             Ok(Event::Text(t)) => {
-                if let Ok(s) = t.unescape() {
+                if let Ok(s) = t.decode() {
+                    od_text(&mut cur, &spans, link_depth, &s);
+                }
+            }
+            Ok(Event::GeneralRef(r)) => {
+                if let Some(s) = general_ref_text(&r) {
                     od_text(&mut cur, &spans, link_depth, &s);
                 }
             }
@@ -737,7 +771,12 @@ fn xlsx_shared(xml: &str) -> Vec<String> {
                 _ => {}
             },
             Ok(Event::Text(t)) if in_t => {
-                if let Ok(s) = t.unescape() {
+                if let Ok(s) = t.decode() {
+                    cur.push_str(&s);
+                }
+            }
+            Ok(Event::GeneralRef(rf)) if in_t => {
+                if let Some(s) = general_ref_text(&rf) {
                     cur.push_str(&s);
                 }
             }
@@ -776,7 +815,12 @@ fn xlsx_sheet(xml: &str, shared: &[String]) -> Vec<Vec<String>> {
                 _ => {}
             },
             Ok(Event::Text(t)) if in_v || in_t => {
-                if let Ok(s) = t.unescape() {
+                if let Ok(s) = t.decode() {
+                    val.push_str(&s);
+                }
+            }
+            Ok(Event::GeneralRef(rf)) if in_v || in_t => {
+                if let Some(s) = general_ref_text(&rf) {
                     val.push_str(&s);
                 }
             }
@@ -910,8 +954,13 @@ fn parse_pptx(z: &mut Zip) -> Option<RichDoc> {
                     _ => {}
                 },
                 Ok(Event::Text(t)) if in_t => {
-                    if let (Some(p), Ok(s)) = (cur.as_mut(), t.unescape()) {
+                    if let (Some(p), Ok(s)) = (cur.as_mut(), t.decode()) {
                         p.push(Run { text: s.into_owned(), ..run.clone() });
+                    }
+                }
+                Ok(Event::GeneralRef(rf)) if in_t => {
+                    if let (Some(p), Some(s)) = (cur.as_mut(), general_ref_text(&rf)) {
+                        p.push(Run { text: s, ..run.clone() });
                     }
                 }
                 Ok(Event::End(e)) => match e.name().as_ref() {
@@ -1486,5 +1535,17 @@ mod tests {
         let Block::Para(p) = &d.blocks[0] else { panic!() };
         assert_eq!(p.plain(), "Hola mundo");
         assert!(p.runs.iter().any(|r| r.bold));
+    }
+
+    /// quick-xml 0.41 separó las entidades del texto en un evento aparte
+    /// (`Event::GeneralRef`, ver `general_ref_text`): sin manejarlo, un "&" literal
+    /// (siempre va como "&amp;" en el XML de office) desaparecía de la vista previa.
+    #[test]
+    fn entidades_y_referencias_numericas_no_se_pierden() {
+        let shared = xlsx_shared("<sst><si><t>Tom &amp; Jerry</t></si><si><t>a &lt;b&gt; c &#38; &#x26; d</t></si></sst>");
+        assert_eq!(shared, vec!["Tom & Jerry".to_string(), "a <b> c & & d".to_string()]);
+
+        let rows = xlsx_sheet(r#"<sheetData><row><c r="A1" t="inlineStr"><t>uno &amp; dos</t></c></row></sheetData>"#, &[]);
+        assert_eq!(rows[0][0], "uno & dos");
     }
 }

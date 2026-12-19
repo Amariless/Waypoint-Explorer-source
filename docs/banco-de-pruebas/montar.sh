@@ -3,9 +3,11 @@
 #   bash docs/banco-de-pruebas/montar.sh
 set -e
 B="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$B/../.." && pwd)"
 D=/tmp/claude-1000
 mkdir -p $D/vinput $D/xdgdata
 cp "$B"/vk.sh "$B"/vt.sh "$B"/vapp.sh $D/
+sed -i "s#__REPO_ROOT__#$REPO#" $D/vapp.sh
 cp "$B"/vinput.c "$B"/fake-input.xml $D/vinput/
 echo "300 180" > $D/vt.origin
 if [ ! -x $D/vinput/vinput ]; then
