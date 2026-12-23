@@ -63,7 +63,7 @@ fn tool_button(label: &str, icon: &str, on_click: impl Fn() + 'static) -> gtk::B
     let btn = gtk::Button::builder().build();
     let inner = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     inner.append(&gtk::Image::from_icon_name(icon));
-    let lbl = gtk::Label::new(Some(label));
+    let lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(label)));
     lbl.set_halign(gtk::Align::Start);
     lbl.set_hexpand(true);
     inner.append(&lbl);
@@ -259,7 +259,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         folder_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
         folder_label.set_max_width_chars(26);
         folder_label.add_css_class("dim-label");
-        let choose = gtk::Button::with_label("Elegir\u{2026}");
+        let choose = gtk::Button::with_label(crate::i18n::tr("Elegir\u{2026}"));
         let reset = gtk::Button::with_label(crate::i18n::tr("Restablecer"));
         reset.set_tooltip_text(Some(crate::i18n::tr("Volver a abrir en tu carpeta personal")));
         let folder_ctl = gtk::Box::new(gtk::Orientation::Horizontal, 8);

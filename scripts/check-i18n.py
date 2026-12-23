@@ -6,12 +6,12 @@ import re, sys, pathlib
 root = pathlib.Path(__file__).resolve().parent.parent
 LANGS = ["en", "pt", "fr", "de"]
 # Funciones/métodos cuyo argumento de texto es visible para el usuario.
-SINKS = r"(?:\.set_label|\.set_text|\.set_title|\.set_tooltip_text|\.set_tooltip_markup|\.set_placeholder_text|\.set_description|\.set_subtitle|\.set_markup|\.set_heading|\.set_body|\.set_button_label|\.set_secondary_text|\.set_primary_text|\.set_content_description|\.set_accessible_label|\.append_text|\.prepend_text|\.add_titled|\badd_response|\bslim_titlebar|\badd_row|\badd_removable_row|\.with_label|Label::new|\.add_response|\bshow_toast|\btoast|\.set_text_with|\.label|\.tooltip_text|\.title|\.placeholder_text|\.text|XXX)"
+SINKS = r"(?:\.set_label|\.set_text|\.set_title|\.set_tooltip_text|\.set_tooltip_markup|\.set_placeholder_text|\.set_description|\.set_subtitle|\.set_markup|\.set_heading|\.set_body|\.set_button_label|\.set_secondary_text|\.set_primary_text|\.set_content_description|\.set_accessible_label|\.append_text|\.prepend_text|\.add_titled|\badd_response|\bslim_titlebar|\badd_row|\badd_removable_row|\.with_label|Label::new|\.add_response|\bshow_toast|\btoast|\.set_text_with|\.label|\.tooltip_text|\.title|\.placeholder_text|\.text|\bflyout|\bicon_button|\blabeled_menu_button|\bconfirm_two_choices|\bmenu_button|\bicon_slot_row|\bsetting_row|\bspinner_box|\bshow_diff|\bcard_with_sub|XXX)"
 OLD = r"(?:set_label|set_text|set_title|set_tooltip_text|set_tooltip_markup|set_placeholder_text|set_description|set_subtitle|set_markup|add_titled|slim_titlebar|add_row|with_label|Label::new|Button::with_label|CheckButton::with_label|set_heading|set_body|add_response|set_button_label|set_secondary_text|set_primary_text|toast|show_toast|set_content_description|set_accessible_label|append_text|prepend_text|set_text_with)"
 LIT = r'"((?:[^"\\]|\\.)*)"'
 HAS_ES = re.compile(r"[áéíóúñÁÉÍÓÚÑ¿¡]|\b(?:el|la|los|las|de|del|para|con|sin|una?|se|que|en|por|Abrir|Nuevo|Nueva|Cerrar|Copiar|Cortar|Pegar|Eliminar|Buscar|Mostrar|Ocultar|Archivo|Carpeta|Preferencias|Aplicar|Cancelar|Guardar|Aceptar|Ordenar|Ver|Crear|Quitar|Añadir|Elegir|Seleccionar|Renombrar|Propiedades|Papelera|Descargas|Recientes|Cargando|Error|No)\b")
 
-def unescape(s): return s.replace('\\"', '"').replace("\\n", "\n").replace("\\'", "'").replace("\\\\", "\\")
+def unescape(s): return s.replace("\\u{2026}", "…").replace('\\"', '"').replace("\\n", "\n").replace("\\'", "'").replace("\\\\", "\\")
 
 def load(lang):
     keys = set()
@@ -51,6 +51,7 @@ def strip_wrapped(args):
         args = args[:m.start()] + args[m.end() + len(inner) + 1:]
 
 def looks_spanish(lit):
+    if lit.endswith("…") and lit[:1].isupper() and len(lit) > 3: return True
     if lit in tables["en"]: return True   # es una frase de la interfaz con traducción conocida
     if re.search(r"[áéíóúñÁÉÍÓÚÑ¿¡]", lit): return True
     words = re.findall(r"[A-Za-zÁÉÍÓÚáéíóúñ]+", lit)
