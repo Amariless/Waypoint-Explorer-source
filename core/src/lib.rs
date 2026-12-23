@@ -25,6 +25,7 @@ pub mod fs_ops;
 pub mod hidden;
 pub mod highlight;
 pub mod icon_fallback;
+pub mod icon_packs;
 pub mod icon_resolve;
 pub mod installed_overrides;
 pub mod icon_themes;
