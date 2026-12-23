@@ -627,6 +627,30 @@ pub(crate) fn perform_undo(action: UndoAction) -> Result<UndoAction, String> {
 }
 
 
+/// Sin GPU (o con el dibujo por software forzado) GTK usa OpenGL emulado por la CPU (llvmpipe): eso
+/// cuesta ~110 MB de RAM extra y casi el doble de tiempo de arranque. Medido en el banco del
+/// portatil lento: 200 MB con el renderizador de OpenGL, 89 MB con `cairo`, y el contenido
+/// estable aparece a los 1,8 s en vez de a los 3,2 s. Con GPU de verdad no se toca nada.
+/// Quien ya fijo `GSK_RENDERER` en su entorno manda sobre esto.
+pub(crate) fn choose_renderer() {
+    if std::env::var_os("GSK_RENDERER").is_some() {
+        return;
+    }
+    let forced = |name: &str, values: &[&str]| std::env::var(name).is_ok_and(|v| values.contains(&v.as_str()));
+    let software = std::env::var("LIBGL_ALWAYS_SOFTWARE").is_ok_and(|v| !v.is_empty() && v != "0")
+        || forced("GALLIUM_DRIVER", &["llvmpipe", "softpipe", "swrast"])
+        || !has_render_node();
+    if software {
+        // Al principio de main(), antes de crear hilos: GTK lo lee recien al abrir la primera ventana.
+        std::env::set_var("GSK_RENDERER", "cairo");
+    }
+}
+
+/// ¿Hay un dispositivo de render de GPU (`/dev/dri/renderD*`)? Sin el no hay aceleracion posible.
+fn has_render_node() -> bool {
+    std::fs::read_dir("/dev/dri").is_ok_and(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("renderD")))
+}
+
 /// Que la app no herede el CSS de usuario de GTK (`~/.config/gtk-4.0/gtk.css`).
 ///
 /// Temas y shells de escritorio (Darkly, Caelestia, kde-gtk-config...) escriben ahi hojas de

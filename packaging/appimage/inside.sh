@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Corre DENTRO del contenedor (lo llama build.sh).
+set -euo pipefail
+export CARGO_TARGET_DIR=/work/target
+cd /src
+cargo build --release --locked --manifest-path app/Cargo.toml
+BIN=/work/target/release/waypoint-explorer
+APPDIR=/work/AppDir
+rm -rf "$APPDIR"; mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/glib-2.0/schemas"
+cp "$BIN" "$APPDIR/usr/bin/"
+
+# Librerias: todo lo que pide el binario, MENOS lo que tiene que venir del sistema (libc, graficos,
+# Wayland, tipografias). libwayland-client NO va dentro: un cliente de Wayland viejo contra un
+# compositor nuevo deja la ventana en negro.
+EXCLUDE='^(linux-vdso|ld-linux|libc\.|libm\.|libdl|libpthread|librt|libresolv|libutil|libnsl|libcrypt\.|libanl|libBrokenLocale|libthread_db|libmvec|libGL\.|libGLX|libGLdispatch|libOpenGL|libEGL|libgbm|libdrm|libwayland-|libfontconfig|libfreetype|libharfbuzz|libz\.|libasound|libudev|libgpg-error|libxcb|libX11|libXau|libXdmcp|libstdc\+\+|libgcc_s)'
+copy_deps() {
+  ldd "$1" | awk '/=>/ {print $3}' | while read -r lib; do
+    [ -f "$lib" ] || continue
+    name="$(basename "$lib")"
+    echo "$name" | grep -Eq "$EXCLUDE" && continue
+    [ -e "$APPDIR/usr/lib/$name" ] || { cp -L "$lib" "$APPDIR/usr/lib/$name"; copy_deps "$lib"; }
+  done
+}
+copy_deps "$BIN"
+
+# Datos de GLib/GTK (esquemas de gsettings) y el icono/desktop.
+cp /opt/gtk/share/glib-2.0/schemas/*.xml "$APPDIR/usr/share/glib-2.0/schemas/" 2>/dev/null || true
+glib-compile-schemas "$APPDIR/usr/share/glib-2.0/schemas"
+cp /src/icons/512x512.png "$APPDIR/waypoint-explorer.png"
+cp /src/icons/512x512.png "$APPDIR/.DirIcon"
+cp /src/packaging/com.waypoint.explorer.desktop "$APPDIR/com.waypoint.explorer.desktop"
+cp /src/packaging/appimage/AppRun "$APPDIR/AppRun"; chmod +x "$APPDIR/AppRun"
+# Ni rutas de compilacion ni simbolos de depuracion dentro.
+patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/waypoint-explorer"
+strip --strip-unneeded "$APPDIR"/usr/lib/*.so* "$APPDIR/usr/bin/waypoint-explorer" 2>/dev/null || true
+
+curl -fsSL -o /tmp/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+chmod +x /tmp/appimagetool
+ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run --no-appstream "$APPDIR" /out/Waypoint-Explorer-x86_64.AppImage
+cp -r "$APPDIR" /out/AppDir

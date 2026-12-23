@@ -7238,6 +7238,7 @@ fn main() {
         }
         std::process::exit(launcher.run_with_args(&args).value());
     }
+    helpers::choose_renderer();
     // Atender FileManager1 antes de tocar GTK (ver dbus_filemanager::start_early).
     dbus_filemanager::start_early();
     // El CSS de usuario de GTK (temas, shells de escritorio) no debe tocar el aspecto de la app.

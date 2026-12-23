@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Waypoint Explorer
+GenericName=File manager
+GenericName[es]=Explorador de archivos
+Comment=File manager with notes, file relations and a simple Downloads view
+Comment[es]=Explorador de archivos con notas, relaciones entre archivos y vista simple de Descargas
+Keywords=explorador;archivos;carpetas;files;file manager;waypoint;
+StartupWMClass=com.waypoint.explorer
+Exec=waypoint-explorer %U
+Icon=waypoint-explorer
+Terminal=false
+Categories=System;FileTools;Utility;
+MimeType=inode/directory;
+StartupNotify=true
