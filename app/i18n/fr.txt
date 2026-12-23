@@ -893,3 +893,11 @@ No volver a preguntar en esta sesión	Ne plus demander pendant cette session
 Accesibilidad	Accessibilité
 Reducir animaciones	Réduire les animations
 Más contraste	Plus de contraste
+Abrir la página de la versión	Ouvrir la page de la version
+Esta copia es un AppImage: para actualizar descarga el AppImage nuevo.	Cette copie est un AppImage : pour la mettre à jour, téléchargez le nouvel AppImage.
+Esta copia está instalada con Flatpak: se actualiza con Flatpak.	Cette copie est installée avec Flatpak : elle se met à jour avec Flatpak.
+Esta copia está instalada con Snap: se actualiza con Snap.	Cette copie est installée avec Snap : elle se met à jour avec Snap.
+Esta copia la instaló el sistema: se actualiza con el gestor de paquetes.	Cette copie a été installée par le système : elle se met à jour avec le gestionnaire de paquets.
+No hay permiso para escribir en la carpeta donde está instalada esta copia.	Il n'y a pas d'autorisation d'écriture dans le dossier où cette copie est installée.
+La release no trae una suma de verificación, así que no se instala desde la app.	La version n'a pas de somme de contrôle, elle n'est donc pas installée depuis l'application.
+La descarga no coincide con la suma publicada (archivo dañado o cambiado). No se instaló.	Le téléchargement ne correspond pas à la somme publiée (fichier endommagé ou modifié). Il n'a pas été installé.

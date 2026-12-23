@@ -21,6 +21,8 @@ use crate::i18n::{tr, tr_dyn, trf};
 /// `explorador-releases`: GitHub redirige el nombre viejo.)
 pub const DEPLOY_REPO: &str = "Amariless/Waypoint-Explorer";
 const ASSET_NAME: &str = "waypoint-explorer-linux-x86_64.tar.gz";
+/// Sumas SHA-256 de los archivos de la release (las genera release.sh).
+const SUMS_NAME: &str = "SHA256SUMS";
 
 /// Versión de esta copia (la de app/Cargo.toml).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -67,6 +69,12 @@ pub fn tag_label(tag: &str) -> String {
 #[allow(dead_code)]
 pub struct ReleaseInfo {
     pub tag: String,
+    /// Página de la release en GitHub (para quien no puede actualizarse desde la app).
+    pub page_url: String,
+    /// Suma SHA-256 que GitHub calculó del paquete al subirlo (campo `digest` de la API).
+    pub api_sha256: Option<String>,
+    /// Archivo `SHA256SUMS` publicado por `release.sh` junto al paquete.
+    pub sums_url: Option<String>,
     pub notes: String,
     pub asset_url: String,
 }
@@ -95,7 +103,48 @@ pub fn check_latest() -> Result<Option<ReleaseInfo>, String> {
         .ok_or("La release no trae el archivo para Linux")?
         .to_string();
     let notes = json.get("body").and_then(|b| b.as_str()).unwrap_or("").to_string();
-    Ok(Some(ReleaseInfo { tag, notes, asset_url }))
+    let assets = json.get("assets").and_then(|a| a.as_array());
+    let named = |name: &str| assets.and_then(|list| list.iter().find(|a| a.get("name").and_then(|n| n.as_str()) == Some(name)));
+    let api_sha256 = named(ASSET_NAME)
+        .and_then(|a| a.get("digest"))
+        .and_then(|d| d.as_str())
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .map(|h| h.to_ascii_lowercase());
+    let sums_url = named(SUMS_NAME).and_then(|a| a.get("browser_download_url")).and_then(|u| u.as_str()).map(String::from);
+    let page_url = json.get("html_url").and_then(|u| u.as_str()).map(String::from).unwrap_or_else(|| format!("https://github.com/{DEPLOY_REPO}/releases"));
+    Ok(Some(ReleaseInfo { tag, page_url, api_sha256, sums_url, notes, asset_url }))
+}
+
+/// Por qué esta copia no puede reemplazarse a sí misma (paquete del sistema, Flatpak, AppImage,
+/// carpeta sin permiso de escritura). `None` = puede actualizarse desde la app.
+pub fn self_update_blocker() -> Option<String> {
+    static CACHE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(compute_blocker).clone()
+}
+
+fn compute_blocker() -> Option<String> {
+    if std::env::var_os("APPIMAGE").is_some() || std::env::var_os("APPDIR").is_some() {
+        return Some("Esta copia es un AppImage: para actualizar descarga el AppImage nuevo.".to_string());
+    }
+    if std::env::var_os("FLATPAK_ID").is_some() || std::path::Path::new("/.flatpak-info").exists() {
+        return Some("Esta copia está instalada con Flatpak: se actualiza con Flatpak.".to_string());
+    }
+    if std::env::var_os("SNAP").is_some() {
+        return Some("Esta copia está instalada con Snap: se actualiza con Snap.".to_string());
+    }
+    let exe = installed_binary().ok()?;
+    if ["/usr/bin", "/usr/lib", "/opt", "/nix/store", "/app"].iter().any(|p| exe.starts_with(p)) {
+        return Some("Esta copia la instaló el sistema: se actualiza con el gestor de paquetes.".to_string());
+    }
+    let dir = exe.parent()?;
+    let probe = dir.join(format!(".waypoint-explorer.prueba-{}", std::process::id()));
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            None
+        }
+        Err(_) => Some("No hay permiso para escribir en la carpeta donde está instalada esta copia.".to_string()),
+    }
 }
 
 /// El archivo del programa que está corriendo. Si ya lo reemplazaron en disco mientras seguía
@@ -119,6 +168,10 @@ fn cache_dir() -> PathBuf {
 
 /// `waypoint-explorer --update`: busca, instala y cuenta lo que hizo. Devuelve el código de salida.
 pub fn run_cli() -> i32 {
+    if let Some(reason) = self_update_blocker() {
+        eprintln!("{}", tr_dyn(&reason));
+        return 1;
+    }
     println!("{}", tr("Buscando actualizaciones…"));
     let info = match check_latest() {
         Ok(Some(info)) => info,
@@ -144,9 +197,29 @@ pub fn run_cli() -> i32 {
     }
 }
 
+/// Compara el SHA-256 del paquete descargado con el publicado: primero el `SHA256SUMS` de la release
+/// y, si no lo trae, la suma que GitHub calculó al subirlo. Sin ninguna de las dos no se instala.
+/// Protege de descargas cortadas o corruptas y de un paquete cambiado sin su suma; NO prueba quién lo
+/// publicó (la suma viaja por el mismo canal que el paquete): eso pide una firma (ver CLAUDE.md).
+fn verify_download(info: &ReleaseInfo, tarball: &std::path::Path) -> Result<(), String> {
+    let from_sums = info.sums_url.as_ref().and_then(|url| {
+        let out = Command::new("curl").args(["-fsSL", "--max-time", "30", "--max-filesize", "1000000", url]).output().ok()?;
+        out.status.success().then(|| waypoint_core::checksum::find_in_sums(&String::from_utf8_lossy(&out.stdout), ASSET_NAME)).flatten()
+    });
+    let expected = from_sums.or_else(|| info.api_sha256.clone()).ok_or("La release no trae una suma de verificación, así que no se instala desde la app.")?;
+    let actual = waypoint_core::checksum::sha256_hex(tarball).map_err(|e| format!("No se pudo comprobar la descarga: {e}"))?;
+    if actual != expected {
+        return Err("La descarga no coincide con la suma publicada (archivo dañado o cambiado). No se instaló.".to_string());
+    }
+    Ok(())
+}
+
 /// Baja la release y reemplaza el binario en ejecución. Devuelve la ruta del
 /// binario nuevo, para relanzarlo. Bloqueante: llamar desde un hilo.
 pub fn install(info: &ReleaseInfo) -> Result<PathBuf, String> {
+    if let Some(reason) = self_update_blocker() {
+        return Err(reason);
+    }
     let target = installed_binary()?;
     let dir = target.parent().ok_or("Ruta de instalación inválida")?;
     let work = cache_dir().join(format!("update-{}", std::process::id()));
@@ -154,7 +227,7 @@ pub fn install(info: &ReleaseInfo) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     let tarball = work.join(ASSET_NAME);
     let dl = Command::new("curl")
-        .args(["-fsSL", "--max-time", "300", "-o"])
+        .args(["-fsSL", "--max-time", "300", "--max-filesize", "300000000", "-o"])
         .arg(&tarball)
         .arg(&info.asset_url)
         .status()
@@ -162,6 +235,11 @@ pub fn install(info: &ReleaseInfo) -> Result<PathBuf, String> {
     if !dl.success() {
         let _ = std::fs::remove_dir_all(&work);
         return Err("No se pudo descargar la actualización.".to_string());
+    }
+    // Integridad: la suma del paquete tiene que coincidir con la publicada, antes de abrirlo.
+    if let Err(e) = verify_download(info, &tarball) {
+        let _ = std::fs::remove_dir_all(&work);
+        return Err(e);
     }
     let ex = Command::new("tar").arg("-xzf").arg(&tarball).arg("-C").arg(&work).status().map_err(|e| format!("No se pudo ejecutar tar: {e}"))?;
     let new_bin = work.join("waypoint-explorer");
@@ -215,6 +293,33 @@ mod tests {
         assert_eq!(is_newer(&format!("build-{}", current_build() + 1)), Ok(true));
         assert_eq!(is_newer(&format!("build-{}", current_build())), Ok(false));
         assert!(is_newer("nightly").is_err());
+    }
+
+    fn info(sums_url: Option<String>, api_sha256: Option<String>) -> ReleaseInfo {
+        ReleaseInfo { tag: "v9.9.9".into(), page_url: String::new(), api_sha256, sums_url, notes: String::new(), asset_url: String::new() }
+    }
+
+    #[test]
+    fn verifica_la_suma_antes_de_instalar() {
+        let dir = std::env::temp_dir().join(format!("wp-updater-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pkg = dir.join(ASSET_NAME);
+        std::fs::write(&pkg, b"contenido del paquete").unwrap();
+        let good = waypoint_core::checksum::sha256_hex(&pkg).unwrap();
+        let sums = dir.join("SHA256SUMS");
+        std::fs::write(&sums, format!("{good}  {ASSET_NAME}\n")).unwrap();
+        let url = format!("file://{}", sums.display());
+        // Con el archivo de sumas.
+        assert!(verify_download(&info(Some(url.clone()), None), &pkg).is_ok());
+        // Con la suma de la API cuando no hay archivo de sumas.
+        assert!(verify_download(&info(None, Some(good.clone())), &pkg).is_ok());
+        // Paquete cambiado: no coincide.
+        std::fs::write(&pkg, b"otro contenido").unwrap();
+        assert!(verify_download(&info(Some(url), None), &pkg).unwrap_err().contains("no coincide"));
+        assert!(verify_download(&info(None, Some(good)), &pkg).is_err());
+        // Sin ninguna suma publicada no se instala.
+        assert!(verify_download(&info(None, None), &pkg).unwrap_err().contains("suma de verificación"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

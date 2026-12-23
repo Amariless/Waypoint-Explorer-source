@@ -66,5 +66,9 @@ tar -czf "$TMP/$LEGACY_ASSET" -C "$LEGACY_STAGE" .
 # Código fuente (del último commit), para el apartado "Source code" de la página pública.
 ./source-package.sh "$TMP" >/dev/null
 
-gh release create "$TAG" "$TMP/$ASSET" "$TMP/$LEGACY_ASSET" "$TMP/waypoint-explorer-source.tar.gz" --repo "$DEPLOY_REPO" --title "v$VERSION" --notes "$NOTES"
+# Sumas SHA-256 de todo lo que se sube: el actualizador de la app comprueba el paquete contra esto
+# antes de instalarlo (ver verify_download en app/src/updater.rs).
+(cd "$TMP" && sha256sum "$ASSET" "$LEGACY_ASSET" waypoint-explorer-source.tar.gz > SHA256SUMS)
+
+gh release create "$TAG" "$TMP/$ASSET" "$TMP/$LEGACY_ASSET" "$TMP/waypoint-explorer-source.tar.gz" "$TMP/SHA256SUMS" --repo "$DEPLOY_REPO" --title "v$VERSION" --notes "$NOTES"
 echo "Publicado: v$VERSION (etiqueta $TAG) en $DEPLOY_REPO"

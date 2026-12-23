@@ -910,3 +910,11 @@ No volver a preguntar en esta sesión	Don't ask again this session
 Accesibilidad	Accessibility
 Reducir animaciones	Reduce animations
 Más contraste	More contrast
+Abrir la página de la versión	Open the release page
+Esta copia es un AppImage: para actualizar descarga el AppImage nuevo.	This copy is an AppImage: to update, download the new AppImage.
+Esta copia está instalada con Flatpak: se actualiza con Flatpak.	This copy is installed with Flatpak: it updates through Flatpak.
+Esta copia está instalada con Snap: se actualiza con Snap.	This copy is installed with Snap: it updates through Snap.
+Esta copia la instaló el sistema: se actualiza con el gestor de paquetes.	This copy was installed by the system: it updates through the package manager.
+No hay permiso para escribir en la carpeta donde está instalada esta copia.	There is no permission to write in the folder where this copy is installed.
+La release no trae una suma de verificación, así que no se instala desde la app.	The release has no checksum, so it is not installed from the app.
+La descarga no coincide con la suma publicada (archivo dañado o cambiado). No se instaló.	The download does not match the published checksum (damaged or changed file). It was not installed.

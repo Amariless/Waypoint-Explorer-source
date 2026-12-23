@@ -115,6 +115,11 @@ fn install() {
         Notice::Offer(info) | Notice::Failed(info, _) => info,
         _ => return,
     };
+    // Una copia que no puede reemplazarse sola (sistema, Flatpak, AppImage): se abre la página.
+    if updater::self_update_blocker().is_some() {
+        let _ = gtk::gio::AppInfo::launch_default_for_uri(&info.page_url, None::<&gtk::gio::AppLaunchContext>);
+        return;
+    }
     set(Notice::Installing(info.clone()));
     let wanted = info.clone();
     in_background(
@@ -251,8 +256,17 @@ pub fn card(busy: &Rc<Cell<bool>>) -> gtk::Revealer {
             Notice::Offer(info) => {
                 title.set_label(tr("Hay una versión nueva de Waypoint Explorer"));
                 let notes = summary(&info.notes);
-                detail.set_label(&if notes.is_empty() { crate::updater::tag_label(&info.tag) } else { notes });
-                action.set_label(tr("Instalar y reiniciar"));
+                let shown = if notes.is_empty() { crate::updater::tag_label(&info.tag) } else { notes };
+                match updater::self_update_blocker() {
+                    Some(reason) => {
+                        detail.set_label(&format!("{shown}\n{}", crate::i18n::tr_dyn(&reason)));
+                        action.set_label(tr("Abrir la página de la versión"));
+                    }
+                    None => {
+                        detail.set_label(&shown);
+                        action.set_label(tr("Instalar y reiniciar"));
+                    }
+                }
             }
             Notice::Installing(info) => {
                 title.set_label(tr("Descargando la versión nueva…"));

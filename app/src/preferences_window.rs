@@ -750,6 +750,11 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             upd_btn.connect_clicked(move |btn| {
                 // Segundo clic con una actualización encontrada = instalarla.
                 let to_install = pending.borrow().clone();
+                // Copia que no puede reemplazarse sola: el segundo clic abre la página de la release.
+                if let (Some(info), true) = (&to_install, crate::updater::self_update_blocker().is_some()) {
+                    let _ = gtk::gio::AppInfo::launch_default_for_uri(&info.page_url, None::<&gtk::gio::AppLaunchContext>);
+                    return;
+                }
                 btn.set_sensitive(false);
                 upd_spinner.set_spinning(true);
                 let (tx, rx) = std::sync::mpsc::channel::<Result<(Option<crate::updater::ReleaseInfo>, Option<std::path::PathBuf>), String>>();
@@ -774,7 +779,13 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                                 if !info.notes.trim().is_empty() {
                                     upd_status.set_tooltip_text(Some(&info.notes));
                                 }
-                                btn.set_label(crate::i18n::tr("Instalar y reiniciar"));
+                                match crate::updater::self_update_blocker() {
+                                    Some(reason) => {
+                                        upd_status.set_label(&format!("{} ({})", crate::i18n::tr_dyn(&reason), info.tag));
+                                        btn.set_label(crate::i18n::tr("Abrir la página de la versión"));
+                                    }
+                                    None => btn.set_label(crate::i18n::tr("Instalar y reiniciar")),
+                                }
                                 *pending.borrow_mut() = Some(info);
                             }
                             Ok((None, None)) => upd_status.set_label(crate::i18n::tr("Ya tienes la última versión")),

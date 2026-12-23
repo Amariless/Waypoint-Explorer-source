@@ -11,6 +11,7 @@ pub mod apps;
 pub mod archive;
 pub mod audio_cover;
 pub mod bookmarks;
+pub mod checksum;
 pub mod default_app;
 pub mod disk_usage;
 pub mod downloads_view;
