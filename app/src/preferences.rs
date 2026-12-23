@@ -316,6 +316,91 @@ pub fn load() -> AppPrefs {
 /// un solo toggle de clase en el headerbar, nada más. Se llama al
 /// arrancar (con lo que ya estaba guardado) y en vivo cuando el usuario
 /// cambia la opción en Apariencia.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum WinBtn {
+    Minimize,
+    Maximize,
+    Close,
+}
+
+/// Parte una cadena de KDE (`ButtonsOnLeft=MS`, letras I minimizar, A maximizar, X cerrar).
+fn kde_buttons(letters: &str) -> Vec<WinBtn> {
+    letters
+        .chars()
+        .filter_map(|c| match c {
+            'I' => Some(WinBtn::Minimize),
+            'A' => Some(WinBtn::Maximize),
+            'X' => Some(WinBtn::Close),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Parte `gtk-decoration-layout` (`menu:minimize,maximize,close`): lo anterior a `:` va a la izquierda.
+fn gtk_buttons(side: &str) -> Vec<WinBtn> {
+    side.split(',')
+        .filter_map(|n| match n.trim() {
+            "minimize" => Some(WinBtn::Minimize),
+            "maximize" => Some(WinBtn::Maximize),
+            "close" => Some(WinBtn::Close),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Botones de ventana que el sistema quiere, a la izquierda y a la derecha. KDE: el orden de la
+/// decoración de KWin (`kwinrc`); el resto: `gtk-decoration-layout` (GNOME, Cinnamon, XFCE...).
+pub fn window_button_layout() -> (Vec<WinBtn>, Vec<WinBtn>) {
+    let kde = std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.to_uppercase().contains("KDE"));
+    if kde {
+        let cfg = std::env::var("XDG_CONFIG_HOME").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| format!("{}/.config", std::env::var("HOME").unwrap_or_default()));
+        let text = std::fs::read_to_string(format!("{cfg}/kwinrc")).unwrap_or_default();
+        let mut in_section = false;
+        let (mut left, mut right) = ("MS".to_string(), "HIAX".to_string());
+        for line in text.lines() {
+            let line = line.trim();
+            if line.starts_with('[') {
+                in_section = line == "[org.kde.kdecoration2]";
+            } else if in_section {
+                if let Some(v) = line.strip_prefix("ButtonsOnLeft=") {
+                    left = v.to_string();
+                } else if let Some(v) = line.strip_prefix("ButtonsOnRight=") {
+                    right = v.to_string();
+                }
+            }
+        }
+        return (kde_buttons(&left), kde_buttons(&right));
+    }
+    let layout = gtk::Settings::default().and_then(|s| s.gtk_decoration_layout()).map(|s| s.to_string()).unwrap_or_default();
+    match layout.split_once(':') {
+        Some((l, r)) => {
+            let (l, r) = (gtk_buttons(l), gtk_buttons(r));
+            if l.is_empty() && r.is_empty() { (vec![], vec![WinBtn::Minimize, WinBtn::Maximize, WinBtn::Close]) } else { (l, r) }
+        }
+        None => (vec![], vec![WinBtn::Minimize, WinBtn::Maximize, WinBtn::Close]),
+    }
+}
+
+/// Coloca los tres botones de la barra de título del lado y en el orden del sistema; los que el
+/// sistema no muestra se esconden.
+pub fn apply_window_layout(left_box: &gtk::Box, right_box: &gtk::Box, buttons: [(&gtk::Button, WinBtn); 3]) {
+    let (left, right) = window_button_layout();
+    for (b, _) in &buttons {
+        if let Some(parent) = b.parent().and_then(|p| p.downcast::<gtk::Box>().ok()) {
+            parent.remove(*b);
+        }
+    }
+    let find = |kind: WinBtn| buttons.iter().find(|(_, k)| *k == kind).map(|(b, _)| (*b).clone());
+    for (target, list) in [(left_box, &left), (right_box, &right)] {
+        for kind in list {
+            if let Some(b) = find(*kind) {
+                target.append(&b);
+            }
+        }
+        target.set_visible(!list.is_empty());
+    }
+}
+
 pub fn apply_window_buttons(headerbar: &gtk::Box, style: &str) {
     if style == "custom" {
         headerbar.add_css_class("custom-winbtns");
@@ -984,4 +1069,16 @@ pub fn show_dev_updater(parent: &gtk::Window) {
 pub fn relaunch_after_exit(binary: &impl AsRef<std::ffi::OsStr>) -> bool {
     const WAIT: &str = "while [ -e /proc/$1/status ] && ! grep -q '^State:.*Z' /proc/$1/status; do sleep 0.2; done; sleep 0.3; exec \"$0\"";
     std::process::Command::new("sh").arg("-c").arg(WAIT).arg(binary).arg(std::process::id().to_string()).spawn().is_ok()
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    #[test]
+    fn botones_de_kde_y_de_gtk() {
+        assert_eq!(kde_buttons("MSHIAX"), vec![WinBtn::Minimize, WinBtn::Maximize, WinBtn::Close]);
+        assert_eq!(kde_buttons("XAI"), vec![WinBtn::Close, WinBtn::Maximize, WinBtn::Minimize]);
+        assert_eq!(gtk_buttons("close,minimize"), vec![WinBtn::Close, WinBtn::Minimize]);
+        assert!(gtk_buttons("appmenu").is_empty());
+    }
 }

@@ -1175,6 +1175,15 @@ impl SimpleComponent for AppModel {
                     set_spacing: 2,
                     add_css_class: "waypoint-headerbar",
 
+                    // Botones de ventana del lado izquierdo, si el sistema los pone ahí (ver
+                    // preferences::window_button_layout). Vacío y oculto casi siempre.
+                    #[name(win_left)]
+                    gtk::Box {
+                        set_spacing: 2,
+                        set_valign: gtk::Align::Center,
+                        set_visible: false,
+                    },
+
                     // Flechas para desplazar las pestañas cuando no caben.
                     #[name(tab_left)]
                     gtk::Button {
@@ -1261,6 +1270,11 @@ impl SimpleComponent for AppModel {
                     // "custom-winbtns" en la barra (ver el CSS en init()).
                     // El ícono es un hijo explícito para poder esconderlo de
                     // verdad en el modo personalizado (punto de color).
+                    #[name(win_right)]
+                    gtk::Box {
+                        set_spacing: 2,
+                        set_valign: gtk::Align::Center,
+                    #[name(btn_min)]
                     gtk::Button {
                         add_css_class: "flat",
                         add_css_class: "winbtn-minimize",
@@ -1278,6 +1292,7 @@ impl SimpleComponent for AppModel {
                         },
                         connect_clicked[root] => move |_| root.minimize(),
                     },
+                    #[name(btn_max)]
                     gtk::Button {
                         add_css_class: "flat",
                         add_css_class: "winbtn-maximize",
@@ -1297,6 +1312,7 @@ impl SimpleComponent for AppModel {
                             if root.is_maximized() { root.unmaximize(); } else { root.maximize(); }
                         },
                     },
+                    #[name(btn_close)]
                     gtk::Button {
                         add_css_class: "flat",
                         add_css_class: "winbtn-close",
@@ -1313,6 +1329,7 @@ impl SimpleComponent for AppModel {
                             set_visible: model.winbtn_pref != "custom",
                         },
                         connect_clicked[root] => move |_| root.close(),
+                    },
                     },
                 },
             },
@@ -3973,6 +3990,15 @@ impl SimpleComponent for AppModel {
         model.path_entry_widget = widgets.path_entry.clone();
         model.search_entry_widget = widgets.search_entry.clone();
         preferences::apply_window_buttons(&model.headerbar, &preferences::load().window_buttons);
+        preferences::apply_window_layout(
+            &widgets.win_left,
+            &widgets.win_right,
+            [
+                (&widgets.btn_min, preferences::WinBtn::Minimize),
+                (&widgets.btn_max, preferences::WinBtn::Maximize),
+                (&widgets.btn_close, preferences::WinBtn::Close),
+            ],
+        );
         model.rebuild_tab_bar(&sender);
         model.rebuild_breadcrumb(&sender);
 
