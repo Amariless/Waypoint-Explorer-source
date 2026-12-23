@@ -195,6 +195,14 @@ pub(crate) const APP_CSS: &str = "
                 border: 1px solid @waypoint_hair;
                 box-shadow: none;
             }
+            /* Cierre de los desplegables: la caja, la flecha y el contenido son tres nodos y cada
+            uno traia su propia transicion de opacidad del tema (mas el fundido del compositor), asi
+            que al cerrar se apagaban a destiempo y se veia raro y lento. Sin transiciones en los
+            tres: el cierre es de un solo golpe. 'Reducir animaciones' ya lo apaga el resto. */
+            popover, popover > contents, popover > arrow, popover contents * {
+                transition: none;
+                animation: none;
+            }
             /* Botón del ícono de la app — se probó con caja/borde SIEMPRE
             visible y se sacó: pedido real, con captura comparando contra
             la propuesta: 'todavía tiene una caja atrás, quítasela'. Igual
