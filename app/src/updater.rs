@@ -24,6 +24,12 @@ const ASSET_NAME: &str = "waypoint-explorer-linux-x86_64.tar.gz";
 /// Sumas SHA-256 de los archivos de la release (las genera release.sh).
 const SUMS_NAME: &str = "SHA256SUMS";
 
+/// Clave pública de las actualizaciones, tal como la guarda Tauri (`waypoint-updater.key.pub`: el
+/// texto minisign en base64). VACÍA hasta que Alejo cree la clave: copiar ahí el contenido de
+/// `~/.tauri/waypoint-updater.key.pub`. Con la clave puesta, una actualización sin firma válida
+/// no se instala; vacía, solo se comprueba la suma SHA-256.
+const PUBLIC_KEY: &str = include_str!("../updater.pub");
+
 /// Versión de esta copia (la de app/Cargo.toml).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -75,6 +81,8 @@ pub struct ReleaseInfo {
     pub api_sha256: Option<String>,
     /// Archivo `SHA256SUMS` publicado por `release.sh` junto al paquete.
     pub sums_url: Option<String>,
+    /// Firma minisign (base64) del paquete: `<paquete>.sig` en la release.
+    pub sig_url: Option<String>,
     pub notes: String,
     pub asset_url: String,
 }
@@ -110,9 +118,10 @@ pub fn check_latest() -> Result<Option<ReleaseInfo>, String> {
         .and_then(|d| d.as_str())
         .and_then(|d| d.strip_prefix("sha256:"))
         .map(|h| h.to_ascii_lowercase());
+    let sig_url = named(&format!("{ASSET_NAME}.sig")).and_then(|a| a.get("browser_download_url")).and_then(|u| u.as_str()).map(String::from);
     let sums_url = named(SUMS_NAME).and_then(|a| a.get("browser_download_url")).and_then(|u| u.as_str()).map(String::from);
     let page_url = json.get("html_url").and_then(|u| u.as_str()).map(String::from).unwrap_or_else(|| format!("https://github.com/{DEPLOY_REPO}/releases"));
-    Ok(Some(ReleaseInfo { tag, page_url, api_sha256, sums_url, notes, asset_url }))
+    Ok(Some(ReleaseInfo { tag, page_url, api_sha256, sums_url, sig_url, notes, asset_url }))
 }
 
 /// Por qué esta copia no puede reemplazarse a sí misma (paquete del sistema, Flatpak, AppImage,
@@ -211,7 +220,29 @@ fn verify_download(info: &ReleaseInfo, tarball: &std::path::Path) -> Result<(), 
     if actual != expected {
         return Err("La descarga no coincide con la suma publicada (archivo dañado o cambiado). No se instaló.".to_string());
     }
-    Ok(())
+    if PUBLIC_KEY.trim().is_empty() {
+        return Ok(());
+    }
+    let url = info.sig_url.as_ref().ok_or("La release no trae firma. No se instaló.")?;
+    let out = Command::new("curl").args(["-fsSL", "--max-time", "30", "--max-filesize", "20000", url]).output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err("No se pudo descargar la firma de la actualización. No se instaló.".to_string());
+    }
+    let data = std::fs::read(tarball).map_err(|e| format!("No se pudo leer la descarga: {e}"))?;
+    verify_signature(PUBLIC_KEY, &data, &String::from_utf8_lossy(&out.stdout))
+}
+
+/// Comprueba una firma minisign. `public_key` y `signature` vienen en base64 del texto minisign
+/// completo, como los escribe Tauri (`tauri signer`).
+fn verify_signature(public_key: &str, data: &[u8], signature: &str) -> Result<(), String> {
+    use base64::Engine;
+    let decode = |s: &str| -> Result<String, String> {
+        let raw = base64::engine::general_purpose::STANDARD.decode(s.trim()).map_err(|_| "Firma o clave con formato inválido.".to_string())?;
+        String::from_utf8(raw).map_err(|_| "Firma o clave con formato inválido.".to_string())
+    };
+    let pk = minisign_verify::PublicKey::decode(&decode(public_key)?).map_err(|_| "La clave pública de actualizaciones no es válida.".to_string())?;
+    let sig = minisign_verify::Signature::decode(&decode(signature)?).map_err(|_| "La firma de la actualización no es válida. No se instaló.".to_string())?;
+    pk.verify(data, &sig, true).map_err(|_| "La firma de la actualización no coincide. No se instaló.".to_string())
 }
 
 /// Baja la release y reemplaza el binario en ejecución. Devuelve la ruta del
@@ -295,8 +326,19 @@ mod tests {
         assert!(is_newer("nightly").is_err());
     }
 
+    #[test]
+    fn firma_minisign_valida_y_alterada() {
+        use base64::Engine;
+        let b64 = |t: &str| base64::engine::general_purpose::STANDARD.encode(t);
+        let pk = b64("untrusted comment: minisign public key 29302C34BE564E55\nRWRVTly+NCwpQDl7CSchy2T2cGwhwD7vnxU2tM/9pHQmsRPUXnY7oqKO\n");
+        let sig = b64("untrusted comment: signature from minisign secret key\nRWRVTly+NCwpQLjJVG9/gRGPOFX6cbAosnzOb4LQY6QU1C7MDVQXedZXaJ/pnFxVogoeOFt1dyLY9F12q3xpbqMmiEtp/NNqQQA=\ntrusted comment: timestamp:1\tfile:test\nr2KSsrwO2O2nl265B+5wtaqxj6cgklRB5JbpJw6SbsxFZavdeKNHDXn8sNvetbPwhaYwd1vgc2PlJ4NAn2AMAQ==\n");
+        assert!(verify_signature(&pk, b"test", &sig).is_ok());
+        assert!(verify_signature(&pk, b"tesT", &sig).is_err());
+        assert!(verify_signature(&pk, b"test", "no-es-base64").is_err());
+    }
+
     fn info(sums_url: Option<String>, api_sha256: Option<String>) -> ReleaseInfo {
-        ReleaseInfo { tag: "v9.9.9".into(), page_url: String::new(), api_sha256, sums_url, notes: String::new(), asset_url: String::new() }
+        ReleaseInfo { tag: "v9.9.9".into(), page_url: String::new(), api_sha256, sums_url, sig_url: None, notes: String::new(), asset_url: String::new() }
     }
 
     #[test]

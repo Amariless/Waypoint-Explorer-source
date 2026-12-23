@@ -15,3 +15,6 @@ uuid = { version = "1", features = ["v4"] }
 libc = "0.2"
 # Respuesta de la API de releases de GitHub (updater.rs).
 serde_json = "1"
+# Verificacion de firmas minisign (el formato del actualizador de Tauri) de las actualizaciones.
+minisign-verify = "0.2"
+base64 = "0.22"
