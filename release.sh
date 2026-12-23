@@ -37,8 +37,9 @@ while [ "${1:-}" = "--puente" ] || [ "${1:-}" = "--sin-paquetes" ]; do
   case "$1" in --puente) BRIDGE=1 ;; --sin-paquetes) PACKAGES=0 ;; esac
   shift
 done
-NOTES="${1:-Nueva versión de Waypoint Explorer.}"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
+# Notas: el argumento, o docs/release-notes/v<version>.md si existe.
+if [ -n "${1:-}" ]; then NOTES="$1"; elif [ -f "docs/release-notes/v$VERSION.md" ]; then NOTES="$(cat "docs/release-notes/v$VERSION.md")"; else NOTES="New version of Waypoint Explorer."; fi
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Versión no válida en app/Cargo.toml: '$VERSION'" >&2; exit 1; }
 
 echo "== Build release =="

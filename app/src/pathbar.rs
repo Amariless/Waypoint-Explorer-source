@@ -150,6 +150,7 @@ pub fn crumb_separator(parent_path: String, highlight: Option<String>, hidden: b
 }
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
 

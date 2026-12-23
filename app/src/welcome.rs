@@ -345,9 +345,9 @@ fn theme_page(state: &Rc<State>, cb: &Callbacks) -> gtk::Box {
     row.set_column_spacing(12);
     row.set_row_spacing(12);
     row.set_column_homogeneous(true);
-    let mut n = 0;
     let mut group: Option<gtk::ToggleButton> = None;
-    for (code, title, kind) in [("light", "Claro", Preview::Light), ("dark", "Oscuro", Preview::Dark), ("system", "Como el sistema", Preview::System), ("colors", "Colores del sistema", Preview::Colors)] {
+    for (n, (code, title, kind)) in [("light", "Claro", Preview::Light), ("dark", "Oscuro", Preview::Dark), ("system", "Como el sistema", Preview::System), ("colors", "Colores del sistema", Preview::Colors)].into_iter().enumerate() {
+        let n = n as i32;
         let card = card(state, tr(title), kind);
         match &group {
             Some(g) => card.set_group(Some(g)),
@@ -370,7 +370,6 @@ fn theme_page(state: &Rc<State>, cb: &Callbacks) -> gtk::Box {
             });
         });
         row.attach(&card, n % 2, n / 2, 1, 1);
-        n += 1;
     }
     page.append(&row);
     page

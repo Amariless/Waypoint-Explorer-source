@@ -20,3 +20,19 @@ similares), entre ellas GTK 4 y relm4 para la interfaz, `syntect` y `two-face` p
 La lista completa se obtiene con `cargo metadata` en la carpeta del proyecto.
 Algunas funciones usan herramientas externas opcionales que no se distribuyen con el programa (`7z`,
 `ffmpeg`, `imagemagick`, `poppler`, etc.), cada una con su propia licencia.
+
+## Tipografía, íconos y firmas
+
+- **Archivo** (tipografía opcional que va dentro del programa): Omnibus-Type, licencia SIL Open Font License 1.1
+  (`app/fonts/OFL-Archivo.txt`).
+- **Papirus** (paquete de íconos que el usuario puede descargar desde Preferencias o la bienvenida): Papirus Development Team,
+  GPL-3.0. No viaja con el programa: se baja aparte de su repositorio oficial (`github.com/PapirusDevelopmentTeam/papirus-icon-theme`),
+  con una versión fija y su suma SHA-256 comprobada, y se guarda con su `LICENSE` y `AUTHORS`.
+- **minisign-verify** (comprobar la firma de las actualizaciones): Frank Denis, licencia MIT.
+- **appimagetool** (solo al empaquetar, no va dentro): proyecto AppImage, licencia MIT.
+
+## El AppImage
+
+El AppImage incluye bibliotecas de terceros con sus propias licencias, entre ellas GTK 4, GLib, Pango, Cairo, gdk-pixbuf y
+librsvg (LGPL 2.1 o posterior), libxml2, libpng, libjpeg-turbo y otras (MIT o similares). Su código fuente está en los
+proyectos de origen; las versiones exactas son las del `Dockerfile` de `packaging/appimage/`.

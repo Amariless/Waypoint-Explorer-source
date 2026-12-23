@@ -37,7 +37,7 @@ fn asset_name() -> &'static str {
 }
 
 /// Clave pública de las actualizaciones, tal como la guarda Tauri (`waypoint-updater.key.pub`: el
-/// texto minisign en base64). VACÍA hasta que Alejo cree la clave: copiar ahí el contenido de
+/// texto minisign en base64). VACÍA hasta que se cree la clave: copiar ahí el contenido de
 /// `~/.tauri/waypoint-updater.key.pub`. Con la clave puesta, una actualización sin firma válida
 /// no se instala; vacía, solo se comprueba la suma SHA-256.
 const PUBLIC_KEY: &str = include_str!("../updater.pub");
@@ -234,10 +234,10 @@ pub fn run_cli() -> i32 {
 /// y, si no lo trae, la suma que GitHub calculó al subirlo. Sin ninguna de las dos no se instala.
 /// Protege de descargas cortadas o corruptas y de un paquete cambiado sin su suma; NO prueba quién lo
 /// publicó (la suma viaja por el mismo canal que el paquete): eso pide una firma (ver CLAUDE.md).
-fn verify_download(info: &ReleaseInfo, tarball: &std::path::Path) -> Result<(), String> {
+fn verify_download(info: &ReleaseInfo, tarball: &std::path::Path, asset: &str) -> Result<(), String> {
     let from_sums = info.sums_url.as_ref().and_then(|url| {
         let out = Command::new("curl").args(["-fsSL", "--max-time", "30", "--max-filesize", "1000000", url]).output().ok()?;
-        out.status.success().then(|| waypoint_core::checksum::find_in_sums(&String::from_utf8_lossy(&out.stdout), asset_name())).flatten()
+        out.status.success().then(|| waypoint_core::checksum::find_in_sums(&String::from_utf8_lossy(&out.stdout), asset)).flatten()
     });
     let expected = from_sums.or_else(|| info.api_sha256.clone()).ok_or("La release no trae una suma de verificación, así que no se instala desde la app.")?;
     let actual = waypoint_core::checksum::sha256_hex(tarball).map_err(|e| format!("No se pudo comprobar la descarga: {e}"))?;
@@ -285,7 +285,7 @@ fn install_appimage(info: &ReleaseInfo, image: &std::path::Path) -> Result<PathB
         let _ = std::fs::remove_file(&staged);
         return Err("No se pudo descargar la actualización.".to_string());
     }
-    if let Err(e) = verify_download(info, &staged) {
+    if let Err(e) = verify_download(info, &staged, APPIMAGE_ASSET) {
         let _ = std::fs::remove_file(&staged);
         return Err(e);
     }
@@ -329,7 +329,7 @@ pub fn install(info: &ReleaseInfo) -> Result<PathBuf, String> {
         return Err("No se pudo descargar la actualización.".to_string());
     }
     // Integridad: la suma del paquete tiene que coincidir con la publicada, antes de abrirlo.
-    if let Err(e) = verify_download(info, &tarball) {
+    if let Err(e) = verify_download(info, &tarball, ASSET_NAME) {
         let _ = std::fs::remove_dir_all(&work);
         return Err(e);
     }
@@ -413,15 +413,52 @@ mod tests {
         std::fs::write(&sums, format!("{good}  {ASSET_NAME}\n")).unwrap();
         let url = format!("file://{}", sums.display());
         // Con el archivo de sumas.
-        assert!(verify_download(&info(Some(url.clone()), None), &pkg).is_ok());
+        assert!(verify_download(&info(Some(url.clone()), None), &pkg, ASSET_NAME).is_ok());
         // Con la suma de la API cuando no hay archivo de sumas.
-        assert!(verify_download(&info(None, Some(good.clone())), &pkg).is_ok());
+        assert!(verify_download(&info(None, Some(good.clone())), &pkg, ASSET_NAME).is_ok());
         // Paquete cambiado: no coincide.
         std::fs::write(&pkg, b"otro contenido").unwrap();
-        assert!(verify_download(&info(Some(url), None), &pkg).unwrap_err().contains("no coincide"));
-        assert!(verify_download(&info(None, Some(good)), &pkg).is_err());
+        assert!(verify_download(&info(Some(url), None), &pkg, ASSET_NAME).unwrap_err().contains("no coincide"));
+        assert!(verify_download(&info(None, Some(good)), &pkg, ASSET_NAME).is_err());
         // Sin ninguna suma publicada no se instala.
-        assert!(verify_download(&info(None, None), &pkg).unwrap_err().contains("suma de verificación"));
+        assert!(verify_download(&info(None, None), &pkg, ASSET_NAME).unwrap_err().contains("suma de verificación"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn el_appimage_se_reemplaza_solo_si_la_suma_coincide_y_arranca() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("wp-appimage-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = |name: &str, body: &str| {
+            let p = dir.join(name);
+            std::fs::write(&p, body).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            p
+        };
+        let current = script("actual.AppImage", "#!/bin/sh\necho viejo\n");
+        let nuevo = script("nuevo", "#!/bin/sh\necho waypoint-explorer 9.9.9\n");
+        let roto = script("roto", "#!/bin/sh\nexit 3\n");
+        let sums = |f: &std::path::Path| {
+            let sum_file = dir.join("SHA256SUMS");
+            std::fs::write(&sum_file, format!("{}  {APPIMAGE_ASSET}\n", waypoint_core::checksum::sha256_hex(f).unwrap())).unwrap();
+            format!("file://{}", sum_file.display())
+        };
+        let release = |file: &std::path::Path, sums_url: String| ReleaseInfo { asset_url: format!("file://{}", file.display()), ..info(Some(sums_url), None) };
+        // Suma que no corresponde: no se toca el actual.
+        let wrong = sums(&nuevo);
+        assert!(install_appimage(&release(&roto, wrong), &current).is_err());
+        assert_eq!(std::fs::read_to_string(&current).unwrap(), "#!/bin/sh\necho viejo\n");
+        // Suma buena pero no arranca: tampoco.
+        let u = sums(&roto);
+        assert!(install_appimage(&release(&roto, u), &current).unwrap_err().contains("no arranca"));
+        assert!(std::fs::read_to_string(&current).unwrap().contains("viejo"));
+        // Todo bien: se reemplaza y no queda el temporal.
+        let u = sums(&nuevo);
+        assert_eq!(install_appimage(&release(&nuevo, u), &current).unwrap(), current);
+        assert!(std::fs::read_to_string(&current).unwrap().contains("9.9.9"));
+        assert!(!dir.join(".Waypoint-Explorer.nuevo").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

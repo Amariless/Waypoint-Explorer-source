@@ -1648,6 +1648,7 @@ fn shrink_png_file(path: &str, max_dim: u32) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod resize_tests {
     use super::*;
 
