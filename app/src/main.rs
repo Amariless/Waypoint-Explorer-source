@@ -3135,8 +3135,7 @@ impl SimpleComponent for AppModel {
         thread_local! { static CSS_INSTALLED: Cell<bool> = const { Cell::new(false) }; }
         let css_first = !CSS_INSTALLED.with(|c| c.replace(true));
         let css = gtk::CssProvider::new();
-        let gtk_settings = gtk::Settings::default();
-        let is_dark_now = gtk_settings.as_ref().is_some_and(|s| s.is_gtk_application_prefer_dark_theme());
+        let is_dark_now = preferences::theme_is_dark();
         if css_first {
             kwin::keep_dialogs_off_taskbar();
             css.load_from_data(&full_css(is_dark_now));
@@ -3160,11 +3159,8 @@ impl SimpleComponent for AppModel {
         // superficies propias (headerbar/sidebar/toolbar) con la paleta
         // vieja, mientras el resto de la ventana (chrome nativo, texto) sí
         // saltaba al nuevo esquema — dos paletas mezcladas a la vez.
-        if let (Some(settings), true) = (gtk_settings, css_first) {
-            let css_live = css.clone();
-            settings.connect_notify_local(Some("gtk-application-prefer-dark-theme"), move |s, _| {
-                css_live.load_from_data(&full_css(s.is_gtk_application_prefer_dark_theme()));
-            });
+        if css_first {
+            preferences::follow_theme_changes(&css);
         }
         let dirs = waypoint_core::user_dirs::get_user_dirs();
         let home = dirs.home.clone();

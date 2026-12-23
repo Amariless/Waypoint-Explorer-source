@@ -79,7 +79,7 @@ impl Fields {
             tag
         });
         // Gris legible en los dos temas.
-        let dark = gtk::Settings::default().is_some_and(|s| s.is_gtk_application_prefer_dark_theme());
+        let dark = crate::preferences::theme_is_dark();
         dim.set_foreground(Some(if dark { "#9aa1ab" } else { "#565d66" }));
         let mut end = buffer.end_iter();
         for (i, (label, (_, value))) in labels.iter().zip(rows.iter()).enumerate() {

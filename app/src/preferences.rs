@@ -341,17 +341,24 @@ pub fn apply_theme(theme: &str) {
     let current = settings.gtk_theme_name().map(|s| s.to_string()).unwrap_or_default();
     let base = current.strip_suffix("-dark").or_else(|| current.strip_suffix("-Dark")).unwrap_or(&current).to_string();
     thread_local! {
-        static ORIGINAL_ICONS: RefCell<Option<String>> = const { RefCell::new(None) };
+        // Lo que el sistema tenía antes de que la app tocara nada: se vuelve a eso con «Sistema».
+        static ORIGINAL_SCHEME: RefCell<Option<(bool, Option<gtk::glib::Value>, String)>> = const { RefCell::new(None) };
     }
     ORIGINAL_ICONS.with(|o| {
         if o.borrow().is_none() {
             *o.borrow_mut() = settings.gtk_icon_theme_name().map(|s| s.to_string());
         }
     });
+    ORIGINAL_SCHEME.with(|o| {
+        if o.borrow().is_none() {
+            *o.borrow_mut() = Some((settings.is_gtk_application_prefer_dark_theme(), settings.find_property(COLOR_SCHEME).map(|_| settings.property_value(COLOR_SCHEME)), current.clone()));
+        }
+    });
     let original_icons = ORIGINAL_ICONS.with(|o| o.borrow().clone());
     match theme {
         "dark" => {
             settings.set_gtk_application_prefer_dark_theme(true);
+            set_color_scheme(&settings, "dark");
             for candidate in [format!("{base}-dark"), format!("{base}-Dark")] {
                 if theme_variant_exists(&candidate) {
                     settings.set_gtk_theme_name(Some(&candidate));
@@ -360,20 +367,112 @@ pub fn apply_theme(theme: &str) {
             }
             set_palette_override(Some(false));
             set_icon_variant(&settings, original_icons.as_deref(), Some(false));
+            gtk::glib::idle_add_local_once(refresh_after_theme_change);
         }
         "light" => {
             settings.set_gtk_application_prefer_dark_theme(false);
+            set_color_scheme(&settings, "light");
             if theme_variant_exists(&base) {
                 settings.set_gtk_theme_name(Some(&base));
             }
             set_palette_override(Some(true));
             set_icon_variant(&settings, original_icons.as_deref(), Some(true));
+            gtk::glib::idle_add_local_once(refresh_after_theme_change);
         }
         _ => {
+            // Sistema: se devuelve todo a como estaba al abrir (si antes se eligió claro/oscuro).
+            if let Some((prefer_dark, scheme, name)) = ORIGINAL_SCHEME.with(|o| o.borrow().clone()) {
+                settings.set_gtk_application_prefer_dark_theme(prefer_dark);
+                if let Some(v) = scheme {
+                    let _ = settings.set_property_from_value(COLOR_SCHEME, &v);
+                }
+                if settings.gtk_theme_name().is_some_and(|n| n.as_str() != name) {
+                    settings.set_gtk_theme_name(Some(&name));
+                }
+            }
             set_palette_override(None);
-            set_icon_variant(&settings, original_icons.as_deref(), None);
+            sync_icons_with_theme();
         }
     }
+}
+
+thread_local! {
+    static ORIGINAL_ICONS: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Con «Sistema» los íconos siguen al tema que de verdad se dibuja: un tema de íconos oscuro
+/// (breeze-dark, con trazos blancos) sobre una interfaz clara no se ve, y al revés.
+pub fn sync_icons_with_theme() {
+    let Some(settings) = gtk::Settings::default() else { return };
+    let original = ORIGINAL_ICONS.with(|o| o.borrow().clone());
+    set_icon_variant(&settings, original.as_deref(), Some(!theme_is_dark()));
+}
+
+/// Propiedad de GTK 4.20 o más nuevo que dice si la interfaz es clara u oscura. Con GTK más viejo
+/// no existe y alcanza con `prefer-dark-theme`.
+const COLOR_SCHEME: &str = "gtk-interface-color-scheme";
+
+fn set_color_scheme(settings: &gtk::Settings, nick: &str) {
+    let Some(pspec) = settings.find_property(COLOR_SCHEME) else { return };
+    let Some(class) = gtk::glib::EnumClass::with_type(pspec.value_type()) else { return };
+    if let Some(v) = class.to_value_by_nick(nick) {
+        let _ = settings.set_property_from_value(COLOR_SCHEME, &v);
+    }
+}
+
+/// ¿El tema que GTK está dibujando de verdad es oscuro? Se mira el color de texto que resuelve
+/// (texto claro = tema oscuro) y no ninguna bandera: `prefer-dark-theme` puede decir una cosa y
+/// el tema (Mint-Y-Dark con la bandera apagada, Adwaita con GTK 4.20+ que la ignora, un tema sin
+/// variante oscura) otra, y con la paleta propia eligiendo por la bandera quedaba fondo oscuro
+/// con texto oscuro. Fondo y texto tienen que salir de la misma fuente: el color de texto del tema.
+pub fn theme_is_dark() -> bool {
+    // Un widget suelto (sin ventana) devuelve blanco por defecto: se mira una ventana de verdad.
+    let probe = gtk::Window::list_toplevels().into_iter().find_map(|w| w.downcast::<gtk::Window>().ok());
+    let Some(window) = probe else {
+        return gtk::Settings::default().is_some_and(|s| s.is_gtk_application_prefer_dark_theme());
+    };
+    let c = window.color();
+    0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue() > 0.5
+}
+
+thread_local! {
+    static PALETTE: RefCell<Option<(gtk::CssProvider, bool)>> = const { RefCell::new(None) };
+}
+
+/// Vuelve a pintar la paleta propia y los íconos cada vez que cambia algo que decide el aspecto
+/// del tema (claro/oscuro del sistema, tema elegido, la opción de la app).
+pub fn follow_theme_changes(css: &gtk::CssProvider) {
+    PALETTE.with(|p| *p.borrow_mut() = Some((css.clone(), theme_is_dark())));
+    let Some(settings) = gtk::Settings::default() else { return };
+    let mut props = vec!["gtk-application-prefer-dark-theme", "gtk-theme-name"];
+    if settings.find_property(COLOR_SCHEME).is_some() {
+        props.push(COLOR_SCHEME);
+    }
+    for prop in props {
+        // GTK recarga el tema en este mismo aviso; se mira en el cuadro siguiente por si acaso.
+        settings.connect_notify_local(Some(prop), |_, _| {
+            gtk::glib::idle_add_local_once(refresh_after_theme_change);
+        });
+    }
+}
+
+fn refresh_after_theme_change() {
+    let dark = theme_is_dark();
+    let css = PALETTE.with(|p| {
+        let mut p = p.borrow_mut();
+        match p.as_mut() {
+            Some((css, last)) if *last != dark => {
+                *last = dark;
+                Some(css.clone())
+            }
+            _ => None,
+        }
+    });
+    if let Some(css) = css {
+        css.load_from_data(&crate::css::full_css(dark));
+    }
+    // Los íconos siempre acordes a lo que se ve, aunque el tema pedido no haya podido cambiar.
+    sync_icons_with_theme();
 }
 
 /// Menos animación: apaga las de GTK (transiciones de CSS, Revealer, Stack) para toda la app.
