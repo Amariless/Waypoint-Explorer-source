@@ -35,6 +35,10 @@ QUERY="$(command -v gdk-pixbuf-query-loaders || ls /usr/lib/x86_64-linux-gnu/gdk
 GDK_PIXBUF_MODULEDIR="$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders" "$QUERY" > "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders.cache"
 sed -i "s|$APPDIR|@APPDIR@|g" "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders.cache"
 
+# libxml2 propio sin ICU en lugar del de Ubuntu (y fuera los libicu* que arrastraba).
+rm -f "$APPDIR"/usr/lib/libicu*.so*
+cp -L /opt/xml2/lib/libxml2.so.2 "$APPDIR/usr/lib/libxml2.so.2"
+
 # Datos de GLib/GTK (esquemas de gsettings) y el icono/desktop.
 cp /opt/gtk/share/glib-2.0/schemas/*.xml "$APPDIR/usr/share/glib-2.0/schemas/" 2>/dev/null || true
 glib-compile-schemas "$APPDIR/usr/share/glib-2.0/schemas"

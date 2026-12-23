@@ -50,5 +50,11 @@ RUN cd /tmp && curl -fsSL https://download.gnome.org/sources/gtk/${GTK_VERSION%.
       -Dsysprof=disabled -Dx11-backend=true -Dwayland-backend=true \
  && ninja -C gtk-build install && rm -rf gtk-build gtk-${GTK_VERSION}
 
+# libxml2 SIN ICU (lo usa librsvg para los iconos SVG): el de Ubuntu arrastra 30 MB de datos de ICU
+# (libicudata) que el AppImage no necesita. Va aparte en /opt/xml2 y solo se copia al paquete.
+RUN cd /tmp && curl -fsSL https://download.gnome.org/sources/libxml2/2.9/libxml2-2.9.14.tar.xz | tar xJ \
+ && cd libxml2-2.9.14 && ./configure --prefix=/opt/xml2 --without-python --without-icu --without-lzma --disable-static >/dev/null \
+ && make -j4 >/dev/null && make install >/dev/null && cd /tmp && rm -rf libxml2-2.9.14
+
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 WORKDIR /work
