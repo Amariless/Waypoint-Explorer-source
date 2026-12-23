@@ -1,13 +1,20 @@
 # Empaquetado
 
-Estado de cada formato (lo que se probó de verdad y lo que no):
+Qué publica `release.sh` y qué se probó de verdad (2026-12-23, contenedores Docker con Xvfb, sin GPU):
 
-| Formato | Estado | Dónde |
+| Formato | Pide | Probado en |
 |---|---|---|
-| Binario suelto + `install.sh` | Es lo que publica `release.sh`. Pide GTK 4.12 o más nuevo y glibc 2.39 en el sistema | raíz del repo |
-| AppImage con GTK4 incluido | Construido y arrancado en un contenedor limpio de Ubuntu 22.04 (hasta `--version`) y con ventana en el banco del portátil | `appimage/` |
-| Flatpak | Manifiesto escrito, **sin compilar** (no hay `flatpak-builder` en esta máquina y no se instalan paquetes) | `flatpak/` |
-| Arch/AUR (`-bin`) | `PKGBUILD` sin probar con `makepkg` | `PKGBUILD` |
+| `Waypoint-Explorer-x86_64.AppImage` (GTK 4.12 incluido, 19 MB) | glibc 2.35 o más nueva, y lo que cualquier escritorio ya trae (ver abajo) | Ubuntu 22.04 mínimo, Debian 12, Fedora 42, Arch, openSUSE Tumbleweed: arranca y dibuja la bienvenida |
+| `waypoint-explorer_<v>_amd64.deb` | glibc 2.39, GTK 4.12 | instala y arranca (`--version`) en Ubuntu 24.04 y Debian 13; en Debian 12 el gestor lo rechaza por las dependencias, como debe |
+| `waypoint-explorer-<v>-1.x86_64.rpm` | glibc 2.39, GTK 4.12 | instala y arranca en Fedora 42, Fedora 44 y openSUSE Tumbleweed |
+| `waypoint-explorer-linux-x86_64.tar.gz` + `instalar.sh` | glibc 2.39, GTK 4.12 | es lo que baja el actualizador interno |
+| Arch/AUR (`PKGBUILD`, paquete «-bin») | | sin probar con `makepkg` |
+
+**Flatpak: no se ofrece.** Un explorador de archivos necesita ver todo el disco y lanzar herramientas del sistema (`7z`, `ffmpeg`,
+`plocate`, `git`, terminales); dentro del sandbox no existen y la papelera real tampoco se alcanza. Se retiró el manifiesto.
+
+Todo se arma con `./release.sh` (el AppImage y el `.rpm` piden Docker; `--sin-paquetes` publica solo el tar.gz).
+Se firman con minisign el tar.gz y el AppImage si existe `~/.tauri/waypoint-updater.key` (ver `release.sh` y «Firmas»).
 
 ## AppImage
 
@@ -15,43 +22,39 @@ Estado de cada formato (lo que se probó de verdad y lo que no):
 packaging/appimage/build.sh [carpeta-de-salida]     # necesita Docker; no instala nada en el sistema
 ```
 
-- Se compila en Ubuntu 22.04 (glibc 2.35): corre en cualquier sistema con glibc 2.35 o más nuevo (Mint 21,
-  Ubuntu 22.04, Debian 12 y posteriores). La base trae GTK 4.6 y la app pide 4.12, así que el contenedor
-  compila GLib 2.78 y GTK 4.12.5 (y Wayland 1.22 / wayland-protocols 1.32, solo para compilar). La primera
-  vez tarda unos minutos; las siguientes reutilizan la caché de Docker.
-- **No lleva `libwayland-client.so.0`** (ni libGL/EGL, libdrm, fontconfig, freetype, harfbuzz, libX11, libxcb ni libc):
-  vienen del sistema. Un cliente Wayland viejo dentro del paquete contra un compositor nuevo deja la ventana en negro.
-- El sistema que lo ejecute necesita lo que cualquier escritorio ya trae: fontconfig, freetype, harfbuzz, libwayland-client,
-  libwayland-egl, libX11, libxcb (+ render y shm), libGL/libEGL. En un Ubuntu 22.04 mínimo se comprobó con:
-  `libfontconfig1 libfreetype6 libharfbuzz0b libwayland-client0 libwayland-egl1 libx11-6 libxcb1 libxcb-render0 libxcb-shm0 libgl1 libegl1`.
-- Tamaño: unos 15 MB comprimido (39 MB abierto).
-- `appimagetool` se descarga de su release `continuous` dentro del contenedor (no queda en el sistema).
-  Para un paquete que se vaya a publicar, conviene fijar esa descarga a una versión y comprobar su suma.
-- Dentro de un AppImage el actualizador interno no reemplaza nada (el archivo es de solo lectura): muestra el motivo y
-  abre la página de la versión. Para actualizar se baja el AppImage nuevo.
-- Sin probar: otras distribuciones reales aparte de la máquina de desarrollo y el contenedor; Wayland nativo en un
-  compositor distinto de KWin; la opción de integrar con `appimaged`/AppImageLauncher.
-- No se agrega a `release.sh` a propósito: publicar un segundo artefacto es una decisión aparte.
+- Se compila en Ubuntu 22.04 (glibc 2.35). La base trae GTK 4.6 y la app pide 4.12, así que el contenedor compila GLib 2.78,
+  GTK 4.12.5, Wayland 1.22 / wayland-protocols 1.32 (solo para compilar), dconf 0.40 y un libxml2 sin ICU (con el de Ubuntu el
+  paquete pesaba 31 MB por los datos de ICU que arrastraba librsvg). La primera vez tarda unos minutos.
+- Lleva el módulo de dconf de GSettings (sin él una GLib propia no ve el tema, los íconos, la letra ni los botones de ventana del
+  escritorio) y los cargadores de imágenes de gdk-pixbuf con SVG (íconos simbólicos). `AppRun` arma en cada arranque el caché de
+  cargadores con la ruta de esta copia.
+- **No lleva** `libwayland-client`, libGL/EGL, libdrm, fontconfig, freetype, harfbuzz, libX11, libxcb ni libc: vienen del sistema.
+  Un cliente Wayland viejo dentro del paquete contra un compositor nuevo deja la ventana en negro. Lo que hace falta en un sistema
+  mínimo: `libfontconfig1 libfreetype6 libharfbuzz0b libwayland-client0 libwayland-egl1 libx11-6 libxcb1 libxcb-render0 libxcb-shm0 libgl1 libegl1`.
+- `appimagetool` va fijo en la 1.9.1 con su suma SHA-256 (`inside.sh`); si la descarga no coincide, el empaquetado se detiene.
+- Se actualiza solo: el actualizador baja `Waypoint-Explorer-x86_64.AppImage` de la release, comprueba suma y firma, comprueba que el nuevo
+  arranque y recién entonces lo renombra encima del archivo (si la carpeta es escribible; si no, abre la página de la versión).
+- Sin probar: Wayland nativo en un compositor distinto de KWin con el AppImage; integración con `appimaged`/AppImageLauncher.
+- Límite conocido: en un sistema SIN ningún tema de íconos (solo hicolor) los íconos simbólicos que GTK no trae incluidos (unos 50 nombres: editar,
+  ordenar, enviar, vistas...) salen como «imagen que falta». Los íconos de archivos y carpetas sí tienen reserva propia fina.
 
-## Flatpak
+## .deb y .rpm
 
-`flatpak/com.waypoint.explorer.yml` (runtime GNOME 47, que ya trae GTK 4.16). Un explorador de archivos tiene que ver todo
-el disco, así que pide `--filesystem=host`: **no es una app aislada** y por eso Flathub puede no aceptarla tal cual
-(las apps con acceso total necesitan justificación). Qué se pierde o cambia dentro del sandbox:
+```bash
+packaging/native/build.sh [carpeta-de-salida]
+```
 
-- Los comandos del sistema que la app lanza (`7z`, `ffmpeg`, `pdftoppm`, `plocate`, `git`, `xdg-mime`, `busctl`, terminales,
-  LibreOffice) **no existen** en el sandbox: comprimir/extraer, miniaturas de documentos, vista previa de audio/PDF/Office,
-  búsqueda indexada, estado de Git y «Abrir en terminal» dejan de funcionar salvo que se empaqueten dentro.
-- Abrir con otras aplicaciones y la sección de apps instaladas ven solo las del Flatpak; no las del sistema.
-- Poner Waypoint como explorador predeterminado y Meta+E (KDE) no se pueden hacer desde adentro.
-- La papelera: la app usa `$XDG_DATA_HOME/Trash`, que en el sandbox apunta a `~/.var/app/com.waypoint.explorer`, no a la papelera real
-  del usuario. Habría que redirigirla; sin eso, «borrar» no llega a la papelera de verdad. Es lo más grave y no se verificó.
-- Notas, etiquetas y ajustes se guardan en `~/.var/app/com.waypoint.explorer/`, separados de una instalación normal.
-- El actualizador interno se apaga (lo detecta `FLATPAK_ID`).
-- Para Flathub hay que compilar sin red: generar `cargo-sources.json` con `flatpak-cargo-generator` (el manifiesto actual
-  permite la red solo para pruebas locales).
+El `.deb` se arma a mano (ar + tar, sin dpkg); el `.rpm` en un contenedor de Fedora con `rpmbuild`. Instalan en `/usr` (el actualizador interno
+ve que lo gestiona el sistema y solo avisa). Piden la misma base que el binario suelto, que se compila con glibc 2.39: Debian 13, Ubuntu 24.04,
+Mint 22, Fedora 40, openSUSE Tumbleweed y más nuevos. Para sistemas más viejos, el AppImage.
 
-Recomendación: el AppImage cubre mejor el caso «mi distro es vieja»; el Flatpak solo vale la pena si se acepta perder las funciones de la lista.
+## Firmas
+
+Las actualizaciones se firman con minisign en el formato de Tauri. La clave privada (`~/.tauri/waypoint-updater.key`) nunca entra al repositorio;
+la pública va en `app/updater.pub` (vacía = solo se comprueba la suma SHA-256). `release.sh` necesita `minisign` (o `rsign`) para firmar y se
+detiene si hay clave pública configurada y no puede firmar. La contraseña de la clave, si tiene, va en `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+Se probó con una clave de prueba de minisign real: la firma que produce el comando de `release.sh` la acepta `minisign-verify` y se rechaza
+con un byte cambiado.
 
 ## Windows y macOS
 
