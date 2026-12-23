@@ -1,4 +1,7 @@
 #![allow(deprecated)]
+// Los cierres de GTK con estado compartido (Rc<RefCell<Option<Rc<dyn Fn()>>>>) son idiomaticos en toda la
+// interfaz: darles un alias a cada uno no los vuelve mas claros.
+#![allow(clippy::type_complexity)]
 // Ventana real (no el piso de prueba anterior): barra lateral navegable a
 // la izquierda + listado de archivos a la derecha, con un `Gtk::Paned` de
 // verdad en el medio (arrastrable, a diferencia del ancho fijo que tiene
@@ -97,13 +100,6 @@ const PROGRESSIVE_RENDER_LIMIT: usize = 300;
 /// del mouse anterior que ya se fue) abra el submenú de todos modos —
 /// connect_leave lo invalida apenas el mouse se va, sea cual sea el
 /// motivo (se fue del todo, entró al submenú, lo que sea).
-
-
-
-
-
-
-
 /// Una columna de datos de la vista de lista (Modificado/Tipo/Tamaño) —
 /// promovido a nivel de módulo (antes vivía adentro de `init()`) para
 /// poder guardar `Rc<Vec<ColumnHandle>>` como campo de AppModel
@@ -2362,7 +2358,7 @@ impl SimpleComponent for AppModel {
                                     let widget = gesture.widget();
                                     // Dentro de la sección de apps instaladas NO va el
                                     // menú de fondo del listado.
-                                    if widget.as_ref().is_some_and(|w| in_installed_apps_section(w)) {
+                                    if widget.as_ref().is_some_and(in_installed_apps_section) {
                                         return;
                                     }
                                     let (tx, ty) = widget
@@ -2382,7 +2378,7 @@ impl SimpleComponent for AppModel {
                                     let Some(widget) = gesture.widget() else { return };
                                     // pick() le pregunta a GTK qué widget hay de verdad bajo el punto.
                                     let picked = widget.pick(x, y, gtk::PickFlags::DEFAULT);
-                                    let on_row = picked.as_ref().is_some_and(|w| within_file_row(w));
+                                    let on_row = picked.as_ref().is_some_and(within_file_row);
                                     let on_control = picked.as_ref().is_some_and(|w| w.ancestor(gtk::Button::static_type()).is_some() || w.ancestor(gtk::Scrollbar::static_type()).is_some() || in_installed_apps_section(w));
                                     press_on_entry.set(on_row || on_control);
                                     if press_on_entry.get() {
@@ -2550,7 +2546,7 @@ impl SimpleComponent for AppModel {
                                 connect_pressed[sender, grid_widget = grid_widget.clone()] => move |gesture, _, x, y| {
                                     let widget = gesture.widget();
                                     // La sección de apps instaladas no abre el menú de fondo.
-                                    if widget.as_ref().is_some_and(|w| in_installed_apps_section(w)) {
+                                    if widget.as_ref().is_some_and(in_installed_apps_section) {
                                         return;
                                     }
                                     let (tx, ty) = widget
@@ -2568,7 +2564,7 @@ impl SimpleComponent for AppModel {
                                 connect_drag_begin[press_on_entry = grid_press_on_entry.clone(), band = grid_band.clone()] => move |gesture, x, y| {
                                     let Some(widget) = gesture.widget() else { return };
                                     let picked = widget.pick(x, y, gtk::PickFlags::DEFAULT);
-                                    let on_cell = picked.as_ref().is_some_and(|w| within_grid_cell(w));
+                                    let on_cell = picked.as_ref().is_some_and(within_grid_cell);
                                     let on_control = picked.as_ref().is_some_and(|w| w.ancestor(gtk::Button::static_type()).is_some() || w.ancestor(gtk::Scrollbar::static_type()).is_some() || in_installed_apps_section(w));
                                     press_on_entry.set(on_cell || on_control);
                                     if press_on_entry.get() {
@@ -3445,9 +3441,8 @@ impl SimpleComponent for AppModel {
             // entre sesiones — antes siempre arrancaba en los defaults
             // (ViewMode::List, false, false) sin importar qué había
             // dejado el usuario la vez anterior.
-            view_mode: if std::env::var("WAYPOINT_DEBUG_GRID").is_ok() {
-                ViewMode::Grid // debug: forzar grilla para medir columnas
-            } else if startup_prefs.view_mode == "grid" { ViewMode::Grid } else { ViewMode::List },
+            // WAYPOINT_DEBUG_GRID fuerza la grilla para medir columnas.
+            view_mode: if std::env::var("WAYPOINT_DEBUG_GRID").is_ok() || startup_prefs.view_mode == "grid" { ViewMode::Grid } else { ViewMode::List },
             groups: Vec::new(),
             load_flat_entries: Vec::new(),
             notice: None,
@@ -5284,7 +5279,7 @@ impl SimpleComponent for AppModel {
             AppMsg::DebugTriggerRename(i) => {
                 if let Some(g) = self.groups.get(i) {
                     let entry = g.primary.clone();
-                    self.reselect_by_paths(&[entry.path.clone()]);
+                    self.reselect_by_paths(std::slice::from_ref(&entry.path));
                     self.start_rename(entry);
                 }
             }
@@ -7090,7 +7085,7 @@ impl SimpleComponent for AppModel {
                                 self.clipboard = None;
                                 sysclip::clear();
                             }
-                            (!pairs.is_empty()).then(|| UndoAction::Move(pairs))
+                            (!pairs.is_empty()).then_some(UndoAction::Move(pairs))
                         } else {
                             (!pairs.is_empty()).then(|| UndoAction::Copy(pairs.into_iter().map(|(_, copy)| copy).collect()))
                         };
@@ -7271,7 +7266,7 @@ fn main() {
             if first.replace(false) {
                 // El primer lanzamiento ya armó su ventana al arrancar (relm4); solo hay que mostrarla.
                 app.activate();
-                return 0.into();
+                return 0;
             }
             let cwd = cmd.cwd();
             let args: Vec<String> = cmd.arguments().iter().skip(1).map(|a| a.to_string_lossy().to_string()).collect();
@@ -7284,7 +7279,7 @@ fn main() {
                 }
             });
             open_new_window(app, path.map(|a| fs_ops::normalize_location(&a)), token.as_deref(), false);
-            0.into()
+            0
         });
     }
     // Primer argumento (si vino uno) = carpeta donde arrancar la primera ventana.

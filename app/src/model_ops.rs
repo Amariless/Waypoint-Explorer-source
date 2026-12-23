@@ -1085,7 +1085,7 @@ impl AppModel {
         places.retain(|(_, p)| !targets.iter().any(|t| t == p));
         let col = gtk::Box::new(gtk::Orientation::Vertical, 2);
         col.set_margin_all(4);
-        let head = gtk::Label::new(Some(&crate::i18n::tr("Copiar o mover a:").to_string()));
+        let head = gtk::Label::new(Some(crate::i18n::tr("Copiar o mover a:")));
         head.set_halign(gtk::Align::Start);
         head.set_margin_start(8);
         head.add_css_class("dim-label");

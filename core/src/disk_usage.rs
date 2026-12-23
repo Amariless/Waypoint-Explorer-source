@@ -69,6 +69,6 @@ pub fn get_dir_sizes(path: String) -> Result<Vec<SizeEntry>, String> {
         };
         out.push(SizeEntry { name, path: p.to_string_lossy().to_string(), size, is_dir, is_other_fs });
     }
-    out.sort_by(|a, b| b.size.cmp(&a.size));
+    out.sort_by_key(|e| std::cmp::Reverse(e.size));
     Ok(out)
 }

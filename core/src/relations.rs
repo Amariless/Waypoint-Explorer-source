@@ -113,8 +113,8 @@ fn store() -> &'static Mutex<Vec<RelationRule>> {
     })
 }
 
-fn persist(list: &Vec<RelationRule>) {
-    let wrapper = StoredRules { version: 1, rules: list.clone() };
+fn persist(list: &[RelationRule]) {
+    let wrapper = StoredRules { version: 1, rules: list.to_vec() };
     let _ = sidecar::save(FILE, &wrapper);
 }
 

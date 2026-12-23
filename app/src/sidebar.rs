@@ -1110,30 +1110,28 @@ impl SidebarModel {
                     }
                 }
                 "Marcadores" => {
-                if !bookmarks.is_empty() {
-                    if !add_section_title("Marcadores") {
+                if !bookmarks.is_empty()
+                    && !add_section_title("Marcadores") {
                         for bm in &bookmarks {
                             add_removable_row(&bm.name, if bm.icon.is_empty() { "folder" } else { bm.icon.as_str() }, bm.path.clone(), bm.id.clone());
                         }
                     }
                 }
-                }
                 "Recientes" => {
                 // Carpetas visitadas hace poco que no tienen fila propia.
-                        if !recents.is_empty() {
-                    if !add_section_title("Recientes") {
+                        if !recents.is_empty()
+                    && !add_section_title("Recientes") {
                         for p in &recents {
                             let name = std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.clone());
                             add_row(&name, "folder", p.clone(), None, None);
                         }
                     }
                 }
-                }
                 "Unidades" => {
                 // Unidades cacheadas por refresh_data (hilo de fondo) — ver el
                 // comentario en SidebarModel.
-                if !drives.is_empty() || !unmounted.is_empty() {
-                    if !section_hidden("Unidades") && !add_section_title("Unidades") {
+                if (!drives.is_empty() || !unmounted.is_empty())
+                    && !section_hidden("Unidades") && !add_section_title("Unidades") {
                         let mounts = gtk::gio::VolumeMonitor::get().mounts();
                         for d in &drives {
                             let row = add_row(&d.label, "drive-harddisk", d.mount_point.clone(), (d.total_bytes > 0).then_some((d.free_bytes, d.total_bytes)), None);
@@ -1152,7 +1150,6 @@ impl SidebarModel {
                             add_row(&format!("{name} (sin montar)"), "drive-removable-media", format!("{VOLUME_PREFIX}{id}"), None, None);
                         }
                     }
-                }
                 }
                 "Etiquetas" => {
                 // Etiquetas de color que ya se usaron: clic = todos los archivos con esa etiqueta.
@@ -1190,15 +1187,14 @@ impl SidebarModel {
                     }
                 }
                 }
-                "Red" => {
+                "Red"
                 // Red: servidores ya conectados y la entrada para conectar a uno nuevo.
-                if !section_hidden("Red") && !add_section_title("Red") {
+                if !section_hidden("Red") && !add_section_title("Red") => {
                     for (name, path) in network_mounts() {
                         let row = add_row(&name, "folder-remote", path.clone(), None, None);
                         attach_eject_button(&row, path, sender);
                     }
                     add_row("Conectar a servidor…", "network-server", format!("{CONNECT_PREFIX}server"), None, None);
-                }
                 }
                 _ => {}
             }

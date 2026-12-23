@@ -457,7 +457,7 @@ pub(crate) fn needs_delete_confirmation(paths: &[String]) -> bool {
             return false;
         }
         let ext = std::path::Path::new(p).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-        !ext.is_empty() && prefs.confirm_delete_extensions.iter().any(|x| *x == ext)
+        !ext.is_empty() && prefs.confirm_delete_extensions.contains(&ext)
     });
     if listed_extension {
         return true;

@@ -162,10 +162,10 @@ fn table_widget(rows: &[Vec<String>], header: bool, paper: bool) -> gtk::Grid {
     // Ancho mínimo por columna (en caracteres), para que el texto no se parta letra por letra.
     let widths: Vec<i32> = (0..ncols).map(|ci| rows.iter().filter_map(|r| r.get(ci)).map(|c| c.lines().map(|l| l.chars().count()).max().unwrap_or(0)).max().unwrap_or(0).clamp(2, 34) as i32 + 2).collect();
     for (ri, row) in rows.iter().enumerate() {
-        for ci in 0..ncols {
+        for (ci, &width) in widths.iter().enumerate() {
             let text = row.get(ci).map(|s| s.as_str()).unwrap_or("");
             let l = gtk::Label::new(Some(text));
-            l.set_width_chars(widths[ci]);
+            l.set_width_chars(width);
             l.set_xalign(0.0);
             l.set_wrap(true);
             l.set_wrap_mode(gtk::pango::WrapMode::WordChar);

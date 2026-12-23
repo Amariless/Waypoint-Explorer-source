@@ -127,7 +127,7 @@ pub(crate) fn message(id: &str) -> Option<AppMsg> {
 }
 
 thread_local! {
-    static OVERRIDES: RefCell<Overrides> = RefCell::new(Overrides::new());
+    static OVERRIDES: RefCell<Overrides> = const { RefCell::new(Overrides::new()) };
     static KEYS: RefCell<HashMap<(Key, ModifierType), &'static str>> = RefCell::new(HashMap::new());
     /// Botones cuyo recuadro nombra un atajo: se reescriben cuando cambia.
     static HINTED: RefCell<Vec<(gtk::glib::WeakRef<gtk::Widget>, &'static str, &'static str)>> = const { RefCell::new(Vec::new()) };

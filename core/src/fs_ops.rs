@@ -1742,7 +1742,7 @@ pub struct TrashEntry {
 pub fn list_trash() -> Result<Vec<TrashEntry>, String> {
     let mut items = trash::os_limited::list().map_err(|e| e.to_string())?;
     // Lo borrado más recientemente arriba.
-    items.sort_by(|a, b| b.time_deleted.cmp(&a.time_deleted));
+    items.sort_by_key(|i| std::cmp::Reverse(i.time_deleted));
     Ok(items
         .into_iter()
         .map(|it| {
@@ -2026,23 +2026,23 @@ fn has_executable_magic(path: &std::path::Path) -> bool {
     buf == [0x7f, b'E', b'L', b'F'] || buf[..2] == *b"#!"
 }
 
-/// Pedido real: "al intentar abrir ciertos archivos (como .AppImage), da
-/// un error diciendo 'por motivos de seguridad, el lanzamiento de
-/// ejecutables no se permite en este contexto', cuando en Dolphin sí me
-/// deja pidiendo permisos". `open::that` (usado para TODO archivo, ver
-/// más abajo) shellea al abridor de URIs por defecto del sistema — bajo
-/// Wayland/KDE eso pasa por el portal xdg-desktop-portal, que rechaza a
-/// propósito ejecutar binarios arbitrarios por esa vía genérica (una
-/// política de seguridad real del portal, no un bug de esta app).
-/// Dolphin no pasa por ahí para esto: ejecuta el archivo DIRECTO (con un
-/// diálogo de permiso antes). Acá se hace lo mismo — Command::spawn
-/// directo, sin pasar por el portal — para las extensiones que son
-/// inequívocamente ejecutables Y (vuelta 2026-09-26: mismo reporte con
-/// binarios SIN extensión obvia) para cualquier archivo cuyo CONTENIDO sea
-/// ELF o shebang — un binario compilado sin extensión va a caer al portal
-/// y rechazado si no se mira el contenido. Los .sh siguen abriendo en el
-/// editor de siempre (política declarada arriba, no se cambia de
-/// contrabanda).
+// Pedido real: "al intentar abrir ciertos archivos (como .AppImage), da
+// un error diciendo 'por motivos de seguridad, el lanzamiento de
+// ejecutables no se permite en este contexto', cuando en Dolphin sí me
+// deja pidiendo permisos". `open::that` (usado para TODO archivo, ver
+// más abajo) shellea al abridor de URIs por defecto del sistema — bajo
+// Wayland/KDE eso pasa por el portal xdg-desktop-portal, que rechaza a
+// propósito ejecutar binarios arbitrarios por esa vía genérica (una
+// política de seguridad real del portal, no un bug de esta app).
+// Dolphin no pasa por ahí para esto: ejecuta el archivo DIRECTO (con un
+// diálogo de permiso antes). Acá se hace lo mismo — Command::spawn
+// directo, sin pasar por el portal — para las extensiones que son
+// inequívocamente ejecutables Y (vuelta 2026-09-26: mismo reporte con
+// binarios SIN extensión obvia) para cualquier archivo cuyo CONTENIDO sea
+// ELF o shebang — un binario compilado sin extensión va a caer al portal
+// y rechazado si no se mira el contenido. Los .sh siguen abriendo en el
+// editor de siempre (política declarada arriba, no se cambia de
+// contrabanda).
 
 /// Lanza un proceso y NO espera su resultado — pero lo reapado de verdad:
 /// un hilo mínimo hace `wait()` del hijo. Reemplaza al SIGCHLD/SIG_IGN
@@ -2296,6 +2296,7 @@ impl NameMatcher {
 /// resultados EN TANDAS a medida que los encuentra y se puede cancelar
 /// (`is_cancelled`) apenas el usuario escribe otra cosa o navega. Devuelve
 /// `true` si se cortó por tener más resultados de los que se muestran.
+#[allow(clippy::too_many_arguments)]
 pub fn search_dir_progressive(
     root: String,
     query: String,

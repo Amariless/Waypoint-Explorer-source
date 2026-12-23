@@ -258,7 +258,7 @@ pub fn transfer_undoable(paths: Vec<String>, dest: String, copy: bool) -> Result
             if name.is_empty() {
                 continue;
             }
-            let target = fs_ops::fresh_path(&std::path::Path::new(&dest).join(format!("{name}")));
+            let target = fs_ops::fresh_path(&std::path::Path::new(&dest).join(&name));
             std::os::unix::fs::symlink(src, &target).map_err(|e| format!("No se pudo crear el enlace: {e}"))?;
             made.push((src.to_string(), target.to_string_lossy().to_string()));
         }

@@ -391,7 +391,7 @@ pub fn apply_theme(theme: &str) {
             if let Some((prefer_dark, scheme, name)) = ORIGINAL_SCHEME.with(|o| o.borrow().clone()) {
                 settings.set_gtk_application_prefer_dark_theme(prefer_dark);
                 if let Some(v) = scheme {
-                    let _ = settings.set_property_from_value(COLOR_SCHEME, &v);
+                    settings.set_property_from_value(COLOR_SCHEME, &v);
                 }
                 if settings.gtk_theme_name().is_some_and(|n| n.as_str() != name) {
                     settings.set_gtk_theme_name(Some(&name));
@@ -423,7 +423,7 @@ fn set_color_scheme(settings: &gtk::Settings, nick: &str) {
     let Some(pspec) = settings.find_property(COLOR_SCHEME) else { return };
     let Some(class) = gtk::glib::EnumClass::with_type(pspec.value_type()) else { return };
     if let Some(v) = class.to_value_by_nick(nick) {
-        let _ = settings.set_property_from_value(COLOR_SCHEME, &v);
+        settings.set_property_from_value(COLOR_SCHEME, &v);
     }
 }
 

@@ -165,7 +165,7 @@ fn brand_panel(state: &Rc<State>) -> gtk::Box {
         dot.add_css_class("wp-dot");
         dot.set_valign(gtk::Align::Center);
         row.append(&dot);
-        let text = gtk::Label::new(Some(tr(*label)));
+        let text = gtk::Label::new(Some(tr(label)));
         text.set_xalign(0.0);
         row.append(&text);
         panel.append(&row);

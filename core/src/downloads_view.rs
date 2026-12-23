@@ -286,15 +286,12 @@ fn heroic_games() -> Vec<InstalledItem> {
 /// exports (spec de Flatpak — cada app instalada tiene el suyo, sistema o
 /// por-usuario según cómo se haya instalado).
 pub fn flatpak_desktop_path(app_id: &str) -> Option<String> {
-    for candidate in [
+    [
         format!("/var/lib/flatpak/exports/share/applications/{app_id}.desktop"),
         home().join(".local/share/flatpak/exports/share/applications").join(format!("{app_id}.desktop")).to_string_lossy().to_string(),
-    ] {
-        if Path::new(&candidate).is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    ]
+    .into_iter()
+    .find(|candidate| Path::new(candidate).is_file())
 }
 
 fn flatpak_apps() -> Vec<InstalledItem> {
@@ -525,6 +522,7 @@ pub fn get_simple_view() -> SimpleView {
 ///   arranque un juego sin abrir su ventana a mano.
 /// - Flatpak: `flatpak run <app id>` directo.
 /// - AppImage: el propio archivo YA es el ejecutable.
+///
 /// Abre archivos CON una app de la sección (soltarlos sobre su ícono). Solo las apps normales,
 /// Flatpak y AppImage aceptan archivos; los juegos de Steam/Heroic no.
 pub fn launch_installed_item_with_files(source: String, path: String, app_id: Option<String>, files: &[String]) -> Result<(), String> {

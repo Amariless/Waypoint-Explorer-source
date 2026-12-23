@@ -116,7 +116,7 @@ pub fn show_disk_usage(parent: &gtk::Window, start_path: String, on_trashed: imp
                         spinner.set_spinning(false);
                         match result {
                             Ok(mut entries) => {
-                                entries.sort_by(|a, b| b.size.cmp(&a.size));
+                                entries.sort_by_key(|e| std::cmp::Reverse(e.size));
                                 let total: u64 = entries.iter().map(|e| e.size).sum();
                                 for e in entries {
                                     let row_box = gtk::Box::new(gtk::Orientation::Horizontal, 10);
