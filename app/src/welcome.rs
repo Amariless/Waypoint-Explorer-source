@@ -68,7 +68,7 @@ struct State {
     done: Cell<bool>,
 }
 
-pub fn show(parent: &gtk::Window, cb: Callbacks) {
+pub fn show(host: &gtk::Box, cb: Callbacks) {
     let p = preferences::load();
     let state = Rc::new(State {
         step: Cell::new(0),
@@ -84,44 +84,47 @@ pub fn show(parent: &gtk::Window, cb: Callbacks) {
         done: Cell::new(false),
     });
 
-    let win = crate::dialogs::modal_window(parent, "Bienvenida");
-    win.set_default_size(820, 520);
-    win.add_css_class("welcome-window");
+    // La bienvenida vive DENTRO de la ventana principal (sobre el contenido, bajo la barra de titulo):
+    // la ventana se puede mover, minimizar y cerrar en todos los pasos.
+    while let Some(child) = host.first_child() {
+        host.remove(&child);
+    }
+    host.add_css_class("welcome-window");
     let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    win.set_child(Some(&root));
+    root.set_hexpand(true);
+    root.set_vexpand(true);
+    host.append(&root);
+    host.set_visible(true);
+    let close: Rc<dyn Fn()> = {
+        let (host, state, cb) = (host.clone(), state.clone(), cb.clone());
+        Rc::new(move || {
+            if !state.done.replace(true) {
+                let mut p = preferences::load();
+                p.welcome_seen = Some(true);
+                preferences::save(&p);
+                host.set_visible(false);
+                (cb.on_close)(state.language_changed.get());
+            }
+        })
+    };
 
     let build: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
     let rebuild: Rc<dyn Fn()> = {
-        let (root, state, cb, win, build) = (root.clone(), state.clone(), cb.clone(), win.clone(), build.clone());
+        let (root, state, cb, close, build) = (root.clone(), state.clone(), cb.clone(), close.clone(), build.clone());
         Rc::new(move || {
             while let Some(child) = root.first_child() {
                 root.remove(&child);
             }
             state.previews.borrow_mut().clear();
-            win.set_title(Some(tr("Bienvenida")));
             let again = build.borrow().clone().expect("rebuild listo");
             root.append(&brand_panel(&state));
-            root.append(&content_panel(&win, &state, &cb, again));
+            root.append(&content_panel(&close, &state, &cb, again));
             crate::a11y::label_icon_buttons(&root);
         })
     };
     *build.borrow_mut() = Some(rebuild.clone());
     rebuild();
 
-    // Cerrar con la X o Esc es omitir: queda lo ya elegido y no vuelve a salir sola.
-    {
-        let (state, cb) = (state.clone(), cb.clone());
-        win.connect_close_request(move |_| {
-            if !state.done.replace(true) {
-                let mut p = preferences::load();
-                p.welcome_seen = Some(true);
-                preferences::save(&p);
-                (cb.on_close)(state.language_changed.get());
-            }
-            gtk::glib::Propagation::Proceed
-        });
-    }
-    win.present();
 }
 
 // ---------------------------------------------------------------- panel de marca
@@ -175,7 +178,7 @@ fn brand_panel(state: &Rc<State>) -> gtk::Box {
 
 // ---------------------------------------------------------------- panel de contenido
 
-fn content_panel(win: &gtk::Window, state: &Rc<State>, cb: &Callbacks, rebuild: Rc<dyn Fn()>) -> gtk::Box {
+fn content_panel(close: &Rc<dyn Fn()>, state: &Rc<State>, cb: &Callbacks, rebuild: Rc<dyn Fn()>) -> gtk::Box {
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
     panel.set_hexpand(true);
     panel.add_css_class("wp-content");
@@ -209,11 +212,10 @@ fn content_panel(win: &gtk::Window, state: &Rc<State>, cb: &Callbacks, rebuild: 
     bar.append(&back);
     bar.append(&next);
     panel.append(&bar);
-    win.set_default_widget(Some(&next));
 
     {
-        let win = win.clone();
-        skip.connect_clicked(move |_| win.close());
+        let close = close.clone();
+        skip.connect_clicked(move |_| close());
     }
     {
         let (state, rebuild) = (state.clone(), rebuild.clone());
@@ -223,7 +225,7 @@ fn content_panel(win: &gtk::Window, state: &Rc<State>, cb: &Callbacks, rebuild: 
         });
     }
     {
-        let (state, win, rebuild) = (state.clone(), win.clone(), rebuild);
+        let (state, close, rebuild) = (state.clone(), close.clone(), rebuild);
         next.connect_clicked(move |_| {
             if state.step.get() + 1 < STEPS {
                 state.step.set(state.step.get() + 1);
@@ -232,7 +234,7 @@ fn content_panel(win: &gtk::Window, state: &Rc<State>, cb: &Callbacks, rebuild: 
             }
             // Último paso: aplicar lo del explorador predeterminado y cerrar.
             match apply_default(&state) {
-                Ok(()) => win.close(),
+                Ok(()) => close(),
                 Err(e) => {
                     *state.error.borrow_mut() = e;
                     rebuild();
@@ -287,7 +289,9 @@ fn language_page(state: &Rc<State>, _cb: &Callbacks, rebuild: Rc<dyn Fn()>) -> g
     grid.set_row_spacing(10);
     grid.set_column_spacing(10);
     grid.set_column_homogeneous(true);
-    let auto_label = tr("Automático").to_string();
+    // «Automático (Español)»: el idioma que de verdad se va a usar, no una opción más de la lista.
+    let detected = crate::i18n::LANGUAGES.iter().find(|(c, _)| *c == crate::i18n::detect()).map(|(_, n)| *n).unwrap_or("Español");
+    let auto_label = format!("{} ({detected})", tr("Automático"));
     let options: Vec<(String, String)> = std::iter::once(("auto".to_string(), auto_label))
         .chain(crate::i18n::LANGUAGES.iter().map(|(c, n)| (c.to_string(), n.to_string())))
         .collect();
@@ -334,10 +338,13 @@ fn rebuild_later(rebuild: Rc<dyn Fn()>) {
 
 fn theme_page(state: &Rc<State>, cb: &Callbacks) -> gtk::Box {
     let page = page(tr("Elige cómo se ve"), None);
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    row.set_homogeneous(true);
+    let row = gtk::Grid::new();
+    row.set_column_spacing(12);
+    row.set_row_spacing(12);
+    row.set_column_homogeneous(true);
+    let mut n = 0;
     let mut group: Option<gtk::ToggleButton> = None;
-    for (code, title, kind) in [("light", "Claro", Preview::Light), ("dark", "Oscuro", Preview::Dark), ("system", "Como el sistema", Preview::System)] {
+    for (code, title, kind) in [("light", "Claro", Preview::Light), ("dark", "Oscuro", Preview::Dark), ("system", "Como el sistema", Preview::System), ("colors", "Colores del sistema", Preview::Colors)] {
         let card = card(state, tr(title), kind);
         match &group {
             Some(g) => card.set_group(Some(g)),
@@ -359,7 +366,8 @@ fn theme_page(state: &Rc<State>, cb: &Callbacks) -> gtk::Box {
                 }
             });
         });
-        row.append(&card);
+        row.attach(&card, n % 2, n / 2, 1, 1);
+        n += 1;
     }
     page.append(&row);
     page
@@ -489,6 +497,7 @@ enum Preview {
     Light,
     Dark,
     System,
+    Colors,
     List,
     Grid,
     Open,
@@ -567,6 +576,14 @@ fn draw_preview(cr: &gtk::cairo::Context, w: f64, h: f64, kind: Preview) {
     match kind {
         Preview::Light => window(cr, 0.0, 0.0, w, h, &pal(false), false),
         Preview::Dark => window(cr, 0.0, 0.0, w, h, &pal(true), false),
+        Preview::Colors => {
+            let dark = crate::preferences::theme_is_dark();
+            let sys = crate::syscolors::read();
+            let base = pal(dark);
+            let c = |v: Option<crate::syscolors::Rgb>, d: (f64, f64, f64)| v.map(|(r, g, b)| (r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0)).unwrap_or(d);
+            let p = Pal { desk: c(sys.window.map(|w| crate::syscolors::mix(w, if dark { (0, 0, 0) } else { (128, 128, 128) }, 0.1)), base.desk), paper: c(sys.window, base.paper), surface: c(sys.window_alt, base.surface), hair: base.hair, ink: base.ink };
+            window(cr, 0.0, 0.0, w, h, &p, false);
+        }
         Preview::System => {
             // Mitad oscura, mitad clara.
             for (dark, x0, x1) in [(true, 0.0, w / 2.0), (false, w / 2.0, w)] {

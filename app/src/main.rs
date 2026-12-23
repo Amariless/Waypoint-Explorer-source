@@ -360,6 +360,8 @@ struct AppModel {
     // la mitad exacta al prender la pantalla dividida (ver ToggleSplitView
     // en update()); pedido real: "debería ocupar la mitad exacto".
     content_paned: gtk::Paned,
+    // Donde se dibuja la bienvenida (sobre el contenido, bajo la barra de título).
+    welcome_host: gtk::Box,
     mode: Mode,
     trash_entries: FactoryVecDeque<TrashRow>,
     // Ventana raíz — hace falta como "padre" de los diálogos modales
@@ -2942,6 +2944,13 @@ impl SimpleComponent for AppModel {
                     }, // cierra el Box del contenido + panel de información
                 }, // cierra el Paned sidebar/contenido (ver comentario grande más arriba)
 
+                    #[name(welcome_host)]
+                    add_overlay = &gtk::Box {
+                        set_visible: false,
+                        set_hexpand: true,
+                        set_vexpand: true,
+                    },
+
                     #[name(toast_stack)]
                     add_overlay = &gtk::Box {
                         set_orientation: gtk::Orientation::Vertical,
@@ -3616,6 +3625,7 @@ impl SimpleComponent for AppModel {
             pending_rename_after_load: None,
             pending_select_after_load: None,
             pending_select_index_after_load: None,
+            welcome_host: gtk::Box::new(gtk::Orientation::Vertical, 0),
             content_paned: gtk::Paned::new(gtk::Orientation::Horizontal), // placeholder — reemplazado abajo, ver comentario cerca de view_output!()
         };
         // Antes de tomar prestado `model.entries`/`model.trash_entries`
@@ -3981,6 +3991,7 @@ impl SimpleComponent for AppModel {
             sw.vadjustment().connect_changed(refresh);
         }
         model.content_paned = widgets.content_paned.clone();
+        model.welcome_host = widgets.welcome_host.clone();
         {
             let s = sender.clone();
             widgets.content_paned.connect_notify_local(Some("position"), move |_, _| s.input(AppMsg::ContentResized));
@@ -6674,7 +6685,7 @@ impl SimpleComponent for AppModel {
                 let (s1, s2, s3) = (sender.clone(), sender.clone(), sender.clone());
                 let paned = self.content_paned.clone();
                 welcome::show(
-                    &self.window,
+                    &self.welcome_host,
                     welcome::Callbacks {
                         on_theme: Rc::new(move |t| s1.input(AppMsg::SetTheme(t))),
                         on_grid: Rc::new(move |g| s2.input(AppMsg::SetViewMode(if g { ViewMode::Grid } else { ViewMode::List }))),

@@ -464,7 +464,7 @@ pub(crate) const APP_CSS: &str = "
             .toast-update { border-color: alpha(@waypoint_accent, 0.6); padding: 14px; }
             .toast-update .toast-icon { background-color: alpha(@waypoint_accent, 0.18); color: @waypoint_accent; }
             /* Bienvenida (welcome.rs): panel de marca a la izquierda, un paso por pagina a la derecha. */
-            window.welcome-window { background-color: @waypoint_paper; }
+            .welcome-window { background-color: @waypoint_paper; }
             .wp-brand { background-color: @waypoint_surface2; border-right: 1px solid @waypoint_hair; padding: 28px 24px 24px 28px; }
             .wp-name { font-size: 1.35em; font-weight: 700; }
             .wp-step { padding: 6px 0; opacity: 0.55; }
