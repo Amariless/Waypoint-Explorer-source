@@ -3,7 +3,6 @@
 // sistema sin tema completo (solo hicolor) los demas salian como «imagen que falta». Se escriben en
 // la cache propia, en un `hicolor/scalable/actions` extra, y se agrega esa carpeta a la busqueda:
 // hicolor es la ultima reserva de cualquier tema, asi que nunca tapan a un icono del sistema.
-use gtk::prelude::*;
 
 const ICONS: &[(&str, &str)] = &[
     ("applications-games-symbolic", include_str!("../icons-fallback/applications-games-symbolic.svg")),

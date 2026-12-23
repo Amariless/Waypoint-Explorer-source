@@ -943,3 +943,9 @@ La versión nueva no arranca en este equipo. Se conserva la actual.	A versão no
 No se pudo reemplazar el AppImage: {}	Não foi possível substituir o AppImage: {}
 La clave pública de actualizaciones no es válida.	A chave pública de atualizações não é válida.
 Firma o clave con formato inválido.	Formato de assinatura ou chave inválido.
+¿Añadir Waypoint Explorer al menú de aplicaciones?	Adicionar o Waypoint Explorer ao menu de aplicativos?
+Se puede quitar en Preferencias > Sistema.	Você pode remover em Preferências > Sistema.
+Añadir	Adicionar
+AppImage	AppImage
+Mostrar en el menú de aplicaciones	Mostrar no menu de aplicativos
+Si mueves el archivo, vuelve a activarlo.	Se mover o arquivo, ative novamente.

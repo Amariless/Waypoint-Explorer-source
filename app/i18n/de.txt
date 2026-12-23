@@ -943,3 +943,9 @@ La versión nueva no arranca en este equipo. Se conserva la actual.	Die neue Ver
 No se pudo reemplazar el AppImage: {}	Das AppImage konnte nicht ersetzt werden: {}
 La clave pública de actualizaciones no es válida.	Der öffentliche Schlüssel für Updates ist ungültig.
 Firma o clave con formato inválido.	Ungültiges Signatur- oder Schlüsselformat.
+¿Añadir Waypoint Explorer al menú de aplicaciones?	Waypoint Explorer zum Anwendungsmenü hinzufügen?
+Se puede quitar en Preferencias > Sistema.	Du kannst es unter Einstellungen > System entfernen.
+Añadir	Hinzufügen
+AppImage	AppImage
+Mostrar en el menú de aplicaciones	Im Anwendungsmenü anzeigen
+Si mueves el archivo, vuelve a activarlo.	Wenn du die Datei verschiebst, aktiviere es erneut.

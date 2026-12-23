@@ -100,7 +100,9 @@ fn install_dbus_activation() -> Result<(), String> {
     let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
     let dir = std::path::PathBuf::from(&home).join(".local/share/dbus-1/services");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let content = format!("[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec={home}/.local/bin/waypoint-explorer\n");
+    // Un AppImage se activa por la ruta de su archivo, no por una copia en ~/.local/bin.
+    let exec = std::env::var("APPIMAGE").ok().filter(|p| std::path::Path::new(p).is_file()).unwrap_or_else(|| format!("{home}/.local/bin/waypoint-explorer"));
+    let content = format!("[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec={exec}\n");
     std::fs::write(dir.join("org.freedesktop.FileManager1.service"), content).map_err(|e| e.to_string())
 }
 

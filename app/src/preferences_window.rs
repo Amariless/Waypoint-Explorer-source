@@ -897,6 +897,15 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 setting_row(crate::i18n::tr("Buscar actualizaciones"), "", &upd_ctl),
             ],
         ));
+        if crate::appimage_menu::appimage_path().is_some() {
+            let menu_sw = switch_for(crate::appimage_menu::is_added(), |v| {
+                let _ = if v { crate::appimage_menu::add() } else { crate::appimage_menu::remove() };
+            });
+            page.append(&group(
+                crate::i18n::tr("AppImage"),
+                &[setting_row(crate::i18n::tr("Mostrar en el menú de aplicaciones"), crate::i18n::tr("Si mueves el archivo, vuelve a activarlo."), &menu_sw)],
+            ));
+        }
         stack.add_titled(&page_scroller(&page), Some("system"), "Sistema");
     }
 

@@ -217,6 +217,9 @@ pub struct AppPrefs {
     /// (quien ya usa la app no la ve), solo un primer arranque de verdad la muestra.
     #[serde(default)]
     pub welcome_seen: Option<bool>,
+    /// Ya se ofreció «Añadir al menú de aplicaciones» (solo se ofrece una vez, y solo en un AppImage).
+    #[serde(default)]
+    pub appimage_menu_asked: bool,
     /// Letra de la interfaz: "system" (la del sistema, de fábrica) o "archivo" (la que trae la app).
     #[serde(default)]
     pub ui_font: String,

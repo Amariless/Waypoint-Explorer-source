@@ -29,6 +29,7 @@ mod icon_chooser;
 mod icon_choice;
 mod fonts;
 mod symbolic_fallback;
+mod appimage_menu;
 mod format;
 mod grouping;
 mod heightcap;
@@ -3959,6 +3960,7 @@ impl SimpleComponent for AppModel {
         welcome::open_on_first_run(&sender);
         widgets.command_bar_host.append(&model.command_bar.host);
         widgets.toast_stack.prepend(&update_notice::card(&model.busy_flag));
+        widgets.toast_stack.prepend(&appimage_menu::offer_card());
         crate::helpers::quiet_while_open(&widgets.view_more_btn);
         crate::helpers::quiet_while_open(&widgets.trash_more_btn);
         widgets.trash_more_btn.set_popover(Some(&commandbar::general_menu(&sender)));
