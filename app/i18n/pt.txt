@@ -949,3 +949,4 @@ Añadir	Adicionar
 AppImage	AppImage
 Mostrar en el menú de aplicaciones	Mostrar no menu de aplicativos
 Si mueves el archivo, vuelve a activarlo.	Se mover o arquivo, ative novamente.
+Ya hay otra instalación de Waypoint Explorer en el menú.	Já existe outra instalação do Waypoint Explorer no menu.

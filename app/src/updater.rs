@@ -37,9 +37,9 @@ fn asset_name() -> &'static str {
 }
 
 /// Clave pública de las actualizaciones, tal como la guarda Tauri (`waypoint-updater.key.pub`: el
-/// texto minisign en base64). VACÍA hasta que se cree la clave: copiar ahí el contenido de
-/// `~/.tauri/waypoint-updater.key.pub`. Con la clave puesta, una actualización sin firma válida
-/// no se instala; vacía, solo se comprueba la suma SHA-256.
+/// texto minisign en base64), en `app/updater.pub`. Una actualización sin firma válida no se instala;
+/// solo si el archivo estuviera vacío (compilación de prueba, `WAYPOINT_ALLOW_UNSIGNED`) se comprueba
+/// nada más la suma SHA-256. Las compilaciones de release se niegan a salir con la clave vacía (`build.rs`).
 const PUBLIC_KEY: &str = include_str!("../updater.pub");
 
 /// Versión de esta copia (la de app/Cargo.toml).
@@ -273,6 +273,36 @@ fn verify_signature(public_key: &str, data: &[u8], signature: &str) -> Result<()
     pk.verify(data, &sig, true).map_err(|_| "La firma de la actualización no coincide. No se instaló.".to_string())
 }
 
+/// La firma y la suma comprueban que el paquete es el que publicaron, pero no que sea la versión que
+/// dice la etiqueta: quien pudiera subir a la release podría servir un paquete viejo, bien firmado,
+/// bajo una etiqueta nueva. Por eso lo que imprime `--version` el binario descargado tiene que ser la
+/// versión de la etiqueta (o su número de build, en las etiquetas puente `build-N`) y mayor que la actual.
+fn check_downloaded_version(output: &[u8], tag: &str) -> Result<(), String> {
+    check_version_line(&String::from_utf8_lossy(output), tag, VERSION, current_build())
+}
+
+fn check_version_line(output: &str, tag: &str, my_version: &str, my_build: u64) -> Result<(), String> {
+    let bad = || "El paquete descargado no es la versión que anuncia la release. No se instala.".to_string();
+    // `waypoint-explorer 0.3.0 (build 1798049022)`
+    let mut words = output.split_whitespace();
+    let theirs = parse_version(words.nth(1).ok_or_else(bad)?).ok_or_else(bad)?;
+    let build: Option<u64> = output.split("(build ").nth(1).and_then(|t| t.split(')').next()).and_then(|n| n.trim().parse().ok());
+    let mine = parse_version(my_version).unwrap_or((0, 0, 0));
+    if let Some(n) = tag.strip_prefix("build-") {
+        // Etiqueta puente: el build tiene que ser el de la etiqueta, más nuevo que este, y la versión no puede bajar.
+        let n: u64 = n.parse().map_err(|_| bad())?;
+        if build != Some(n) || n <= my_build || theirs < mine {
+            return Err(bad());
+        }
+        return Ok(());
+    }
+    let tagged = parse_version(tag).ok_or_else(bad)?;
+    if theirs != tagged || theirs <= mine {
+        return Err(bad());
+    }
+    Ok(())
+}
+
 /// AppImage: se baja el archivo nuevo al lado del actual, se comprueba (suma, firma y que arranque)
 /// y recién entonces se renombra encima. El actual sigue funcionando hasta que se cierre.
 fn install_appimage(info: &ReleaseInfo, image: &std::path::Path) -> Result<PathBuf, String> {
@@ -303,9 +333,17 @@ fn install_appimage_with(info: &ReleaseInfo, image: &std::path::Path, public_key
         let _ = std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755));
     }
     let smoke = Command::new(&staged).arg("--version").env("APPIMAGE_EXTRACT_AND_RUN", "1").env_remove("APPIMAGE").env_remove("APPDIR").output();
-    if !smoke.map(|o| o.status.success()).unwrap_or(false) {
-        let _ = std::fs::remove_file(&staged);
-        return Err("La versión nueva no arranca en este equipo. Se conserva la actual.".to_string());
+    match smoke {
+        Ok(o) if o.status.success() => {
+            if let Err(e) = check_downloaded_version(&o.stdout, &info.tag) {
+                let _ = std::fs::remove_file(&staged);
+                return Err(e);
+            }
+        }
+        _ => {
+            let _ = std::fs::remove_file(&staged);
+            return Err("La versión nueva no arranca en este equipo. Se conserva la actual.".to_string());
+        }
     }
     std::fs::rename(&staged, image).map_err(|e| format!("No se pudo reemplazar el AppImage: {e}"))?;
     Ok(image.to_path_buf())
@@ -359,10 +397,19 @@ pub fn install(info: &ReleaseInfo) -> Result<PathBuf, String> {
     // Prueba de humo: si el binario nuevo no arranca en este equipo (otra versión de glibc o de
     // GTK, archivo dañado), se descarta y se conserva el que ya funciona.
     let smoke = Command::new(&staged).arg("--version").output();
-    if !smoke.map(|o| o.status.success()).unwrap_or(false) {
-        let _ = std::fs::remove_file(&staged);
-        let _ = std::fs::remove_dir_all(&work);
-        return Err("La versión nueva no arranca en este equipo (bibliotecas del sistema más viejas). Se conserva la actual.".to_string());
+    match smoke {
+        Ok(o) if o.status.success() => {
+            if let Err(e) = check_downloaded_version(&o.stdout, &info.tag) {
+                let _ = std::fs::remove_file(&staged);
+                let _ = std::fs::remove_dir_all(&work);
+                return Err(e);
+            }
+        }
+        _ => {
+            let _ = std::fs::remove_file(&staged);
+            let _ = std::fs::remove_dir_all(&work);
+            return Err("La versión nueva no arranca en este equipo (bibliotecas del sistema más viejas). Se conserva la actual.".to_string());
+        }
     }
     std::fs::rename(&staged, &target).map_err(|e| format!("No se pudo reemplazar el binario: {e}"))?;
     let _ = std::fs::remove_dir_all(&work);
@@ -469,6 +516,7 @@ mod tests {
         let current = script("actual.AppImage", "#!/bin/sh\necho viejo\n");
         let nuevo = script("nuevo", "#!/bin/sh\necho waypoint-explorer 9.9.9\n");
         let roto = script("roto", "#!/bin/sh\nexit 3\n");
+        let viejo = script("viejo", "#!/bin/sh\necho waypoint-explorer 0.0.1 '(build 5)'\n");
         let sums = |f: &std::path::Path| {
             let sum_file = dir.join("SHA256SUMS");
             std::fs::write(&sum_file, format!("{}  {APPIMAGE_ASSET}\n", waypoint_core::checksum::sha256_hex(f).unwrap())).unwrap();
@@ -483,12 +531,42 @@ mod tests {
         let u = sums(&roto);
         assert!(install_appimage_with(&release(&roto, u), &current, "").unwrap_err().contains("no arranca"));
         assert!(std::fs::read_to_string(&current).unwrap().contains("viejo"));
+        // Paquete viejo (bien firmado) bajo una etiqueta nueva: se rechaza.
+        let u = sums(&viejo);
+        assert!(install_appimage_with(&release(&viejo, u), &current, "").unwrap_err().contains("no es la versión"));
+        assert!(std::fs::read_to_string(&current).unwrap().contains("viejo"));
+        assert!(!dir.join(".Waypoint-Explorer.nuevo").exists());
         // Todo bien: se reemplaza y no queda el temporal.
         let u = sums(&nuevo);
         assert_eq!(install_appimage_with(&release(&nuevo, u), &current, "").unwrap(), current);
         assert!(std::fs::read_to_string(&current).unwrap().contains("9.9.9"));
         assert!(!dir.join(".Waypoint-Explorer.nuevo").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn el_paquete_tiene_que_ser_la_version_de_la_etiqueta() {
+        let linea = |v: &str, b: u64| format!("waypoint-explorer {v} (build {b})\n");
+        // Etiqueta normal: misma versión y mayor que la actual.
+        assert!(check_version_line(&linea("0.3.1", 100), "v0.3.1", "0.3.0", 50).is_ok());
+        assert!(check_version_line(&linea("0.3.1", 100), "0.3.1", "0.3.0", 50).is_ok());
+        // Paquete viejo bajo una etiqueta nueva.
+        assert!(check_version_line(&linea("0.2.0", 100), "v0.3.1", "0.3.0", 50).is_err());
+        // Mayor que la etiqueta tampoco: tiene que coincidir.
+        assert!(check_version_line(&linea("0.4.0", 100), "v0.3.1", "0.3.0", 50).is_err());
+        // Etiqueta igual o menor que la instalada: no se baja de versión.
+        assert!(check_version_line(&linea("0.3.0", 100), "v0.3.0", "0.3.0", 50).is_err());
+        assert!(check_version_line(&linea("0.2.9", 100), "v0.2.9", "0.3.0", 50).is_err());
+        // Salida que no es la de `--version`.
+        assert!(check_version_line("hola\n", "v0.3.1", "0.3.0", 50).is_err());
+        assert!(check_version_line("", "v0.3.1", "0.3.0", 50).is_err());
+        // Etiqueta puente: el build tiene que ser el de la etiqueta y más nuevo.
+        assert!(check_version_line(&linea("0.2.0", 777), "build-777", "0.1.0", 500).is_ok());
+        assert!(check_version_line(&linea("0.2.0", 700), "build-777", "0.1.0", 500).is_err());
+        assert!(check_version_line(&linea("0.2.0", 400), "build-400", "0.1.0", 500).is_err());
+        // Etiqueta puente con una versión más baja que la instalada.
+        assert!(check_version_line(&linea("0.1.0", 777), "build-777", "0.2.0", 500).is_err());
+        assert!(check_version_line(&linea("0.2.0", 777), "build-xyz", "0.1.0", 500).is_err());
     }
 
     #[test]

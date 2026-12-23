@@ -901,9 +901,12 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             let menu_sw = switch_for(crate::appimage_menu::is_added(), |v| {
                 let _ = if v { crate::appimage_menu::add() } else { crate::appimage_menu::remove() };
             });
+            let other = crate::appimage_menu::other_install_exists();
+            menu_sw.set_sensitive(!other);
+            let menu_hint = if other { "Ya hay otra instalación de Waypoint Explorer en el menú." } else { "Si mueves el archivo, vuelve a activarlo." };
             page.append(&group(
                 crate::i18n::tr("AppImage"),
-                &[setting_row(crate::i18n::tr("Mostrar en el menú de aplicaciones"), crate::i18n::tr("Si mueves el archivo, vuelve a activarlo."), &menu_sw)],
+                &[setting_row(crate::i18n::tr("Mostrar en el menú de aplicaciones"), crate::i18n::tr(menu_hint), &menu_sw)],
             ));
         }
         stack.add_titled(&page_scroller(&page), Some("system"), "Sistema");

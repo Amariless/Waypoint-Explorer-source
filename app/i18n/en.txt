@@ -966,3 +966,4 @@ Añadir	Add
 AppImage	AppImage
 Mostrar en el menú de aplicaciones	Show in the applications menu
 Si mueves el archivo, vuelve a activarlo.	If you move the file, turn it on again.
+Ya hay otra instalación de Waypoint Explorer en el menú.	Another Waypoint Explorer installation is already in the menu.
