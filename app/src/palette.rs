@@ -79,6 +79,7 @@ pub(crate) fn show(window: &gtk::Window, sender: &ComponentSender<AppModel>, c: 
     add(true, "Preferencias…", "", "preferences-system-symbolic", AppMsg::OpenPreferencesWindow);
     add(true, "Personalizar atajos…", "", "input-keyboard-symbolic", AppMsg::OpenShortcutEditor);
     add(true, "Atajos de teclado…", "help", "input-keyboard-symbolic", AppMsg::OpenShortcuts);
+    add(true, "Bienvenida", "", "emblem-favorite-symbolic", AppMsg::OpenWelcome);
     add(true, "Acerca de Waypoint Explorer", "", "help-about-symbolic", AppMsg::OpenAbout);
 
     let s = sender.clone();

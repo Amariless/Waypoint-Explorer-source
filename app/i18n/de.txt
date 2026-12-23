@@ -901,3 +901,23 @@ Esta copia la instaló el sistema: se actualiza con el gestor de paquetes.	Diese
 No hay permiso para escribir en la carpeta donde está instalada esta copia.	Keine Schreibberechtigung im Ordner, in dem diese Kopie installiert ist.
 La release no trae una suma de verificación, así que no se instala desde la app.	Die Version enthält keine Prüfsumme und wird deshalb nicht aus der App installiert.
 La descarga no coincide con la suma publicada (archivo dañado o cambiado). No se instaló.	Der Download passt nicht zur veröffentlichten Prüfsumme (Datei beschädigt oder verändert). Nicht installiert.
+Bienvenida	Willkommen
+Tus archivos, en orden.	Deine Dateien, geordnet.
+Aspecto	Aussehen
+Predeterminado	Standard
+Omitir	Überspringen
+Siguiente	Weiter
+Terminar	Fertig
+Elige tu idioma	Wähle deine Sprache
+Elige cómo se ve	Wähle das Aussehen
+Como el sistema	Wie das System
+Elige tu vista	Wähle deine Ansicht
+Cuadrícula	Raster
+Esconde las carpetas del sistema y muestra tus apps y juegos bajo Descargas.	Blendet Systemordner aus und zeigt deine Apps und Spiele unter Downloads.
+¿Waypoint como tu explorador?	Waypoint als dein Dateimanager?
+Se aplica al terminar. Puedes cambiarlo después en Preferencias > Sistema.	Wird am Ende angewendet. Du kannst es später unter Einstellungen > System ändern.
+Sí, usar Waypoint	Ja, Waypoint verwenden
+Abre las carpetas desde otras apps.	Öffnet Ordner aus anderen Apps.
+Ahora no	Jetzt nicht
+Todo sigue como está.	Alles bleibt, wie es ist.
+También con Meta+E	Auch mit Meta+E

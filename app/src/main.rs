@@ -48,6 +48,7 @@ mod trash_row;
 mod tree_panel;
 mod uiscale;
 mod update_notice;
+mod welcome;
 mod updater;
 mod utility_dialogs;
 mod vlist;
@@ -988,6 +989,8 @@ enum AppMsg {
     /// Preferencias abierta en la página de atajos.
     OpenShortcutEditor,
     OpenAbout,
+    OpenWelcome,
+    SetSimpleMode(bool),
     NewWindow,
     CopyPath,
     QuickGo,
@@ -3927,6 +3930,7 @@ impl SimpleComponent for AppModel {
             });
         }
 
+        welcome::open_on_first_run(&sender);
         widgets.command_bar_host.append(&model.command_bar.host);
         widgets.toast_stack.prepend(&update_notice::card(&model.busy_flag));
         crate::helpers::quiet_while_open(&widgets.view_more_btn);
@@ -6642,6 +6646,31 @@ impl SimpleComponent for AppModel {
                 preferences::show_default_app_settings(&self.window);
             }
             AppMsg::OpenAbout => dialogs::show_about(&self.window),
+            AppMsg::OpenWelcome => {
+                let (s1, s2, s3) = (sender.clone(), sender.clone(), sender.clone());
+                let paned = self.content_paned.clone();
+                welcome::show(
+                    &self.window,
+                    welcome::Callbacks {
+                        on_theme: Rc::new(move |t| s1.input(AppMsg::SetTheme(t))),
+                        on_grid: Rc::new(move |g| s2.input(AppMsg::SetViewMode(if g { ViewMode::Grid } else { ViewMode::List }))),
+                        on_simple: Rc::new(move |v| s3.input(AppMsg::SetSimpleMode(v))),
+                        on_close: Rc::new(move |language_changed| {
+                            welcome::show_sidebar(&paned);
+                            if language_changed {
+                                if let Ok(exe) = std::env::current_exe() {
+                                    update_notice::restart(&exe);
+                                }
+                            }
+                        }),
+                    },
+                );
+            }
+            AppMsg::SetSimpleMode(v) => {
+                if v != self.simple_mode {
+                    sender.input(AppMsg::ToggleSimpleMode);
+                }
+            }
             AppMsg::NewWindow => {
                 let path = self.current_path.clone();
                 self.spawn_window(&path, false);

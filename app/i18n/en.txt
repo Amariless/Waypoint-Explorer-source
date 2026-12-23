@@ -918,3 +918,23 @@ Esta copia la instaló el sistema: se actualiza con el gestor de paquetes.	This 
 No hay permiso para escribir en la carpeta donde está instalada esta copia.	There is no permission to write in the folder where this copy is installed.
 La release no trae una suma de verificación, así que no se instala desde la app.	The release has no checksum, so it is not installed from the app.
 La descarga no coincide con la suma publicada (archivo dañado o cambiado). No se instaló.	The download does not match the published checksum (damaged or changed file). It was not installed.
+Bienvenida	Welcome
+Tus archivos, en orden.	Your files, in order.
+Aspecto	Appearance
+Predeterminado	Default
+Omitir	Skip
+Siguiente	Next
+Terminar	Finish
+Elige tu idioma	Choose your language
+Elige cómo se ve	Choose how it looks
+Como el sistema	Like the system
+Elige tu vista	Choose your view
+Cuadrícula	Grid
+Esconde las carpetas del sistema y muestra tus apps y juegos bajo Descargas.	Hides system folders and shows your apps and games under Downloads.
+¿Waypoint como tu explorador?	Waypoint as your file manager?
+Se aplica al terminar. Puedes cambiarlo después en Preferencias > Sistema.	Applied when you finish. You can change it later in Preferences > System.
+Sí, usar Waypoint	Yes, use Waypoint
+Abre las carpetas desde otras apps.	Opens folders from other apps.
+Ahora no	Not now
+Todo sigue como está.	Everything stays as it is.
+También con Meta+E	Also with Meta+E

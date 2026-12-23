@@ -901,3 +901,23 @@ Esta copia la instaló el sistema: se actualiza con el gestor de paquetes.	Esta 
 No hay permiso para escribir en la carpeta donde está instalada esta copia.	Não há permissão para gravar na pasta onde esta cópia está instalada.
 La release no trae una suma de verificación, así que no se instala desde la app.	A versão não traz soma de verificação, então não é instalada pelo app.
 La descarga no coincide con la suma publicada (archivo dañado o cambiado). No se instaló.	O download não coincide com a soma publicada (arquivo danificado ou alterado). Não foi instalado.
+Bienvenida	Boas-vindas
+Tus archivos, en orden.	Seus arquivos, em ordem.
+Aspecto	Aparência
+Predeterminado	Padrão
+Omitir	Pular
+Siguiente	Próximo
+Terminar	Concluir
+Elige tu idioma	Escolha seu idioma
+Elige cómo se ve	Escolha a aparência
+Como el sistema	Como o sistema
+Elige tu vista	Escolha sua visualização
+Cuadrícula	Grade
+Esconde las carpetas del sistema y muestra tus apps y juegos bajo Descargas.	Esconde as pastas do sistema e mostra seus apps e jogos em Downloads.
+¿Waypoint como tu explorador?	Waypoint como seu explorador?
+Se aplica al terminar. Puedes cambiarlo después en Preferencias > Sistema.	Aplicado ao concluir. Você pode mudar depois em Preferências > Sistema.
+Sí, usar Waypoint	Sim, usar o Waypoint
+Abre las carpetas desde otras apps.	Abre as pastas de outros apps.
+Ahora no	Agora não
+Todo sigue como está.	Tudo continua como está.
+También con Meta+E	Também com Meta+E

@@ -448,6 +448,29 @@ pub(crate) const APP_CSS: &str = "
             .toast-close { min-width: 28px; min-height: 28px; padding: 2px; border-radius: 999px; }
             .toast-update { border-color: alpha(@waypoint_accent, 0.6); padding: 14px; }
             .toast-update .toast-icon { background-color: alpha(@waypoint_accent, 0.18); color: @waypoint_accent; }
+            /* Bienvenida (welcome.rs): panel de marca a la izquierda, un paso por pagina a la derecha. */
+            window.welcome-window { background-color: @waypoint_paper; }
+            .wp-brand { background-color: @waypoint_surface2; border-right: 1px solid @waypoint_hair; padding: 28px 24px 24px 28px; }
+            .wp-name { font-size: 1.35em; font-weight: 800; }
+            .wp-step { padding: 6px 0; opacity: 0.55; }
+            .wp-step.current { opacity: 1; font-weight: 700; }
+            .wp-step.done { opacity: 0.8; }
+            .wp-dot { min-width: 10px; min-height: 10px; border-radius: 999px; border: 2px solid alpha(currentColor, 0.5); }
+            .wp-step.current .wp-dot { background-color: @waypoint_accent; border-color: @waypoint_accent; }
+            .wp-step.done .wp-dot { background-color: alpha(currentColor, 0.5); }
+            .wp-page { padding: 32px 36px 8px 36px; }
+            .wp-title { font-size: 1.6em; font-weight: 800; }
+            .wp-nav { padding: 12px 24px 20px 24px; }
+            .wp-card {
+                background-image: none; background-color: @waypoint_surface2; border: 2px solid @waypoint_hair;
+                border-radius: 14px; padding: 12px; box-shadow: none;
+            }
+            .wp-card:hover { border-color: alpha(@waypoint_accent, 0.6); }
+            .wp-card:checked { border-color: @waypoint_accent; background-color: alpha(@waypoint_accent, 0.12); }
+            .wp-card-title { font-weight: 700; }
+            .wp-lang { padding: 14px 16px; }
+            .wp-option { background-color: @waypoint_surface2; border: 1px solid @waypoint_hair; border-radius: 12px; padding: 12px 14px; }
+            .wp-error { color: @waypoint_danger; }
             .update-title { font-weight: bold; }
             /* Manijas de resize de columna: sin resaltado al pasar el
             mouse (pedido real) — el único indicio es que el cursor

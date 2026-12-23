@@ -213,6 +213,10 @@ pub struct AppPrefs {
     /// "auto" (idioma del sistema) o un código de i18n::LANGUAGES.
     #[serde(default)]
     pub language: String,
+    /// ¿Ya se mostró la bienvenida? `None` = archivo de una versión anterior: se trata como vista
+    /// (quien ya usa la app no la ve), solo un primer arranque de verdad la muestra.
+    #[serde(default)]
+    pub welcome_seen: Option<bool>,
     /// Diseño de dos filas (barra de dirección + barra de comandos). Apagado:
     /// una sola barra con todo junto, como antes.
     #[serde(default = "default_true")]
@@ -271,6 +275,9 @@ pub fn load() -> AppPrefs {
     }
     if p.theme.is_empty() {
         p.theme = "system".to_string();
+    }
+    if p.welcome_seen.is_none() {
+        p.welcome_seen = Some(!is_first_run);
     }
     if p.window_buttons.is_empty() {
         p.window_buttons = "system".to_string();

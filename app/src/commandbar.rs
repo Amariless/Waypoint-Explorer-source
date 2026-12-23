@@ -581,6 +581,7 @@ impl CommandBar {
         action(&pop, &b, sender, crate::i18n::tr("Paleta de comandos…"), "system-search-symbolic", || AppMsg::OpenPalette);
         action(&pop, &b, sender, crate::i18n::tr("Atajos de teclado…"), "input-keyboard-symbolic", || AppMsg::OpenShortcuts);
         action(&pop, &b, sender, crate::i18n::tr("Preferencias…"), "preferences-system-symbolic", || AppMsg::OpenPreferencesWindow);
+        action(&pop, &b, sender, crate::i18n::tr("Bienvenida"), "emblem-favorite-symbolic", || AppMsg::OpenWelcome);
         action(&pop, &b, sender, crate::i18n::tr("Acerca de Waypoint Explorer"), "help-about-symbolic", || AppMsg::OpenAbout);
         pop.set_child(Some(&b));
         more.set_popover(Some(&pop));
@@ -731,6 +732,7 @@ pub(crate) fn general_menu(sender: &ComponentSender<AppModel>) -> gtk::Popover {
     b.add_css_class("context-menu");
     action(&pop, &b, sender, crate::i18n::tr("Atajos de teclado…"), "input-keyboard-symbolic", || AppMsg::OpenShortcuts);
     action(&pop, &b, sender, crate::i18n::tr("Preferencias…"), "preferences-system-symbolic", || AppMsg::OpenPreferencesWindow);
+    action(&pop, &b, sender, crate::i18n::tr("Bienvenida"), "emblem-favorite-symbolic", || AppMsg::OpenWelcome);
     action(&pop, &b, sender, crate::i18n::tr("Acerca de Waypoint Explorer"), "help-about-symbolic", || AppMsg::OpenAbout);
     pop.set_child(Some(&b));
     pop
