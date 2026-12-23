@@ -30,7 +30,9 @@ cp "$DCONF_MOD" "$APPDIR/usr/lib/gio/modules/"; copy_deps "$DCONF_MOD"
 PIXBUF_DIR="$(pkg-config --variable=gdk_pixbuf_moduledir gdk-pixbuf-2.0)"
 cp "$PIXBUF_DIR"/*.so "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders/"
 for m in "$APPDIR"/usr/lib/gdk-pixbuf-2.0/loaders/*.so; do copy_deps "$m"; done
-GDK_PIXBUF_MODULEDIR="$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders" gdk-pixbuf-query-loaders > "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders.cache"
+command -v gdk-pixbuf-query-loaders >/dev/null || { apt-get update -qq && apt-get install -y -qq --no-install-recommends libgdk-pixbuf2.0-bin >/dev/null; }
+QUERY="$(command -v gdk-pixbuf-query-loaders || ls /usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders)"
+GDK_PIXBUF_MODULEDIR="$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders" "$QUERY" > "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders.cache"
 sed -i "s|$APPDIR|@APPDIR@|g" "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders.cache"
 
 # Datos de GLib/GTK (esquemas de gsettings) y el icono/desktop.

@@ -30,6 +30,38 @@ pub fn set_theme_override(theme: Option<String>) {
     }
 }
 
+/// Elección del usuario para carpetas y para archivos por separado: `None` = los del sistema,
+/// `Some("waypoint")` = los finos propios de la app, `Some(nombre)` = un tema instalado (Papirus...).
+fn kind_choice(folders: bool) -> &'static Mutex<Option<String>> {
+    static FOLDERS: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    static FILES: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    if folders { FOLDERS.get_or_init(|| Mutex::new(None)) } else { FILES.get_or_init(|| Mutex::new(None)) }
+}
+
+pub fn set_kind_choices(folders: Option<String>, files: Option<String>) {
+    *kind_choice(true).lock().unwrap_or_else(|e| e.into_inner()) = folders;
+    *kind_choice(false).lock().unwrap_or_else(|e| e.into_inner()) = files;
+    cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// ¿Es el ícono de una carpeta (y no de un tipo de archivo)?
+pub fn is_folder_icon(name: &str) -> bool {
+    name.starts_with("folder") || name == "inode-directory" || name.starts_with("user-")
+}
+
+/// Ruta de un ícono según una elección concreta (para las vistas previas de la bienvenida y de
+/// Preferencias), sin tocar lo que está activo.
+pub fn resolve_with_choice(icon_name: &str, size: u16, choice: &str) -> Option<String> {
+    match choice {
+        "system" => {
+            let theme = system_theme_inner();
+            freedesktop_icons::lookup(icon_name).with_size(size).with_theme(&theme).find().map(|p| p.to_string_lossy().to_string()).or_else(|| crate::icon_fallback::path_for(icon_name))
+        }
+        "waypoint" => crate::icon_fallback::path_for(icon_name),
+        theme => freedesktop_icons::lookup(icon_name).with_size(size).with_theme(theme).find().map(|p| p.to_string_lossy().to_string()),
+    }
+}
+
 /// Tema de íconos que KDE tiene configurado (kdeglobals).
 pub fn system_theme() -> String {
     system_theme_inner()
@@ -151,6 +183,13 @@ pub fn resolve(icon_name: &str, size: u16) -> Option<String> {
     let key = format!("{icon_name}@{size}");
     if let Some(hit) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return hit.clone();
+    }
+    let chosen = kind_choice(is_folder_icon(icon_name)).lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(choice) = chosen.as_deref() {
+        if let Some(hit) = resolve_with_choice(icon_name, size, choice) {
+            cache().lock().unwrap_or_else(|e| e.into_inner()).insert(key, Some(hit.clone()));
+            return Some(hit);
+        }
     }
     let theme = active_theme();
     let found = freedesktop_icons::lookup(icon_name)

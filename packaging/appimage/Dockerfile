@@ -29,6 +29,7 @@ RUN cd /tmp && curl -fsSL https://download.gnome.org/sources/glib/${GLIB_VERSION
 
 # Modulo de GSettings que lee la configuracion del escritorio (tema, iconos, letra, botones de ventana).
 # Sin el, una GLib propia no ve dconf y GTK vuelve a Adwaita, tipografia y botones por defecto.
+RUN apt-get update && apt-get install -y --no-install-recommends libdbus-1-dev && rm -rf /var/lib/apt/lists/*
 RUN cd /tmp && curl -fsSL https://download.gnome.org/sources/dconf/0.40/dconf-0.40.0.tar.xz | tar xJ \
  && meson setup dconf-build dconf-0.40.0 --prefix=$PREFIX --buildtype=release -Dbash_completion=false -Dman=false -Dgtk_doc=false -Dvapi=false \
  && ninja -C dconf-build install && rm -rf dconf-build dconf-0.40.0
