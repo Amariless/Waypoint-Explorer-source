@@ -540,6 +540,16 @@ thread_local! {
 /// Vuelve a pintar la paleta propia y los íconos cada vez que cambia algo que decide el aspecto
 /// del tema (claro/oscuro del sistema, tema elegido, la opción de la app).
 pub fn follow_theme_changes(css: &gtk::CssProvider) {
+    // Cambios de colores en KDE: se avisa el archivo, sin sondeos.
+    thread_local! {
+        static MONITOR: RefCell<Option<gtk::gio::FileMonitor>> = const { RefCell::new(None) };
+    }
+    if let Ok(m) = gtk::gio::File::for_path(crate::syscolors::kdeglobals_path()).monitor_file(gtk::gio::FileMonitorFlags::NONE, gtk::gio::Cancellable::NONE) {
+        m.connect_changed(|_, _, _, _| {
+            gtk::glib::idle_add_local_once(refresh_after_theme_change);
+        });
+        MONITOR.with(|c| *c.borrow_mut() = Some(m));
+    }
     PALETTE.with(|p| *p.borrow_mut() = Some((css.clone(), theme_is_dark())));
     let Some(settings) = gtk::Settings::default() else { return };
     let mut props = vec!["gtk-application-prefer-dark-theme", "gtk-theme-name"];
@@ -554,6 +564,14 @@ pub fn follow_theme_changes(css: &gtk::CssProvider) {
     }
 }
 
+/// Paleta del tema «Colores del sistema» para el modo claro/oscuro actual (None si no sirve).
+pub fn system_palette(dark: bool) -> Option<crate::syscolors::Palette> {
+    let probe = gtk::Window::list_toplevels().into_iter().find_map(|w| w.downcast::<gtk::Window>().ok())?;
+    let c = probe.color();
+    let to8 = |x: f32| (x * 255.0).round() as u8;
+    crate::syscolors::palette(&crate::syscolors::read(), (to8(c.red()), to8(c.green()), to8(c.blue())), dark)
+}
+
 /// Vuelve a generar el CSS con las preferencias actuales (letra, colores) sin cambiar de tema.
 pub fn reload_css() {
     let css = PALETTE.with(|p| p.borrow().as_ref().map(|(css, _)| css.clone()));
@@ -564,10 +582,12 @@ pub fn reload_css() {
 
 fn refresh_after_theme_change() {
     let dark = theme_is_dark();
+    // Con «Colores del sistema» cualquier cambio de colores del escritorio se vuelve a aplicar.
+    let force = load().theme == "colors";
     let css = PALETTE.with(|p| {
         let mut p = p.borrow_mut();
         match p.as_mut() {
-            Some((css, last)) if *last != dark => {
+            Some((css, last)) if *last != dark || force => {
                 *last = dark;
                 Some(css.clone())
             }

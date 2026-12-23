@@ -38,6 +38,16 @@ pub(crate) fn theme_prefix(dark: bool) -> String {
     // En claro, los archivos van sobre blanco: sobre el gris, los íconos de texto casi no se veían.
     let content = if dark { bg } else { "#FFFFFF" };
     let font_rule = if crate::preferences::load().ui_font == "archivo" { "window { font-family: 'Archivo', sans-serif; }" } else { "" };
+    // «Colores del sistema»: fondo, superficie y acento del escritorio (ver syscolors.rs).
+    let sys = (crate::preferences::load().theme == "colors")
+        .then(|| crate::preferences::system_palette(dark))
+        .flatten();
+    let (bg, paper, hair, surface2, content) = match &sys {
+        Some(p) => (p.bg.as_str(), p.paper.as_str(), p.hair.as_str(), p.surface2.as_str(), p.content.as_str()),
+        None => (bg, paper, hair, surface2, content),
+    };
+    let accent = sys.as_ref().and_then(|p| p.accent.clone()).unwrap_or_else(|| "#27AEEC".to_string());
+    let accent_fg = sys.as_ref().and_then(|p| p.accent_fg.clone()).unwrap_or_else(|| "#0b2230".to_string());
     let danger = if dark { "#ff7b80" } else { "#c01c28" };
     // Marcas de Git como texto: sobre blanco los colores claros no llegan a 4,5:1.
     let git_text = if dark {
@@ -64,8 +74,8 @@ pub(crate) fn theme_prefix(dark: bool) -> String {
         tenía elegido justo ese azul — pedido real, después de la
         captura: 'todos los colores son distintos'. Ahora es el mismo
         azul fijo en claro y en oscuro, como en la maqueta. */
-        @define-color waypoint_accent #27AEEC;
-        @define-color waypoint_accent_fg #0b2230;
+        @define-color waypoint_accent {accent};
+        @define-color waypoint_accent_fg {accent_fg};
 
         /* Fondo recesado detrás de TODO — se ve donde list/flowbox son
         transparentes (regla más abajo) y en cualquier margen alrededor de

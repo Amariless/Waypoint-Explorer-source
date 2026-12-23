@@ -533,7 +533,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
     // --- Apariencia
     {
         let page = gtk::Box::new(gtk::Orientation::Vertical, 18);
-        let theme_seg = segmented(current_theme, &[("Claro", "light"), ("Oscuro", "dark"), ("Sistema", "system")], cb.on_set_theme.clone());
+        let theme_seg = segmented(current_theme, &[("Claro", "light"), ("Oscuro", "dark"), ("Sistema", "system"), ("Colores del sistema", "colors")], cb.on_set_theme.clone());
         let winbtn_seg = segmented(current_winbtn, &[("Del sistema", "system"), ("Personalizado", "custom")], cb.on_set_winbtn.clone());
         page.append(&group(
             "",

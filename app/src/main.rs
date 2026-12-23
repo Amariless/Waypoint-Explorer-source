@@ -47,6 +47,7 @@ mod rules_dialog;
 mod shortcuts;
 mod sidebar;
 mod split_pane;
+mod syscolors;
 mod sysclip;
 mod trash_row;
 mod tree_panel;
@@ -6651,6 +6652,7 @@ impl SimpleComponent for AppModel {
                 p.theme = theme.clone();
                 preferences::save(&p);
                 self.theme_pref = theme;
+                gtk::glib::idle_add_local_once(preferences::reload_css);
             }
             AppMsg::SetStartupFolder(folder) => {
                 let mut p = preferences::load();
