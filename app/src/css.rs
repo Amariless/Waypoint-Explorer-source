@@ -271,6 +271,8 @@ pub(crate) const APP_CSS: &str = "
             button.suggested-action:active, button.suggested-action:checked { background-color: shade(@waypoint_accent, 0.9); }
             button.suggested-action:disabled { opacity: 0.5; }
             button.suggested-action:backdrop { opacity: 0.85; }
+            /* Deslizadores (zoom): algunos temas (Yaru) les dan margenes negativos y GTK avisa 'slider reported min width -2'. */
+            scale slider { min-width: 14px; min-height: 14px; }
             switch slider {
                 min-width: 16px; min-height: 16px; margin: 3px; border-radius: 999px; border: none;
                 background-image: none; background-color: #FFFFFF; box-shadow: 0 1px 2px alpha(#000000, 0.35);

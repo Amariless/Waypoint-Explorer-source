@@ -5,9 +5,9 @@ Qué publica `release.sh` y qué se probó de verdad (2026-12-23, contenedores D
 | Formato | Pide | Probado en |
 |---|---|---|
 | `Waypoint-Explorer-x86_64.AppImage` (GTK 4.12 incluido, 19 MB) | glibc 2.35 o más nueva, y lo que cualquier escritorio ya trae (ver abajo) | Ubuntu 22.04 mínimo, Debian 12, Fedora 42, Arch, openSUSE Tumbleweed: arranca y dibuja la bienvenida |
-| `waypoint-explorer_<v>_amd64.deb` | glibc 2.39, GTK 4.12 | instala y arranca (`--version`) en Ubuntu 24.04 y Debian 13; en Debian 12 el gestor lo rechaza por las dependencias, como debe |
-| `waypoint-explorer-<v>-1.x86_64.rpm` | glibc 2.39, GTK 4.12 | instala y arranca en Fedora 42, Fedora 44 y openSUSE Tumbleweed |
-| `waypoint-explorer-linux-x86_64.tar.gz` + `instalar.sh` | glibc 2.39, GTK 4.12 | es lo que baja el actualizador interno |
+| `waypoint-explorer_<v>_amd64.deb` | glibc 2.35, GTK 4.12 | instala y arranca (`--version`) en Ubuntu 24.04 y Debian 13; en Debian 12 el gestor lo rechaza por las dependencias, como debe |
+| `waypoint-explorer-<v>-1.x86_64.rpm` | glibc 2.35, GTK 4.12 | instala y arranca en Fedora 42, Fedora 44 y openSUSE Tumbleweed |
+| `waypoint-explorer-linux-x86_64.tar.gz` + `instalar.sh` | glibc 2.35, GTK 4.12 | es lo que baja el actualizador interno |
 | Arch/AUR (`PKGBUILD`, paquete «-bin») | | sin probar con `makepkg` |
 
 **Flatpak: no se ofrece.** Un explorador de archivos necesita ver todo el disco y lanzar herramientas del sistema (`7z`, `ffmpeg`,
@@ -35,8 +35,7 @@ packaging/appimage/build.sh [carpeta-de-salida]     # necesita Docker; no instal
 - Se actualiza solo: el actualizador baja `Waypoint-Explorer-x86_64.AppImage` de la release, comprueba suma y firma, comprueba que el nuevo
   arranque y recién entonces lo renombra encima del archivo (si la carpeta es escribible; si no, abre la página de la versión).
 - Sin probar: Wayland nativo en un compositor distinto de KWin con el AppImage; integración con `appimaged`/AppImageLauncher.
-- Límite conocido: en un sistema SIN ningún tema de íconos (solo hicolor) los íconos simbólicos que GTK no trae incluidos (unos 50 nombres: editar,
-  ordenar, enviar, vistas...) salen como «imagen que falta». Los íconos de archivos y carpetas sí tienen reserva propia fina.
+- Íconos simbólicos: el programa lleva 56 de reserva (Material Design Icons, Apache 2.0, `app/icons-fallback/`, `symbolic_fallback.rs`) que solo se usan si el tema del sistema no trae el suyo, así que tampoco faltan en un sistema con solo hicolor.
 
 ## .deb y .rpm
 
@@ -45,16 +44,20 @@ packaging/native/build.sh [carpeta-de-salida]
 ```
 
 El `.deb` se arma a mano (ar + tar, sin dpkg); el `.rpm` en un contenedor de Fedora con `rpmbuild`. Instalan en `/usr` (el actualizador interno
-ve que lo gestiona el sistema y solo avisa). Piden la misma base que el binario suelto, que se compila con glibc 2.39: Debian 13, Ubuntu 24.04,
+ve que lo gestiona el sistema y solo avisa). Piden la misma base que el binario suelto, que se compila con glibc 2.35: Debian 13, Ubuntu 24.04,
 Mint 22, Fedora 40, openSUSE Tumbleweed y más nuevos. Para sistemas más viejos, el AppImage.
 
 ## Firmas
 
-Las actualizaciones se firman con minisign en el formato de Tauri. La clave privada (`~/.tauri/waypoint-updater.key`) nunca entra al repositorio;
-la pública va en `app/updater.pub` (vacía = solo se comprueba la suma SHA-256). `release.sh` necesita `minisign` (o `rsign`) para firmar y se
-detiene si hay clave pública configurada y no puede firmar. La contraseña de la clave, si tiene, va en `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
-Se probó con una clave de prueba de minisign real: la firma que produce el comando de `release.sh` la acepta `minisign-verify` y se rechaza
-con un byte cambiado.
+Las actualizaciones se firman con minisign en el formato de Tauri (`tauri signer`). La clave privada (`~/.tauri/waypoint-updater.key`, o la que indique
+`WAYPOINT_UPDATER_KEY`) nunca entra al repositorio; la pública va en `app/updater.pub`. `packaging/sign.sh ARCHIVO CLAVE` firma con `tauri signer`, `minisign` o `rsign`
+(la contraseña, si tiene, en `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). `release.sh` se detiene con un mensaje claro si falta la clave pública o la privada, y `app/build.rs` también
+(variable `WAYPOINT_RELEASE`); `WAYPOINT_ALLOW_UNSIGNED=1` lo salta para pruebas. Probado con una clave de prueba hecha con `tauri signer`: el verificador acepta su firma y rechaza un archivo con un byte cambiado.
+
+## Paquetes desde el contenedor
+
+El binario del tar.gz, el .deb y el .rpm sale del mismo contenedor Ubuntu 22.04 que el AppImage (`/out/waypoint-explorer`), así que solo pide glibc 2.35.
+`packaging/native/build.sh` recibe ese binario con `WAYPOINT_BIN` y calcula la dependencia de libc6 con `objdump`.
 
 ## Windows y macOS
 

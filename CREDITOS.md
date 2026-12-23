@@ -28,6 +28,8 @@ Algunas funciones usan herramientas externas opcionales que no se distribuyen co
 - **Papirus** (paquete de íconos que el usuario puede descargar desde Preferencias o la bienvenida): Papirus Development Team,
   GPL-3.0. No viaja con el programa: se baja aparte de su repositorio oficial (`github.com/PapirusDevelopmentTeam/papirus-icon-theme`),
   con una versión fija y su suma SHA-256 comprobada, y se guarda con su `LICENSE` y `AUTHORS`.
+- **Material Design Icons** (íconos simbólicos de reserva que viajan con el programa, `app/icons-fallback/`): Pictogrammers, licencia Apache 2.0
+  (`app/icons-fallback/LICENSE-Apache-2.0.txt`, origen y lista en `ORIGEN.txt`). Solo se usan cuando el tema de íconos del sistema no trae el suyo.
 - **minisign-verify** (comprobar la firma de las actualizaciones): Frank Denis, licencia MIT.
 - **appimagetool** (solo al empaquetar, no va dentro): proyecto AppImage, licencia MIT.
 

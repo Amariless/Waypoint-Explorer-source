@@ -89,7 +89,7 @@
 
 ## Download
 
-Waypoint Explorer runs on 64-bit Linux with GTK 4.12 or newer and glibc 2.39 or newer. That covers Arch and its derivatives, Ubuntu 24.04 or later, Linux Mint 22, Debian 13, Fedora 40 or later and openSUSE Tumbleweed. Older releases such as Ubuntu 22.04 or Debian 12 can't run it.
+Waypoint Explorer runs on 64-bit Linux with GTK 4.12 or newer and glibc 2.35 or newer. That covers Arch and its derivatives, Ubuntu 24.04 or later, Linux Mint 22, Debian 13, Fedora 40 or later and openSUSE Tumbleweed. Older releases such as Ubuntu 22.04 or Debian 12 ship an older GTK, so use the AppImage there.
 
 It's made for KDE Plasma but works on any desktop. The interface is available in Spanish, English, Portuguese, French and German.
 
