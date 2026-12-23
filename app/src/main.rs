@@ -26,6 +26,7 @@ mod entry_row;
 mod fields;
 mod gitmarks;
 mod icon_chooser;
+mod icon_choice;
 mod fonts;
 mod format;
 mod grouping;
@@ -6386,6 +6387,14 @@ impl SimpleComponent for AppModel {
                         on_prefs_changed: Rc::new(move || s11.input(AppMsg::PrefsChanged)),
                         on_open_default_app: Rc::new(move || s3.input(AppMsg::OpenDefaultAppSettings)),
                         on_open_icon_themes: Rc::new(move || s4.input(AppMsg::OpenIconThemes)),
+                        on_icons_changed: {
+                            let s = sender.clone();
+                            let sb = self.sidebar.sender().clone();
+                            Rc::new(move || {
+                                s.input(AppMsg::Refresh);
+                                sb.emit(sidebar::SidebarMsg::Refresh);
+                            })
+                        },
                         on_open_disk_usage: Rc::new(move || s5.input(AppMsg::OpenDiskUsage)),
                         on_open_duplicates: Rc::new(move || s6.input(AppMsg::OpenDuplicates)),
                         on_open_rules: Rc::new(move || s7.input(AppMsg::OpenRulesManager)),
@@ -6690,6 +6699,14 @@ impl SimpleComponent for AppModel {
                         on_theme: Rc::new(move |t| s1.input(AppMsg::SetTheme(t))),
                         on_grid: Rc::new(move |g| s2.input(AppMsg::SetViewMode(if g { ViewMode::Grid } else { ViewMode::List }))),
                         on_simple: Rc::new(move |v| s3.input(AppMsg::SetSimpleMode(v))),
+                        on_icons: {
+                            let s = sender.clone();
+                            let sb = self.sidebar.sender().clone();
+                            Rc::new(move || {
+                                s.input(AppMsg::Refresh);
+                                sb.emit(sidebar::SidebarMsg::Refresh);
+                            })
+                        },
                         on_close: Rc::new(move |language_changed| {
                             welcome::show_sidebar(&paned);
                             if language_changed {
@@ -7280,6 +7297,7 @@ fn main() {
     }
     helpers::choose_renderer();
     fonts::register_bundled();
+    preferences::apply_icon_choices();
     // Atender FileManager1 antes de tocar GTK (ver dbus_filemanager::start_early).
     dbus_filemanager::start_early();
     // El CSS de usuario de GTK (temas, shells de escritorio) no debe tocar el aspecto de la app.

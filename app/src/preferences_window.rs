@@ -26,6 +26,7 @@ pub struct PrefsCallbacks {
     pub on_prefs_changed: Rc<dyn Fn()>,
     pub on_open_default_app: Rc<dyn Fn()>,
     pub on_open_icon_themes: Rc<dyn Fn()>,
+    pub on_icons_changed: Rc<dyn Fn()>,
     pub on_open_disk_usage: Rc<dyn Fn()>,
     pub on_open_duplicates: Rc<dyn Fn()>,
     pub on_open_rules: Rc<dyn Fn()>,
@@ -649,7 +650,10 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             let f = cb.on_open_icon_themes.clone();
             move || f()
         });
-        page.append(&group(crate::i18n::tr("Íconos"), &[setting_row(crate::i18n::tr("Íconos de carpetas y tipos de archivo"), "", &icons_btn)]));
+        let icon_pick = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        icon_pick.add_css_class("prefs-row");
+        icon_pick.append(&crate::icon_choice::build(cb.on_icons_changed.clone()));
+        page.append(&group(crate::i18n::tr("Íconos"), &[icon_pick, setting_row(crate::i18n::tr("Temas de íconos propios"), "", &icons_btn)]));
         stack.add_titled(&page_scroller(&page), Some("appearance"), "Apariencia");
     }
 

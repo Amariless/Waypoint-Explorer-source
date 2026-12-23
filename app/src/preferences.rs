@@ -220,6 +220,12 @@ pub struct AppPrefs {
     /// Letra de la interfaz: "system" (la del sistema, de fábrica) o "archivo" (la que trae la app).
     #[serde(default)]
     pub ui_font: String,
+    /// Íconos de carpetas y de archivos por separado: "system" (de fábrica), "waypoint" o el nombre
+    /// de un tema instalado (Papirus, uno importado).
+    #[serde(default)]
+    pub folder_icons: String,
+    #[serde(default)]
+    pub file_icons: String,
     /// Diseño de dos filas (barra de dirección + barra de comandos). Apagado:
     /// una sola barra con todo junto, como antes.
     #[serde(default = "default_true")]
@@ -562,6 +568,13 @@ pub fn follow_theme_changes(css: &gtk::CssProvider) {
             gtk::glib::idle_add_local_once(refresh_after_theme_change);
         });
     }
+}
+
+/// Aplica la elección de íconos de carpetas y archivos de las preferencias.
+pub fn apply_icon_choices() {
+    let p = load();
+    let to_opt = |v: &str| (!v.is_empty() && v != "system").then(|| v.to_string());
+    waypoint_core::icon_resolve::set_kind_choices(to_opt(&p.folder_icons), to_opt(&p.file_icons));
 }
 
 /// Paleta del tema «Colores del sistema» para el modo claro/oscuro actual (None si no sirve).

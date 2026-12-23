@@ -18,10 +18,11 @@ pub struct Callbacks {
     pub on_grid: Rc<dyn Fn(bool)>,
     pub on_simple: Rc<dyn Fn(bool)>,
     /// Al cerrar la bienvenida. `true` si se cambió el idioma (hay que reabrir para verlo).
+    pub on_icons: Rc<dyn Fn()>,
     pub on_close: Rc<dyn Fn(bool)>,
 }
 
-const STEPS: usize = 4;
+const STEPS: usize = 5;
 
 thread_local! {
     static CHECKED: Cell<bool> = const { Cell::new(false) };
@@ -71,7 +72,8 @@ struct State {
 pub fn show(host: &gtk::Box, cb: Callbacks) {
     let p = preferences::load();
     let state = Rc::new(State {
-        step: Cell::new(0),
+        // WAYPOINT_WELCOME_STEP: solo para pruebas (abrir en un paso concreto).
+        step: Cell::new(std::env::var("WAYPOINT_WELCOME_STEP").ok().and_then(|v| v.parse().ok()).unwrap_or(0)),
         language: RefCell::new(if p.language.is_empty() { "auto".to_string() } else { p.language.clone() }),
         language_changed: Cell::new(false),
         theme: RefCell::new(if p.theme.is_empty() { "system".to_string() } else { p.theme.clone() }),
@@ -156,7 +158,7 @@ fn brand_panel(state: &Rc<State>) -> gtk::Box {
     spacer.set_vexpand(true);
     panel.append(&spacer);
 
-    for (i, label) in ["Idioma", "Aspecto", "Vista", "Predeterminado"].iter().enumerate() {
+    for (i, label) in ["Idioma", "Aspecto", "Vista", "Íconos", "Predeterminado"].iter().enumerate() {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         row.add_css_class("wp-step");
         if i == state.step.get() {
@@ -190,7 +192,8 @@ fn content_panel(close: &Rc<dyn Fn()>, state: &Rc<State>, cb: &Callbacks, rebuil
     stack.add_named(&language_page(state, cb, rebuild.clone()), Some("0"));
     stack.add_named(&theme_page(state, cb), Some("1"));
     stack.add_named(&view_page(state, cb), Some("2"));
-    stack.add_named(&default_page(state), Some("3"));
+    stack.add_named(&icons_page(cb), Some("3"));
+    stack.add_named(&default_page(state), Some("4"));
     stack.set_visible_child_name(&state.step.get().to_string());
     panel.append(&stack);
 
@@ -432,7 +435,19 @@ fn view_page(state: &Rc<State>, cb: &Callbacks) -> gtk::Box {
     page
 }
 
-// ---------------------------------------------------------------- paso 4: explorador predeterminado
+// ---------------------------------------------------------------- paso 4: íconos
+
+fn icons_page(cb: &Callbacks) -> gtk::Box {
+    let page = page(tr("Elige tus íconos"), None);
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_vexpand(true);
+    scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+    scroll.set_child(Some(&crate::icon_choice::build(cb.on_icons.clone())));
+    page.append(&scroll);
+    page
+}
+
+// ---------------------------------------------------------------- paso 5: explorador predeterminado
 
 fn default_page(state: &Rc<State>) -> gtk::Box {
     let page = page(tr("¿Waypoint como tu explorador?"), Some(tr("Se aplica al terminar. Puedes cambiarlo después en Preferencias > Sistema.")));
