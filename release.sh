@@ -128,5 +128,5 @@ fi
 
 UPLOAD=("$TMP/$ASSET" "$TMP/$LEGACY_ASSET" "$TMP/waypoint-explorer-source.tar.gz" "$TMP/SHA256SUMS" "${SIGS[@]}")
 for f in "${EXTRA[@]}"; do UPLOAD+=("$TMP/$f"); done
-gh release create "$TAG" "${UPLOAD[@]}" --repo "$DEPLOY_REPO" --title "v$VERSION" --notes "$NOTES"
+gh release create "$TAG" ${WAYPOINT_DRAFT:+--draft} "${UPLOAD[@]}" --repo "$DEPLOY_REPO" --title "v$VERSION" --notes "$NOTES"
 echo "Publicado: v$VERSION (etiqueta $TAG) en $DEPLOY_REPO"
