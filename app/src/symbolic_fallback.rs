@@ -59,6 +59,7 @@ const ICONS: &[(&str, &str)] = &[
     ("view-sort-descending-symbolic", include_str!("../icons-fallback/view-sort-descending-symbolic.svg")),
     ("view-split-left-right-symbolic", include_str!("../icons-fallback/view-split-left-right-symbolic.svg")),
     ("view-visible-symbolic", include_str!("../icons-fallback/view-visible-symbolic.svg")),
+    ("waypoint-plus-symbolic", include_str!("../icons-fallback/waypoint-plus-symbolic.svg")),
     ("window-new-symbolic", include_str!("../icons-fallback/window-new-symbolic.svg")),
     ("x-office-calendar-symbolic", include_str!("../icons-fallback/x-office-calendar-symbolic.svg")),
 ];

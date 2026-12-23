@@ -108,9 +108,9 @@ fn rule_row(parent: &gtk::Window, rule: RelationRule, on_changed: impl Fn() + 's
     text.append(&kind_lbl);
     row.append(&text);
 
-    let edit_btn = gtk::Button::from_icon_name("document-edit");
+    let edit_btn = gtk::Button::from_icon_name("document-edit-symbolic");
     edit_btn.set_tooltip_text(Some(crate::i18n::tr("Editar")));
-    let delete_btn = gtk::Button::from_icon_name("user-trash");
+    let delete_btn = gtk::Button::from_icon_name("user-trash-symbolic");
     delete_btn.set_tooltip_text(Some(crate::i18n::tr("Eliminar")));
     row.append(&edit_btn);
     row.append(&delete_btn);

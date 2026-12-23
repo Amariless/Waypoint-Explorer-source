@@ -1256,7 +1256,7 @@ impl SimpleComponent for AppModel {
                     },
 
                     gtk::Button {
-                        set_icon_name: "list-add",
+                        set_icon_name: "waypoint-plus-symbolic",
                         set_tooltip_text: Some(crate::i18n::tr("Nueva pestaña")),
                         add_css_class: "flat",
                         add_css_class: "tab-add-btn",
@@ -4422,7 +4422,7 @@ impl SimpleComponent for AppModel {
             // ocupando casi todo el menú. Mismo patrón de submenú con
             // hover retrasado que "Compartir" en el menú de archivo (ver
             // wire_hover_open_submenu).
-            let new_btn = mk(crate::i18n::tr("Nuevo"), "list-add");
+            let new_btn = mk(crate::i18n::tr("Nuevo"), "waypoint-plus-symbolic");
             let (new_submenu, new_box) = submenu_item(&new_btn);
             // Mismo contenido que el "+ Nuevo" de la barra de herramientas (helpers::new_items_menu).
             {

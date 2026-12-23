@@ -261,6 +261,16 @@ pub(crate) const APP_CSS: &str = "
                 background-image: none; background-color: mix(@waypoint_paper, #808080, 0.45); padding: 0;
             }
             switch:checked { background-image: none; background-color: @waypoint_accent; }
+            /* Boton principal con el acento de Waypoint, no el del tema de GTK (en Yaru sale verde, en
+            otros temas sin relleno). Con el tema 'colores del sistema' el acento ya es el del sistema. */
+            button.suggested-action {
+                background-image: none; background-color: @waypoint_accent; color: @waypoint_accent_fg;
+                border: 1px solid shade(@waypoint_accent, 0.82); box-shadow: none; text-shadow: none;
+            }
+            button.suggested-action:hover { background-color: shade(@waypoint_accent, 1.07); }
+            button.suggested-action:active, button.suggested-action:checked { background-color: shade(@waypoint_accent, 0.9); }
+            button.suggested-action:disabled { opacity: 0.5; }
+            button.suggested-action:backdrop { opacity: 0.85; }
             switch slider {
                 min-width: 16px; min-height: 16px; margin: 3px; border-radius: 999px; border: none;
                 background-image: none; background-color: #FFFFFF; box-shadow: 0 1px 2px alpha(#000000, 0.35);

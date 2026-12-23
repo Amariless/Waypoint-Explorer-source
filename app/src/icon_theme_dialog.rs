@@ -69,13 +69,13 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
     themes_scroll.set_child(Some(&themes_list));
     left.append(&themes_scroll);
     let left_buttons = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    let new_btn = gtk::Button::from_icon_name("list-add");
+    let new_btn = gtk::Button::from_icon_name("waypoint-plus-symbolic");
     new_btn.set_tooltip_text(Some(crate::i18n::tr("Nuevo tema")));
-    let copy_btn = gtk::Button::from_icon_name("edit-copy");
+    let copy_btn = gtk::Button::from_icon_name("edit-copy-symbolic");
     copy_btn.set_tooltip_text(Some(crate::i18n::tr("Copiar tema seleccionado")));
-    let rename_btn = gtk::Button::from_icon_name("document-edit");
+    let rename_btn = gtk::Button::from_icon_name("document-edit-symbolic");
     rename_btn.set_tooltip_text(Some(crate::i18n::tr("Renombrar")));
-    let delete_btn = gtk::Button::from_icon_name("user-trash");
+    let delete_btn = gtk::Button::from_icon_name("user-trash-symbolic");
     delete_btn.set_tooltip_text(Some(crate::i18n::tr("Eliminar")));
     left_buttons.append(&new_btn);
     left_buttons.append(&copy_btn);
