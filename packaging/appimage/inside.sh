@@ -46,6 +46,9 @@ cp /src/icons/512x512.png "$APPDIR/waypoint-explorer.png"
 cp /src/icons/512x512.png "$APPDIR/.DirIcon"
 cp /src/packaging/com.waypoint.explorer.desktop "$APPDIR/com.waypoint.explorer.desktop"
 cp /src/packaging/appimage/AppRun "$APPDIR/AppRun"; chmod +x "$APPDIR/AppRun"
+# El binario tal cual (glibc 2.35, sin rutas propias): lo usan el tar.gz, el .deb y el .rpm de release.sh.
+cp "$BIN" /out/waypoint-explorer
+strip --strip-unneeded /out/waypoint-explorer 2>/dev/null || true
 # Ni rutas de compilacion ni simbolos de depuracion dentro.
 patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/waypoint-explorer"
 strip --strip-unneeded "$APPDIR"/usr/lib/*.so* "$APPDIR/usr/bin/waypoint-explorer" 2>/dev/null || true

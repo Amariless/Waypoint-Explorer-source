@@ -1,0 +1,4 @@
+Iconos de reserva (se usan solo si el tema del sistema no trae el icono).
+Origen: Material Design Icons de Pictogrammers, paquete npm @mdi/svg 7.4.47, licencia Apache 2.0
+(https://github.com/Templarian/MaterialDesign, https://www.apache.org/licenses/LICENSE-2.0).
+Sin cambios en el trazado; solo se fijo el tamano (16) para que GTK los trate como simbolicos.

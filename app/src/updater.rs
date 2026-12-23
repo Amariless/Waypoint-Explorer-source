@@ -235,6 +235,10 @@ pub fn run_cli() -> i32 {
 /// Protege de descargas cortadas o corruptas y de un paquete cambiado sin su suma; NO prueba quién lo
 /// publicó (la suma viaja por el mismo canal que el paquete): eso pide una firma (ver CLAUDE.md).
 fn verify_download(info: &ReleaseInfo, tarball: &std::path::Path, asset: &str) -> Result<(), String> {
+    verify_download_with(info, tarball, asset, PUBLIC_KEY)
+}
+
+fn verify_download_with(info: &ReleaseInfo, tarball: &std::path::Path, asset: &str, public_key: &str) -> Result<(), String> {
     let from_sums = info.sums_url.as_ref().and_then(|url| {
         let out = Command::new("curl").args(["-fsSL", "--max-time", "30", "--max-filesize", "1000000", url]).output().ok()?;
         out.status.success().then(|| waypoint_core::checksum::find_in_sums(&String::from_utf8_lossy(&out.stdout), asset)).flatten()
@@ -244,7 +248,7 @@ fn verify_download(info: &ReleaseInfo, tarball: &std::path::Path, asset: &str) -
     if actual != expected {
         return Err("La descarga no coincide con la suma publicada (archivo dañado o cambiado). No se instaló.".to_string());
     }
-    if PUBLIC_KEY.trim().is_empty() {
+    if public_key.trim().is_empty() {
         return Ok(());
     }
     let url = info.sig_url.as_ref().ok_or("La release no trae firma. No se instaló.")?;
@@ -253,7 +257,7 @@ fn verify_download(info: &ReleaseInfo, tarball: &std::path::Path, asset: &str) -
         return Err("No se pudo descargar la firma de la actualización. No se instaló.".to_string());
     }
     let data = std::fs::read(tarball).map_err(|e| format!("No se pudo leer la descarga: {e}"))?;
-    verify_signature(PUBLIC_KEY, &data, &String::from_utf8_lossy(&out.stdout))
+    verify_signature(public_key, &data, &String::from_utf8_lossy(&out.stdout))
 }
 
 /// Comprueba una firma minisign. `public_key` y `signature` vienen en base64 del texto minisign
@@ -272,6 +276,10 @@ fn verify_signature(public_key: &str, data: &[u8], signature: &str) -> Result<()
 /// AppImage: se baja el archivo nuevo al lado del actual, se comprueba (suma, firma y que arranque)
 /// y recién entonces se renombra encima. El actual sigue funcionando hasta que se cierre.
 fn install_appimage(info: &ReleaseInfo, image: &std::path::Path) -> Result<PathBuf, String> {
+    install_appimage_with(info, image, PUBLIC_KEY)
+}
+
+fn install_appimage_with(info: &ReleaseInfo, image: &std::path::Path, public_key: &str) -> Result<PathBuf, String> {
     let dir = image.parent().ok_or("Ruta de instalación inválida")?;
     let staged = dir.join(".Waypoint-Explorer.nuevo");
     let _ = std::fs::remove_file(&staged);
@@ -285,7 +293,7 @@ fn install_appimage(info: &ReleaseInfo, image: &std::path::Path) -> Result<PathB
         let _ = std::fs::remove_file(&staged);
         return Err("No se pudo descargar la actualización.".to_string());
     }
-    if let Err(e) = verify_download(info, &staged, APPIMAGE_ASSET) {
+    if let Err(e) = verify_download_with(info, &staged, APPIMAGE_ASSET, public_key) {
         let _ = std::fs::remove_file(&staged);
         return Err(e);
     }
@@ -398,6 +406,27 @@ mod tests {
         assert!(verify_signature(&pk, b"test", "no-es-base64").is_err());
     }
 
+    #[test]
+    fn la_clave_publica_incluida_es_valida() {
+        use base64::Engine;
+        if PUBLIC_KEY.trim().is_empty() {
+            return;
+        }
+        let text = String::from_utf8(base64::engine::general_purpose::STANDARD.decode(PUBLIC_KEY.trim()).unwrap()).unwrap();
+        assert!(minisign_verify::PublicKey::decode(&text).is_ok());
+    }
+
+    #[test]
+    fn firma_hecha_con_tauri_signer() {
+        // Clave de PRUEBA generada con `tauri signer generate` (carpeta temporal) y firma de `tauri signer sign`
+        // sobre el texto de abajo. La clave privada de esta prueba no existe mas.
+        let pk = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERDMjNDOEY2MzlDRjQ0NjMKUldSalJNODU5c2dqM0hLMHVackt4Ny9SM0hrN2NSWmpjN1orbU14dG1JWHNKNXRQL1dESXVhQnoK";
+        let sig = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSalJNODU5c2dqM0dzTGo1c09DRzJONC95VUM4cDlBeGpLSGVaWHBZR21NOGFUV2xtQ1hUa1dueXlrOGMrbEtSTnk0ZDdqWTNvR0FRWjNpejJEWlJWeUlobHlOOEdXU2c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDQ3Mjk0CWZpbGU6cGtnLnRhci5negpPMDFBR3hOQTRtV095b3huRlppdjNFbG05NGx4VU9iNjdoeVBlYXBUOTB3UUIxMHZrdkgxTytlbDlQZS9hUUhPL1VBdXlRVGFjQW00NDd1WnY5RlZDQT09Cg==";
+        let data = b"contenido de prueba del paquete\n";
+        assert!(verify_signature(pk, data, sig).is_ok());
+        assert!(verify_signature(pk, b"contenido de prueba del paquetE\n", sig).is_err());
+    }
+
     fn info(sums_url: Option<String>, api_sha256: Option<String>) -> ReleaseInfo {
         ReleaseInfo { tag: "v9.9.9".into(), page_url: String::new(), api_sha256, sums_url, sig_url: None, notes: String::new(), asset_url: String::new() }
     }
@@ -413,15 +442,15 @@ mod tests {
         std::fs::write(&sums, format!("{good}  {ASSET_NAME}\n")).unwrap();
         let url = format!("file://{}", sums.display());
         // Con el archivo de sumas.
-        assert!(verify_download(&info(Some(url.clone()), None), &pkg, ASSET_NAME).is_ok());
+        assert!(verify_download_with(&info(Some(url.clone()), None), &pkg, ASSET_NAME, "").is_ok());
         // Con la suma de la API cuando no hay archivo de sumas.
-        assert!(verify_download(&info(None, Some(good.clone())), &pkg, ASSET_NAME).is_ok());
+        assert!(verify_download_with(&info(None, Some(good.clone())), &pkg, ASSET_NAME, "").is_ok());
         // Paquete cambiado: no coincide.
         std::fs::write(&pkg, b"otro contenido").unwrap();
-        assert!(verify_download(&info(Some(url), None), &pkg, ASSET_NAME).unwrap_err().contains("no coincide"));
-        assert!(verify_download(&info(None, Some(good)), &pkg, ASSET_NAME).is_err());
+        assert!(verify_download_with(&info(Some(url), None), &pkg, ASSET_NAME, "").unwrap_err().contains("no coincide"));
+        assert!(verify_download_with(&info(None, Some(good)), &pkg, ASSET_NAME, "").is_err());
         // Sin ninguna suma publicada no se instala.
-        assert!(verify_download(&info(None, None), &pkg, ASSET_NAME).unwrap_err().contains("suma de verificación"));
+        assert!(verify_download_with(&info(None, None), &pkg, ASSET_NAME, "").unwrap_err().contains("suma de verificación"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -448,15 +477,15 @@ mod tests {
         let release = |file: &std::path::Path, sums_url: String| ReleaseInfo { asset_url: format!("file://{}", file.display()), ..info(Some(sums_url), None) };
         // Suma que no corresponde: no se toca el actual.
         let wrong = sums(&nuevo);
-        assert!(install_appimage(&release(&roto, wrong), &current).is_err());
+        assert!(install_appimage_with(&release(&roto, wrong), &current, "").is_err());
         assert_eq!(std::fs::read_to_string(&current).unwrap(), "#!/bin/sh\necho viejo\n");
         // Suma buena pero no arranca: tampoco.
         let u = sums(&roto);
-        assert!(install_appimage(&release(&roto, u), &current).unwrap_err().contains("no arranca"));
+        assert!(install_appimage_with(&release(&roto, u), &current, "").unwrap_err().contains("no arranca"));
         assert!(std::fs::read_to_string(&current).unwrap().contains("viejo"));
         // Todo bien: se reemplaza y no queda el temporal.
         let u = sums(&nuevo);
-        assert_eq!(install_appimage(&release(&nuevo, u), &current).unwrap(), current);
+        assert_eq!(install_appimage_with(&release(&nuevo, u), &current, "").unwrap(), current);
         assert!(std::fs::read_to_string(&current).unwrap().contains("9.9.9"));
         assert!(!dir.join(".Waypoint-Explorer.nuevo").exists());
         let _ = std::fs::remove_dir_all(&dir);

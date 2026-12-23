@@ -16,11 +16,14 @@
 # Requiere: gh (GitHub CLI) con sesión iniciada, y que el repo público exista. Para el AppImage y el .rpm,
 # Docker (ver packaging/LEEME.md).
 #
-# Firma: si existe la clave de actualizaciones (~/.tauri/waypoint-updater.key, formato Tauri) se firman el
-# paquete y el AppImage con minisign (`<archivo>.sig`, base64 como los escribe Tauri). Hace falta `minisign`
-# (o `rsign`) o `cargo tauri signer`. La contraseña de la clave, si tiene, va en
-# TAURI_SIGNING_PRIVATE_KEY_PASSWORD. La clave pública va en app/updater.pub; si ahí hay una clave y no se
-# puede firmar, la publicación se detiene (las copias instaladas no aceptarían una actualización sin firma).
+# Firma: la clave de actualizaciones (formato Tauri, `tauri signer generate`) se busca en
+# ~/.tauri/waypoint-updater.key (o WAYPOINT_UPDATER_KEY); se firman el paquete y el AppImage con
+# packaging/sign.sh (tauri signer, o minisign/rsign como reserva). Contraseña, si tiene, en
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD. La clave pública va en app/updater.pub. Sin clave pública ahí, o sin
+# clave privada, la publicación se DETIENE (salvo WAYPOINT_ALLOW_UNSIGNED=1, solo para pruebas).
+#
+# Binario: con paquetes, el programa sale del contenedor de packaging/appimage (glibc 2.35, así el tar.gz,
+# el .deb y el .rpm no piden la glibc de esta máquina); con --sin-paquetes, de esta máquina.
 #
 # El paquete es PLANO (sin carpeta contenedora): el actualizador de la app
 # espera encontrar `waypoint-explorer` en la raíz del tar.gz. Además del
@@ -42,12 +45,32 @@ VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
 if [ -n "${1:-}" ]; then NOTES="$1"; elif [ -f "docs/release-notes/v$VERSION.md" ]; then NOTES="$(cat "docs/release-notes/v$VERSION.md")"; else NOTES="New version of Waypoint Explorer."; fi
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Versión no válida en app/Cargo.toml: '$VERSION'" >&2; exit 1; }
 
-echo "== Build release =="
-cargo build --release
+# Firma obligatoria: nada se publica si las copias instaladas no podrían comprobarla.
+KEY="${WAYPOINT_UPDATER_KEY:-$HOME/.tauri/waypoint-updater.key}"
+if [ "${WAYPOINT_ALLOW_UNSIGNED:-}" != 1 ]; then
+  [ -n "$(tr -d '[:space:]' < app/updater.pub)" ] || { echo "Falta la clave pública de las actualizaciones: pega el contenido de waypoint-updater.key.pub en app/updater.pub y vuelve a correr." >&2; exit 1; }
+  [ -f "$KEY" ] || { echo "No encuentro la clave de firma ($KEY). Créala con 'tauri signer generate' o indica WAYPOINT_UPDATER_KEY." >&2; exit 1; }
+fi
+export WAYPOINT_RELEASE=1
 
-BUILD=$(target/release/waypoint-explorer --build-number)
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+EXTRA=()
+if [ "$PACKAGES" = 1 ]; then
+  echo "== AppImage y binario (contenedor, glibc 2.35) =="
+  packaging/appimage/build.sh "$TMP/appimage" >/dev/null
+  cp "$TMP/appimage/Waypoint-Explorer-x86_64.AppImage" "$TMP/"
+  BIN="$TMP/appimage/waypoint-explorer"
+  [ -x "$BIN" ] || { echo "El contenedor no dejó el binario" >&2; exit 1; }
+else
+  echo "== Build release =="
+  cargo build --release
+  BIN="$PWD/target/release/waypoint-explorer"
+fi
+
+BUILD=$("$BIN" --build-number)
 [ -n "$BUILD" ] || { echo "No pude leer el número de build del binario" >&2; exit 1; }
-RUNNING=$(target/release/waypoint-explorer --version | awk '{print $2}')
+RUNNING=$("$BIN" --version | awk '{print $2}')
 [ "$RUNNING" = "$VERSION" ] || { echo "El binario dice $RUNNING pero app/Cargo.toml dice $VERSION" >&2; exit 1; }
 if [ "$BRIDGE" = 1 ]; then TAG="build-$BUILD"; else TAG="v$VERSION"; fi
 if gh release view "$TAG" --repo "$DEPLOY_REPO" >/dev/null 2>&1 || gh release view "v$VERSION" --repo "$DEPLOY_REPO" >/dev/null 2>&1; then
@@ -55,11 +78,9 @@ if gh release view "$TAG" --repo "$DEPLOY_REPO" >/dev/null 2>&1 || gh release vi
   exit 1
 fi
 
-TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
 STAGE="$TMP/stage"
 mkdir -p "$STAGE/icons"
-cp target/release/waypoint-explorer "$STAGE/"
+cp "$BIN" "$STAGE/waypoint-explorer"
 cp LICENSE CREDITOS.md "$STAGE/"
 for size in 32x32 128x128 256x256 512x512; do cp "icons/$size.png" "$STAGE/icons/"; done
 # install.sh/uninstall.sh del repo, adaptados al paquete (binario al lado).
@@ -73,47 +94,29 @@ tar -czf "$TMP/$ASSET" -C "$STAGE" .
 LEGACY_ASSET="explorador-gtk-linux-x86_64.tar.gz"
 LEGACY_STAGE="$TMP/legacy"
 mkdir -p "$LEGACY_STAGE"
-cp target/release/waypoint-explorer "$LEGACY_STAGE/explorador-gtk"
+cp "$BIN" "$LEGACY_STAGE/explorador-gtk"
 tar -czf "$TMP/$LEGACY_ASSET" -C "$LEGACY_STAGE" .
 
-# AppImage (base vieja, corre en cualquier sistema con glibc 2.35 o más nueva), .deb y .rpm.
-EXTRA=()
+# .deb y .rpm desde ese mismo binario.
 if [ "$PACKAGES" = 1 ]; then
-  echo "== AppImage =="
-  packaging/appimage/build.sh "$TMP/appimage" >/dev/null
-  cp "$TMP/appimage/Waypoint-Explorer-x86_64.AppImage" "$TMP/"
   echo "== .deb y .rpm =="
-  packaging/native/build.sh "$TMP/native" >/dev/null
+  WAYPOINT_BIN="$BIN" packaging/native/build.sh "$TMP/native" >/dev/null
   cp "$TMP"/native/*.deb "$TMP"/native/*.rpm "$TMP/"
-  rm -rf "$TMP/appimage" "$TMP/native"
+  rm -rf "$TMP/native"
   EXTRA=("Waypoint-Explorer-x86_64.AppImage" "waypoint-explorer_${VERSION}_amd64.deb" "waypoint-explorer-${VERSION}-1.x86_64.rpm")
 fi
 
-# Firmas minisign (formato Tauri): solo del paquete y del AppImage, que son lo que baja el actualizador.
-KEY="${WAYPOINT_UPDATER_KEY:-$HOME/.tauri/waypoint-updater.key}"
+# Firmas (formato Tauri): solo del paquete y del AppImage, que son lo que baja el actualizador.
 SIGN_FILES=("$ASSET")
 [ "$PACKAGES" = 1 ] && SIGN_FILES+=("Waypoint-Explorer-x86_64.AppImage")
 SIGS=()
 if [ -f "$KEY" ]; then
-  KEYTMP="$TMP/clave.minisign"
-  ( umask 077; base64 -d < "$KEY" > "$KEYTMP" )
   for f in "${SIGN_FILES[@]}"; do
-    if command -v minisign >/dev/null; then
-      printf '%s\n' "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" | minisign -S -s "$KEYTMP" -m "$TMP/$f" -x "$TMP/$f.minisig" >/dev/null
-    elif command -v rsign >/dev/null; then
-      printf '%s\n' "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" | rsign sign -s "$KEYTMP" -x "$TMP/$f.minisig" "$TMP/$f" >/dev/null
-    else
-      echo "Hay clave de firma pero no está minisign ni rsign instalado." >&2; exit 1
-    fi
-    base64 -w0 < "$TMP/$f.minisig" > "$TMP/$f.sig"; rm -f "$TMP/$f.minisig"
+    packaging/sign.sh "$TMP/$f" "$KEY"
     SIGS+=("$TMP/$f.sig")
   done
-  rm -f "$KEYTMP"
-elif [ -n "$(tr -d '[:space:]' < app/updater.pub)" ]; then
-  echo "app/updater.pub tiene una clave pública pero no encuentro la clave de firma ($KEY). Sin firma, las copias instaladas rechazarían la actualización." >&2
-  exit 1
 else
-  echo "Aviso: sin clave de firma; se publica solo con sumas SHA-256." >&2
+  echo "Aviso: sin clave de firma (WAYPOINT_ALLOW_UNSIGNED=1); se publica solo con sumas SHA-256." >&2
 fi
 
 # Código fuente (del último commit), para el apartado "Source code" de la página pública.

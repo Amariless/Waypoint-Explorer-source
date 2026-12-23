@@ -5,14 +5,15 @@
 # - El .deb se arma a mano (ar + tar), sin dpkg en la maquina.
 # - El .rpm se arma en un contenedor de Fedora con rpmbuild (necesita Docker; no instala nada aqui).
 # Ambos instalan en /usr (el actualizador interno ve que lo gestiona el sistema y no se toca).
-# Piden lo mismo que el binario suelto: GTK 4.12 o mas nuevo y glibc 2.39 o mas nueva
-# (Debian 13, Ubuntu 24.04, Mint 22, Fedora 40, openSUSE Tumbleweed y mas nuevos).
+# Piden GTK 4.12 o mas nuevo y la glibc que pide el binario (2.35 si sale del contenedor de packaging/appimage).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 out="$(realpath -m "${1:-$root/dist-native}")"
 cd "$root"
-BIN=target/release/waypoint-explorer
-[ -x "$BIN" ] || { echo "Falta $BIN: compila antes con cargo build --release" >&2; exit 1; }
+BIN="${WAYPOINT_BIN:-target/release/waypoint-explorer}"
+[ -x "$BIN" ] || { echo "Falta $BIN: compila antes con cargo build --release (o indica WAYPOINT_BIN)" >&2; exit 1; }
+# glibc minima que pide ESTE binario (la del contenedor de packaging/appimage es la 2.35).
+GLIBC_MIN=$(objdump -T "$BIN" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
 mkdir -p "$out"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
@@ -40,7 +41,7 @@ Version: $VERSION
 Architecture: amd64
 Maintainer: Waypoint Explorer <noreply@users.noreply.github.com>
 Installed-Size: $SIZE_KB
-Depends: libc6 (>= 2.39), libgtk-4-1 (>= 4.12), libglib2.0-0t64 | libglib2.0-0, libpango-1.0-0, libgdk-pixbuf-2.0-0, libcairo2, libgraphene-1.0-0
+Depends: libc6 (>= $GLIBC_MIN), libgtk-4-1 (>= 4.12), libglib2.0-0t64 | libglib2.0-0, libpango-1.0-0, libgdk-pixbuf-2.0-0, libcairo2, libgraphene-1.0-0
 Recommends: p7zip-full | 7zip, plocate, poppler-utils, ffmpeg, git
 Section: utils
 Priority: optional

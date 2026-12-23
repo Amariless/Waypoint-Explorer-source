@@ -28,6 +28,7 @@ mod gitmarks;
 mod icon_chooser;
 mod icon_choice;
 mod fonts;
+mod symbolic_fallback;
 mod format;
 mod grouping;
 mod heightcap;
@@ -7310,6 +7311,7 @@ fn main() {
         eprintln!("Waypoint Explorer necesita una sesion grafica (Wayland o X11): no se encontro pantalla (DISPLAY/WAYLAND_DISPLAY).");
         std::process::exit(1);
     }
+    symbolic_fallback::register();
     if config_home_before.is_some() {
         let _ = gtk::Settings::default(); // GTK lee sus ajustes (y el CSS de usuario) al crearlos
         if std::env::var_os("WAYPOINT_DEBUG_USERCSS").is_some() {
