@@ -83,7 +83,7 @@ fn theme_installed(name: &str) -> bool {
     let data_dirs = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
     let data_dirs = if data_dirs.is_empty() { "/usr/local/share:/usr/share".to_string() } else { data_dirs };
     dirs.extend(data_dirs.split(':').filter(|d| !d.is_empty()).map(|d| format!("{d}/icons")));
-    dirs.push("/usr/share/pixmaps".to_string());
+    dirs.extend(["/usr/share/icons".to_string(), "/usr/local/share/icons".to_string()]);
     dirs.iter().any(|d| std::path::Path::new(d).join(name).join("index.theme").is_file())
 }
 
@@ -107,12 +107,25 @@ fn detect_system_theme() -> String {
             candidates.push(v);
         }
     }
-    if let Ok(out) = std::process::Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", "icon-theme"])
-        .stderr(std::process::Stdio::null())
-        .output()
-    {
-        let v = String::from_utf8_lossy(&out.stdout).trim().trim_matches('\'').to_string();
+    // GNOME, Cinnamon (Mint) y MATE guardan el tema en esquemas distintos: el del escritorio actual primero.
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_lowercase();
+    let mut schemas = vec!["org.gnome.desktop.interface", "org.cinnamon.desktop.interface", "org.mate.interface"];
+    if desktop.contains("cinnamon") {
+        schemas.swap(0, 1);
+    } else if desktop.contains("mate") {
+        schemas.swap(0, 2);
+    }
+    for schema in schemas {
+        if let Ok(out) = std::process::Command::new("gsettings").args(["get", schema, "icon-theme"]).stderr(std::process::Stdio::null()).output() {
+            let v = String::from_utf8_lossy(&out.stdout).trim().trim_matches('\'').to_string();
+            if out.status.success() && !v.is_empty() {
+                candidates.push(v);
+            }
+        }
+    }
+    // XFCE.
+    if let Ok(out) = std::process::Command::new("xfconf-query").args(["-c", "xsettings", "-p", "/Net/IconThemeName"]).stderr(std::process::Stdio::null()).output() {
+        let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if out.status.success() && !v.is_empty() {
             candidates.push(v);
         }
@@ -145,12 +158,20 @@ pub fn resolve(icon_name: &str, size: u16) -> Option<String> {
         .with_theme(&theme)
         .find()
         .or_else(|| {
-            ["Adwaita", "breeze", "hicolor"]
+            ["breeze", "hicolor"]
                 .iter()
                 .filter(|t| **t != theme && theme_installed(t))
                 .find_map(|t| freedesktop_icons::lookup(icon_name).with_size(size).with_theme(t).find())
         })
-        .map(|p| p.to_string_lossy().to_string());
+        .map(|p| p.to_string_lossy().to_string())
+        // Antes que Adwaita (trazos gruesos): los íconos finos de la propia app.
+        .or_else(|| crate::icon_fallback::path_for(icon_name))
+        .or_else(|| {
+            (theme != "Adwaita" && theme_installed("Adwaita"))
+                .then(|| freedesktop_icons::lookup(icon_name).with_size(size).with_theme("Adwaita").find())
+                .flatten()
+                .map(|p| p.to_string_lossy().to_string())
+        });
     cache().lock().unwrap_or_else(|e| e.into_inner()).insert(key, found.clone());
     found
 }
