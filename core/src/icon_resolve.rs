@@ -679,7 +679,7 @@ pub fn generate_audio_cover_thumbnail(path: &str) -> Result<String, String> {
     let (sw, sh, rgba) = if data.starts_with(&[0x89, b'P', b'N', b'G']) {
         decode_png_rgba_bytes(data)?
     } else if data.starts_with(&[0xFF, 0xD8]) {
-        decode_jpeg_rgba_bytes(data)?
+        decode_jpeg_rgba_scaled(data, Some(256))?
     } else {
         return Err("portada embebida en formato no soportado".to_string());
     };
@@ -1202,16 +1202,18 @@ fn decode_png_rgba(path: &str) -> Result<(u32, u32, Vec<u8>), String> {
     decode_png_rgba_bytes(&data)
 }
 
-/// Decodifica un JPEG a RGBA8 desde un ARCHIVO — jpeg-decoder devuelve
+/// Decodifica un JPEG a RGBA8 — jpeg-decoder devuelve
 /// RGB24 (el caso normal, JFIF) o L8 (escala de grises); CMYK32/L16 se
 /// rechazan en vez de adivinar la conversión de color.
-fn decode_jpeg_rgba(path: &str) -> Result<(u32, u32, Vec<u8>), String> {
-    let data = std::fs::read(path).map_err(|e| e.to_string())?;
-    decode_jpeg_rgba_bytes(&data)
-}
-
-fn decode_jpeg_rgba_bytes(data: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+/// Con `fit` el JPEG se decodifica ya reducido (escalado DCT 1/2, 1/4 o 1/8, el que deje la imagen
+/// todavia >= `fit` en los dos lados): para una miniatura de 256 px no hace falta sacar los 24 millones
+/// de pixeles. Misma idea que el «scale on load» de gdk-pixbuf y libjpeg-turbo.
+fn decode_jpeg_rgba_scaled(data: &[u8], fit: Option<u16>) -> Result<(u32, u32, Vec<u8>), String> {
     let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(data));
+    if let Some(fit) = fit {
+        decoder.read_info().map_err(|e| e.to_string())?;
+        decoder.scale(fit, fit).map_err(|e| e.to_string())?;
+    }
     let pixels = decoder.decode().map_err(|e| e.to_string())?;
     let info = decoder.info().ok_or("no se pudo leer el encabezado del .jpg")?;
     let (w, h) = (info.width as u32, info.height as u32);
@@ -1258,7 +1260,7 @@ pub fn generate_cover_thumbnail(path: &str) -> Result<String, String> {
     let (sw, sh, rgba) = if lower.ends_with(".png") {
         decode_png_rgba(path)?
     } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
-        decode_jpeg_rgba(path)?
+        decode_jpeg_rgba_scaled(&std::fs::read(path).map_err(|e| e.to_string())?, Some(256))?
     } else {
         return Err("formato de portada no soportado para miniatura".to_string());
     };
