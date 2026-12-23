@@ -56,7 +56,13 @@ APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb38
 curl -fsSL -o /tmp/appimagetool "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage"
 echo "${APPIMAGETOOL_SHA256}  /tmp/appimagetool" | sha256sum -c -
 chmod +x /tmp/appimagetool
-ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run --no-appstream "$APPDIR" /out/Waypoint-Explorer-x86_64.AppImage
+# Runtime estatico de type2-runtime (version fija, con suma): no depende de libfuse2, que Fedora 45 y
+# Ubuntu 26.04 ya no traen (un AppImage con el runtime viejo no abre ahi).
+RUNTIME_VERSION=20251108
+RUNTIME_SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+curl -fsSL -o /tmp/runtime-x86_64 "https://github.com/AppImage/type2-runtime/releases/download/${RUNTIME_VERSION}/runtime-x86_64"
+echo "${RUNTIME_SHA256}  /tmp/runtime-x86_64" | sha256sum -c -
+ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run --no-appstream --runtime-file /tmp/runtime-x86_64 "$APPDIR" /out/Waypoint-Explorer-x86_64.AppImage
 cp -r "$APPDIR" /out/AppDir
 # Que lo generado quede a nombre de quien lo pidio (no de root).
 [ -n "${HOST_UID:-}" ] && chown -R "$HOST_UID:${HOST_GID:-$HOST_UID}" /out || true

@@ -31,7 +31,7 @@ packaging/appimage/build.sh [carpeta-de-salida]     # necesita Docker; no instal
 - **No lleva** `libwayland-client`, libGL/EGL, libdrm, fontconfig, freetype, harfbuzz, libX11, libxcb ni libc: vienen del sistema.
   Un cliente Wayland viejo dentro del paquete contra un compositor nuevo deja la ventana en negro. Lo que hace falta en un sistema
   mínimo: `libfontconfig1 libfreetype6 libharfbuzz0b libwayland-client0 libwayland-egl1 libx11-6 libxcb1 libxcb-render0 libxcb-shm0 libgl1 libegl1`.
-- `appimagetool` va fijo en la 1.9.1 con su suma SHA-256 (`inside.sh`); si la descarga no coincide, el empaquetado se detiene.
+- `appimagetool` va fijo en la 1.9.1 y el runtime en type2-runtime 20251108 (estático, sin libfuse2: Fedora 45 y Ubuntu 26.04 ya no la traen), los dos con su suma SHA-256 (`inside.sh`); si una descarga no coincide, el empaquetado se detiene.
 - Se actualiza solo: el actualizador baja `Waypoint-Explorer-x86_64.AppImage` de la release, comprueba suma y firma, comprueba que el nuevo
   arranque y recién entonces lo renombra encima del archivo (si la carpeta es escribible; si no, abre la página de la versión).
 - Sin probar: Wayland nativo en un compositor distinto de KWin con el AppImage; integración con `appimaged`/AppImageLauncher.
