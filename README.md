@@ -132,11 +132,6 @@ El script compila en release, arma `waypoint-explorer-linux-x86_64.tar.gz`
 - [PRODUCT.md](PRODUCT.md): qué es la app, para quién, principios de producto.
 - [ROADMAP.md](ROADMAP.md): lo implementado y lo pendiente.
 - [DESIGN.md](DESIGN.md): paleta y tokens visuales.
-- [docs/PROPUESTA-mejoras.md](docs/PROPUESTA-mejoras.md): comparativa con
-  otros exploradores y mejoras propuestas, con prioridad y esfuerzo estimado.
-- [docs/notas-de-sesion/](docs/notas-de-sesion/): copia de las notas de
-  trabajo de las sesiones anteriores (bugs reportados, qué se arregló, qué
-  quedó abierto).
 
 ## Roadmap
 
