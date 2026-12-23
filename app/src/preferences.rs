@@ -217,6 +217,9 @@ pub struct AppPrefs {
     /// (quien ya usa la app no la ve), solo un primer arranque de verdad la muestra.
     #[serde(default)]
     pub welcome_seen: Option<bool>,
+    /// Letra de la interfaz: "system" (la del sistema, de fábrica) o "archivo" (la que trae la app).
+    #[serde(default)]
+    pub ui_font: String,
     /// Diseño de dos filas (barra de dirección + barra de comandos). Apagado:
     /// una sola barra con todo junto, como antes.
     #[serde(default = "default_true")]
@@ -275,6 +278,9 @@ pub fn load() -> AppPrefs {
     }
     if p.theme.is_empty() {
         p.theme = "system".to_string();
+    }
+    if p.ui_font.is_empty() {
+        p.ui_font = "system".to_string();
     }
     if p.welcome_seen.is_none() {
         p.welcome_seen = Some(!is_first_run);
@@ -460,6 +466,14 @@ pub fn follow_theme_changes(css: &gtk::CssProvider) {
         settings.connect_notify_local(Some(prop), |_, _| {
             gtk::glib::idle_add_local_once(refresh_after_theme_change);
         });
+    }
+}
+
+/// Vuelve a generar el CSS con las preferencias actuales (letra, colores) sin cambiar de tema.
+pub fn reload_css() {
+    let css = PALETTE.with(|p| p.borrow().as_ref().map(|(css, _)| css.clone()));
+    if let Some(css) = css {
+        css.load_from_data(&crate::css::full_css(theme_is_dark()));
     }
 }
 

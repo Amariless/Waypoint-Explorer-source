@@ -23,6 +23,16 @@ copy_deps() {
 }
 copy_deps "$BIN"
 
+# Modulo dconf de GSettings (lee la configuracion del escritorio) y cargadores de imagenes (SVG: iconos).
+mkdir -p "$APPDIR/usr/lib/gio/modules" "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders"
+DCONF_MOD="$(find /opt/gtk -name libdconfsettings.so | head -1)"
+cp "$DCONF_MOD" "$APPDIR/usr/lib/gio/modules/"; copy_deps "$DCONF_MOD"
+PIXBUF_DIR="$(pkg-config --variable=gdk_pixbuf_moduledir gdk-pixbuf-2.0)"
+cp "$PIXBUF_DIR"/*.so "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders/"
+for m in "$APPDIR"/usr/lib/gdk-pixbuf-2.0/loaders/*.so; do copy_deps "$m"; done
+GDK_PIXBUF_MODULEDIR="$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders" gdk-pixbuf-query-loaders > "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders.cache"
+sed -i "s|$APPDIR|@APPDIR@|g" "$APPDIR/usr/lib/gdk-pixbuf-2.0/loaders.cache"
+
 # Datos de GLib/GTK (esquemas de gsettings) y el icono/desktop.
 cp /opt/gtk/share/glib-2.0/schemas/*.xml "$APPDIR/usr/share/glib-2.0/schemas/" 2>/dev/null || true
 glib-compile-schemas "$APPDIR/usr/share/glib-2.0/schemas"

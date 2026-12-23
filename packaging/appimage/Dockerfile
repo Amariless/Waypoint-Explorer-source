@@ -12,7 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libwayland-dev wayland-protocols libxkbcommon-dev libfribidi-dev libharfbuzz-dev \
     libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxdamage-dev libxfixes-dev libxext-dev \
     libxinerama-dev libxcomposite-dev libjpeg-dev libpng-dev libtiff-dev libfontconfig1-dev \
-    libxml2-dev libssl-dev libexpat1-dev \
+    libxml2-dev libssl-dev libexpat1-dev librsvg2-common shared-mime-info \
  && rm -rf /var/lib/apt/lists/*
 RUN pip3 install --no-cache-dir 'meson==1.3.2' packaging
 
@@ -26,6 +26,12 @@ ENV PATH=/opt/gtk/bin:/root/.cargo/bin:$PATH
 RUN cd /tmp && curl -fsSL https://download.gnome.org/sources/glib/${GLIB_VERSION%.*}/glib-${GLIB_VERSION}.tar.xz | tar xJ \
  && meson setup glib-build glib-${GLIB_VERSION} --prefix=$PREFIX --buildtype=release -Dtests=false -Dglib_debug=disabled \
  && ninja -C glib-build install && rm -rf glib-build glib-${GLIB_VERSION}
+
+# Modulo de GSettings que lee la configuracion del escritorio (tema, iconos, letra, botones de ventana).
+# Sin el, una GLib propia no ve dconf y GTK vuelve a Adwaita, tipografia y botones por defecto.
+RUN cd /tmp && curl -fsSL https://download.gnome.org/sources/dconf/0.40/dconf-0.40.0.tar.xz | tar xJ \
+ && meson setup dconf-build dconf-0.40.0 --prefix=$PREFIX --buildtype=release -Dbash_completion=false -Dman=false -Dgtk_doc=false -Dvapi=false \
+ && ninja -C dconf-build install && rm -rf dconf-build dconf-0.40.0
 
 # GTK 4.12 pide wayland >= 1.21 y wayland-protocols >= 1.31 (la base trae 1.20 y 1.25). Solo para compilar:
 # en el AppImage NO va libwayland-client, se usa la del sistema que lo ejecute.

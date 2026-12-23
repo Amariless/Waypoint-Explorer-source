@@ -22,6 +22,15 @@ pub fn data_dir() -> PathBuf {
     dir
 }
 
+/// Carpeta de cache de la app (`$XDG_CACHE_HOME` o `~/.cache`, mas `waypoint-explorer`).
+pub fn cache_dir() -> PathBuf {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache"));
+    base.join("waypoint-explorer")
+}
+
 /// La app se llamaba "Explorador" y guardaba todo en `<datos>/explorador`.
 /// Se mueve la carpeta al nombre nuevo y se deja un enlace simbólico con el
 /// nombre viejo, así una ventana vieja que siga abierta escribe en el mismo

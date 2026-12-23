@@ -921,3 +921,5 @@ Abre las carpetas desde otras apps.	Ouvre les dossiers depuis d'autres applicati
 Ahora no	Pas maintenant
 Todo sigue como está.	Rien ne change.
 También con Meta+E	Aussi avec Meta+E
+Letra	Police
+Archivo viene incluida en la app.	Archivo est incluse dans l'application.

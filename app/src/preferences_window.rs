@@ -542,6 +542,18 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 setting_row(crate::i18n::tr("Botones de ventana"), "", &winbtn_seg),
             ],
         ));
+        let font_seg = segmented(
+            if prefs.ui_font == "archivo" { "archivo" } else { "system" },
+            &[("Del sistema", "system"), ("Archivo", "archivo")],
+            {
+                let notify = notify.clone();
+                Rc::new(move |v| {
+                    update_prefs(&notify, |p| p.ui_font = v);
+                    preferences::reload_css();
+                })
+            },
+        );
+        page.append(&group("", &[setting_row(crate::i18n::tr("Letra"), crate::i18n::tr("Archivo viene incluida en la app."), &font_seg)]));
         let lang_codes: Vec<&str> = std::iter::once("auto").chain(crate::i18n::LANGUAGES.iter().map(|(c, _)| *c)).collect();
         let lang_names: Vec<String> = std::iter::once(crate::i18n::tr("Automático").to_string()).chain(crate::i18n::LANGUAGES.iter().map(|(_, n)| n.to_string())).collect();
         let lang_refs: Vec<&str> = lang_names.iter().map(|s| s.as_str()).collect();

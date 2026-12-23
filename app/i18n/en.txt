@@ -938,3 +938,5 @@ Abre las carpetas desde otras apps.	Opens folders from other apps.
 Ahora no	Not now
 Todo sigue como está.	Everything stays as it is.
 También con Meta+E	Also with Meta+E
+Letra	Font
+Archivo viene incluida en la app.	Archivo is included with the app.

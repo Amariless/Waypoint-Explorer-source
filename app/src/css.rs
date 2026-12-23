@@ -37,6 +37,7 @@ pub(crate) fn theme_prefix(dark: bool) -> String {
     let dim = if dark { 0.65 } else { 0.76 };
     // En claro, los archivos van sobre blanco: sobre el gris, los íconos de texto casi no se veían.
     let content = if dark { bg } else { "#FFFFFF" };
+    let font_rule = if crate::preferences::load().ui_font == "archivo" { "window { font-family: 'Archivo', sans-serif; }" } else { "" };
     let danger = if dark { "#ff7b80" } else { "#c01c28" };
     // Marcas de Git como texto: sobre blanco los colores claros no llegan a 4,5:1.
     let git_text = if dark {
@@ -72,12 +73,8 @@ pub(crate) fn theme_prefix(dark: bool) -> String {
         turno, que es lo que hacía que 'aplicar el tema' no cambiara nada
         a simple vista. */
         window, .background {{ background-color: @waypoint_bg; }}
-        /* Tipografía de la propuesta ('Archivo' para el texto de la UI en
-        general) — con degradación agraciada: si el usuario no tiene la
-        fuente instalada (no viene con ningún Linux por default), esto cae
-        solo a la pila de siempre sin romper nada, igual que en CSS de
-        navegador. */
-        window {{ font-family: 'Archivo', sans-serif; }}
+        /* Letra: la del sistema (gtk-font-name) salvo que se elija Archivo en Preferencias. */
+        {font_rule}
         "
     )
 }
@@ -273,7 +270,7 @@ pub(crate) const APP_CSS: &str = "
             }
             .prefs-row { padding: 11px 14px; }
             .prefs-seg-label {
-                font-size: 0.9em; font-weight: 700; color: alpha(currentColor, 0.7);
+                font-size: 0.9em; font-weight: 600; color: alpha(currentColor, 0.7);
             }
             .prefs-seg {
                 background-color: alpha(currentColor, 0.07);
@@ -287,7 +284,7 @@ pub(crate) const APP_CSS: &str = "
             /* La opción activa va con el color de acento: con un gris más, no se distinguía. */
             .prefs-seg button:checked, .prefs-seg button:checked:hover {
                 background-image: none; background-color: alpha(@waypoint_accent, 0.30);
-                border: 1px solid @waypoint_accent; font-weight: 700;
+                border: 1px solid @waypoint_accent; font-weight: 600;
             }
             /* Filas del menu de los tres puntos: interruptores a la derecha y
             filas que despliegan un panel a su lado. */
@@ -328,27 +325,27 @@ pub(crate) const APP_CSS: &str = "
             /* Ventana de propiedades. */
             .prop-header { padding: 14px 16px 12px 16px; }
             button.prop-icon { padding: 4px; min-height: 0; min-width: 0; }
-            .prop-name { font-size: 1.25em; font-weight: bold; }
+            .prop-name { font-size: 1.25em; font-weight: 600; }
             .prop-tabs { margin-bottom: 2px; }
             .prop-card {
                 background-color: alpha(currentColor, 0.045); border: 1px solid alpha(currentColor, 0.10);
                 border-radius: 10px; padding: 12px 14px;
             }
-            .prop-title { font-weight: bold; }
+            .prop-title { font-weight: 600; }
             .note-editor-frame { border: 1px solid alpha(currentColor, 0.18); border-radius: 6px; }
             .note-editor-frame:focus-within { border-color: @theme_selected_bg_color; }
             textview.note-editor, textview.note-editor text { background: transparent; background-color: transparent; }
             .note-placeholder { margin: 9px 11px; }
             .prop-card.icon-grid { padding: 0; }
-            .info-name { font-size: 1.15em; font-weight: bold; }
+            .info-name { font-size: 1.15em; font-weight: 600; }
             .file-tip { padding: 4px 5px; }
-            .file-tip-name { font-weight: bold; font-size: 1.05em; }
+            .file-tip-name { font-weight: 600; font-size: 1.05em; }
             /* La nota se distingue del resto de los datos. */
             .note-box {
                 background-color: alpha(#f2bc1f, 0.12); border: 1px solid alpha(#f2bc1f, 0.35);
                 border-left: 3px solid #f2bc1f; border-radius: 6px; padding: 8px 10px;
             }
-            .note-title { font-weight: bold; font-size: 0.9em; color: #d9a514; }
+            .note-title { font-weight: 600; font-size: 0.9em; color: #d9a514; }
             /* El mismo resaltado con el mouse encima y mientras su submenu esta abierto: al
             abrirse el submenu el boton pierde el 'hover' un instante y parpadeaba. */
             .context-menu button.flat:hover, .context-menu button.submenu-open {
@@ -412,7 +409,7 @@ pub(crate) const APP_CSS: &str = "
             pestaña activa sin parecerse a 'archivo seleccionado'. */
             /* La línea de la pestaña activa la dibuja .tab-indicator (se desliza). */
             .tab-scroll-btn { min-width: 20px; min-height: 20px; padding: 0 4px; border-radius: 6px; margin: 0 1px; }
-            .tab-hidden-count { font-size: 0.83em; font-weight: 700; color: @waypoint_accent; }
+            .tab-hidden-count { font-size: 0.83em; font-weight: 600; color: @waypoint_accent; }
             .tab-indicator { background-color: @waypoint_accent; border-radius: 2px 2px 0 0; }
             .tab-pill label { opacity: 0.72; }
             .tab-pill.active-tab label, .tab-pill:hover label { opacity: 1; }
@@ -451,15 +448,15 @@ pub(crate) const APP_CSS: &str = "
             /* Bienvenida (welcome.rs): panel de marca a la izquierda, un paso por pagina a la derecha. */
             window.welcome-window { background-color: @waypoint_paper; }
             .wp-brand { background-color: @waypoint_surface2; border-right: 1px solid @waypoint_hair; padding: 28px 24px 24px 28px; }
-            .wp-name { font-size: 1.35em; font-weight: 800; }
+            .wp-name { font-size: 1.35em; font-weight: 700; }
             .wp-step { padding: 6px 0; opacity: 0.55; }
-            .wp-step.current { opacity: 1; font-weight: 700; }
+            .wp-step.current { opacity: 1; font-weight: 600; }
             .wp-step.done { opacity: 0.8; }
             .wp-dot { min-width: 10px; min-height: 10px; border-radius: 999px; border: 2px solid alpha(currentColor, 0.5); }
             .wp-step.current .wp-dot { background-color: @waypoint_accent; border-color: @waypoint_accent; }
             .wp-step.done .wp-dot { background-color: alpha(currentColor, 0.5); }
             .wp-page { padding: 32px 36px 8px 36px; }
-            .wp-title { font-size: 1.6em; font-weight: 800; }
+            .wp-title { font-size: 1.6em; font-weight: 700; }
             .wp-nav { padding: 12px 24px 20px 24px; }
             .wp-card {
                 background-image: none; background-color: @waypoint_surface2; border: 2px solid @waypoint_hair;
@@ -467,11 +464,11 @@ pub(crate) const APP_CSS: &str = "
             }
             .wp-card:hover { border-color: alpha(@waypoint_accent, 0.6); }
             .wp-card:checked { border-color: @waypoint_accent; background-color: alpha(@waypoint_accent, 0.12); }
-            .wp-card-title { font-weight: 700; }
+            .wp-card-title { font-weight: 600; }
             .wp-lang { padding: 14px 16px; }
             .wp-option { background-color: @waypoint_surface2; border: 1px solid @waypoint_hair; border-radius: 12px; padding: 12px 14px; }
             .wp-error { color: @waypoint_danger; }
-            .update-title { font-weight: bold; }
+            .update-title { font-weight: 600; }
             /* Manijas de resize de columna: sin resaltado al pasar el
             mouse (pedido real) — el único indicio es que el cursor
             cambia a una flecha de resize (ver set_cursor_from_name). */
@@ -779,7 +776,7 @@ pub(crate) const APP_CSS: &str = "
                 background-color: alpha(@waypoint_accent, 0.32);
                 /* Sin barrita propia en el borde: la marca de carpeta activa ahora es la
                 barrita animada de la barra lateral (.sidebar-indicator, ver sidebar.rs). */
-                font-weight: 700;
+                font-weight: 600;
             }
             .sidebar-row-active:hover { background-color: alpha(@waypoint_accent, 0.4); }
             /* Superficies propias para sidebar y barra de herramientas —
@@ -845,14 +842,14 @@ pub(crate) const APP_CSS: &str = "
             /* Datos en columnas (fecha, tamaño, barra de estado): letra normal con cifras de ancho
             fijo, que alinean sin dar aspecto de terminal. La ruta sí va monoespaciada. */
             .tabular-data { font-feature-settings: 'tnum'; }
-            .path-entry-mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+            .path-entry-mono { font-family: monospace; }
             /* Chip 'cortado' explícito junto al nombre — antes el único
             indicio de un archivo marcado para Cortar era la fila entera
             atenuada (opacity), pedido real de la maqueta: una etiqueta
             de texto aparte, con look de 'estado temporal' (borde
             punteado, no sólido). */
             .cut-chip {
-                font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 0.75em;
+                font-family: monospace; font-size: 0.75em;
                 color: alpha(currentColor, 0.7);
                 border: 1px dashed alpha(currentColor, 0.35);
                 border-radius: 999px; padding: 0 6px;
@@ -867,7 +864,7 @@ pub(crate) const APP_CSS: &str = "
             }
             .crumb-btn {
                 padding: 2px 6px; min-height: 0;
-                font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 0.90em;
+                font-family: monospace; font-size: 0.90em;
             }
             /* Mismo alto en modo migas y modo edición (pedido real: la caja
             saltaba de tamaño al hacer clic) — la Entry se aplana adentro de
@@ -879,7 +876,7 @@ pub(crate) const APP_CSS: &str = "
                 background: transparent; border: none; box-shadow: none; outline: none;
             }
             .crumb-btn:hover { background-color: alpha(currentColor, 0.08); }
-            .crumb-btn-last { font-weight: 700; }
+            .crumb-btn-last { font-weight: 600; }
             .crumb-sep { color: alpha(currentColor, 0.35); font-size: 0.83em; padding: 0 1px; }
             /* Renombrado/creación in-line — rename_entry vive como hijo
             de gtk::Overlay, posicionado pixel a pixel sobre el Label del
@@ -987,15 +984,15 @@ pub(crate) const APP_CSS: &str = "
             }
             /* Cabeceras de columna y títulos de sección de la barra lateral: chicos y en negrita,
             con mayúscula solo al principio (en versalitas se leían peor). */
-            .col-head-label { font-size: 0.88em; font-weight: 700; }
-            .sidebar-section-title { font-weight: 700; }
+            .col-head-label { font-size: 0.88em; font-weight: 600; }
+            .sidebar-section-title { font-weight: 600; }
             /* Encabezado de grupo en la lista (Agrupar por) */
-            .group-header { font-weight: 700; font-size: 0.9em; opacity: 0.75; padding: 10px 40px 4px 40px; }
+            .group-header { font-weight: 600; font-size: 0.9em; opacity: 0.75; padding: 10px 40px 4px 40px; }
             /* Nombres de CARPETA en seminegrita (lista y grilla) —
                auditoría UI/UX (A5): diferenciación sutil entre carpetas y
                archivos sin colores nuevos. La clase la agrega post_view de
                entry_row.rs/grid_entry_row.rs solo si la entrada es_dir. */
-            .row-name-dir { font-weight: 600; }
+            .row-name-dir { font-weight: 500; }
             /* Marcas de Git. En la grilla van en una esquina del icono, con fondo para que se
                lean sobre una miniatura. */
             .git-mark { font-weight: bold; min-width: 14px; }

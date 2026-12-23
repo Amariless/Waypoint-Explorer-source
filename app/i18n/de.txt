@@ -921,3 +921,5 @@ Abre las carpetas desde otras apps.	Öffnet Ordner aus anderen Apps.
 Ahora no	Jetzt nicht
 Todo sigue como está.	Alles bleibt, wie es ist.
 También con Meta+E	Auch mit Meta+E
+Letra	Schrift
+Archivo viene incluida en la app.	Archivo ist in der App enthalten.

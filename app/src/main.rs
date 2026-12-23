@@ -26,6 +26,7 @@ mod entry_row;
 mod fields;
 mod gitmarks;
 mod icon_chooser;
+mod fonts;
 mod format;
 mod grouping;
 mod heightcap;
@@ -7239,6 +7240,7 @@ fn main() {
         std::process::exit(launcher.run_with_args(&args).value());
     }
     helpers::choose_renderer();
+    fonts::register_bundled();
     // Atender FileManager1 antes de tocar GTK (ver dbus_filemanager::start_early).
     dbus_filemanager::start_early();
     // El CSS de usuario de GTK (temas, shells de escritorio) no debe tocar el aspecto de la app.
