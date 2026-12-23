@@ -923,3 +923,23 @@ Todo sigue como está.	Alles bleibt, wie es ist.
 También con Meta+E	Auch mit Meta+E
 Letra	Schrift
 Archivo viene incluida en la app.	Archivo ist in der App enthalten.
+Colores del sistema	Systemfarben
+Íconos de carpetas	Ordnersymbole
+Íconos de archivos	Dateisymbole
+Importar carpeta…	Ordner importieren…
+Importar zip o tar…	Zip oder tar importieren…
+Papirus: Papirus Development Team, GPL-3.0. Se descarga aparte de su repositorio oficial.	Papirus: Papirus Development Team, GPL-3.0. Wird separat aus dem offiziellen Repository geladen.
+Elige tus íconos	Wähle deine Symbole
+La descarga falló. Revisa la conexión.	Der Download ist fehlgeschlagen. Prüfe die Verbindung.
+La descarga no coincide con la suma esperada. No se instaló.	Der Download passt nicht zur erwarteten Prüfsumme. Nicht installiert.
+No parece un tema de íconos (falta index.theme).	Das sieht nicht nach einem Symbolthema aus (index.theme fehlt).
+La release no trae firma. No se instaló.	Das Release hat keine Signatur. Nicht installiert.
+No se pudo descargar la firma de la actualización. No se instaló.	Die Signatur des Updates konnte nicht geladen werden. Nicht installiert.
+La firma de la actualización no coincide. No se instaló.	Die Signatur des Updates stimmt nicht. Nicht installiert.
+La firma de la actualización no es válida. No se instaló.	Die Signatur des Updates ist ungültig. Nicht installiert.
+No hay permiso para escribir en la carpeta donde está este AppImage.	Keine Schreibrechte im Ordner dieses AppImage.
+Esta copia es un AppImage abierto sin su archivo: para actualizar descarga el AppImage nuevo.	Diese Kopie ist ein AppImage ohne seine Datei: Lade das neue AppImage zum Aktualisieren.
+La versión nueva no arranca en este equipo. Se conserva la actual.	Die neue Version startet auf diesem Computer nicht. Die aktuelle bleibt.
+No se pudo reemplazar el AppImage: {}	Das AppImage konnte nicht ersetzt werden: {}
+La clave pública de actualizaciones no es válida.	Der öffentliche Schlüssel für Updates ist ungültig.
+Firma o clave con formato inválido.	Ungültiges Signatur- oder Schlüsselformat.

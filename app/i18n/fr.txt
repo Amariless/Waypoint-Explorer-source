@@ -923,3 +923,23 @@ Todo sigue como está.	Rien ne change.
 También con Meta+E	Aussi avec Meta+E
 Letra	Police
 Archivo viene incluida en la app.	Archivo est incluse dans l'application.
+Colores del sistema	Couleurs du système
+Íconos de carpetas	Icônes de dossiers
+Íconos de archivos	Icônes de fichiers
+Importar carpeta…	Importer un dossier…
+Importar zip o tar…	Importer un zip ou tar…
+Papirus: Papirus Development Team, GPL-3.0. Se descarga aparte de su repositorio oficial.	Papirus : Papirus Development Team, GPL-3.0. Téléchargé séparément depuis son dépôt officiel.
+Elige tus íconos	Choisissez vos icônes
+La descarga falló. Revisa la conexión.	Le téléchargement a échoué. Vérifiez la connexion.
+La descarga no coincide con la suma esperada. No se instaló.	Le téléchargement ne correspond pas à la somme attendue. Non installé.
+No parece un tema de íconos (falta index.theme).	Ce n'est pas un thème d'icônes (index.theme manquant).
+La release no trae firma. No se instaló.	La version n'a pas de signature. Non installé.
+No se pudo descargar la firma de la actualización. No se instaló.	Impossible de télécharger la signature de la mise à jour. Non installé.
+La firma de la actualización no coincide. No se instaló.	La signature de la mise à jour ne correspond pas. Non installé.
+La firma de la actualización no es válida. No se instaló.	La signature de la mise à jour n'est pas valide. Non installé.
+No hay permiso para escribir en la carpeta donde está este AppImage.	Pas l'autorisation d'écrire dans le dossier de cet AppImage.
+Esta copia es un AppImage abierto sin su archivo: para actualizar descarga el AppImage nuevo.	Cette copie est un AppImage lancé sans son fichier : téléchargez le nouvel AppImage pour mettre à jour.
+La versión nueva no arranca en este equipo. Se conserva la actual.	La nouvelle version ne démarre pas sur cet ordinateur. L'actuelle est conservée.
+No se pudo reemplazar el AppImage: {}	Impossible de remplacer l'AppImage : {}
+La clave pública de actualizaciones no es válida.	La clé publique des mises à jour n'est pas valide.
+Firma o clave con formato inválido.	Format de signature ou de clé invalide.

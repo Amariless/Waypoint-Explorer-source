@@ -923,3 +923,23 @@ Todo sigue como está.	Tudo continua como está.
 También con Meta+E	Também com Meta+E
 Letra	Fonte
 Archivo viene incluida en la app.	Archivo já vem com o app.
+Colores del sistema	Cores do sistema
+Íconos de carpetas	Ícones de pastas
+Íconos de archivos	Ícones de arquivos
+Importar carpeta…	Importar pasta…
+Importar zip o tar…	Importar zip ou tar…
+Papirus: Papirus Development Team, GPL-3.0. Se descarga aparte de su repositorio oficial.	Papirus: Papirus Development Team, GPL-3.0. Baixado à parte do repositório oficial.
+Elige tus íconos	Escolha seus ícones
+La descarga falló. Revisa la conexión.	O download falhou. Verifique a conexão.
+La descarga no coincide con la suma esperada. No se instaló.	O download não corresponde à soma esperada. Não instalado.
+No parece un tema de íconos (falta index.theme).	Não parece um tema de ícones (falta index.theme).
+La release no trae firma. No se instaló.	A versão não traz assinatura. Não instalado.
+No se pudo descargar la firma de la actualización. No se instaló.	Não foi possível baixar a assinatura da atualização. Não instalado.
+La firma de la actualización no coincide. No se instaló.	A assinatura da atualização não confere. Não instalado.
+La firma de la actualización no es válida. No se instaló.	A assinatura da atualização não é válida. Não instalado.
+No hay permiso para escribir en la carpeta donde está este AppImage.	Sem permissão para gravar na pasta onde está este AppImage.
+Esta copia es un AppImage abierto sin su archivo: para actualizar descarga el AppImage nuevo.	Esta cópia é um AppImage aberto sem o arquivo: baixe o AppImage novo para atualizar.
+La versión nueva no arranca en este equipo. Se conserva la actual.	A versão nova não inicia neste computador. A atual foi mantida.
+No se pudo reemplazar el AppImage: {}	Não foi possível substituir o AppImage: {}
+La clave pública de actualizaciones no es válida.	A chave pública de atualizações não é válida.
+Firma o clave con formato inválido.	Formato de assinatura ou chave inválido.

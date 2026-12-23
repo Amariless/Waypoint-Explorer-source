@@ -46,7 +46,11 @@ cp /src/packaging/appimage/AppRun "$APPDIR/AppRun"; chmod +x "$APPDIR/AppRun"
 patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/waypoint-explorer"
 strip --strip-unneeded "$APPDIR"/usr/lib/*.so* "$APPDIR/usr/bin/waypoint-explorer" 2>/dev/null || true
 
-curl -fsSL -o /tmp/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+# appimagetool fijo en una version, con su suma: lo que se descarga tiene que ser exactamente lo revisado.
+APPIMAGETOOL_VERSION=1.9.1
+APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+curl -fsSL -o /tmp/appimagetool "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage"
+echo "${APPIMAGETOOL_SHA256}  /tmp/appimagetool" | sha256sum -c -
 chmod +x /tmp/appimagetool
 ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run --no-appstream "$APPDIR" /out/Waypoint-Explorer-x86_64.AppImage
 cp -r "$APPDIR" /out/AppDir

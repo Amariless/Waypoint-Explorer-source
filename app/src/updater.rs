@@ -23,6 +23,18 @@ pub const DEPLOY_REPO: &str = "Amariless/Waypoint-Explorer";
 const ASSET_NAME: &str = "waypoint-explorer-linux-x86_64.tar.gz";
 /// Sumas SHA-256 de los archivos de la release (las genera release.sh).
 const SUMS_NAME: &str = "SHA256SUMS";
+/// Archivo de la release que corresponde a un AppImage.
+const APPIMAGE_ASSET: &str = "Waypoint-Explorer-x86_64.AppImage";
+
+/// Ruta del AppImage que está corriendo (el archivo `.AppImage`, no su carpeta montada).
+fn appimage_path() -> Option<PathBuf> {
+    std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file())
+}
+
+/// Qué archivo de la release hay que bajar para esta copia.
+fn asset_name() -> &'static str {
+    if appimage_path().is_some() { APPIMAGE_ASSET } else { ASSET_NAME }
+}
 
 /// Clave pública de las actualizaciones, tal como la guarda Tauri (`waypoint-updater.key.pub`: el
 /// texto minisign en base64). VACÍA hasta que Alejo cree la clave: copiar ahí el contenido de
@@ -105,7 +117,7 @@ pub fn check_latest() -> Result<Option<ReleaseInfo>, String> {
     let asset_url = json
         .get("assets")
         .and_then(|a| a.as_array())
-        .and_then(|assets| assets.iter().find(|a| a.get("name").and_then(|n| n.as_str()) == Some(ASSET_NAME)))
+        .and_then(|assets| assets.iter().find(|a| a.get("name").and_then(|n| n.as_str()) == Some(asset_name())))
         .and_then(|a| a.get("browser_download_url"))
         .and_then(|u| u.as_str())
         .ok_or("La release no trae el archivo para Linux")?
@@ -113,12 +125,12 @@ pub fn check_latest() -> Result<Option<ReleaseInfo>, String> {
     let notes = json.get("body").and_then(|b| b.as_str()).unwrap_or("").to_string();
     let assets = json.get("assets").and_then(|a| a.as_array());
     let named = |name: &str| assets.and_then(|list| list.iter().find(|a| a.get("name").and_then(|n| n.as_str()) == Some(name)));
-    let api_sha256 = named(ASSET_NAME)
+    let api_sha256 = named(asset_name())
         .and_then(|a| a.get("digest"))
         .and_then(|d| d.as_str())
         .and_then(|d| d.strip_prefix("sha256:"))
         .map(|h| h.to_ascii_lowercase());
-    let sig_url = named(&format!("{ASSET_NAME}.sig")).and_then(|a| a.get("browser_download_url")).and_then(|u| u.as_str()).map(String::from);
+    let sig_url = named(&format!("{}.sig", asset_name())).and_then(|a| a.get("browser_download_url")).and_then(|u| u.as_str()).map(String::from);
     let sums_url = named(SUMS_NAME).and_then(|a| a.get("browser_download_url")).and_then(|u| u.as_str()).map(String::from);
     let page_url = json.get("html_url").and_then(|u| u.as_str()).map(String::from).unwrap_or_else(|| format!("https://github.com/{DEPLOY_REPO}/releases"));
     Ok(Some(ReleaseInfo { tag, page_url, api_sha256, sums_url, sig_url, notes, asset_url }))
@@ -132,8 +144,20 @@ pub fn self_update_blocker() -> Option<String> {
 }
 
 fn compute_blocker() -> Option<String> {
-    if std::env::var_os("APPIMAGE").is_some() || std::env::var_os("APPDIR").is_some() {
-        return Some("Esta copia es un AppImage: para actualizar descarga el AppImage nuevo.".to_string());
+    if let Some(image) = appimage_path() {
+        // Un AppImage se reemplaza a sí mismo (el archivo, no su carpeta montada) si se puede escribir ahí.
+        let dir = image.parent()?;
+        let probe = dir.join(format!(".waypoint-explorer.prueba-{}", std::process::id()));
+        return match std::fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+            Ok(_) => {
+                let _ = std::fs::remove_file(&probe);
+                None
+            }
+            Err(_) => Some("No hay permiso para escribir en la carpeta donde está este AppImage.".to_string()),
+        };
+    }
+    if std::env::var_os("APPDIR").is_some() {
+        return Some("Esta copia es un AppImage abierto sin su archivo: para actualizar descarga el AppImage nuevo.".to_string());
     }
     if std::env::var_os("FLATPAK_ID").is_some() || std::path::Path::new("/.flatpak-info").exists() {
         return Some("Esta copia está instalada con Flatpak: se actualiza con Flatpak.".to_string());
@@ -213,7 +237,7 @@ pub fn run_cli() -> i32 {
 fn verify_download(info: &ReleaseInfo, tarball: &std::path::Path) -> Result<(), String> {
     let from_sums = info.sums_url.as_ref().and_then(|url| {
         let out = Command::new("curl").args(["-fsSL", "--max-time", "30", "--max-filesize", "1000000", url]).output().ok()?;
-        out.status.success().then(|| waypoint_core::checksum::find_in_sums(&String::from_utf8_lossy(&out.stdout), ASSET_NAME)).flatten()
+        out.status.success().then(|| waypoint_core::checksum::find_in_sums(&String::from_utf8_lossy(&out.stdout), asset_name())).flatten()
     });
     let expected = from_sums.or_else(|| info.api_sha256.clone()).ok_or("La release no trae una suma de verificación, así que no se instala desde la app.")?;
     let actual = waypoint_core::checksum::sha256_hex(tarball).map_err(|e| format!("No se pudo comprobar la descarga: {e}"))?;
@@ -245,11 +269,48 @@ fn verify_signature(public_key: &str, data: &[u8], signature: &str) -> Result<()
     pk.verify(data, &sig, true).map_err(|_| "La firma de la actualización no coincide. No se instaló.".to_string())
 }
 
+/// AppImage: se baja el archivo nuevo al lado del actual, se comprueba (suma, firma y que arranque)
+/// y recién entonces se renombra encima. El actual sigue funcionando hasta que se cierre.
+fn install_appimage(info: &ReleaseInfo, image: &std::path::Path) -> Result<PathBuf, String> {
+    let dir = image.parent().ok_or("Ruta de instalación inválida")?;
+    let staged = dir.join(".Waypoint-Explorer.nuevo");
+    let _ = std::fs::remove_file(&staged);
+    let dl = Command::new("curl")
+        .args(["-fsSL", "--max-time", "600", "--max-filesize", "300000000", "-o"])
+        .arg(&staged)
+        .arg(&info.asset_url)
+        .status()
+        .map_err(|e| format!("No se pudo ejecutar curl: {e}"))?;
+    if !dl.success() {
+        let _ = std::fs::remove_file(&staged);
+        return Err("No se pudo descargar la actualización.".to_string());
+    }
+    if let Err(e) = verify_download(info, &staged) {
+        let _ = std::fs::remove_file(&staged);
+        return Err(e);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755));
+    }
+    let smoke = Command::new(&staged).arg("--version").env("APPIMAGE_EXTRACT_AND_RUN", "1").env_remove("APPIMAGE").env_remove("APPDIR").output();
+    if !smoke.map(|o| o.status.success()).unwrap_or(false) {
+        let _ = std::fs::remove_file(&staged);
+        return Err("La versión nueva no arranca en este equipo. Se conserva la actual.".to_string());
+    }
+    std::fs::rename(&staged, image).map_err(|e| format!("No se pudo reemplazar el AppImage: {e}"))?;
+    Ok(image.to_path_buf())
+}
+
 /// Baja la release y reemplaza el binario en ejecución. Devuelve la ruta del
 /// binario nuevo, para relanzarlo. Bloqueante: llamar desde un hilo.
 pub fn install(info: &ReleaseInfo) -> Result<PathBuf, String> {
     if let Some(reason) = self_update_blocker() {
         return Err(reason);
+    }
+    if let Some(image) = appimage_path() {
+        return install_appimage(info, &image);
     }
     let target = installed_binary()?;
     let dir = target.parent().ok_or("Ruta de instalación inválida")?;

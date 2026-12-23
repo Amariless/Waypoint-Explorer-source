@@ -940,3 +940,23 @@ Todo sigue como está.	Everything stays as it is.
 También con Meta+E	Also with Meta+E
 Letra	Font
 Archivo viene incluida en la app.	Archivo is included with the app.
+Colores del sistema	System colors
+Íconos de carpetas	Folder icons
+Íconos de archivos	File icons
+Importar carpeta…	Import folder…
+Importar zip o tar…	Import zip or tar…
+Papirus: Papirus Development Team, GPL-3.0. Se descarga aparte de su repositorio oficial.	Papirus: Papirus Development Team, GPL-3.0. Downloaded separately from its official repository.
+Elige tus íconos	Choose your icons
+La descarga falló. Revisa la conexión.	The download failed. Check your connection.
+La descarga no coincide con la suma esperada. No se instaló.	The download does not match the expected checksum. Not installed.
+No parece un tema de íconos (falta index.theme).	This does not look like an icon theme (index.theme is missing).
+La release no trae firma. No se instaló.	The release has no signature. Not installed.
+No se pudo descargar la firma de la actualización. No se instaló.	Could not download the update signature. Not installed.
+La firma de la actualización no coincide. No se instaló.	The update signature does not match. Not installed.
+La firma de la actualización no es válida. No se instaló.	The update signature is not valid. Not installed.
+No hay permiso para escribir en la carpeta donde está este AppImage.	No permission to write to the folder where this AppImage is.
+Esta copia es un AppImage abierto sin su archivo: para actualizar descarga el AppImage nuevo.	This copy is an AppImage running without its file: download the new AppImage to update.
+La versión nueva no arranca en este equipo. Se conserva la actual.	The new version does not start on this computer. The current one is kept.
+No se pudo reemplazar el AppImage: {}	Could not replace the AppImage: {}
+La clave pública de actualizaciones no es válida.	The update public key is not valid.
+Firma o clave con formato inválido.	Invalid signature or key format.
