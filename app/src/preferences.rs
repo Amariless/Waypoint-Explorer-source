@@ -859,8 +859,8 @@ pub fn show_default_app_settings(parent: &gtk::Window) {
         let mime_status = mime_status.clone();
         let winkey_status = winkey_status.clone();
         std::rc::Rc::new(move || {
-            mime_status.set_label(if default_app::is_waypoint_default() { "Ya es el predeterminado ✓" } else { "No es el predeterminado" });
-            winkey_status.set_label(if default_app::is_win_e_bound_to_waypoint() { "Meta+E ya apunta aquí ✓" } else { "Meta+E apunta a otra app" });
+            mime_status.set_label(crate::i18n::tr(if default_app::is_waypoint_default() { "Ya es el predeterminado ✓" } else { "No es el predeterminado" }));
+            winkey_status.set_label(crate::i18n::tr(if default_app::is_win_e_bound_to_waypoint() { "Meta+E ya apunta aquí ✓" } else { "Meta+E apunta a otra app" }));
         })
     };
     refresh();
@@ -927,7 +927,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
     );
 
     let folder_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let folder_label = gtk::Label::new(Some(cfg.dev_folder.as_deref().unwrap_or("(sin elegir)")));
+    let folder_label = gtk::Label::new(Some(cfg.dev_folder.as_deref().unwrap_or(crate::i18n::tr("(sin elegir)"))));
     folder_label.set_hexpand(true);
     folder_label.set_halign(gtk::Align::Start);
     folder_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);

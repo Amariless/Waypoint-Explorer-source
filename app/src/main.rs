@@ -1065,6 +1065,8 @@ enum AppMsg {
     SetSort(SortField),
     DeselectAll,
     ZoomStep(f64),
+    /// Tamaño de ícono exacto (Ctrl+0 vuelve al de fábrica de la vista actual).
+    ZoomReset,
     /// Recién cuando Ctrl+rueda se queda quieto un rato (ver ZoomStep) —
     /// el u64 es el mismo criterio "generación" que ya usa load_gen: si
     /// para cuando este mensaje llega ya hubo OTRA muesca de rueda más
@@ -1684,14 +1686,14 @@ impl SimpleComponent for AppModel {
                                     set_margin_all: 4,
 
                                     gtk::CheckButton {
-                                        set_label: Some("Mostrar ocultos"),
+                                        set_label: Some(crate::i18n::tr("Mostrar ocultos")),
                                         #[watch]
                                         #[block_signal(hidden_check_handler)]
                                         set_active: model.show_hidden,
                                         connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleHidden) @hidden_check_handler,
                                     },
                                     gtk::CheckButton {
-                                        set_label: Some("Vista simple"),
+                                        set_label: Some(crate::i18n::tr("Vista simple")),
                                         set_tooltip_text: Some(crate::i18n::tr("Esconde ruido en Descargas, agrega apps/juegos instalados")),
                                         #[watch]
                                         #[block_signal(simple_check_handler)]
@@ -1721,7 +1723,7 @@ impl SimpleComponent for AppModel {
                                     },
                                     #[name(sort_name_radio)]
                                     gtk::CheckButton {
-                                        set_label: Some("Nombre"),
+                                        set_label: Some(crate::i18n::tr("Nombre")),
                                         #[watch]
                                         #[block_signal(sort_name_handler)]
                                         set_active: model.sort_field == SortField::Name,
@@ -1730,7 +1732,7 @@ impl SimpleComponent for AppModel {
                                         } @sort_name_handler,
                                     },
                                     gtk::CheckButton {
-                                        set_label: Some("Modificado"),
+                                        set_label: Some(crate::i18n::tr("Modificado")),
                                         set_group: Some(&sort_name_radio),
                                         #[watch]
                                         #[block_signal(sort_mod_handler)]
@@ -1740,7 +1742,7 @@ impl SimpleComponent for AppModel {
                                         } @sort_mod_handler,
                                     },
                                     gtk::CheckButton {
-                                        set_label: Some("Tipo"),
+                                        set_label: Some(crate::i18n::tr("Tipo")),
                                         set_group: Some(&sort_name_radio),
                                         #[watch]
                                         #[block_signal(sort_kind_handler)]
@@ -1750,7 +1752,7 @@ impl SimpleComponent for AppModel {
                                         } @sort_kind_handler,
                                     },
                                     gtk::CheckButton {
-                                        set_label: Some("Tamaño"),
+                                        set_label: Some(crate::i18n::tr("Tamaño")),
                                         set_group: Some(&sort_name_radio),
                                         #[watch]
                                         #[block_signal(sort_size_handler)]
@@ -1781,7 +1783,7 @@ impl SimpleComponent for AppModel {
                                         set_margin_top: 2,
                                     },
                                     gtk::CheckButton {
-                                        set_label: Some("En subcarpetas"),
+                                        set_label: Some(crate::i18n::tr("En subcarpetas")),
                                         set_tooltip_text: Some(crate::i18n::tr("Si se apaga, solo busca entre lo que se ve en esta carpeta")),
                                         #[watch]
                                         #[block_signal(search_recursive_handler)]
@@ -1789,7 +1791,7 @@ impl SimpleComponent for AppModel {
                                         connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleSearchRecursive) @search_recursive_handler,
                                     },
                                     gtk::CheckButton {
-                                        set_label: Some("También en el contenido"),
+                                        set_label: Some(crate::i18n::tr("También en el contenido")),
                                         set_tooltip_text: Some(crate::i18n::tr("Busca el texto también DENTRO de cada archivo, no solo en el nombre")),
                                         #[watch]
                                         #[block_signal(search_content_handler)]
@@ -1812,21 +1814,21 @@ impl SimpleComponent for AppModel {
                                         set_margin_top: 2,
                                     },
                                     gtk::CheckButton {
-                                        set_label: Some("Modificado"),
+                                        set_label: Some(crate::i18n::tr("Modificado")),
                                         #[watch]
                                         #[block_signal(col_modified_handler)]
                                         set_active: model.column_pref.get().0,
                                         connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleColModified) @col_modified_handler,
                                     },
                                     gtk::CheckButton {
-                                        set_label: Some("Tipo"),
+                                        set_label: Some(crate::i18n::tr("Tipo")),
                                         #[watch]
                                         #[block_signal(col_kind_handler)]
                                         set_active: model.column_pref.get().1,
                                         connect_toggled[sender] => move |_| sender.input(AppMsg::ToggleColKind) @col_kind_handler,
                                     },
                                     gtk::CheckButton {
-                                        set_label: Some("Tamaño"),
+                                        set_label: Some(crate::i18n::tr("Tamaño")),
                                         #[watch]
                                         #[block_signal(col_size_handler)]
                                         set_active: model.column_pref.get().2,
@@ -3733,7 +3735,7 @@ impl SimpleComponent for AppModel {
                     for (btn, lbl, n, word) in [(&left, &left_lbl, hidden_l, "a la izquierda"), (&right, &right_lbl, hidden_r, "a la derecha")] {
                         lbl.set_visible(n > 0);
                         lbl.set_label(&n.to_string());
-                        btn.set_tooltip_text(Some(&if n > 0 { format!("{n} pestaña(s) oculta(s) {word}") } else { "Desplazar pestañas".to_string() }));
+                        btn.set_tooltip_text(Some(&if n > 0 { crate::i18n::tr_dyn(&format!("{n} pestaña(s) oculta(s) {word}")) } else { crate::i18n::tr("Desplazar pestañas").to_string() }));
                     }
                 }
             };
@@ -5946,36 +5948,11 @@ impl SimpleComponent for AppModel {
                 // vistas, populate_active_factory arma la que
                 // corresponda).
                 const STEP: i32 = 6;
-                const THRESHOLD: i32 = 34; // <= esto es lista, > esto es grilla
                 let step = if delta > 0.0 { STEP } else { -STEP };
-                let new_size = (self.icon_size + step).clamp(16, 128);
-                if new_size != self.icon_size {
-                    self.icon_size = new_size;
-                    self.view_mode = if self.icon_size <= THRESHOLD { ViewMode::List } else { ViewMode::Grid };
-                    self.split_pane.emit(split_pane::SplitPaneMsg::SetViewGrid(self.view_mode == ViewMode::Grid));
-                    // Bug real reportado: "hacer zoom in/out con ctrl +
-                    // Scroll lagea bastante" — reconstruir TODA la
-                    // factory (populate_active_factory) en CADA muesca de
-                    // la rueda era carísimo, y un solo gesto de zoom
-                    // dispara muchas muescas seguidas en poco tiempo. Acá
-                    // se debounce: el tamaño de ícono ya quedó puesto
-                    // arriba (así el widget "resize handle" en vivo — si
-                    // algo lo mira — ve el valor al toque), pero la
-                    // reconstrucción cara de verdad se pospone hasta que
-                    // la rueda se queda quieta un rato. Mismo criterio
-                    // "generación" que load_gen: si llega otra muesca
-                    // antes de que se cumpla el timer, esta entrega
-                    // vieja se descarta sola.
-                    self.zoom_gen.set(self.zoom_gen.get() + 1);
-                    let gen = self.zoom_gen.get();
-                    let zoom_gen = self.zoom_gen.clone();
-                    let s = sender.clone();
-                    gtk::glib::source::timeout_add_local_once(std::time::Duration::from_millis(90), move || {
-                        if zoom_gen.get() == gen {
-                            s.input(AppMsg::ZoomSettled(gen));
-                        }
-                    });
-                }
+                self.apply_zoom(&sender, (self.icon_size + step).clamp(16, 128));
+            }
+            AppMsg::ZoomReset => {
+                self.apply_zoom(&sender, if self.view_mode == ViewMode::List { 20 } else { 48 });
             }
             AppMsg::ZoomSettled(gen) => {
                 if gen == self.zoom_gen.get() {

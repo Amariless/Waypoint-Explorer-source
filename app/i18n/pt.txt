@@ -950,3 +950,8 @@ AppImage	AppImage
 Mostrar en el menú de aplicaciones	Mostrar no menu de aplicativos
 Si mueves el archivo, vuelve a activarlo.	Se mover o arquivo, ative novamente.
 Ya hay otra instalación de Waypoint Explorer en el menú.	Já existe outra instalação do Waypoint Explorer no menu.
+Temas de íconos propios	Temas de ícones próprios
+Consulta GitHub al abrir la app.	Consulta o GitHub ao abrir o app.
+Sufijos a agrupar:	Sufixos a agrupar:
++ Sufijo	+ Sufixo
+Tamaño de íconos por defecto	Tamanho de ícones padrão

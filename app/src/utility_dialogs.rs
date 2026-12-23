@@ -182,7 +182,7 @@ pub fn show_disk_usage(parent: &gtk::Window, start_path: String, on_trashed: imp
                                 }
                             }
                             Err(err) => {
-                                let lbl = gtk::Label::new(Some(&format!("No se pudo analizar: {err}")));
+                                let lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(&format!("No se pudo analizar: {err}"))));
                                 list.append(&lbl);
                             }
                         }
@@ -285,7 +285,7 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_trashed: impl
                         status.set_label(crate::i18n::tr("No se encontraron duplicados."));
                     }
                     Ok(groups) => {
-                        status.set_label(&format!("{} grupo(s) de duplicados encontrados:", groups.len()));
+                        status.set_label(&crate::i18n::tr_dyn(&format!("{} grupo(s) de duplicados encontrados:", groups.len())));
                         for g in groups {
                             let group_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
                             group_box.add_css_class("card");
@@ -343,7 +343,7 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_trashed: impl
                             list.append(&group_box);
                         }
                     }
-                    Err(e) => status.set_label(&format!("No se pudo buscar: {e}")),
+                    Err(e) => status.set_label(&crate::i18n::tr_dyn(&format!("No se pudo buscar: {e}"))),
                 }
                 gtk::glib::ControlFlow::Break
             }

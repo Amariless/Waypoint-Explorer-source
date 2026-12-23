@@ -697,7 +697,7 @@ pub fn show(parent: &gtk::Window, props: Properties, on_changed: impl Fn() + 'st
                         btn.set_visible(false);
                     }
                     Err(e) => {
-                        btn.set_label(&format!("Error: {e}"));
+                        btn.set_label(&crate::i18n::tr_dyn(&format!("Error: {e}")));
                         btn.set_sensitive(true);
                     }
                 });

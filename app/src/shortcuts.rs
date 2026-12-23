@@ -73,6 +73,9 @@ pub(crate) const ACTIONS: &[Action] = &[
     a("view_mode", VIEW, "Cambiar entre lista y cuadrícula", &[]),
     a("info_panel", VIEW, "Panel de información", &["F11"]),
     a("tree_panel", VIEW, "Árbol de carpetas", &["F7"]),
+    a("zoom_in", VIEW, "Íconos más grandes", &["<Control>plus", "<Control>equal", "<Control>KP_Add"]),
+    a("zoom_out", VIEW, "Íconos más chicos", &["<Control>minus", "<Control>KP_Subtract"]),
+    a("zoom_reset", VIEW, "Tamaño de íconos por defecto", &["<Control>0", "<Control>KP_0"]),
 ];
 
 pub(crate) fn message(id: &str) -> Option<AppMsg> {
@@ -122,6 +125,9 @@ pub(crate) fn message(id: &str) -> Option<AppMsg> {
         "view_mode" => AppMsg::ToggleViewMode,
         "info_panel" => AppMsg::ToggleInfoPanel,
         "tree_panel" => AppMsg::ToggleTreePanel,
+        "zoom_in" => AppMsg::ZoomStep(1.0),
+        "zoom_out" => AppMsg::ZoomStep(-1.0),
+        "zoom_reset" => AppMsg::ZoomReset,
         _ => return None,
     })
 }
@@ -327,7 +333,17 @@ pub(crate) fn reload(overrides: &Overrides) {
 
 pub(crate) fn action_for(key: Key, state: ModifierType) -> Option<&'static str> {
     let wanted = normalize(key, state);
-    KEYS.with(|k| k.borrow().get(&wanted).copied())
+    KEYS.with(|k| {
+        let keys = k.borrow();
+        if let Some(id) = keys.get(&wanted) {
+            return Some(*id);
+        }
+        // Ctrl++ en un teclado donde el + se escribe con Shift (Ctrl+Shift+=) llega con Shift puesto.
+        if wanted.1.contains(ModifierType::SHIFT_MASK) && matches!(wanted.0, Key::plus | Key::equal | Key::minus | Key::KP_Add | Key::KP_Subtract) {
+            return keys.get(&(wanted.0, wanted.1 - ModifierType::SHIFT_MASK)).copied();
+        }
+        None
+    })
 }
 
 /// La combinación recién pulsada, si se puede usar como atajo para `id`.
@@ -589,5 +605,42 @@ mod tests {
     #[test]
     fn todas_las_acciones_hacen_algo() {
         assert!(ACTIONS.iter().all(|a| message(a.id).is_some()));
+    }
+}
+
+#[cfg(test)]
+mod zoom_tests {
+    use super::*;
+
+    #[test]
+    fn el_zoom_responde_a_todas_las_formas_de_pulsarlo() {
+        // `reload` necesita GTK iniciado (accelerator_parse): se arma la tabla a mano con las combinaciones de fábrica.
+        let ctrl = ModifierType::CONTROL_MASK;
+        let con_shift = ctrl | ModifierType::SHIFT_MASK;
+        let mut map = HashMap::new();
+        for (id, keys) in [("zoom_in", [Key::plus, Key::equal, Key::KP_Add]), ("zoom_out", [Key::minus, Key::KP_Subtract, Key::minus]), ("zoom_reset", [Key::_0, Key::KP_0, Key::_0])] {
+            for key in keys {
+                map.insert(normalize(key, ctrl), id);
+            }
+        }
+        KEYS.with(|k| *k.borrow_mut() = map);
+        for id in ["zoom_in", "zoom_out", "zoom_reset"] {
+            let defaults = action(id).unwrap().defaults;
+            assert!(!defaults.is_empty());
+        }
+        // Ctrl++ (con Shift en un teclado US), Ctrl+= , teclado numérico.
+        assert_eq!(action_for(Key::plus, ctrl), Some("zoom_in"));
+        assert_eq!(action_for(Key::plus, con_shift), Some("zoom_in"));
+        assert_eq!(action_for(Key::equal, ctrl), Some("zoom_in"));
+        assert_eq!(action_for(Key::KP_Add, ctrl), Some("zoom_in"));
+        assert_eq!(action_for(Key::minus, ctrl), Some("zoom_out"));
+        assert_eq!(action_for(Key::KP_Subtract, ctrl), Some("zoom_out"));
+        assert_eq!(action_for(Key::_0, ctrl), Some("zoom_reset"));
+        assert_eq!(action_for(Key::KP_0, ctrl), Some("zoom_reset"));
+        // Sin Ctrl no hace nada (escribir en la búsqueda).
+        assert_eq!(action_for(Key::plus, ModifierType::empty()), None);
+        for id in ["zoom_in", "zoom_out", "zoom_reset"] {
+            assert!(message(id).is_some());
+        }
     }
 }

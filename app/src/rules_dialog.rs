@@ -155,7 +155,7 @@ fn rule_row(parent: &gtk::Window, rule: RelationRule, on_changed: impl Fn() + 's
 /// andando bien.
 fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_saved: impl Fn() + 'static) {
     let is_suffix_default = matches!(existing.as_ref().map(|r| &r.kind), Some(RuleKind::SuffixGroup { .. }));
-    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title(if existing.is_some() { "Editar regla" } else { "Nueva regla" }).default_width(380).build();
+    let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title(crate::i18n::tr(if existing.is_some() { "Editar regla" } else { "Nueva regla" })).default_width(380).build();
     crate::dialogs::bind_escape_to_close(&win);
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -275,8 +275,8 @@ fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_sav
         let rows = rows.clone();
         kind_suffix.connect_toggled(move |c| {
             let suffix_mode = c.is_active();
-            list_label.set_label(if suffix_mode { "Sufijos a agrupar:" } else { "Extensiones:" });
-            add_item_btn.set_label(if suffix_mode { "+ Sufijo" } else { "+ Extensión" });
+            list_label.set_label(crate::i18n::tr(if suffix_mode { "Sufijos a agrupar:" } else { "Extensiones:" }));
+            add_item_btn.set_label(crate::i18n::tr(if suffix_mode { "+ Sufijo" } else { "+ Extensión" }));
             for (prefix, _) in rows.borrow().iter() {
                 prefix.set_label(prefix_text(suffix_mode));
             }

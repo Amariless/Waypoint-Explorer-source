@@ -1179,4 +1179,36 @@ impl AppModel {
             Err(e) => self.error = Some(format!("No se pudieron leer las propiedades: {e}")),
         }
     }
+
+    /// Pone un tamaño de ícono (rueda, Ctrl++ / Ctrl+- / Ctrl+0): cruzar el umbral pasa de lista a grilla.
+    pub(crate) fn apply_zoom(&mut self, sender: &ComponentSender<AppModel>, new_size: i32) {
+        const THRESHOLD: i32 = 34; // <= esto es lista, > esto es grilla
+        if new_size != self.icon_size {
+            self.icon_size = new_size;
+            self.view_mode = if self.icon_size <= THRESHOLD { ViewMode::List } else { ViewMode::Grid };
+            self.split_pane.emit(split_pane::SplitPaneMsg::SetViewGrid(self.view_mode == ViewMode::Grid));
+            // Bug real reportado: "hacer zoom in/out con ctrl +
+            // Scroll lagea bastante" — reconstruir TODA la
+            // factory (populate_active_factory) en CADA muesca de
+            // la rueda era carísimo, y un solo gesto de zoom
+            // dispara muchas muescas seguidas en poco tiempo. Acá
+            // se debounce: el tamaño de ícono ya quedó puesto
+            // arriba (así el widget "resize handle" en vivo — si
+            // algo lo mira — ve el valor al toque), pero la
+            // reconstrucción cara de verdad se pospone hasta que
+            // la rueda se queda quieta un rato. Mismo criterio
+            // "generación" que load_gen: si llega otra muesca
+            // antes de que se cumpla el timer, esta entrega
+            // vieja se descarta sola.
+            self.zoom_gen.set(self.zoom_gen.get() + 1);
+            let gen = self.zoom_gen.get();
+            let zoom_gen = self.zoom_gen.clone();
+            let s = sender.clone();
+            gtk::glib::source::timeout_add_local_once(std::time::Duration::from_millis(90), move || {
+                if zoom_gen.get() == gen {
+                    s.input(AppMsg::ZoomSettled(gen));
+                }
+            });
+        }
+    }
 }

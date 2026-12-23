@@ -132,7 +132,7 @@ pub fn crumb_separator(parent_path: String, highlight: Option<String>, hidden: b
                 list.append(&item);
             }
             if names.len() > MAX_SHOWN {
-                let more = gtk::Label::new(Some(&format!("… y {} más", names.len() - MAX_SHOWN)));
+                let more = gtk::Label::new(Some(&crate::i18n::tr_dyn(&format!("… y {} más", names.len() - MAX_SHOWN))));
                 more.add_css_class("dim-label");
                 list.append(&more);
             }

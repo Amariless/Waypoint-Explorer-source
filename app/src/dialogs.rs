@@ -17,7 +17,7 @@ pub(crate) fn modal_window(parent: &gtk::Window, title: &str) -> gtk::Window {
         // predeterminado, no de la app". Mismo nombre que ya instala
         // app_icon::install_taskbar_icon_best_effort() al arrancar.
         .icon_name("waypoint-explorer")
-        .title(title)
+        .title(crate::i18n::tr_dyn(title))
         .default_width(360)
         .resizable(false)
         .build();

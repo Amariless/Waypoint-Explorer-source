@@ -235,7 +235,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
     let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").default_width(780).default_height(580).build();
     win.add_css_class("prefs-window");
     crate::dialogs::bind_escape_to_close(&win);
-    crate::dialogs::slim_titlebar(&win, "Preferencias");
+    crate::dialogs::slim_titlebar(&win, crate::i18n::tr("Preferencias"));
 
     let stack = gtk::Stack::new();
     stack.set_hexpand(true);
@@ -528,7 +528,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 setting_row(crate::i18n::tr("Red"), "", &net_sw),
             ],
         ));
-        stack.add_titled(&page_scroller(&page), Some("general"), "General");
+        stack.add_titled(&page_scroller(&page), Some("general"), crate::i18n::tr("General"));
     }
 
     // --- Apariencia
@@ -654,7 +654,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         icon_pick.add_css_class("prefs-row");
         icon_pick.append(&crate::icon_choice::build(cb.on_icons_changed.clone()));
         page.append(&group(crate::i18n::tr("Íconos"), &[icon_pick, setting_row(crate::i18n::tr("Temas de íconos propios"), "", &icons_btn)]));
-        stack.add_titled(&page_scroller(&page), Some("appearance"), "Apariencia");
+        stack.add_titled(&page_scroller(&page), Some("appearance"), crate::i18n::tr("Apariencia"));
     }
 
     // --- Archivos
@@ -703,7 +703,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
             crate::i18n::tr("Archivos relacionados"),
             &[setting_row(crate::i18n::tr("Agrupar archivos que van juntos"), crate::i18n::tr("Por ejemplo un .blend con sus copias de seguridad, o texturas con su base."), &rules_btn)],
         ));
-        stack.add_titled(&page_scroller(&page), Some("files"), "Archivos");
+        stack.add_titled(&page_scroller(&page), Some("files"), crate::i18n::tr("Archivos"));
     }
 
     // --- Búsqueda
@@ -730,7 +730,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         tip.add_css_class("dim-label");
         tip.add_css_class("caption");
         page.append(&tip);
-        stack.add_titled(&page_scroller(&page), Some("search"), "Búsqueda");
+        stack.add_titled(&page_scroller(&page), Some("search"), crate::i18n::tr("Búsqueda"));
     }
 
     // --- Sistema
@@ -791,7 +791,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                         btn.set_sensitive(true);
                         match result {
                             Ok((Some(info), None)) => {
-                                upd_status.set_label(&format!("Hay una versión nueva ({})", info.tag));
+                                upd_status.set_label(&crate::i18n::tr_dyn(&format!("Hay una versión nueva ({})", info.tag)));
                                 if !info.notes.trim().is_empty() {
                                     upd_status.set_tooltip_text(Some(&info.notes));
                                 }
@@ -909,7 +909,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                 &[setting_row(crate::i18n::tr("Mostrar en el menú de aplicaciones"), crate::i18n::tr(menu_hint), &menu_sw)],
             ));
         }
-        stack.add_titled(&page_scroller(&page), Some("system"), "Sistema");
+        stack.add_titled(&page_scroller(&page), Some("system"), crate::i18n::tr("Sistema"));
     }
 
     // --- Herramientas
@@ -938,7 +938,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         upd_row.add_css_class("prefs-row");
         upd_row.append(&upd);
         page.append(&group(crate::i18n::tr("Para desarrolladores"), &[upd_row]));
-        stack.add_titled(&page_scroller(&page), Some("tools"), "Herramientas");
+        stack.add_titled(&page_scroller(&page), Some("tools"), crate::i18n::tr("Herramientas"));
     }
 
     // --- Atajos

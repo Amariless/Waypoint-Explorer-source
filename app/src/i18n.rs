@@ -105,6 +105,10 @@ pub fn tr_dyn(text: &str) -> String {
         return text.to_string();
     }
     let Some(table) = table_for(code) else { return text.to_string() };
+    translate_dyn(table, text)
+}
+
+fn translate_dyn(table: &HashMap<&'static str, &'static str>, text: &str) -> String {
     if let Some(t) = table.get(text) {
         return t.to_string();
     }
@@ -160,4 +164,46 @@ fn match_template<'a>(template: &str, text: &'a str) -> Option<Vec<&'a str>> {
         return None;
     }
     Some(args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Los textos armados con format! de la barra de estado y la barra lateral tienen que salir traducidos
+    /// en todos los idiomas (si no, aparece español en una interfaz en inglés).
+    #[test]
+    fn la_barra_de_estado_se_traduce() {
+        let casos = [
+            "1 elemento seleccionado",
+            "3 elementos seleccionados (2,0 MB)",
+            "1 elemento seleccionado (12 KB)",
+            "2 elementos seleccionados (3 KB + 1 carpeta)",
+            "5 elementos seleccionados (0 B + 2 carpetas)",
+            "1 elemento seleccionado (12 KB) · 2 archivos relacionados",
+            "12 GB libres de 100 GB",
+            "Datos (sin montar)",
+            "3 elementos en la papelera",
+        ];
+        for code in ["en", "pt", "fr", "de"] {
+            let table = table_for(code).unwrap();
+            for caso in casos {
+                let out = translate_dyn(table, caso);
+                assert_ne!(out, caso, "{code}: sin traducir: {caso}");
+            }
+        }
+    }
+
+    /// Falla si un texto visible en español se pasa a un widget sin `tr()`/`tr_dyn()`, o si un `tr("...")` no tiene
+    /// traducción en algún idioma (`scripts/check-i18n.py`). Se salta si no hay python3.
+    #[test]
+    fn no_se_cuelan_textos_sin_traducir() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let script = root.join("scripts/check-i18n.py");
+        if !script.exists() {
+            return;
+        }
+        let Ok(out) = std::process::Command::new("python3").arg(&script).output() else { return };
+        assert!(out.status.success(), "textos sin traducir:\n{}", String::from_utf8_lossy(&out.stdout));
+    }
 }

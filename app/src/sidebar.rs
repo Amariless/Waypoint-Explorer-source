@@ -137,7 +137,7 @@ fn network_mounts() -> Vec<(String, String)> {
 fn attach_eject_button(row: &gtk::Button, root: String, sender: &ComponentSender<SidebarModel>) {
     let inner = row.child().and_downcast::<gtk::Box>().and_then(|outer| outer.first_child()).and_downcast::<gtk::Box>();
     let Some(inner) = inner else { return };
-    let eject = gtk::Button::builder().icon_name("media-eject-symbolic").css_classes(["flat", "circular"]).tooltip_text("Expulsar de forma segura").valign(gtk::Align::Center).build();
+    let eject = gtk::Button::builder().icon_name("media-eject-symbolic").css_classes(["flat", "circular"]).tooltip_text(crate::i18n::tr("Expulsar de forma segura")).valign(gtk::Align::Center).build();
     let s = sender.clone();
     eject.connect_clicked(move |_| s.input(SidebarMsg::Eject(root.clone())));
     inner.append(&eject);
@@ -722,7 +722,7 @@ impl SidebarModel {
             // nombres cortos como "Proyecto X" o "Datos" no dicen a dónde
             // apuntan de verdad.
             let tooltip = match usage {
-                Some((free, total)) => format!("{path}\n\n{} libres de {}", human_size(free), human_size(total)),
+                Some((free, total)) => format!("{path}\n\n{}", crate::i18n::tr_dyn(&format!("{} libres de {}", human_size(free), human_size(total)))),
                 None => path.clone(),
             };
             btn.set_tooltip_text(Some(&tooltip));
@@ -764,7 +764,7 @@ impl SidebarModel {
                 bar.set_value(used_frac);
                 bar.add_css_class("drive-usage-bar");
                 outer.append(&bar);
-                let sub = gtk::Label::new(Some(&format!("{} libres de {}", human_size(free), human_size(total))));
+                let sub = gtk::Label::new(Some(&crate::i18n::tr_dyn(&format!("{} libres de {}", human_size(free), human_size(total)))));
                 sub.set_halign(gtk::Align::Start);
                 sub.add_css_class("dim-label");
                 sub.add_css_class("caption");
@@ -1028,11 +1028,11 @@ impl SidebarModel {
             }
             btn.set_child(Some(&inner));
             btn.set_tooltip_text(Some(if trash_count == 0 {
-                "Papelera vacía".to_string()
+                crate::i18n::tr("Papelera vacía").to_string()
             } else if trash_count == 1 {
-                "1 elemento en la papelera".to_string()
+                crate::i18n::tr("1 elemento en la papelera").to_string()
             } else {
-                format!("{trash_count} elementos en la papelera")
+                crate::i18n::tr_dyn(&format!("{trash_count} elementos en la papelera"))
             }.as_str()));
             let s = sender.clone();
             btn.connect_clicked(move |_| s.input(SidebarMsg::ClickedTrash));
@@ -1147,7 +1147,7 @@ impl SidebarModel {
                             }
                         }
                         for (id, name) in &unmounted {
-                            add_row(&format!("{name} (sin montar)"), "drive-removable-media", format!("{VOLUME_PREFIX}{id}"), None, None);
+                            add_row(&crate::i18n::tr_dyn(&format!("{name} (sin montar)")), "drive-removable-media", format!("{VOLUME_PREFIX}{id}"), None, None);
                         }
                     }
                 }
@@ -1194,7 +1194,7 @@ impl SidebarModel {
                         let row = add_row(&name, "folder-remote", path.clone(), None, None);
                         attach_eject_button(&row, path, sender);
                     }
-                    add_row("Conectar a servidor…", "network-server", format!("{CONNECT_PREFIX}server"), None, None);
+                    add_row(crate::i18n::tr("Conectar a servidor…"), "network-server", format!("{CONNECT_PREFIX}server"), None, None);
                 }
                 _ => {}
             }
