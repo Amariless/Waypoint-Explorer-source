@@ -54,3 +54,5 @@ echo "${APPIMAGETOOL_SHA256}  /tmp/appimagetool" | sha256sum -c -
 chmod +x /tmp/appimagetool
 ARCH=x86_64 /tmp/appimagetool --appimage-extract-and-run --no-appstream "$APPDIR" /out/Waypoint-Explorer-x86_64.AppImage
 cp -r "$APPDIR" /out/AppDir
+# Que lo generado quede a nombre de quien lo pidio (no de root).
+[ -n "${HOST_UID:-}" ] && chown -R "$HOST_UID:${HOST_GID:-$HOST_UID}" /out || true

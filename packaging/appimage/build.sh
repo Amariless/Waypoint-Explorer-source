@@ -12,5 +12,6 @@ docker run --rm --cpus "${APPIMAGE_CPUS:-4}" \
   -v waypoint-appimage-target:/work/target \
   -v waypoint-appimage-cargo:/root/.cargo/registry \
   -v "$out":/out \
+  -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   waypoint-appimage-base bash /src/packaging/appimage/inside.sh
 echo "Listo: $out"
