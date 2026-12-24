@@ -41,7 +41,7 @@ Version: $VERSION
 Architecture: amd64
 Maintainer: Waypoint Explorer <noreply@users.noreply.github.com>
 Installed-Size: $SIZE_KB
-Depends: libc6 (>= $GLIBC_MIN), libgtk-4-1 (>= 4.12), libglib2.0-0t64 | libglib2.0-0, libpango-1.0-0, libgdk-pixbuf-2.0-0, libcairo2, libgraphene-1.0-0
+Depends: libc6 (>= $GLIBC_MIN), libgtk-4-1 (>= 4.12), libglib2.0-0t64 | libglib2.0-0, libpango-1.0-0, libgdk-pixbuf-2.0-0, libcairo2, libgraphene-1.0-0, librsvg2-common
 Recommends: p7zip-full | 7zip, plocate, poppler-utils, ffmpeg, git
 Section: utils
 Priority: optional
