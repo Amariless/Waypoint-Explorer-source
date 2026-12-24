@@ -641,7 +641,11 @@ Estaba en: {}	Was in: {}
 {} elementos en la papelera	{} items in the trash
 {} (sin montar)	{} (not mounted)
 No se pudo ejecutar curl: {}	Could not run curl: {}
-No se pudo consultar GitHub (¿sin internet, o todavía no hay ninguna release publicada?).	Could not query GitHub (no internet, or no release published yet?).
+No se pudo conectar con GitHub (¿sin internet?).	Could not connect to GitHub (no internet?).
+Todavía no hay ninguna versión publicada.	No version has been published yet.
+GitHub no admite más consultas desde tu conexión por ahora. Inténtalo de nuevo más tarde.	GitHub is not accepting more requests from your connection for now. Try again later.
+GitHub no admite más consultas desde tu conexión por ahora. Inténtalo de nuevo a partir de las {}.	GitHub is not accepting more requests from your connection for now. Try again after {}.
+GitHub respondió con un error ({}). Inténtalo de nuevo más tarde.	GitHub returned an error ({}). Try again later.
 Respuesta inesperada de GitHub: {}	Unexpected response from GitHub: {}
 La release no tiene etiqueta	The release has no tag
 Etiqueta de release no reconocida: {}	Unrecognized release tag: {}

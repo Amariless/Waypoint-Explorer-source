@@ -624,7 +624,11 @@ Estaba en: {}	Befand sich in: {}
 {} elementos en la papelera	{} Elemente im Papierkorb
 {} (sin montar)	{} (nicht eingehängt)
 No se pudo ejecutar curl: {}	curl konnte nicht ausgeführt werden: {}
-No se pudo consultar GitHub (¿sin internet, o todavía no hay ninguna release publicada?).	GitHub konnte nicht abgefragt werden (kein Internet, oder noch kein Release veröffentlicht?).
+No se pudo conectar con GitHub (¿sin internet?).	Keine Verbindung zu GitHub (kein Internet?).
+Todavía no hay ninguna versión publicada.	Es wurde noch keine Version veröffentlicht.
+GitHub no admite más consultas desde tu conexión por ahora. Inténtalo de nuevo más tarde.	GitHub nimmt von deiner Verbindung vorerst keine Anfragen mehr an. Versuch es später noch einmal.
+GitHub no admite más consultas desde tu conexión por ahora. Inténtalo de nuevo a partir de las {}.	GitHub nimmt von deiner Verbindung vorerst keine Anfragen mehr an. Versuch es ab {} Uhr noch einmal.
+GitHub respondió con un error ({}). Inténtalo de nuevo más tarde.	GitHub hat mit einem Fehler geantwortet ({}). Versuch es später noch einmal.
 Respuesta inesperada de GitHub: {}	Unerwartete Antwort von GitHub: {}
 La release no tiene etiqueta	Das Release hat kein Tag
 Etiqueta de release no reconocida: {}	Release-Tag nicht erkannt: {}

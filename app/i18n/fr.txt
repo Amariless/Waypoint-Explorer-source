@@ -624,7 +624,11 @@ Estaba en: {}	Se trouvait dans : {}
 {} elementos en la papelera	{} éléments dans la corbeille
 {} (sin montar)	{} (non monté)
 No se pudo ejecutar curl: {}	Impossible d'exécuter curl : {}
-No se pudo consultar GitHub (¿sin internet, o todavía no hay ninguna release publicada?).	Impossible d'interroger GitHub (pas d'internet, ou aucune release publiée pour l'instant ?).
+No se pudo conectar con GitHub (¿sin internet?).	Impossible de se connecter à GitHub (pas d'internet ?).
+Todavía no hay ninguna versión publicada.	Aucune version n'a encore été publiée.
+GitHub no admite más consultas desde tu conexión por ahora. Inténtalo de nuevo más tarde.	GitHub n'accepte plus de requêtes depuis votre connexion pour le moment. Réessayez plus tard.
+GitHub no admite más consultas desde tu conexión por ahora. Inténtalo de nuevo a partir de las {}.	GitHub n'accepte plus de requêtes depuis votre connexion pour le moment. Réessayez à partir de {}.
+GitHub respondió con un error ({}). Inténtalo de nuevo más tarde.	GitHub a répondu avec une erreur ({}). Réessayez plus tard.
 Respuesta inesperada de GitHub: {}	Réponse inattendue de GitHub : {}
 La release no tiene etiqueta	La release n'a pas d'étiquette
 Etiqueta de release no reconocida: {}	Étiquette de release non reconnue : {}

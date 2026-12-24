@@ -753,6 +753,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
         upd_status.set_max_width_chars(30);
         upd_status.set_xalign(1.0);
         let upd_btn = gtk::Button::with_label(crate::i18n::tr("Buscar"));
+        upd_btn.set_valign(gtk::Align::Center);
         let upd_spinner = gtk::Spinner::new();
         let upd_ctl = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         upd_ctl.append(&upd_spinner);

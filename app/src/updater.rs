@@ -15,6 +15,8 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use relm4::gtk;
+
 use crate::i18n::{tr, tr_dyn, trf};
 
 /// Repo público con las releases (owner/nombre). Cambiar acá si se mueve. (Se llamaba
@@ -99,17 +101,77 @@ pub struct ReleaseInfo {
     pub asset_url: String,
 }
 
+const OFFLINE: &str = "No se pudo conectar con GitHub (¿sin internet?).";
+const NO_RELEASE: &str = "Todavía no hay ninguna versión publicada.";
+const RATE_LIMITED: &str = "GitHub no admite más consultas desde tu conexión por ahora. Inténtalo de nuevo más tarde.";
+
+/// Separa la salida de `curl -i`: código y cabeceras de la última respuesta (antes pueden venir las de
+/// un proxy o de una redirección) y el cuerpo.
+fn split_response(mut raw: &[u8]) -> (u16, String, &[u8]) {
+    let (mut status, mut headers) = (0, String::new());
+    while raw.starts_with(b"HTTP/") {
+        let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") else { break };
+        headers = String::from_utf8_lossy(&raw[..end]).into_owned();
+        status = headers.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+        raw = &raw[end + 4..];
+    }
+    (status, headers, raw)
+}
+
+fn header<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
+    headers.lines().filter_map(|l| l.split_once(':')).find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim())
+}
+
+/// Hora local `HH:MM`, redondeada hacia arriba: a esa hora el límite ya pasó.
+fn clock_time(epoch: u64) -> Option<String> {
+    let at = gtk::glib::DateTime::from_unix_local(epoch.div_ceil(60) as i64 * 60).ok()?;
+    Some(at.format("%H:%M").ok()?.to_string())
+}
+
+/// Qué decir cuando GitHub contesta algo que no es la release. 403 y 429 son también el límite de
+/// consultas sin sesión (60 por hora por dirección de internet).
+fn api_error(status: u16, headers: &str, body: &[u8], now: u64) -> String {
+    let used_up = header(headers, "x-ratelimit-remaining") == Some("0");
+    let retry_after = header(headers, "retry-after").and_then(|v| v.parse::<u64>().ok());
+    let limited = status == 429
+        || (status == 403 && (used_up || retry_after.is_some() || String::from_utf8_lossy(body).to_lowercase().contains("rate limit")));
+    if limited {
+        // `Retry-After` es la espera pedida; si no viene, la hora en que se renueva el cupo agotado.
+        let until = retry_after
+            .map(|wait| now.saturating_add(wait))
+            .or_else(|| header(headers, "x-ratelimit-reset").filter(|_| used_up).and_then(|v| v.parse().ok()))
+            .filter(|&t| t > now && t - now <= 24 * 60 * 60);
+        return match until.and_then(clock_time) {
+            Some(time) => format!("GitHub no admite más consultas desde tu conexión por ahora. Inténtalo de nuevo a partir de las {time}."),
+            None => RATE_LIMITED.to_string(),
+        };
+    }
+    if status == 404 {
+        return NO_RELEASE.to_string();
+    }
+    format!("GitHub respondió con un error ({status}). Inténtalo de nuevo más tarde.")
+}
+
 /// `Ok(None)` = ya está al día. Bloqueante: llamar desde un hilo.
 pub fn check_latest() -> Result<Option<ReleaseInfo>, String> {
-    let url = format!("https://api.github.com/repos/{DEPLOY_REPO}/releases/latest");
+    check_latest_at(&format!("https://api.github.com/repos/{DEPLOY_REPO}/releases/latest"))
+}
+
+fn check_latest_at(url: &str) -> Result<Option<ReleaseInfo>, String> {
+    // Sin `-f`: hace falta leer el código y las cabeceras de las respuestas de error.
     let out = Command::new("curl")
-        .args(["-fsSL", "--max-time", "15", "-H", "Accept: application/vnd.github+json", &url])
+        .args(["-sSLi", "--max-time", "15", "-H", "Accept: application/vnd.github+json", url])
         .output()
         .map_err(|e| format!("No se pudo ejecutar curl: {e}"))?;
     if !out.status.success() {
-        return Err("No se pudo consultar GitHub (¿sin internet, o todavía no hay ninguna release publicada?).".to_string());
+        return Err(OFFLINE.to_string());
     }
-    let json: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("Respuesta inesperada de GitHub: {e}"))?;
+    let (status, headers, body) = split_response(&out.stdout);
+    if status != 200 {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        return Err(api_error(status, &headers, body, now));
+    }
+    let json: serde_json::Value = serde_json::from_slice(body).map_err(|e| format!("Respuesta inesperada de GitHub: {e}"))?;
     let tag = json.get("tag_name").and_then(|t| t.as_str()).ok_or("La release no tiene etiqueta")?.to_string();
     if !is_newer(&tag)? {
         return Ok(None);
@@ -567,6 +629,56 @@ mod tests {
         // Etiqueta puente con una versión más baja que la instalada.
         assert!(check_version_line(&linea("0.1.0", 777), "build-777", "0.2.0", 500).is_err());
         assert!(check_version_line(&linea("0.2.0", 777), "build-xyz", "0.1.0", 500).is_err());
+    }
+
+    /// Servidor local que contesta una sola vez con la respuesta dada; devuelve su dirección.
+    fn serve_once(response: String) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/releases/latest", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 4096]);
+            let _ = stream.write_all(response.as_bytes());
+        });
+        url
+    }
+
+    fn reply(status: &str, headers: &str, body: &str) -> Result<Option<ReleaseInfo>, String> {
+        check_latest_at(&serve_once(format!("HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())))
+    }
+
+    #[test]
+    fn distingue_el_limite_de_consultas_de_la_falta_de_red_y_de_version() {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let limit_body = r#"{"message":"API rate limit exceeded for 203.0.113.1."}"#;
+        // Límite agotado, con la hora de renovación.
+        let reset = now + 1800;
+        let err = reply("403 Forbidden", &format!("x-ratelimit-remaining: 0\r\nX-RateLimit-Reset: {reset}\r\n"), limit_body).unwrap_err();
+        assert!(err.ends_with(&format!("a partir de las {}.", clock_time(reset).unwrap())), "{err}");
+        // 429 con `Retry-After`.
+        let err = reply("429 Too Many Requests", "Retry-After: 120\r\n", "{}").unwrap_err();
+        assert!(err.contains("a partir de las"), "{err}");
+        // Sin hora, o con una que ya pasó: «más tarde».
+        assert_eq!(reply("403 Forbidden", "", limit_body).unwrap_err(), RATE_LIMITED);
+        assert_eq!(reply("429 Too Many Requests", "x-ratelimit-remaining: 0\r\nx-ratelimit-reset: 5\r\n", "").unwrap_err(), RATE_LIMITED);
+        // Un 403 que no es por el límite no se disfraza de límite.
+        let err = reply("403 Forbidden", "x-ratelimit-remaining: 57\r\n", r#"{"message":"Forbidden"}"#).unwrap_err();
+        assert!(err.contains("(403)"), "{err}");
+        assert_eq!(reply("404 Not Found", "", r#"{"message":"Not Found"}"#).unwrap_err(), NO_RELEASE);
+        assert!(reply("502 Bad Gateway", "", "").unwrap_err().contains("(502)"));
+        // Nadie escuchando: falta de conexión.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        assert_eq!(check_latest_at(&format!("http://{closed}/")).unwrap_err(), OFFLINE);
+        // Respuesta buena: la misma versión no se ofrece.
+        assert!(reply("200 OK", "", &format!(r#"{{"tag_name":"v{VERSION}"}}"#)).unwrap().is_none());
+    }
+
+    #[test]
+    fn lee_la_ultima_respuesta_de_curl() {
+        let raw = b"HTTP/1.1 200 Connection established\r\n\r\nHTTP/2 403 \r\nx-ratelimit-reset: 7\r\n\r\n{\"a\":1}";
+        let (status, headers, body) = split_response(raw);
+        assert_eq!((status, header(&headers, "X-RateLimit-Reset"), body), (403, Some("7"), &b"{\"a\":1}"[..]));
     }
 
     #[test]

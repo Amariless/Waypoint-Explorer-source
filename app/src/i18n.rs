@@ -191,6 +191,11 @@ mod tests {
             "No se pudo abrir '/no/existe': esa carpeta no existe",
             "No se pudo abrir '/root': no hay permiso para verla",
             "No se pudo mover: No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): No such file or directory",
+            "No se pudo conectar con GitHub (¿sin internet?).",
+            "Todavía no hay ninguna versión publicada.",
+            "GitHub no admite más consultas desde tu conexión por ahora. Inténtalo de nuevo más tarde.",
+            "GitHub no admite más consultas desde tu conexión por ahora. Inténtalo de nuevo a partir de las 14:05.",
+            "GitHub respondió con un error (500). Inténtalo de nuevo más tarde.",
         ];
         for code in ["en", "pt", "fr", "de"] {
             let table = table_for(code).unwrap();
