@@ -1071,3 +1071,8 @@ Ejecutar en la consola	Run in terminal
 Cancelado	Cancelled
 sin carpeta de caché	no cache folder
 pdftoppm falló	pdftoppm failed
+'{}': una carpeta no se puede copiar ni mover dentro de sí misma	'{}': a folder can't be copied or moved into itself
+el archivo cambió mientras se copiaba	the file changed while it was being copied
+Copiando '{}': {}	Copying '{}': {}
+Moviendo '{}': {}	Moving '{}': {}
+Reemplazando '{}': {}	Replacing '{}': {}

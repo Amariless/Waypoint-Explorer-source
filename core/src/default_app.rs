@@ -101,7 +101,17 @@ fn install_dbus_activation() -> Result<(), String> {
     let dir = std::path::PathBuf::from(&home).join(".local/share/dbus-1/services");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // Un AppImage se activa por la ruta de su archivo, no por una copia en ~/.local/bin.
-    let exec = std::env::var("APPIMAGE").ok().filter(|p| std::path::Path::new(p).is_file()).unwrap_or_else(|| format!("{home}/.local/bin/waypoint-explorer"));
+    // Con los paquetes .deb/.rpm el programa vive en /usr/bin y no hay copia en ~/.local/bin: se usa
+    // la que de verdad existe (la de ~/.local/bin si está; si no, la que está corriendo ahora).
+    let local_copy = format!("{home}/.local/bin/waypoint-explorer");
+    let exec = std::env::var("APPIMAGE")
+        .ok()
+        .filter(|p| std::path::Path::new(p).is_file())
+        .or_else(|| std::path::Path::new(&local_copy).is_file().then(|| local_copy.clone()))
+        .or_else(|| std::env::current_exe().ok().filter(|p| p.is_file()).map(|p| p.to_string_lossy().to_string()))
+        .unwrap_or(local_copy);
+    // dbus-daemon separa el Exec por espacios (con comillas dobles se pueden proteger).
+    let exec = if exec.contains(' ') { format!("\"{}\"", exec.replace('\\', "\\\\").replace('"', "\\\"")) } else { exec };
     let content = format!("[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec={exec}\n");
     std::fs::write(dir.join("org.freedesktop.FileManager1.service"), content).map_err(|e| e.to_string())
 }

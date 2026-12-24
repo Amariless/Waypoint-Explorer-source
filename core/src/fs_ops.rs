@@ -1240,11 +1240,24 @@ pub fn tree_size_bytes(path: &Path) -> u64 {
 /// avance y respetando la cancelación. Si copy_file_range no sirve (otro
 /// FS, kernel viejo) cae a leer/escribir normal.
 fn copy_file_progress(from: &Path, to: &Path, prog: &OpProgress) -> std::io::Result<()> {
+    let mut src = fs::File::open(from)?;
+    let mut dst = fs::File::create(to)?;
+    // Si algo falla a mitad (disco lleno, cancelar, error de lectura) no se deja un archivo a medias
+    // con el nombre del bueno: se borra lo escrito. `to` es siempre un nombre recién creado aquí
+    // (lo que había se mandó antes a la papelera).
+    let r = copy_file_chunks(&mut src, &mut dst, from, prog);
+    if r.is_err() {
+        drop(dst);
+        let _ = fs::remove_file(to);
+    }
+    r
+}
+
+fn copy_file_chunks(src: &mut fs::File, dst: &mut fs::File, from: &Path, prog: &OpProgress) -> std::io::Result<()> {
     use std::io::{Read, Write};
     use std::os::unix::io::AsRawFd;
     use std::sync::atomic::Ordering;
-    let mut src = fs::File::open(from)?;
-    let mut dst = fs::File::create(to)?;
+    let mut copied: u64 = 0;
     if let Ok(mut cur) = prog.current.lock() {
         *cur = from.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     }
@@ -1259,8 +1272,6 @@ fn copy_file_progress(from: &Path, to: &Path, prog: &OpProgress) -> std::io::Res
         }
         prog.wait_while_paused();
         if prog.is_cancelled() {
-            drop(dst);
-            let _ = fs::remove_file(to);
             return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelado"));
         }
         let n: usize = if use_cfr {
@@ -1281,7 +1292,14 @@ fn copy_file_progress(from: &Path, to: &Path, prog: &OpProgress) -> std::io::Res
         if n == 0 {
             break;
         }
+        copied += n as u64;
         prog.done.fetch_add(n as u64, Ordering::Relaxed);
+    }
+    // Si el archivo creció o se achicó mientras se copiaba, la copia no es fiable: al mover, el
+    // origen se borra después, así que es mejor avisar que perder lo que faltó.
+    let virtual_fs = from.starts_with("/proc") || from.starts_with("/sys") || from.starts_with("/dev");
+    if !virtual_fs && src.metadata().map(|m| m.len()).unwrap_or(copied) != copied {
+        return Err(std::io::Error::other("el archivo cambió mientras se copiaba"));
     }
     Ok(())
 }
@@ -1338,8 +1356,9 @@ fn copy_recursive(from: &Path, to: &Path, prog: Option<&OpProgress>) -> std::io:
         }
     } else if let Some(p) = prog {
         copy_file_progress(from, to, p)?;
-    } else {
-        fs::copy(from, to)?;
+    } else if let Err(e) = fs::copy(from, to) {
+        let _ = fs::remove_file(to);
+        return Err(e);
     }
     // Permisos + mtimes al FINAL de cada nodo: para carpetas, después de
     // copiar su contenido (copiar adentro les toca el mtime; fijarlo antes
@@ -1379,7 +1398,7 @@ pub fn split_name(name: &str, is_dir: bool) -> (String, Option<String>) {
     (stem, p.extension().map(|e| e.to_string_lossy().to_string()))
 }
 
-fn unique_dest(dest_dir: &Path, name: &str, is_dir: bool) -> PathBuf {
+pub(crate) fn unique_dest(dest_dir: &Path, name: &str, is_dir: bool) -> PathBuf {
     let mut candidate = dest_dir.join(name);
     if !candidate.exists() {
         return candidate;
@@ -1510,6 +1529,45 @@ fn make_room_if_overwriting(target: &Path, mode: ConflictMode) -> Result<(), Str
     Ok(())
 }
 
+/// Una carpeta no puede copiarse ni moverse adentro de sí misma (ni de una subcarpeta suya):
+/// copiar seguiría creando copias de la copia hasta llenar el disco. Los enlaces simbólicos no
+/// cuentan, porque se copian como enlace y no se entra en ellos.
+fn check_not_into_itself(src: &Path, dest_dir: &Path, name: &str) -> Result<(), String> {
+    let is_real_dir = fs::symlink_metadata(src).map(|m| m.is_dir()).unwrap_or(false);
+    if !is_real_dir {
+        return Ok(());
+    }
+    let (Ok(s), Ok(d)) = (fs::canonicalize(src), fs::canonicalize(dest_dir)) else { return Ok(()) };
+    if d.starts_with(&s) {
+        return Err(format!("'{name}': una carpeta no se puede copiar ni mover dentro de sí misma"));
+    }
+    Ok(())
+}
+
+/// Pide al sistema que escriba al disco todo lo pendiente del sistema de archivos de `path`.
+fn flush_filesystem_of(path: &Path) {
+    use std::os::unix::io::AsRawFd;
+    if let Ok(f) = fs::File::open(path) {
+        unsafe { libc::syncfs(f.as_raw_fd()) };
+    }
+}
+
+/// Borra lo que una copia dejó a medias en `target`, pero solo si no existía antes de empezar.
+fn discard_partial(target: &Path, existed_before: bool) {
+    if existed_before {
+        return;
+    }
+    match fs::symlink_metadata(target) {
+        Ok(m) if m.is_dir() => {
+            let _ = fs::remove_dir_all(target);
+        }
+        Ok(_) => {
+            let _ = fs::remove_file(target);
+        }
+        Err(_) => {}
+    }
+}
+
 pub fn copy_paths(paths: Vec<String>, dest_dir: String, mode: ConflictMode) -> Result<(), String> {
     copy_paths_progress(paths, dest_dir, mode, None)
 }
@@ -1541,8 +1599,13 @@ pub fn copy_paths_plan(plan: Vec<(String, ConflictMode)>, dest_dir: String, prog
                 dest.join(&name)
             }
         };
+        check_not_into_itself(&src, &dest, &name)?;
         make_room_if_overwriting(&target, mode).map_err(|e| format!("Reemplazando '{name}': {e}"))?;
-        copy_recursive(&src, &target, prog).map_err(|e| if e.kind() == std::io::ErrorKind::Interrupted { "Cancelado".to_string() } else { format!("Copiando '{name}': {e}") })?;
+        let existed = fs::symlink_metadata(&target).is_ok();
+        if let Err(e) = copy_recursive(&src, &target, prog) {
+            discard_partial(&target, existed);
+            return Err(if e.kind() == std::io::ErrorKind::Interrupted { "Cancelado".to_string() } else { format!("Copiando '{name}': {e}") });
+        }
         copied.push((path, target.to_string_lossy().to_string()));
     }
     Ok(copied)
@@ -1590,6 +1653,7 @@ pub fn move_paths_plan(plan: Vec<(String, ConflictMode)>, dest_dir: String, prog
                 dest.join(&name)
             }
         };
+        check_not_into_itself(&src, &dest, &name)?;
         make_room_if_overwriting(&target, mode).map_err(|e| format!("Reemplazando '{name}': {e}"))?;
         let old_key = sidecar::canon_key(&path);
         // rename() falla entre distintos filesystems/particiones -> fallback a copiar + borrar.
@@ -1597,7 +1661,14 @@ pub fn move_paths_plan(plan: Vec<(String, ConflictMode)>, dest_dir: String, prog
             if let Some(p) = prog {
                 p.total.fetch_add(tree_size_bytes(&src), std::sync::atomic::Ordering::Relaxed);
             }
-            copy_recursive(&src, &target, prog).map_err(|e| if e.kind() == std::io::ErrorKind::Interrupted { "Cancelado".to_string() } else { format!("Moviendo '{name}': {e}") })?;
+            let existed = fs::symlink_metadata(&target).is_ok();
+            if let Err(e) = copy_recursive(&src, &target, prog) {
+                // El origen sigue entero; lo copiado a medias no se deja en el destino.
+                discard_partial(&target, existed);
+                return Err(if e.kind() == std::io::ErrorKind::Interrupted { "Cancelado".to_string() } else { format!("Moviendo '{name}': {e}") });
+            }
+            // Que lo copiado esté de verdad en el disco antes de borrar el único otro ejemplar.
+            flush_filesystem_of(&target);
             if src.is_dir() {
                 fs::remove_dir_all(&src).map_err(|e| e.to_string())?;
             } else {
@@ -3428,5 +3499,81 @@ mod symlink_order_tests {
         list_dir_progressive(dir.to_string_lossy().into_owned(), |batch| names.extend(batch.into_iter().map(|e| e.name))).unwrap();
         assert_eq!(names, ["enlace", "zeta", "a.txt"]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod data_safety_tests {
+    use super::*;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("waypoint-datos-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn una_carpeta_no_se_copia_ni_se_mueve_dentro_de_si_misma() {
+        let dir = scratch("dentro");
+        let yo = dir.join("yo");
+        fs::create_dir_all(yo.join("hijo")).unwrap();
+        fs::write(yo.join("x.txt"), "x").unwrap();
+        let (yo_s, hijo_s) = (yo.to_string_lossy().to_string(), yo.join("hijo").to_string_lossy().to_string());
+
+        // Copiar a sí misma y a una subcarpeta propia.
+        assert!(copy_paths_plan(vec![(yo_s.clone(), ConflictMode::AutoRename)], yo_s.clone(), None).is_err());
+        assert!(copy_paths_plan(vec![(yo_s.clone(), ConflictMode::AutoRename)], hijo_s.clone(), None).is_err());
+        // Mover a sí misma y a una subcarpeta propia.
+        assert!(move_paths_plan(vec![(yo_s.clone(), ConflictMode::AutoRename)], yo_s.clone(), None).is_err());
+        assert!(move_paths_plan(vec![(yo_s, ConflictMode::AutoRename)], hijo_s, None).is_err());
+
+        // No se creó nada nuevo y lo que había sigue igual.
+        assert_eq!(fs::read_dir(&yo).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(yo.join("hijo")).unwrap().count(), 0);
+        assert_eq!(fs::read_to_string(yo.join("x.txt")).unwrap(), "x");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn un_enlace_a_una_carpeta_si_se_puede_copiar_dentro_de_ella() {
+        // El enlace se copia como enlace: no hay recursión posible.
+        let dir = scratch("enlace");
+        fs::create_dir_all(dir.join("real")).unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("real/atajo")).unwrap();
+        let atajo = dir.join("real/atajo").to_string_lossy().to_string();
+        let r = copy_paths_plan(vec![(atajo, ConflictMode::AutoRename)], dir.join("real").to_string_lossy().to_string(), None);
+        assert!(r.is_ok(), "{r:?}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn cancelar_a_mitad_no_deja_nada_a_medias_y_el_origen_sigue_entero() {
+        let dir = scratch("cancelar");
+        let (src, dst) = (dir.join("origen"), dir.join("destino"));
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        for i in 0..4 {
+            fs::write(src.join(format!("f{i}.bin")), vec![7u8; 100_000]).unwrap();
+        }
+        let prog = OpProgress::default();
+        prog.cancel();
+        let r = copy_paths_plan(vec![(src.to_string_lossy().to_string(), ConflictMode::AutoRename)], dst.to_string_lossy().to_string(), Some(&prog));
+        assert_eq!(r.unwrap_err(), "Cancelado");
+        assert_eq!(fs::read_dir(&dst).unwrap().count(), 0, "quedó algo a medias en el destino");
+        assert_eq!(fs::read_dir(&src).unwrap().count(), 4);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn copiar_un_archivo_deja_el_mismo_tamano() {
+        let dir = scratch("cambia");
+        let (a, b) = (dir.join("a.bin"), dir.join("b.bin"));
+        fs::write(&a, vec![1u8; 1000]).unwrap();
+        let prog = OpProgress::default();
+        // El tamaño final coincide con el origen (y no queda marca de "cambió mientras se copiaba").
+        copy_file_progress(&a, &b, &prog).unwrap();
+        assert_eq!(fs::metadata(&b).unwrap().len(), 1000);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

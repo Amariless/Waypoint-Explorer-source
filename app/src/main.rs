@@ -6984,7 +6984,7 @@ impl SimpleComponent for AppModel {
                             let dest = dest.clone();
                             std::thread::spawn(move || {
                                 let mut clear_clipboard = false;
-                                let outcome: Result<(), String> = match waypoint_core::archive::extract_entries(&archive_path, &internals, &dest) {
+                                let outcome: Result<(), String> = match waypoint_core::archive::extract_entries_keeping_existing(&archive_path, &internals, &dest) {
                                     Err(e) => Err(format!("No se pudo copiar desde el comprimido: {e}")),
                                     Ok(()) => {
                                         if matches!(mode, ClipMode::Cut) {
@@ -7110,6 +7110,7 @@ impl SimpleComponent for AppModel {
                 self.busy_flag.set(false);
                 self.next_queued();
                 match result {
+                    Err(e) if e == "Cancelado" => {}
                     Err(e) => self.error = Some(format!("No se pudo pegar: {e}")),
                     Ok(pairs) => {
                         if matches!(mode, ClipMode::Copy) && !pairs.is_empty() && preferences::load().verify_copies {

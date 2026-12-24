@@ -1054,3 +1054,8 @@ Ejecutar en la consola	Im Terminal ausführen
 Cancelado	Abgebrochen
 sin carpeta de caché	kein Cache-Ordner
 pdftoppm falló	pdftoppm ist fehlgeschlagen
+'{}': una carpeta no se puede copiar ni mover dentro de sí misma	'{}': Ein Ordner kann nicht in sich selbst kopiert oder verschoben werden
+el archivo cambió mientras se copiaba	die Datei hat sich während des Kopierens geändert
+Copiando '{}': {}	Kopieren von '{}': {}
+Moviendo '{}': {}	Verschieben von '{}': {}
+Reemplazando '{}': {}	Ersetzen von '{}': {}

@@ -146,7 +146,11 @@ pub fn extract_archive_here(archive_path: String, progress: Option<&crate::fs_op
         dest = parent.join(format!("{base} ({i})"));
         i += 1;
     }
-    run_7z_extract(&archive_path, &dest, progress)?;
+    // `dest` no existía: si se cancela o falla (disco lleno...), se quita lo que quedó a medias.
+    if let Err(e) = run_7z_extract(&archive_path, &dest, progress) {
+        let _ = std::fs::remove_dir_all(&dest);
+        return Err(e);
+    }
     Ok(dest.to_string_lossy().to_string())
 }
 
@@ -593,6 +597,38 @@ pub fn extract_entries(archive_path: &str, internal_paths: &[String], dest_dir: 
     Ok(())
 }
 
+/// Igual que `extract_entries`, pero para sacar cosas a una carpeta de verdad del usuario: lo que ya
+/// exista con el mismo nombre NO se pisa (el archivo que llega se guarda como «nombre 1.ext»), y si
+/// algo falla no queda nada a medias. `extract_entries` por sí sola contesta «sí» a todo y reemplazaría.
+pub fn extract_entries_keeping_existing(archive_path: &str, internal_paths: &[String], dest_dir: &str) -> Result<(), String> {
+    if internal_paths.is_empty() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dest_dir).map_err(|e| format!("No se pudo crear la carpeta de destino: {e}"))?;
+    let stage = Path::new(dest_dir).join(format!(".waypoint-extraer-{}-{:x}", std::process::id(), md5::compute(format!("{:?}", std::time::SystemTime::now()))));
+    let result = extract_entries(archive_path, internal_paths, &stage.to_string_lossy()).and_then(|()| merge_without_overwriting(&stage, Path::new(dest_dir)).map_err(|e| e.to_string()));
+    let _ = std::fs::remove_dir_all(&stage);
+    result
+}
+
+/// Pasa el contenido de `from` a `to` sin pisar nada: las carpetas que ya existen se mezclan y los
+/// archivos que chocan se renombran.
+fn merge_without_overwriting(from: &Path, to: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(from)?.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let src = entry.path();
+        let is_dir = entry.file_type()?.is_dir();
+        let existing = to.join(&name);
+        let existing_is_dir = std::fs::symlink_metadata(&existing).map(|m| m.is_dir()).unwrap_or(false);
+        if is_dir && existing_is_dir {
+            merge_without_overwriting(&src, &existing)?;
+        } else {
+            std::fs::rename(&src, crate::fs_ops::unique_dest(to, &name, is_dir))?;
+        }
+    }
+    Ok(())
+}
+
 /// Extrae UN solo archivo (nunca una carpeta) a una carpeta temporal
 /// propia, para "Abrir" algo que está adentro de un comprimido sin tener
 /// que extraer todo — pedido real, mismo espíritu que "sin estar abriendo
@@ -848,7 +884,7 @@ fn move_virtuals(paths: Vec<String>, dest: String, dest_virtual: Option<(String,
         }
         (Some((archive_path, _)), None) => {
             let internals: Vec<String> = paths.iter().filter_map(|p| parse_virtual_path(p)).map(|(_, internal)| internal).collect();
-            extract_entries(&archive_path, &internals, &dest)?;
+            extract_entries_keeping_existing(&archive_path, &internals, &dest)?;
             if supports_write(&archive_path) {
                 delete_entries(&archive_path, &internals)?;
             }
@@ -919,6 +955,30 @@ mod compress_tests {
             compress_paths_with(&paths, &dest.to_string_lossy(), &opts, None).unwrap_or_else(|e| panic!("{fmt:?}: {e}"));
             assert!(std::fs::metadata(&dest).map(|m| m.len() > 20).unwrap_or(false), "{fmt:?} vacío");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod keep_existing_tests {
+    use super::*;
+
+    #[test]
+    fn sacar_de_un_comprimido_no_pisa_lo_que_ya_hay() {
+        let dir = std::env::temp_dir().join(format!("wp-keep-existing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("origen")).unwrap();
+        std::fs::create_dir_all(dir.join("destino")).unwrap();
+        std::fs::write(dir.join("origen/nota.txt"), "del comprimido").unwrap();
+        let zip = dir.join("paquete.zip");
+        compress_paths_with(&[dir.join("origen/nota.txt").to_string_lossy().to_string()], &zip.to_string_lossy(), &CompressOptions { format: CompressFormat::Zip, level: 5, password: None }, None).unwrap();
+        // Lo que ya estaba en la carpeta de destino con el mismo nombre.
+        std::fs::write(dir.join("destino/nota.txt"), "mio, no se toca").unwrap();
+        extract_entries_keeping_existing(&zip.to_string_lossy(), &["nota.txt".to_string()], &dir.join("destino").to_string_lossy()).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("destino/nota.txt")).unwrap(), "mio, no se toca");
+        assert_eq!(std::fs::read_to_string(dir.join("destino/nota 1.txt")).unwrap(), "del comprimido");
+        // No queda la carpeta de trabajo escondida.
+        assert!(std::fs::read_dir(dir.join("destino")).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".waypoint-extraer")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

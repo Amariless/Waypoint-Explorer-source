@@ -15,8 +15,8 @@ export XDG_CURRENT_DESKTOP=KDE KWIN_WAYLAND_NO_PERMISSION_CHECKS=1
 SOCK=wl-vtest   # vinput solo conecta a este nombre; el socket vive en el XDG_RUNTIME_DIR propio de la prueba, no choca con otros bancos
 # «Instalada»: el .desktop del paquete, con la ruta del binario a probar.
 sed "s#^Exec=.*#Exec=$BIN %U#" "$REPO/packaging/com.waypoint.explorer.desktop" > "$HOME/.local/share/applications/com.waypoint.explorer.desktop"
-ADDR=$(dbus-daemon --session --fork --print-address); export DBUS_SESSION_BUS_ADDRESS="$ADDR"
-BUSPID=$(pgrep -f "dbus-daemon --session --fork --print-address" | head -1)
+dbus-daemon --session --fork --print-address=3 --print-pid=4 3>"$D/addr" 4>"$D/pid"
+export DBUS_SESSION_BUS_ADDRESS="$(cat "$D/addr")"; BUSPID=$(cat "$D/pid")
 python3 "$B/fake_kglobalaccel.py" "$D/accel.json" & ACCEL=$!
 kwin_wayland --virtual --no-lockscreen --no-global-shortcuts --socket $SOCK --width 1366 --height 768 > "$D/kwin.log" 2>&1 & KWIN=$!
 sleep 4

@@ -1054,3 +1054,8 @@ Ejecutar en la consola	Executar no terminal
 Cancelado	Cancelado
 sin carpeta de caché	sem pasta de cache
 pdftoppm falló	o pdftoppm falhou
+'{}': una carpeta no se puede copiar ni mover dentro de sí misma	'{}': uma pasta não pode ser copiada nem movida para dentro de si mesma
+el archivo cambió mientras se copiaba	o arquivo mudou enquanto era copiado
+Copiando '{}': {}	Copiando '{}': {}
+Moviendo '{}': {}	Movendo '{}': {}
+Reemplazando '{}': {}	Substituindo '{}': {}

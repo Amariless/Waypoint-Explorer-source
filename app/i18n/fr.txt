@@ -1054,3 +1054,8 @@ Ejecutar en la consola	Exécuter dans le terminal
 Cancelado	Annulé
 sin carpeta de caché	pas de dossier de cache
 pdftoppm falló	pdftoppm a échoué
+'{}': una carpeta no se puede copiar ni mover dentro de sí misma	'{}' : un dossier ne peut pas être copié ni déplacé dans lui-même
+el archivo cambió mientras se copiaba	le fichier a changé pendant la copie
+Copiando '{}': {}	Copie de '{}' : {}
+Moviendo '{}': {}	Déplacement de '{}' : {}
+Reemplazando '{}': {}	Remplacement de '{}' : {}
