@@ -1,6 +1,8 @@
 # Speed measurements (2026-12-23, Waypoint Explorer 0.3.1 + data-safety fixes)
 
-Machine: AMD Ryzen 7 8700F (16 threads), 64 GB RAM, Linux 7.4 (CachyOS), ext4. Warm system cache.
+Machine: AMD Ryzen 7 8700F (16 threads), 64 GB RAM, Linux 7.4 (CachyOS). Test folders on ext4 on a
+rotational disk (`/dev/sda1`, mounted rw,relatime). Warm system cache; other programs were running, so
+the larger maxima are noise.
 Median of 11 runs (min-max in brackets). Folder: N mixed files (4 % subfolders), search for a name
 matching 1 % of them, current folder only. No Dolphin or Nautilus installed on this machine, so there is
 no comparison with them; `ls -U` and `find -name` are given only as the floor of plain reading.
@@ -16,5 +18,34 @@ Repeat with: `python3 scripts/benchmark/run.py` (core) and `scripts/benchmark/ap
 `ls -U`: 0.7 / 3.4 / 18 ms. `find -name`: 0.8 / 4.8 / 40 ms (1,000 / 10,000 / 50,000 files).
 They are faster at reading names because they build no icons, types or sizes.
 
-Whole app (virtual KWin, software rendering, 7 runs): list painted 137 ms (empty folder), 141 / 146 / 222 ms
-(1,000 / 10,000 / 50,000 files); app RAM 179 MB (empty) and 202 / 225 / 321 MB.
+## What each number includes
+
+- **First batch / full list** (`core/examples/bench_folder.rs`): reading the folder (`read_dir`), natural
+  sort by name, and building the full record of every entry (type, size, date, icon name, tags, notes).
+  It stops when the last batch is handed to the interface. It does not include grouping, sorting by
+  another column, or drawing. "Fresh process" pays one-time costs such as loading the icon theme;
+  "window already open" is a second read in the same process.
+- **Sort**: grouping related files plus the sort the window applies, on an already-read list.
+- **Name search**: `search_dir_progressive` in the folder, until the last result is delivered.
+- **Whole app, "list painted"**: from the start of the load to the moment the rows are handed to the list
+  view (the app's own `WAYPOINT_DEBUG_TIMING` line). It includes reading, grouping and sorting, but not the
+  compositor's last frame. It is the first folder the process opens, so it includes start-up work.
+
+## Whole app (virtual KWin, 7 runs, median)
+
+Memory is the app's resident memory (RSS) and proportional memory (PSS: shared libraries counted once
+across processes) read from `/proc` 2 s after the list appears. It depends strongly on the renderer, which
+is why an older measurement (about 90 MB empty and 123 MB with 5,000 files, cairo renderer) does not
+contradict this one:
+
+| Files | Default renderer (OpenGL, software in the virtual session): painted ms / RSS MB / PSS MB | `GSK_RENDERER=cairo`: painted ms / RSS MB / PSS MB |
+|---|---|---|
+| empty | 149 / 179 / 96 | 20 / 82 / 52 |
+| 1,000 | 182 / 202 / 119 | 108 / 106 / 75 |
+| 10,000 | 169 / 224 / 142 | 177 / 127 / 96 |
+| 50,000 | 263 / 320 / 237 | 358 / 220 / 188 |
+
+With cairo and 5,000 files, RSS was 115 MB (123 MB in the earlier measurement). The app picks cairo by
+itself when there is no GPU; with a real GPU the OpenGL numbers on a real desktop were not measured
+here (that would need the user's own session). Times in this table were taken while the machine was
+busy with other work and vary between runs more than the core table above.
