@@ -1,9 +1,10 @@
 # Maintainer: Amariless
 # Paquete "-bin" para Arch/CachyOS: instala el ejecutable ya compilado de las releases publicas.
-# SIN PROBAR con makepkg todavia (ver packaging/LEEME.md). Cada release nueva: subir pkgver al
-# numero de build (el de "build-<numero>") y regenerar el checksum con `updpkgsums`.
+# Probado con makepkg (package() y metadatos) contra un tar.gz local; falta probar la descarga real
+# cuando exista la release. Cada release nueva: subir pkgver al de la etiqueta (sin la v) y regenerar el
+# checksum con `updpkgsums`.
 pkgname=waypoint-explorer-bin
-pkgver=BUILD_NUMBER
+pkgver=1.0.0
 pkgrel=1
 pkgdesc='Explorador de archivos para KDE/GTK con notas, etiquetas, vista previa y vista simple de Descargas'
 arch=('x86_64')

@@ -1,4 +1,4 @@
-# Speed measurements (2026-12-23, Waypoint Explorer 0.3.1 + data-safety fixes)
+# Speed measurements (2026-12-23, Waypoint Explorer 0.3.1 + data-safety fixes (now 1.0.0))
 
 Machine: AMD Ryzen 7 8700F (16 threads), 64 GB RAM, Linux 7.4 (CachyOS). Test folders on ext4 on a
 rotational disk (`/dev/sda1`, mounted rw,relatime). Warm system cache; other programs were running, so

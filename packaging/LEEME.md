@@ -8,7 +8,7 @@ Qué publica `release.sh` y qué se probó de verdad (2026-12-23, contenedores D
 | `waypoint-explorer_<v>_amd64.deb` | glibc 2.35, GTK 4.12 | instala y arranca (`--version`) en Ubuntu 24.04 y Debian 13; en Debian 12 el gestor lo rechaza por las dependencias, como debe |
 | `waypoint-explorer-<v>-1.x86_64.rpm` | glibc 2.35, GTK 4.12 | instala y arranca en Fedora 42, Fedora 44 y openSUSE Tumbleweed |
 | `waypoint-explorer-linux-x86_64.tar.gz` + `instalar.sh` | glibc 2.35, GTK 4.12 | es lo que baja el actualizador interno |
-| Arch/AUR (`PKGBUILD`, paquete «-bin») | | sin probar con `makepkg` |
+| Arch/AUR (`PKGBUILD`, paquete «-bin») | | `makepkg` probado con un tar.gz local (2026-12-23); falta `namcap` y la descarga real |
 
 **Flatpak: no se ofrece.** Un explorador de archivos necesita ver todo el disco y lanzar herramientas del sistema (`7z`, `ffmpeg`,
 `plocate`, `git`, terminales); dentro del sandbox no existen y la papelera real tampoco se alcanza. Se retiró el manifiesto.
@@ -69,6 +69,6 @@ notarización en macOS) es trabajo aparte. Hoy no se recomienda.
 ## Arch / CachyOS (`PKGBUILD`)
 
 Paquete «-bin»: descarga el ejecutable de las releases públicas y lo instala en `/usr/bin` con su `.desktop` y sus iconos.
-**Sin probar con `makepkg`.** Pendiente antes de subirlo al AUR: probar `makepkg` y `namcap`, y decidir la licencia
+**`makepkg` probado (paquete y metadatos correctos, tar.gz local); `namcap` no estaba instalado.** Pendiente antes de subirlo al AUR: probar `makepkg` y `namcap`, y decidir la licencia
 (hoy dice `custom`; el repo trae MIT). Con la app en `/usr/bin` el actualizador interno no intenta reemplazarse
 (se comprueba que el binario sea escribible) y lo dice.
