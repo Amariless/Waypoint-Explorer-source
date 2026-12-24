@@ -98,7 +98,7 @@ fn rule_row(parent: &gtk::Window, rule: RelationRule, on_changed: impl Fn() + 's
 
     let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
     text.set_hexpand(true);
-    let name_lbl = gtk::Label::new(Some(&rule.name));
+    let name_lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(&rule.name)));
     name_lbl.set_halign(gtk::Align::Start);
     let kind_lbl = gtk::Label::new(Some(&kind_summary(&rule.kind)));
     kind_lbl.set_halign(gtk::Align::Start);

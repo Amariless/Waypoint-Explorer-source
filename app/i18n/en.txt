@@ -975,3 +975,99 @@ Tamaño de íconos por defecto	Default icon size
 Abrir…	Open…
 Actualizar desde build…	Update from build…
 Elegir…	Choose…
+Grupo no encontrado	Group not found
+No se encontró la app	App not found
+No se pudo escribir .directory: {}	Could not write .directory: {}
+La app no tiene un comando Exec= válido	The app has no valid Exec= command
+No se pudo lanzar: {}	Could not launch: {}
+No se pudo ejecutar xdg-mime: {}	Could not run xdg-mime: {}
+xdg-mime no pudo aplicar el cambio	xdg-mime could not apply the change
+No se pudo abrir: {}	Could not open: {}
+No se pudo ejecutar flatpak: {}	Could not run flatpak: {}
+flatpak uninstall terminó con error	flatpak uninstall finished with an error
+No encontré qué paquete la instaló (pacman, apt o rpm), desinstalala a mano.	Could not find which package installed it (pacman, apt or rpm); uninstall it by hand.
+Se abrió una terminal con '{}' ({}): confirma ahí con tu contraseña.	A terminal was opened with '{}' ({}): confirm there with your password.
+No se pudo crear la carpeta de destino: {}	Could not create the destination folder: {}
+7z no pudo extraer el archivo: {}	7z could not extract the file: {}
+No se pudo leer la carpeta a comprimir: {}	Could not read the folder to compress: {}
+La carpeta está vacía, no hay nada que comprimir	The folder is empty, there is nothing to compress
+No hay nada seleccionado para comprimir	Nothing is selected to compress
+tar no pudo comprimir: {}	tar could not compress: {}
+tar falló: {}	tar failed: {}
+7z no pudo comprimir: {}	7z could not compress: {}
+No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {}	Could not run 7z (install 'p7zip' or '7zip'): {}
+7z no pudo listar el archivo: {}	7z could not list the file: {}
+El comprimido trae una ruta sospechosa ('{}'): no se extrae.	The archive contains a suspicious path ('{}'): not extracting.
+7z no pudo extraer: {}	7z could not extract: {}
+7z no dejó el archivo esperado en el destino	7z did not leave the expected file at the destination
+Este tipo de comprimido no soporta agregar archivos (solo .zip/.7z/.tar), prueba extraer, editar afuera y volver a comprimir.	This kind of archive does not support adding files (only .zip/.7z/.tar); try extracting, editing outside and compressing again.
+No se pudo armar la carpeta temporal: {}	Could not build the temporary folder: {}
+No se pudo preparar '{}': {}	Could not prepare '{}': {}
+No se pudo resolver la ruta del comprimido: {}	Could not resolve the archive path: {}
+7z no pudo agregar al comprimido: {}	7z could not add to the archive: {}
+Este tipo de comprimido no soporta borrar archivos de adentro (solo .zip/.7z/.tar).	This kind of archive does not support deleting files inside it (only .zip/.7z/.tar).
+7z no pudo borrar del comprimido: {}	7z could not delete from the archive: {}
+Este tipo de comprimido no soporta renombrar adentro (solo .zip/.7z/.tar).	This kind of archive does not support renaming inside it (only .zip/.7z/.tar).
+7z no pudo renombrar adentro del comprimido: {}	7z could not rename inside the archive: {}
+El nombre no puede estar vacío	The name cannot be empty
+Marcador no encontrado	Bookmark not found
+xdg-mime no pudo aplicarlo, ¿está instalada la app de verdad? (./install.sh, no 'tauri dev')	xdg-mime could not apply it; is the app really installed? (./install.sh)
+No se pudo ejecutar busctl (¿no es KDE/KWin?): {}	Could not run busctl (is this not KDE/KWin?): {}
+No se pudo identificar la app	Could not identify the app
+No se pudo identificar la app de Flatpak	Could not identify the Flatpak app
+Esta app no recibe archivos	This app does not accept files
+No se pudo identificar el juego de Steam	Could not identify the Steam game
+No se pudo identificar el juego de Heroic	Could not identify the Heroic game
+Se abrió Steam para confirmar la desinstalación ahí.	Steam was opened to confirm the uninstall there.
+Enviado a la papelera.	Sent to the trash.
+esa carpeta no existe	that folder does not exist
+no hay permiso para verla	no permission to view it
+Tamaño en bloques no calculado (usar 'du' para exacto)	Size on disk not calculated (use 'du' for exact)
+No se pudo copiar el tema.	Could not copy the theme.
+No se pudo leer la carpeta.	Could not read the folder.
+El archivo es demasiado grande (más de 300 MB).	The file is too large (over 300 MB).
+El tema ocupa demasiado (más de 600 MB).	The theme is too large (over 600 MB).
+No se pudo leer el zip.	Could not read the zip.
+El zip ocupa demasiado al abrirse (más de 600 MB).	The zip is too large once opened (over 600 MB).
+No se pudo leer el archivo (¿es un zip o tar?).	Could not read the file (is it a zip or tar?).
+El archivo trae rutas que se salen de la carpeta o demasiados elementos.	The file has paths that escape the folder or too many items.
+No se pudo extraer el archivo.	Could not extract the file.
+No se pudo descargar (falta curl).	Could not download (curl is missing).
+No se pudo extraer Papirus.	Could not extract Papirus.
+Carpeta (genérica)	Folder (generic)
+Adwaita (íconos del sistema)	Adwaita (system icons)
+Breeze (íconos del sistema)	Breeze (system icons)
+La acción '{}' no tiene un comando válido	The action '{}' has no valid command
+No se pudo ejecutar '{}': {}	Could not run '{}': {}
+No se pudo abrir el cliente de correo: {}	Could not open the email client: {}
+No se pudo abrir el envío por Bluetooth (¿está instalado 'bluedevil'?): {}	Could not open Bluetooth sending (is 'bluedevil' installed?): {}
+No se pudo ejecutar kdeconnect-cli: {}	Could not run kdeconnect-cli: {}
+KDE Connect no pudo mandar el archivo	KDE Connect could not send the file
+No encontré ninguna terminal instalada	No installed terminal found
+No encontré ninguna terminal instalada (probé $TERMINAL, konsole, gnome-terminal, ptyxis, xfce4-terminal, kitty, alacritty, foot, xterm y otras)	No installed terminal found (tried $TERMINAL, konsole, gnome-terminal, ptyxis, xfce4-terminal, kitty, alacritty, foot, xterm and others)
+Ya existe una plantilla llamada '{}'	A template named '{}' already exists
+Tamaño de página	Page size
+Fecha de creación	Creation date
+No se pudo comprobar la descarga: {}	Could not verify the download: {}
+No se pudo leer la descarga: {}	Could not read the download: {}
+El paquete descargado no es la versión que anuncia la release. No se instala.	The downloaded package is not the version the release announces. Not installing.
+La versión nueva no arranca en este equipo (bibliotecas del sistema más viejas). Se conserva la actual.	The new version does not start on this computer (older system libraries). Keeping the current one.
+Ya hay un acceso de otra instalación	Another installation already has a menu entry
+No es un AppImage	Not an AppImage
+Apertura	Aperture
+Autor	Author
+Bitrate total	Total bitrate
+Creado con	Created with
+Cámara	Camera
+Distancia focal	Focal length
+Exposición	Exposure
+Fecha	Date
+Fecha de la foto	Photo date
+Generado por	Generated by
+Marca	Make
+Páginas	Pages
+Mapas de textura PBR (roughness/metallic/normal/etc)	PBR texture maps (roughness/metallic/normal/etc)
+Ejecutar en la consola	Run in terminal
+Cancelado	Cancelled
+sin carpeta de caché	no cache folder
+pdftoppm falló	pdftoppm failed

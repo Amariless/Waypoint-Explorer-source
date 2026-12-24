@@ -1066,7 +1066,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
                     }
                     Ok(Err(e)) => {
                         spinner2.set_spinning(false);
-                        status2.set_label(&e);
+                        status2.set_label(&crate::i18n::tr_dyn(&e));
                         update_btn3.set_sensitive(true);
                         gtk::glib::ControlFlow::Break
                     }

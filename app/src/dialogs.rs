@@ -505,7 +505,7 @@ pub fn confirm(parent: &gtk::Window, title: &str, message: &str, confirm_label: 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
     body.set_margin_all(12);
 
-    let lbl = gtk::Label::new(Some(message));
+    let lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(message)));
     lbl.set_wrap(true);
     lbl.set_halign(gtk::Align::Start);
     body.append(&lbl);

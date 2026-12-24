@@ -124,6 +124,10 @@ fn translate_dyn(table: &HashMap<&'static str, &'static str>, text: &str) -> Str
         }
     }
     if let Some((_, val, args)) = best {
+        // Las partes variables también pueden ser frases conocidas («esa carpeta no existe» dentro de
+        // «No se pudo abrir '{}': {}»): se traducen ellas también.
+        let args: Vec<String> = args.iter().map(|a| translate_dyn(table, a)).collect();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let mut out = val.to_string();
         // `{1}`, `{2}`... eligen el hueco por posición (el orden de las palabras cambia entre idiomas).
         if out.contains("{1}") || out.contains("{2}") {
@@ -184,6 +188,9 @@ mod tests {
             "12 GB libres de 100 GB",
             "Datos (sin montar)",
             "3 elementos en la papelera",
+            "No se pudo abrir '/no/existe': esa carpeta no existe",
+            "No se pudo abrir '/root': no hay permiso para verla",
+            "No se pudo mover: No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): No such file or directory",
         ];
         for code in ["en", "pt", "fr", "de"] {
             let table = table_for(code).unwrap();
@@ -205,5 +212,15 @@ mod tests {
         }
         let Ok(out) = std::process::Command::new("python3").arg(&script).output() else { return };
         assert!(out.status.success(), "textos sin traducir:\n{}", String::from_utf8_lossy(&out.stdout));
+    }
+
+    /// Un mensaje del núcleo (en español) con una razón también en español adentro sale completo en el idioma elegido.
+    #[test]
+    fn los_mensajes_anidados_se_traducen_enteros() {
+        let en = table_for("en").unwrap();
+        assert_eq!(translate_dyn(en, "No se pudo abrir '/no/existe': esa carpeta no existe"), "Could not open '/no/existe': that folder does not exist");
+        assert_eq!(translate_dyn(en, "No se pudo abrir '/root': no hay permiso para verla"), "Could not open '/root': no permission to view it");
+        let de = table_for("de").unwrap();
+        assert!(translate_dyn(de, "No se pudo abrir '/x': esa carpeta no existe").ends_with("existiert nicht"));
     }
 }

@@ -958,3 +958,99 @@ Tamaño de íconos por defecto	Taille d'icônes par défaut
 Abrir…	Ouvrir…
 Actualizar desde build…	Mettre à jour depuis un build…
 Elegir…	Choisir…
+Grupo no encontrado	Groupe introuvable
+No se encontró la app	Application introuvable
+No se pudo escribir .directory: {}	Impossible d'écrire .directory : {}
+La app no tiene un comando Exec= válido	L'application n'a pas de commande Exec= valide
+No se pudo lanzar: {}	Impossible de lancer : {}
+No se pudo ejecutar xdg-mime: {}	Impossible d'exécuter xdg-mime : {}
+xdg-mime no pudo aplicar el cambio	xdg-mime n'a pas pu appliquer le changement
+No se pudo abrir: {}	Impossible d'ouvrir : {}
+No se pudo ejecutar flatpak: {}	Impossible d'exécuter flatpak : {}
+flatpak uninstall terminó con error	flatpak uninstall s'est terminé avec une erreur
+No encontré qué paquete la instaló (pacman, apt o rpm), desinstalala a mano.	Impossible de trouver quel paquet l'a installée (pacman, apt ou rpm) ; désinstallez-la à la main.
+Se abrió una terminal con '{}' ({}): confirma ahí con tu contraseña.	Un terminal a été ouvert avec '{}' ({}) : confirmez-y avec votre mot de passe.
+No se pudo crear la carpeta de destino: {}	Impossible de créer le dossier de destination : {}
+7z no pudo extraer el archivo: {}	7z n'a pas pu extraire le fichier : {}
+No se pudo leer la carpeta a comprimir: {}	Impossible de lire le dossier à compresser : {}
+La carpeta está vacía, no hay nada que comprimir	Le dossier est vide, il n'y a rien à compresser
+No hay nada seleccionado para comprimir	Rien n'est sélectionné à compresser
+tar no pudo comprimir: {}	tar n'a pas pu compresser : {}
+tar falló: {}	tar a échoué : {}
+7z no pudo comprimir: {}	7z n'a pas pu compresser : {}
+No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {}	Impossible d'exécuter 7z (installez 'p7zip' ou '7zip') : {}
+7z no pudo listar el archivo: {}	7z n'a pas pu lister le fichier : {}
+El comprimido trae una ruta sospechosa ('{}'): no se extrae.	L'archive contient un chemin suspect ('{}') : extraction annulée.
+7z no pudo extraer: {}	7z n'a pas pu extraire : {}
+7z no dejó el archivo esperado en el destino	7z n'a pas laissé le fichier attendu à destination
+Este tipo de comprimido no soporta agregar archivos (solo .zip/.7z/.tar), prueba extraer, editar afuera y volver a comprimir.	Ce type d'archive ne permet pas d'ajouter des fichiers (seulement .zip/.7z/.tar) ; essayez d'extraire, de modifier à l'extérieur et de recompresser.
+No se pudo armar la carpeta temporal: {}	Impossible de créer le dossier temporaire : {}
+No se pudo preparar '{}': {}	Impossible de préparer '{}' : {}
+No se pudo resolver la ruta del comprimido: {}	Impossible de résoudre le chemin de l'archive : {}
+7z no pudo agregar al comprimido: {}	7z n'a pas pu ajouter à l'archive : {}
+Este tipo de comprimido no soporta borrar archivos de adentro (solo .zip/.7z/.tar).	Ce type d'archive ne permet pas de supprimer des fichiers à l'intérieur (seulement .zip/.7z/.tar).
+7z no pudo borrar del comprimido: {}	7z n'a pas pu supprimer de l'archive : {}
+Este tipo de comprimido no soporta renombrar adentro (solo .zip/.7z/.tar).	Ce type d'archive ne permet pas de renommer à l'intérieur (seulement .zip/.7z/.tar).
+7z no pudo renombrar adentro del comprimido: {}	7z n'a pas pu renommer dans l'archive : {}
+El nombre no puede estar vacío	Le nom ne peut pas être vide
+Marcador no encontrado	Signet introuvable
+xdg-mime no pudo aplicarlo, ¿está instalada la app de verdad? (./install.sh, no 'tauri dev')	xdg-mime n'a pas pu l'appliquer ; l'application est-elle vraiment installée ? (./install.sh)
+No se pudo ejecutar busctl (¿no es KDE/KWin?): {}	Impossible d'exécuter busctl (ce n'est pas KDE/KWin ?) : {}
+No se pudo identificar la app	Impossible d'identifier l'application
+No se pudo identificar la app de Flatpak	Impossible d'identifier l'application Flatpak
+Esta app no recibe archivos	Cette application ne reçoit pas de fichiers
+No se pudo identificar el juego de Steam	Impossible d'identifier le jeu Steam
+No se pudo identificar el juego de Heroic	Impossible d'identifier le jeu Heroic
+Se abrió Steam para confirmar la desinstalación ahí.	Steam a été ouvert pour confirmer la désinstallation.
+Enviado a la papelera.	Envoyé à la corbeille.
+esa carpeta no existe	ce dossier n'existe pas
+no hay permiso para verla	pas la permission de le voir
+Tamaño en bloques no calculado (usar 'du' para exacto)	Taille en blocs non calculée (utilisez 'du' pour l'exact)
+No se pudo copiar el tema.	Impossible de copier le thème.
+No se pudo leer la carpeta.	Impossible de lire le dossier.
+El archivo es demasiado grande (más de 300 MB).	Le fichier est trop volumineux (plus de 300 Mo).
+El tema ocupa demasiado (más de 600 MB).	Le thème est trop volumineux (plus de 600 Mo).
+No se pudo leer el zip.	Impossible de lire le zip.
+El zip ocupa demasiado al abrirse (más de 600 MB).	Le zip est trop volumineux une fois ouvert (plus de 600 Mo).
+No se pudo leer el archivo (¿es un zip o tar?).	Impossible de lire le fichier (est-ce un zip ou un tar ?).
+El archivo trae rutas que se salen de la carpeta o demasiados elementos.	Le fichier contient des chemins qui sortent du dossier ou trop d'éléments.
+No se pudo extraer el archivo.	Impossible d'extraire le fichier.
+No se pudo descargar (falta curl).	Impossible de télécharger (curl manquant).
+No se pudo extraer Papirus.	Impossible d'extraire Papirus.
+Carpeta (genérica)	Dossier (générique)
+Adwaita (íconos del sistema)	Adwaita (icônes du système)
+Breeze (íconos del sistema)	Breeze (icônes du système)
+La acción '{}' no tiene un comando válido	L'action '{}' n'a pas de commande valide
+No se pudo ejecutar '{}': {}	Impossible d'exécuter '{}' : {}
+No se pudo abrir el cliente de correo: {}	Impossible d'ouvrir le client de messagerie : {}
+No se pudo abrir el envío por Bluetooth (¿está instalado 'bluedevil'?): {}	Impossible d'ouvrir l'envoi Bluetooth ('bluedevil' est-il installé ?) : {}
+No se pudo ejecutar kdeconnect-cli: {}	Impossible d'exécuter kdeconnect-cli : {}
+KDE Connect no pudo mandar el archivo	KDE Connect n'a pas pu envoyer le fichier
+No encontré ninguna terminal instalada	Aucun terminal installé trouvé
+No encontré ninguna terminal instalada (probé $TERMINAL, konsole, gnome-terminal, ptyxis, xfce4-terminal, kitty, alacritty, foot, xterm y otras)	Aucun terminal installé trouvé (essayé $TERMINAL, konsole, gnome-terminal, ptyxis, xfce4-terminal, kitty, alacritty, foot, xterm et d'autres)
+Ya existe una plantilla llamada '{}'	Un modèle nommé '{}' existe déjà
+Tamaño de página	Taille de page
+Fecha de creación	Date de création
+No se pudo comprobar la descarga: {}	Impossible de vérifier le téléchargement : {}
+No se pudo leer la descarga: {}	Impossible de lire le téléchargement : {}
+El paquete descargado no es la versión que anuncia la release. No se instala.	Le paquet téléchargé n'est pas la version annoncée par la release. Installation annulée.
+La versión nueva no arranca en este equipo (bibliotecas del sistema más viejas). Se conserva la actual.	La nouvelle version ne démarre pas sur cet ordinateur (bibliothèques système plus anciennes). La version actuelle est conservée.
+Ya hay un acceso de otra instalación	Un raccourci d'une autre installation existe déjà
+No es un AppImage	Ce n'est pas un AppImage
+Apertura	Ouverture
+Autor	Auteur
+Bitrate total	Débit total
+Creado con	Créé avec
+Cámara	Appareil photo
+Distancia focal	Distance focale
+Exposición	Exposition
+Fecha	Date
+Fecha de la foto	Date de la photo
+Generado por	Généré par
+Marca	Marque
+Páginas	Pages
+Mapas de textura PBR (roughness/metallic/normal/etc)	Textures PBR (roughness/metallic/normal/etc)
+Ejecutar en la consola	Exécuter dans le terminal
+Cancelado	Annulé
+sin carpeta de caché	pas de dossier de cache
+pdftoppm falló	pdftoppm a échoué

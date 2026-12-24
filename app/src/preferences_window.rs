@@ -811,7 +811,7 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                                     upd_status.set_label(crate::i18n::tr("Instalada. Se aplica cuando cierres todas las ventanas."));
                                 }
                             }
-                            Err(e) => upd_status.set_label(&e),
+                            Err(e) => upd_status.set_label(&crate::i18n::tr_dyn(&e)),
                         }
                         gtk::glib::ControlFlow::Break
                     }
