@@ -79,6 +79,8 @@ License: MIT
 URL: https://github.com/Amariless/Waypoint-Explorer
 BuildArch: x86_64
 Requires: (gtk4 >= 4.12 or libgtk-4-1 >= 4.12)
+# Fedora: los iconos SVG necesitan librsvg2. La condicion la limita a Fedora (en openSUSE no existe ese nombre).
+Requires: (librsvg2 if gdk-pixbuf2)
 Recommends: p7zip-plugins
 Recommends: plocate
 Recommends: poppler-utils
