@@ -882,6 +882,34 @@ fn same_entry(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// ¿Hay algo con ese nombre? Un enlace roto también cuenta: `exists()` dice que no y entonces se
+/// escribía a través del enlace o se perdía el enlace.
+pub(crate) fn taken(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok()
+}
+
+/// `rename` que falla en vez de pisar lo que haya en `to` (aunque haya aparecido hace un instante).
+pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput));
+    let (a, b) = (c(from)?, c(to)?);
+    if unsafe { libc::renameat2(libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), libc::RENAME_NOREPLACE) } == 0 {
+        return Ok(());
+    }
+    let e = std::io::Error::last_os_error();
+    match e.raw_os_error() {
+        // Sistemas de archivos que no saben hacerlo de una vez (algunos de red o FUSE).
+        Some(libc::EINVAL) | Some(libc::ENOSYS) | Some(libc::EOPNOTSUPP) => {
+            if taken(to) {
+                Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists))
+            } else {
+                fs::rename(from, to)
+            }
+        }
+        _ => Err(e),
+    }
+}
+
 pub fn rename_path(path: String, new_name: String) -> Result<String, String> {
     // Validar el nombre ANTES de nada: sin esto, "a/b" hacía parent.join()
     // y MOVÍA el archivo a una subcarpeta en vez de dar error, y ""/".."
@@ -904,11 +932,14 @@ pub fn rename_path(path: String, new_name: String) -> Result<String, String> {
     }
     // En un disco que no distingue mayúsculas (NTFS, FAT) cambiar solo eso encuentra "otro"
     // archivo que en realidad es el mismo: no es un choque.
-    if new_path.exists() && !same_entry(&p, &new_path) {
-        return Err(format!("Ya existe '{new_name}' en esta carpeta"));
+    let same = same_entry(&p, &new_path);
+    let busy = || format!("Ya existe '{new_name}' en esta carpeta");
+    if taken(&new_path) && !same {
+        return Err(busy());
     }
     let old_key = sidecar::canon_key(&path);
-    fs::rename(&p, &new_path).map_err(|e| e.to_string())?;
+    let renamed = if same { fs::rename(&p, &new_path) } else { rename_noreplace(&p, &new_path) };
+    renamed.map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { busy() } else { e.to_string() })?;
     let new_key = sidecar::canon_key_path(&new_path);
     metadata_migrate::on_path_moved(&old_key, &new_key);
     Ok(new_path.to_string_lossy().to_string())
@@ -1065,50 +1096,62 @@ pub fn batch_rename_rule(paths: Vec<String>, rule: &BatchRule) -> Result<(), Str
         }
     }
 
-    let source_set: std::collections::HashSet<&PathBuf> = sources.iter().collect();
-    for target in &finals {
-        if target.exists() && !source_set.contains(target) {
-            let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            return Err(format!("Ya existe '{name}' en esta carpeta, elige otro nombre base"));
-        }
-    }
+    let pairs: Vec<(PathBuf, PathBuf)> = sources.into_iter().zip(finals).collect();
+    rename_pairs(&pairs)
+}
 
-    let tmp_suffix = format!(".waypoint-batch-{}", std::process::id());
-    let mut tmp_paths = Vec::with_capacity(sources.len());
-    for src in &sources {
-        let name = src.file_name().ok_or("Nombre inválido")?.to_string_lossy().to_string();
-        let tmp = src.with_file_name(format!("{name}{tmp_suffix}"));
-        fs::rename(src, &tmp).map_err(|e| format!("Renombrando '{name}': {e}"))?;
-        tmp_paths.push(tmp);
-    }
-    let mut done: Vec<(PathBuf, PathBuf)> = Vec::new(); // (tmp ya renombrado, su original)
-    for ((tmp, final_path), original) in tmp_paths.iter().zip(finals.iter()).zip(sources.iter()) {
-        let final_name = final_path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        if let Err(e) = fs::rename(tmp, final_path) {
-            // ROLLBACK — sin esto, un fallo a mitad de la fase 2 (permisos,
-            // archivo bloqueado...) dejaba a los restantes con el sufijo
-            // temporal ".waypoint-batch-PID" a la vista y sus notas/
-            // ocultos huérfanos. Se intenta devolver TODO a su nombre
-            // original; los que no se puedan revertir se listan en el
-            // error para que el usuario sepa qué quedó mal.
-            let mut stuck: Vec<String> = Vec::new();
-            for (done_tmp, done_src) in done.iter().rev() {
-                if fs::rename(done_tmp, done_src).is_err() {
-                    stuck.push(done_tmp.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
-                }
-            }
-            let _ = fs::rename(tmp, original); // el que estaba a mitad de camino
-            let base = format!("Renombrando a '{final_name}': {e}");
-            return Err(if stuck.is_empty() {
-                format!("{base}, se revirtió todo el lote")
-            } else {
-                format!("{base}, ATENCIÓN, no se pudo revertir: {}", stuck.join(", "))
-            });
+/// Renombra varios a la vez dentro de sus carpetas, aunque se intercambien los nombres entre sí.
+/// Si uno falla, todos vuelven a como estaban y ninguno se queda con el nombre provisional.
+pub fn rename_pairs(pairs: &[(PathBuf, PathBuf)]) -> Result<(), String> {
+    let sources: std::collections::HashSet<&PathBuf> = pairs.iter().map(|(from, _)| from).collect();
+    let name_of = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    for (_, target) in pairs {
+        if taken(target) && !sources.contains(target) {
+            return Err(format!("Ya existe '{}' en esta carpeta, elige otro nombre base", name_of(target)));
         }
-        done.push((final_path.clone(), original.clone()));
-        let old_key = sidecar::canon_key_path(original);
-        let new_key = sidecar::canon_key_path(final_path);
-        metadata_migrate::on_path_moved(&old_key, &new_key);
+    }
+    // Nombre provisional corto: agregarle algo al original podía pasar del largo permitido.
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let tmps: Vec<PathBuf> = pairs.iter().enumerate().map(|(i, (from, _))| from.with_file_name(format!(".waypoint-batch-{stamp:x}-{i}"))).collect();
+    // Devuelve a su nombre original los primeros `placed` (ya renombrados) y el resto de los provisionales.
+    let undo = |staged: usize, placed: usize| -> Vec<String> {
+        let mut stuck = Vec::new();
+        for i in (0..placed).rev() {
+            if rename_noreplace(&pairs[i].1, &tmps[i]).is_err() {
+                stuck.push(name_of(&pairs[i].1));
+            }
+        }
+        for i in 0..staged {
+            if taken(&tmps[i]) && rename_noreplace(&tmps[i], &pairs[i].0).is_err() {
+                stuck.push(name_of(&tmps[i]));
+            }
+        }
+        stuck
+    };
+    let fail = |base: String, stuck: Vec<String>| {
+        if stuck.is_empty() {
+            format!("{base}, se revirtió todo el lote")
+        } else {
+            format!("{base}, ATENCIÓN, no se pudo revertir: {}", stuck.join(", "))
+        }
+    };
+    for (i, (from, _)) in pairs.iter().enumerate() {
+        if let Err(e) = rename_noreplace(from, &tmps[i]) {
+            return Err(fail(format!("Renombrando '{}': {e}", name_of(from)), undo(i, 0)));
+        }
+    }
+    for (i, (_, to)) in pairs.iter().enumerate() {
+        if let Err(e) = rename_noreplace(&tmps[i], to) {
+            return Err(fail(format!("Renombrando a '{}': {e}", name_of(to)), undo(pairs.len(), i)));
+        }
+    }
+    // Las fichas (notas, etiquetas...) también pasan en dos tiempos: en un intercambio de nombres,
+    // moverlas directo mezclaría las de uno con las del otro.
+    for ((from, _), tmp) in pairs.iter().zip(&tmps) {
+        metadata_migrate::on_path_moved(&sidecar::canon_key_path(from), &sidecar::canon_key_path(tmp));
+    }
+    for ((_, to), tmp) in pairs.iter().zip(&tmps) {
+        metadata_migrate::on_path_moved(&sidecar::canon_key_path(tmp), &sidecar::canon_key_path(to));
     }
     Ok(())
 }
@@ -1123,7 +1166,7 @@ pub fn create_dir(parent: String, name: String) -> Result<String, String> {
 
 pub fn create_file(parent: String, name: String) -> Result<String, String> {
     let p = PathBuf::from(&parent).join(&name);
-    fs::File::create(&p).map_err(|e| e.to_string())?;
+    fs::OpenOptions::new().write(true).create_new(true).open(&p).map_err(|e| e.to_string())?;
     let path_str = p.to_string_lossy().to_string();
     metadata_migrate::clear_stale(&path_str);
     Ok(path_str)
@@ -1135,10 +1178,18 @@ pub fn create_file(parent: String, name: String) -> Result<String, String> {
 /// 0 bytes con esa extensión, que la mayoría de esos formatos no abre).
 pub fn new_from_template(template_path: String, dest_dir: String, name: String) -> Result<String, String> {
     let dest = PathBuf::from(&dest_dir).join(&name);
-    if dest.exists() {
-        return Err(format!("Ya existe '{name}' en esta carpeta"));
+    let mut source = fs::File::open(&template_path).map_err(|e| e.to_string())?;
+    let mut target = fs::OpenOptions::new().write(true).create_new(true).open(&dest).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("Ya existe '{name}' en esta carpeta")
+        } else {
+            e.to_string()
+        }
+    })?;
+    if let Err(e) = std::io::copy(&mut source, &mut target) {
+        let _ = fs::remove_file(&dest);
+        return Err(e.to_string());
     }
-    fs::copy(&template_path, &dest).map_err(|e| e.to_string())?;
     let path_str = dest.to_string_lossy().to_string();
     metadata_migrate::clear_stale(&path_str);
     Ok(path_str)
@@ -1240,14 +1291,20 @@ pub fn tree_size_bytes(path: &Path) -> u64 {
 /// avance y respetando la cancelación. Si copy_file_range no sirve (otro
 /// FS, kernel viejo) cae a leer/escribir normal.
 fn copy_file_progress(from: &Path, to: &Path, prog: &OpProgress) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::io::IntoRawFd;
     let mut src = fs::File::open(from)?;
-    let mut dst = fs::File::create(to)?;
+    // Solo se crea si no hay nada: nunca se vacía un archivo que ya estaba ni se escribe a través
+    // de un enlace.
+    let mut dst = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(to)?;
     // Si algo falla a mitad (disco lleno, cancelar, error de lectura) no se deja un archivo a medias
-    // con el nombre del bueno: se borra lo escrito. `to` es siempre un nombre recién creado aquí
-    // (lo que había se mandó antes a la papelera).
-    let r = copy_file_chunks(&mut src, &mut dst, from, prog);
+    // con el nombre del bueno: se borra lo escrito.
+    let mut r = copy_file_chunks(&mut src, &mut dst, from, prog);
+    // Los discos de red avisan de que no pudieron guardar recién al cerrar.
+    if unsafe { libc::close(dst.into_raw_fd()) } != 0 && r.is_ok() {
+        r = Err(std::io::Error::last_os_error());
+    }
     if r.is_err() {
-        drop(dst);
         let _ = fs::remove_file(to);
     }
     r
@@ -1313,7 +1370,22 @@ fn copy_file_chunks(src: &mut fs::File, dst: &mut fs::File, from: &Path, prog: &
 /// apuntado en vez del enlace (gigas duplicados sin querer). Además fija
 /// permisos y mtimes de cada nodo copiado (fs::copy preserva los permisos
 /// del archivo suelto, pero no los de las carpetas ni ningún mtime).
-fn copy_recursive(from: &Path, to: &Path, prog: Option<&OpProgress>) -> std::io::Result<()> {
+/// Lo que se copió de un origen que después hay que borrar (mover entre discos): solo se borra lo
+/// que figura acá y sigue igual.
+struct Copied {
+    path: PathBuf,
+    is_dir: bool,
+    stamp: Option<(u64, i64, i64)>,
+}
+
+fn stamp_of(meta: &fs::Metadata) -> (u64, i64, i64) {
+    use std::os::unix::fs::MetadataExt;
+    (meta.len(), meta.mtime(), meta.mtime_nsec())
+}
+
+/// `created` queda en `true` en cuanto se creó algo en `to` (entonces lo que haya ahí es nuestro y
+/// se puede descartar si la copia falla).
+fn copy_recursive(from: &Path, to: &Path, prog: &OpProgress, created: &mut bool, copied: &mut Vec<Copied>) -> std::io::Result<()> {
     // symlink_metadata: NUNCA desreferencia — el tipo REAL del nodo decide.
     let meta = fs::symlink_metadata(from)?;
     let ft = meta.file_type();
@@ -1321,15 +1393,9 @@ fn copy_recursive(from: &Path, to: &Path, prog: Option<&OpProgress>) -> std::io:
         // Un symlink roto se recrea igual: también es contenido válido a
         // copiar (mismo criterio que cp -r).
         let target = fs::read_link(from)?;
-        match std::os::unix::fs::symlink(&target, to) {
-            Ok(()) => {}
-            // Con ConflictMode::Overwrite el destino puede existir de antes.
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                fs::remove_file(to)?;
-                std::os::unix::fs::symlink(&target, to)?;
-            }
-            Err(e) => return Err(e),
-        }
+        std::os::unix::fs::symlink(&target, to)?;
+        *created = true;
+        copied.push(Copied { path: from.to_path_buf(), is_dir: false, stamp: Some(stamp_of(&meta)) });
         return Ok(());
     }
     if !ft.is_dir() && !ft.is_file() {
@@ -1340,32 +1406,53 @@ fn copy_recursive(from: &Path, to: &Path, prog: Option<&OpProgress>) -> std::io:
         if ft.is_fifo() {
             let c = std::ffi::CString::new(to.as_os_str().as_encoded_bytes()).map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
             if unsafe { libc::mkfifo(c.as_ptr(), 0o644) } != 0 {
-                let e = std::io::Error::last_os_error();
-                if e.kind() != std::io::ErrorKind::AlreadyExists {
-                    return Err(e);
-                }
+                return Err(std::io::Error::last_os_error());
             }
+            *created = true;
         }
+        copied.push(Copied { path: from.to_path_buf(), is_dir: false, stamp: Some(stamp_of(&meta)) });
         return Ok(());
     }
     if ft.is_dir() {
-        fs::create_dir_all(to)?;
-        for entry in fs::read_dir(from)?.flatten() {
+        fs::create_dir(to)?;
+        *created = true;
+        copied.push(Copied { path: from.to_path_buf(), is_dir: true, stamp: None });
+        for entry in fs::read_dir(from)? {
+            // Una entrada que no se puede leer corta la copia: saltearla y después borrar el
+            // origen la perdería.
+            let entry = entry?;
             let dest = to.join(entry.file_name());
-            copy_recursive(&entry.path(), &dest, prog)?;
+            copy_recursive(&entry.path(), &dest, prog, &mut false, copied)?;
         }
-    } else if let Some(p) = prog {
-        copy_file_progress(from, to, p)?;
-    } else if let Err(e) = fs::copy(from, to) {
-        let _ = fs::remove_file(to);
-        return Err(e);
+    } else {
+        copy_file_progress(from, to, prog)?;
+        *created = true;
+        copied.push(Copied { path: from.to_path_buf(), is_dir: false, stamp: Some(stamp_of(&meta)) });
     }
-    // Permisos + mtimes al FINAL de cada nodo: para carpetas, después de
-    // copiar su contenido (copiar adentro les toca el mtime; fijarlo antes
-    // no serviría de nada).
-    fs::set_permissions(to, fs::Permissions::from_mode(meta.permissions().mode()))?;
-    copy_timestamps(to, &meta)?;
+    // Permisos y fechas al FINAL de cada nodo (copiar adentro de una carpeta le toca la fecha).
+    // Lo que no admita el disco de destino (FAT, red) no invalida la copia.
+    let _ = fs::set_permissions(to, fs::Permissions::from_mode(meta.permissions().mode()));
+    let _ = copy_timestamps(to, &meta);
     Ok(())
+}
+
+/// Borra del origen lo que ya está copiado y no cambió desde entonces. Lo que apareció o se modificó
+/// mientras tanto se queda donde está. Devuelve `false` si quedó algo.
+fn remove_copied(copied: &[Copied]) -> bool {
+    let mut clean = true;
+    // De atrás para adelante: el contenido de una carpeta antes que la carpeta.
+    for item in copied.iter().rev() {
+        let removed = if item.is_dir {
+            fs::remove_dir(&item.path).is_ok()
+        } else {
+            match fs::symlink_metadata(&item.path) {
+                Ok(m) if item.stamp == Some(stamp_of(&m)) => fs::remove_file(&item.path).is_ok(),
+                _ => false,
+            }
+        };
+        clean &= removed;
+    }
+    clean
 }
 
 /// Fija atime/mtime de `path` desde `meta` — vía `utimensat` (libc, ya es
@@ -1400,7 +1487,7 @@ pub fn split_name(name: &str, is_dir: bool) -> (String, Option<String>) {
 
 pub(crate) fn unique_dest(dest_dir: &Path, name: &str, is_dir: bool) -> PathBuf {
     let mut candidate = dest_dir.join(name);
-    if !candidate.exists() {
+    if !taken(&candidate) {
         return candidate;
     }
     let (stem, ext) = split_name(name, is_dir);
@@ -1414,7 +1501,7 @@ pub(crate) fn unique_dest(dest_dir: &Path, name: &str, is_dir: bool) -> PathBuf 
             None => format!("{stem} {i}"),
         };
         candidate = dest_dir.join(new_name);
-        if !candidate.exists() {
+        if !taken(&candidate) {
             return candidate;
         }
         i += 1;
@@ -1509,7 +1596,7 @@ pub fn find_paste_conflicts(paths: &[String], dest_dir: &str) -> Vec<String> {
             if src.parent() == Some(dest) {
                 return None; // misma carpeta — no es un choque real, ver move_paths
             }
-            if dest.join(&name).is_dir() || dest.join(&name).exists() {
+            if taken(&dest.join(&name)) {
                 Some(name)
             } else {
                 None
@@ -1521,12 +1608,33 @@ pub fn find_paste_conflicts(paths: &[String], dest_dir: &str) -> Vec<String> {
 /// Si `mode` es Overwrite y ya hay algo en `target`, lo manda a la
 /// papelera primero (no un borrado permanente — mismo criterio "red de
 /// seguridad" que el resto de la app, ver delete_to_trash) para que
-/// reemplazar por accidente siga siendo recuperable.
-fn make_room_if_overwriting(target: &Path, mode: ConflictMode) -> Result<(), String> {
-    if mode == ConflictMode::Overwrite && target.exists() {
-        trash::delete(target).map_err(|e| e.to_string())?;
+/// reemplazar por accidente siga siendo recuperable. Devuelve `true` si
+/// mandó algo, para devolverlo si después la copia falla.
+fn make_room_if_overwriting(src: &Path, target: &Path, mode: ConflictMode) -> Result<bool, String> {
+    if mode != ConflictMode::Overwrite || !taken(target) {
+        return Ok(false);
     }
-    Ok(())
+    use std::os::unix::fs::MetadataExt;
+    if let (Ok(a), Ok(b)) = (fs::symlink_metadata(src), fs::symlink_metadata(target)) {
+        if a.dev() == b.dev() && a.ino() == b.ino() {
+            return Err("el origen y el destino son el mismo archivo".to_string());
+        }
+    }
+    // Reemplazar la carpeta que contiene al origen lo mandaba a la papelera antes de leerlo.
+    let real = |p: &Path| Some(fs::canonicalize(p.parent()?).ok()?.join(p.file_name()?));
+    if let (Some(a), Some(b)) = (real(src), real(target)) {
+        if a.starts_with(&b) {
+            return Err("lo que se reemplazaría contiene al origen".to_string());
+        }
+    }
+    trash::delete(target).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// Devuelve de la papelera lo que se había apartado para reemplazarlo.
+fn bring_back(target: &Path) {
+    let (Some(name), Some(parent)) = (target.file_name(), target.parent()) else { return };
+    let _ = restore_trash_item(name.to_string_lossy().to_string(), parent.to_string_lossy().to_string());
 }
 
 /// Una carpeta no puede copiarse ni moverse adentro de sí misma (ni de una subcarpeta suya):
@@ -1544,17 +1652,20 @@ fn check_not_into_itself(src: &Path, dest_dir: &Path, name: &str) -> Result<(), 
     Ok(())
 }
 
-/// Pide al sistema que escriba al disco todo lo pendiente del sistema de archivos de `path`.
-fn flush_filesystem_of(path: &Path) {
+/// Pide al sistema que escriba al disco todo lo pendiente del sistema de archivos de `dir`. Si el
+/// disco no pudo guardarlo (se desconectó, falló) devuelve el error.
+fn flush_filesystem_of(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::io::AsRawFd;
-    if let Ok(f) = fs::File::open(path) {
-        unsafe { libc::syncfs(f.as_raw_fd()) };
+    let f = fs::File::open(dir)?;
+    if unsafe { libc::syncfs(f.as_raw_fd()) } != 0 {
+        return Err(std::io::Error::last_os_error());
     }
+    Ok(())
 }
 
-/// Borra lo que una copia dejó a medias en `target`, pero solo si no existía antes de empezar.
-fn discard_partial(target: &Path, existed_before: bool) {
-    if existed_before {
+/// Borra lo que una copia dejó a medias en `target`; `created` dice que lo creamos nosotros.
+fn discard_partial(target: &Path, created: bool) {
+    if !created {
         return;
     }
     match fs::symlink_metadata(target) {
@@ -1568,6 +1679,108 @@ fn discard_partial(target: &Path, existed_before: bool) {
     }
 }
 
+fn copy_error(verb: &str, name: &str, e: &std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::Interrupted {
+        "Cancelado".to_string()
+    } else {
+        format!("{verb} '{name}': {e}")
+    }
+}
+
+/// Dónde va `name` según el modo de conflicto; `None` si hay que dejarlo como está.
+fn target_for(dest: &Path, name: &str, is_dir: bool, mode: ConflictMode) -> Option<PathBuf> {
+    match mode {
+        ConflictMode::AutoRename => Some(unique_dest(dest, name, is_dir)),
+        ConflictMode::Overwrite => Some(dest.join(name)),
+        ConflictMode::Skip => Some(dest.join(name)).filter(|t| !taken(t)),
+    }
+}
+
+/// Copia un elemento y devuelve dónde quedó (`None`: se omitió).
+fn copy_one(src: &Path, dest: &Path, mode: ConflictMode, prog: &OpProgress) -> Result<Option<PathBuf>, String> {
+    let name = src.file_name().ok_or("Nombre inválido")?.to_string_lossy().to_string();
+    loop {
+        let Some(target) = target_for(dest, &name, src.is_dir(), mode) else { return Ok(None) };
+        check_not_into_itself(src, dest, &name)?;
+        let replaced = make_room_if_overwriting(src, &target, mode).map_err(|e| format!("Reemplazando '{name}': {e}"))?;
+        let mut created = false;
+        if let Err(e) = copy_recursive(src, &target, prog, &mut created, &mut Vec::new()) {
+            // Otra operación ocupó ese nombre entre elegirlo y crearlo: se elige otro.
+            if !created && e.kind() == std::io::ErrorKind::AlreadyExists && mode != ConflictMode::Overwrite {
+                continue;
+            }
+            discard_partial(&target, created);
+            if replaced {
+                bring_back(&target);
+            }
+            return Err(copy_error("Copiando", &name, &e));
+        }
+        return Ok(Some(target));
+    }
+}
+
+/// Mueve un elemento y devuelve dónde quedó (`None`: no había nada que hacer).
+fn move_one(src: &Path, dest: &Path, mode: ConflictMode, prog: Option<&OpProgress>) -> Result<Option<PathBuf>, String> {
+    // Soltar un archivo en la MISMA carpeta en la que ya está (pasa
+    // fácil arrastrando sin querer, o al soltar sobre la pestaña que
+    // ya tenía esa carpeta abierta) no debería hacer nada — antes
+    // unique_dest lo veía como un choque de nombre CONSIGO MISMO y lo
+    // renombraba a "nombre (copia 1)" — bug real reportado. También por un enlace a esa carpeta.
+    let same_dir = |p: &Path| p == dest || matches!((fs::canonicalize(p), fs::canonicalize(dest)), (Ok(a), Ok(b)) if a == b);
+    if src.parent().is_some_and(same_dir) {
+        return Ok(None);
+    }
+    let name = src.file_name().ok_or("Nombre inválido")?.to_string_lossy().to_string();
+    let dummy = OpProgress::default();
+    loop {
+        let Some(target) = target_for(dest, &name, src.is_dir(), mode) else { return Ok(None) };
+        check_not_into_itself(src, dest, &name)?;
+        let replaced = make_room_if_overwriting(src, &target, mode).map_err(|e| format!("Reemplazando '{name}': {e}"))?;
+        let old_key = sidecar::canon_key(&src.to_string_lossy());
+        let fail = |message: String| {
+            if replaced {
+                bring_back(&target);
+            }
+            Err(message)
+        };
+        match rename_noreplace(src, &target) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && mode != ConflictMode::Overwrite => continue,
+            // Otro disco: copiar y después borrar. Con cualquier otro error (permisos, punto de
+            // montaje en uso) no se copia ni se borra nada.
+            Err(e) if e.raw_os_error() == Some(libc::EXDEV) => {
+                if let Some(p) = prog {
+                    p.total.fetch_add(tree_size_bytes(src), std::sync::atomic::Ordering::Relaxed);
+                }
+                let (mut created, mut copied) = (false, Vec::new());
+                let mut done = copy_recursive(src, &target, prog.unwrap_or(&dummy), &mut created, &mut copied);
+                if !created && matches!(&done, Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists) && mode != ConflictMode::Overwrite {
+                    continue;
+                }
+                // Que lo copiado esté de verdad en el disco antes de borrar el único otro ejemplar.
+                if done.is_ok() {
+                    done = flush_filesystem_of(dest);
+                }
+                if let Err(e) = done {
+                    // El origen sigue entero; lo copiado a medias no se deja en el destino.
+                    discard_partial(&target, created);
+                    return fail(copy_error("Moviendo", &name, &e));
+                }
+                if !remove_copied(&copied) {
+                    return Err(format!("'{name}' se copió, pero en el origen quedó lo que cambió mientras se movía o no se pudo quitar"));
+                }
+            }
+            Err(e) => return fail(format!("Moviendo '{name}': {e}")),
+        }
+        metadata_migrate::on_path_moved(&old_key, &sidecar::canon_key_path(&target));
+        return Ok(Some(target));
+    }
+}
+
+/// Resultado de una operación sobre varios: lo que sí se hizo (para poder deshacerlo) y el error
+/// que la cortó, si lo hubo.
+pub type PlanOutcome = (Vec<(String, String)>, Option<String>);
+
 pub fn copy_paths(paths: Vec<String>, dest_dir: String, mode: ConflictMode) -> Result<(), String> {
     copy_paths_progress(paths, dest_dir, mode, None)
 }
@@ -1580,35 +1793,27 @@ pub fn copy_paths_progress(paths: Vec<String>, dest_dir: String, mode: ConflictM
 /// Copia con una decisión de conflicto POR ARCHIVO (reemplazar / mantener los dos / omitir).
 /// Devuelve (origen, copia creada) de cada archivo copiado, para poder deshacer.
 pub fn copy_paths_plan(plan: Vec<(String, ConflictMode)>, dest_dir: String, prog: Option<&OpProgress>) -> Result<Vec<(String, String)>, String> {
+    let (done, error) = copy_paths_partial(plan, dest_dir, prog);
+    error.map_or(Ok(done), Err)
+}
+
+/// Como `copy_paths_plan`, sin perder lo que ya se había copiado cuando algo falla o se cancela.
+pub fn copy_paths_partial(plan: Vec<(String, ConflictMode)>, dest_dir: String, prog: Option<&OpProgress>) -> PlanOutcome {
     let dest = PathBuf::from(&dest_dir);
     let mut copied = Vec::with_capacity(plan.len());
     if let Some(p) = prog {
         let total: u64 = plan.iter().map(|(x, _)| tree_size_bytes(Path::new(x))).sum();
         p.total.store(total, std::sync::atomic::Ordering::Relaxed);
     }
+    let dummy = OpProgress::default();
     for (path, mode) in plan {
-        let src = PathBuf::from(&path);
-        let name = src.file_name().ok_or("Nombre inválido")?.to_string_lossy().to_string();
-        let target = match mode {
-            ConflictMode::AutoRename => unique_dest(&dest, &name, src.is_dir()),
-            ConflictMode::Overwrite => dest.join(&name),
-            ConflictMode::Skip => {
-                if dest.join(&name).exists() {
-                    continue;
-                }
-                dest.join(&name)
-            }
-        };
-        check_not_into_itself(&src, &dest, &name)?;
-        make_room_if_overwriting(&target, mode).map_err(|e| format!("Reemplazando '{name}': {e}"))?;
-        let existed = fs::symlink_metadata(&target).is_ok();
-        if let Err(e) = copy_recursive(&src, &target, prog) {
-            discard_partial(&target, existed);
-            return Err(if e.kind() == std::io::ErrorKind::Interrupted { "Cancelado".to_string() } else { format!("Copiando '{name}': {e}") });
+        match copy_one(Path::new(&path), &dest, mode, prog.unwrap_or(&dummy)) {
+            Ok(Some(target)) => copied.push((path, target.to_string_lossy().to_string())),
+            Ok(None) => {}
+            Err(e) => return (copied, Some(e)),
         }
-        copied.push((path, target.to_string_lossy().to_string()));
     }
-    Ok(copied)
+    (copied, None)
 }
 
 /// Devuelve (ruta original, dónde terminó quedando cada uno) — pedido
@@ -1630,56 +1835,22 @@ pub fn move_paths_progress(paths: Vec<String>, dest_dir: String, mode: ConflictM
 
 /// Mueve con una decisión de conflicto POR ARCHIVO (ver `copy_paths_plan`).
 pub fn move_paths_plan(plan: Vec<(String, ConflictMode)>, dest_dir: String, prog: Option<&OpProgress>) -> Result<Vec<(String, String)>, String> {
+    let (done, error) = move_paths_partial(plan, dest_dir, prog);
+    error.map_or(Ok(done), Err)
+}
+
+/// Como `move_paths_plan`, sin perder lo que ya se había movido cuando algo falla o se cancela.
+pub fn move_paths_partial(plan: Vec<(String, ConflictMode)>, dest_dir: String, prog: Option<&OpProgress>) -> PlanOutcome {
     let dest = PathBuf::from(&dest_dir);
     let mut moved = Vec::with_capacity(plan.len());
     for (path, mode) in plan {
-        let src = PathBuf::from(&path);
-        // Soltar un archivo en la MISMA carpeta en la que ya está (pasa
-        // fácil arrastrando sin querer, o al soltar sobre la pestaña que
-        // ya tenía esa carpeta abierta) no debería hacer nada — antes
-        // unique_dest lo veía como un choque de nombre CONSIGO MISMO y lo
-        // renombraba a "nombre (copia 1)" — bug real reportado.
-        if src.parent() == Some(dest.as_path()) {
-            continue;
+        match move_one(Path::new(&path), &dest, mode, prog) {
+            Ok(Some(target)) => moved.push((path, target.to_string_lossy().to_string())),
+            Ok(None) => {}
+            Err(e) => return (moved, Some(e)),
         }
-        let name = src.file_name().ok_or("Nombre inválido")?.to_string_lossy().to_string();
-        let target = match mode {
-            ConflictMode::AutoRename => unique_dest(&dest, &name, src.is_dir()),
-            ConflictMode::Overwrite => dest.join(&name),
-            ConflictMode::Skip => {
-                if dest.join(&name).exists() {
-                    continue;
-                }
-                dest.join(&name)
-            }
-        };
-        check_not_into_itself(&src, &dest, &name)?;
-        make_room_if_overwriting(&target, mode).map_err(|e| format!("Reemplazando '{name}': {e}"))?;
-        let old_key = sidecar::canon_key(&path);
-        // rename() falla entre distintos filesystems/particiones -> fallback a copiar + borrar.
-        if fs::rename(&src, &target).is_err() {
-            if let Some(p) = prog {
-                p.total.fetch_add(tree_size_bytes(&src), std::sync::atomic::Ordering::Relaxed);
-            }
-            let existed = fs::symlink_metadata(&target).is_ok();
-            if let Err(e) = copy_recursive(&src, &target, prog) {
-                // El origen sigue entero; lo copiado a medias no se deja en el destino.
-                discard_partial(&target, existed);
-                return Err(if e.kind() == std::io::ErrorKind::Interrupted { "Cancelado".to_string() } else { format!("Moviendo '{name}': {e}") });
-            }
-            // Que lo copiado esté de verdad en el disco antes de borrar el único otro ejemplar.
-            flush_filesystem_of(&target);
-            if src.is_dir() {
-                fs::remove_dir_all(&src).map_err(|e| e.to_string())?;
-            } else {
-                fs::remove_file(&src).map_err(|e| e.to_string())?;
-            }
-        }
-        let new_key = sidecar::canon_key_path(&target);
-        metadata_migrate::on_path_moved(&old_key, &new_key);
-        moved.push((path, target.to_string_lossy().to_string()));
     }
-    Ok(moved)
+    (moved, None)
 }
 
 /// ¿Es una carpeta CON algo adentro? — usado para decidir si eliminar
@@ -1733,13 +1904,21 @@ pub fn trash_unsupported_error(e: &str) -> bool {
 /// Borrado DEFINITIVO (sin papelera). Solo se llama después de que el usuario
 /// confirmó explícitamente, cuando el lugar no admite papelera.
 pub fn delete_permanently(paths: Vec<String>) -> Result<(), String> {
+    let mut first_error = None;
     for p in paths {
         let path = std::path::Path::new(&p);
-        let meta = fs::symlink_metadata(path).map_err(|e| format!("{p}: {e}"))?;
-        let r = if meta.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
-        r.map_err(|e| format!("{p}: {e}"))?;
+        let r = match fs::symlink_metadata(path) {
+            // Ya no está (lo quitó otra ventana u otro programa): es lo que se pedía.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => Err(e),
+            Ok(meta) if meta.is_dir() => fs::remove_dir_all(path),
+            Ok(_) => fs::remove_file(path),
+        };
+        if let Err(e) = r {
+            first_error.get_or_insert(format!("{p}: {e}"));
+        }
     }
-    Ok(())
+    first_error.map_or(Ok(()), Err)
 }
 
 /// "La papelera vista a través de KDE": el widget de papelera del escritorio
@@ -1957,7 +2136,12 @@ fn restore(item: trash::TrashItem) -> Result<bool, String> {
     if recreated {
         std::fs::create_dir_all(&parent).map_err(|e| format!("no se pudo recrear la carpeta original: {e}"))?;
     }
-    trash::os_limited::restore_all([item]).map_err(|e| format!("{e:?}"))?;
+    trash::os_limited::restore_all([item]).map_err(|e| match e {
+        trash::Error::RestoreCollision { path, .. } | trash::Error::RestoreTwins { path, .. } => {
+            format!("Ya existe '{}' en la carpeta original", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())
+        }
+        other => format!("{other:?}"),
+    })?;
     prune_trash_directorysizes();
     Ok(recreated)
 }
@@ -2655,7 +2839,7 @@ pub fn column_extra(kind: &str, path: &str) -> String {
 
 /// Si `dest` ya existe, devuelve la misma ruta con " 2", " 3"... antes de la extensión.
 pub fn fresh_path(dest: &Path) -> std::path::PathBuf {
-    if !dest.exists() {
+    if !taken(dest) {
         return dest.to_path_buf();
     }
     let parent = dest.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
@@ -3427,7 +3611,7 @@ mod pause_tests {
         let c = std::ffi::CString::new(base.join("src/tuberia").as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o644) }, 0);
         let _sock = std::os::unix::net::UnixListener::bind(base.join("src/sock")).unwrap();
-        copy_recursive(&base.join("src"), &base.join("dst"), None).unwrap();
+        copy_recursive(&base.join("src"), &base.join("dst"), &OpProgress::default(), &mut false, &mut Vec::new()).unwrap();
         assert_eq!(fs::read_to_string(base.join("dst/a.txt")).unwrap(), "hola");
         use std::os::unix::fs::FileTypeExt;
         assert!(fs::symlink_metadata(base.join("dst/tuberia")).unwrap().file_type().is_fifo());

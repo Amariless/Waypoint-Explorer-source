@@ -43,8 +43,25 @@ fn seven_zip_binary() -> &'static str {
 fn seven_zip() -> std::process::Command {
     let mut cmd = std::process::Command::new(seven_zip_binary());
     cmd.env("LC_ALL", "C");
+    // Sin teclado: ante un comprimido con contraseña 7z se quedaba esperando que alguien la escriba.
+    cmd.stdin(std::process::Stdio::null());
     cmd
 }
+
+/// Lo que dijo 7z al fallar, en palabras de la app.
+fn seven_zip_error(stderr: &str) -> String {
+    if stderr.contains("Wrong password") || stderr.contains("Cannot open encrypted") {
+        "El comprimido tiene contraseña".to_string()
+    } else {
+        stderr.trim().to_string()
+    }
+}
+
+// En todas las órdenes, los nombres van después de `--`: sin eso, un archivo llamado «-r» o
+// «@lista» se tomaba como una orden para 7z.
+
+/// Para que `run_7z` pueda leer el avance. Van antes del `--` de cada orden.
+const PROGRESS: [&str; 2] = ["-bso0", "-bsp1"];
 
 /// Corre un comando de 7z mostrando el avance: `-bsp1` hace que 7z escriba
 /// "NN%" en su salida, y ese número va a `progress` (modo porcentaje). Si se
@@ -52,7 +69,6 @@ fn seven_zip() -> std::process::Command {
 fn run_7z(mut cmd: std::process::Command, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
     use std::io::Read;
     use std::sync::atomic::Ordering;
-    cmd.arg("-bso0").arg("-bsp1");
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
     if let Some(p) = progress {
@@ -99,7 +115,7 @@ fn run_7z(mut cmd: std::process::Command, progress: Option<&crate::fs_ops::OpPro
         return Err("Cancelado".to_string());
     }
     if !status.success() {
-        return Err(stderr_text.trim().to_string());
+        return Err(seven_zip_error(&stderr_text));
     }
     Ok(())
 }
@@ -107,7 +123,7 @@ fn run_7z(mut cmd: std::process::Command, progress: Option<&crate::fs_ops::OpPro
 fn run_7z_extract(archive_path: &str, dest_dir: &Path, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
     std::fs::create_dir_all(dest_dir).map_err(|e| format!("No se pudo crear la carpeta de destino: {e}"))?;
     let mut cmd = seven_zip();
-    cmd.arg("x").arg("-spd").arg(archive_path).arg(format!("-o{}", dest_dir.to_string_lossy())).arg("-y");
+    cmd.arg("x").arg("-spd").arg("-p").arg("-y").args(PROGRESS).arg(format!("-o{}", dest_dir.to_string_lossy())).arg("--").arg(archive_path);
     run_7z(cmd, progress).map_err(|e| format!("7z no pudo extraer el archivo: {e}"))
 }
 
@@ -142,11 +158,19 @@ pub fn extract_archive_here(archive_path: String, progress: Option<&crate::fs_op
     let base = archive_base_name(path);
     let mut dest = parent.join(&base);
     let mut i = 2;
-    while dest.exists() {
-        dest = parent.join(format!("{base} ({i})"));
-        i += 1;
+    // La carpeta se crea acá mismo (falla si ya hay algo): dos extracciones a la vez no comparten
+    // carpeta, y si esta falla se puede borrar sin tocar la de la otra.
+    loop {
+        match std::fs::create_dir(&dest) {
+            Ok(()) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                dest = parent.join(format!("{base} ({i})"));
+                i += 1;
+            }
+            Err(e) => return Err(format!("No se pudo crear la carpeta de destino: {e}")),
+        }
     }
-    // `dest` no existía: si se cancela o falla (disco lleno...), se quita lo que quedó a medias.
+    // Si se cancela o falla (disco lleno...), se quita lo que quedó a medias.
     if let Err(e) = run_7z_extract(&archive_path, &dest, progress) {
         let _ = std::fs::remove_dir_all(&dest);
         return Err(e);
@@ -165,13 +189,9 @@ pub fn extract_archive_here(archive_path: String, progress: Option<&crate::fs_op
 /// source_dir por separado (no el directorio en sí) para que el .zip
 /// resultante tenga los archivos/carpetas SUELTOS adentro, no un único
 /// nivel extra con el nombre de la carpeta original envolviendo todo.
-pub fn compress_dir_contents(source_dir: &str, dest_archive: &str, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
-    let dir = Path::new(source_dir);
-    let entries: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
-        .map_err(|e| format!("No se pudo leer la carpeta a comprimir: {e}"))?
-        .flatten()
-        .map(|e| e.path())
-        .collect();
+pub fn compress_dir_contents(source_dir: &str, dest_archive: &str, progress: Option<&crate::fs_ops::OpProgress>) -> Result<String, String> {
+    let read = |e: std::io::Error| format!("No se pudo leer la carpeta a comprimir: {e}");
+    let entries: Vec<std::path::PathBuf> = std::fs::read_dir(source_dir).map_err(read)?.map(|e| e.map(|e| e.path())).collect::<Result<_, _>>().map_err(read)?;
     if entries.is_empty() {
         return Err("La carpeta está vacía, no hay nada que comprimir".to_string());
     }
@@ -183,7 +203,7 @@ pub fn compress_dir_contents(source_dir: &str, dest_archive: &str, progress: Opt
 /// solo la carpeta entera desde el menú de fondo". Mismo "7z a" de
 /// compress_dir_contents, generalizado para recibir rutas sueltas en vez
 /// de leer un directorio completo.
-pub fn compress_paths(paths: &[String], dest_archive: &str, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
+pub fn compress_paths(paths: &[String], dest_archive: &str, progress: Option<&crate::fs_ops::OpProgress>) -> Result<String, String> {
     if paths.is_empty() {
         return Err("No hay nada seleccionado para comprimir".to_string());
     }
@@ -191,7 +211,7 @@ pub fn compress_paths(paths: &[String], dest_archive: &str, progress: Option<&cr
     compress_entries(&entries, dest_archive, progress)
 }
 
-fn compress_entries(entries: &[std::path::PathBuf], dest_archive: &str, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
+fn compress_entries(entries: &[std::path::PathBuf], dest_archive: &str, progress: Option<&crate::fs_ops::OpProgress>) -> Result<String, String> {
     compress_entries_with(entries, dest_archive, &CompressOptions::default(), progress)
 }
 
@@ -244,7 +264,8 @@ impl Default for CompressOptions {
 }
 
 /// "Comprimir" con formato, nivel y contraseña a elección. `dest_archive` ya lleva su extensión.
-pub fn compress_paths_with(paths: &[String], dest_archive: &str, opts: &CompressOptions, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
+/// Devuelve dónde quedó (si ese nombre se ocupó mientras tanto, se numera).
+pub fn compress_paths_with(paths: &[String], dest_archive: &str, opts: &CompressOptions, progress: Option<&crate::fs_ops::OpProgress>) -> Result<String, String> {
     if paths.is_empty() {
         return Err("No hay nada seleccionado para comprimir".to_string());
     }
@@ -252,7 +273,34 @@ pub fn compress_paths_with(paths: &[String], dest_archive: &str, opts: &Compress
     compress_entries_with(&entries, dest_archive, opts, progress)
 }
 
-fn compress_entries_with(entries: &[std::path::PathBuf], dest_archive: &str, opts: &CompressOptions, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
+/// Comprime a un nombre provisional y recién al terminar le pone el definitivo: cancelar o fallar no
+/// deja un comprimido a medias, y nunca se agrega ni se escribe encima de uno que ya estaba.
+fn compress_entries_with(entries: &[std::path::PathBuf], dest_archive: &str, opts: &CompressOptions, progress: Option<&crate::fs_ops::OpProgress>) -> Result<String, String> {
+    let mut names = std::collections::HashSet::new();
+    if let Some(twice) = entries.iter().filter_map(|e| e.file_name()).find(|n| !names.insert(*n)) {
+        return Err(format!("Hay dos archivos llamados '{}' y uno pisaría al otro dentro del comprimido", twice.to_string_lossy()));
+    }
+    let dest = Path::new(dest_archive);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let tmp = dest.with_file_name(format!(".waypoint-compress-{}-{stamp:x}.{}", std::process::id(), opts.format.extension()));
+    if let Err(e) = write_archive(entries, &tmp, opts, progress) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    loop {
+        let target = crate::fs_ops::fresh_path(dest);
+        match crate::fs_ops::rename_noreplace(&tmp, &target) {
+            Ok(()) => return Ok(target.to_string_lossy().to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e.to_string());
+            }
+        }
+    }
+}
+
+fn write_archive(entries: &[std::path::PathBuf], dest_archive: &Path, opts: &CompressOptions, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
     // BUG REAL que reemplaza esto: pasando rutas ABSOLUTAS ("7z a dest.zip
     // /home/usuario/...") 7z solo les pela la barra inicial y el .zip salía con
     // TODA la jerarquía anidada adentro (home/usuario/...) en vez de los
@@ -287,7 +335,10 @@ fn compress_entries_with(entries: &[std::path::PathBuf], dest_archive: &str, opt
         for (parent, names) in &by_parent {
             cmd.arg("-C").arg(parent);
             for n in names {
-                cmd.arg(n);
+                // Un nombre que empieza con guion («--checkpoint-action=...») era una orden para tar.
+                let mut arg = std::ffi::OsString::from("--add-file=");
+                arg.push(n);
+                cmd.arg(arg);
             }
         }
         cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
@@ -319,13 +370,13 @@ fn compress_entries_with(entries: &[std::path::PathBuf], dest_archive: &str, opt
     }
     for (parent, names) in by_parent {
         let mut cmd = seven_zip();
-        cmd.arg("a").arg(if opts.format == CompressFormat::SevenZ { "-t7z" } else { "-tzip" }).arg(format!("-mx={level}"));
+        cmd.arg("a").arg("-spd").args(PROGRESS).arg(if opts.format == CompressFormat::SevenZ { "-t7z" } else { "-tzip" }).arg(format!("-mx={level}"));
         if let Some(pw) = opts.password.as_deref().filter(|p| !p.is_empty()) {
             cmd.arg(format!("-p{pw}"));
             // Cifrado fuerte (el de ZIP por defecto es débil); en 7z también esconde los nombres.
             cmd.arg(if opts.format == CompressFormat::SevenZ { "-mhe=on" } else { "-mem=AES256" });
         }
-        cmd.arg(dest_archive);
+        cmd.arg("--").arg(dest_archive);
         for name in names {
             cmd.arg(name);
         }
@@ -414,12 +465,12 @@ struct RawEntry {
 /// comprimido en sí, no una entrada, se descarta.
 fn list_raw_entries(archive_path: &str) -> Result<Vec<RawEntry>, String> {
     let output = seven_zip()
-        .args(["l", "-slt", archive_path])
+        .args(["l", "-slt", "-p", "--", archive_path])
         .output()
         .map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("7z no pudo listar el archivo: {}", stderr.trim()));
+        return Err(format!("7z no pudo listar el archivo: {}", seven_zip_error(&stderr)));
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
     let Some((_, after_marker)) = stdout.split_once("----------\n") else {
@@ -584,15 +635,17 @@ pub fn extract_entries(archive_path: &str, internal_paths: &[String], dest_dir: 
     let output = seven_zip()
         .arg("x")
         .arg("-spd")
-        .arg(archive_path)
-        .arg(format!("-o{dest_dir}"))
+        .arg("-p")
         .arg("-y")
+        .arg(format!("-o{dest_dir}"))
+        .arg("--")
+        .arg(archive_path)
         .args(internal_paths)
         .output()
         .map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("7z no pudo extraer: {}", stderr.trim()));
+        return Err(format!("7z no pudo extraer: {}", seven_zip_error(&stderr)));
     }
     Ok(())
 }
@@ -606,27 +659,40 @@ pub fn extract_entries_keeping_existing(archive_path: &str, internal_paths: &[St
     }
     std::fs::create_dir_all(dest_dir).map_err(|e| format!("No se pudo crear la carpeta de destino: {e}"))?;
     let stage = Path::new(dest_dir).join(format!(".waypoint-extraer-{}-{:x}", std::process::id(), md5::compute(format!("{:?}", std::time::SystemTime::now()))));
-    let result = extract_entries(archive_path, internal_paths, &stage.to_string_lossy()).and_then(|()| merge_without_overwriting(&stage, Path::new(dest_dir)).map_err(|e| e.to_string()));
+    let result = extract_entries(archive_path, internal_paths, &stage.to_string_lossy()).and_then(|()| {
+        // Llega lo elegido, no las carpetas que lo contenían adentro del comprimido.
+        for internal in internal_paths {
+            let src = stage.join(internal.trim_end_matches('/'));
+            let Some(name) = src.file_name() else { continue };
+            // Si no está es que ya salió junto con una carpeta elegida que lo contiene.
+            if std::fs::symlink_metadata(&src).is_ok() {
+                place_without_overwriting(&src, Path::new(dest_dir), &name.to_string_lossy()).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    });
     let _ = std::fs::remove_dir_all(&stage);
     result
 }
 
-/// Pasa el contenido de `from` a `to` sin pisar nada: las carpetas que ya existen se mezclan y los
-/// archivos que chocan se renombran.
-fn merge_without_overwriting(from: &Path, to: &Path) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(from)?.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        let src = entry.path();
-        let is_dir = entry.file_type()?.is_dir();
-        let existing = to.join(&name);
-        let existing_is_dir = std::fs::symlink_metadata(&existing).map(|m| m.is_dir()).unwrap_or(false);
-        if is_dir && existing_is_dir {
-            merge_without_overwriting(&src, &existing)?;
-        } else {
-            std::fs::rename(&src, crate::fs_ops::unique_dest(to, &name, is_dir))?;
+/// Pone `src` dentro de `to` sin pisar nada: las carpetas que ya existen se mezclan y los archivos
+/// que chocan se renombran.
+fn place_without_overwriting(src: &Path, to: &Path, name: &str) -> std::io::Result<()> {
+    let is_dir = std::fs::symlink_metadata(src)?.is_dir();
+    let existing = to.join(name);
+    if is_dir && std::fs::symlink_metadata(&existing).map(|m| m.is_dir()).unwrap_or(false) {
+        for entry in std::fs::read_dir(src)? {
+            let entry = entry?;
+            place_without_overwriting(&entry.path(), &existing, &entry.file_name().to_string_lossy())?;
+        }
+        return Ok(());
+    }
+    loop {
+        match crate::fs_ops::rename_noreplace(src, &crate::fs_ops::unique_dest(to, name, is_dir)) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            done => return done,
         }
     }
-    Ok(())
 }
 
 /// Extrae UN solo archivo (nunca una carpeta) a una carpeta temporal
@@ -640,11 +706,19 @@ fn merge_without_overwriting(from: &Path, to: &Path) -> std::io::Result<()> {
 pub fn extract_single_to_temp(archive_path: &str, internal_path: &str) -> Result<String, String> {
     let hash = format!("{:x}", md5::compute(archive_path.as_bytes()));
     let dest_dir = std::env::temp_dir().join("waypoint-archive-preview").join(hash);
+    // La copia anterior es de solo lectura: se quita para volver a sacarla.
+    if is_safe_internal_path(internal_path) {
+        let _ = std::fs::remove_file(dest_dir.join(internal_path));
+    }
     extract_entries(archive_path, &[internal_path.to_string()], &dest_dir.to_string_lossy())?;
     let extracted = dest_dir.join(internal_path);
     // Un enlace simbólico nunca se abre (podría apuntar a cualquier archivo del equipo).
     let is_link = std::fs::symlink_metadata(&extracted).map(|m| m.file_type().is_symlink()).unwrap_or(false);
     if extracted.is_file() && !is_link {
+        // Es una copia suelta: de solo lectura, para que el programa que la abra no deje creer que
+        // los cambios se guardan dentro del comprimido.
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&extracted, std::fs::Permissions::from_mode(0o400));
         Ok(extracted.to_string_lossy().to_string())
     } else {
         Err("7z no dejó el archivo esperado en el destino".to_string())
@@ -688,6 +762,20 @@ pub fn supports_write(archive_path: &str) -> bool {
 /// a que se copien archivos grandes) y correr 7z con el CWD puesto ahí, así
 /// las rutas relativas que ve 7z YA son las que hacen falta adentro del
 /// comprimido.
+/// Dos cambios a la vez sobre el mismo comprimido (dos ventanas) perdían uno.
+static ARCHIVE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn write_lock() -> std::sync::MutexGuard<'static, ()> {
+    ARCHIVE_WRITE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Nombres que ya hay directamente dentro de la carpeta `dir` del comprimido.
+fn child_names(entries: &[RawEntry], dir: &str) -> std::collections::HashSet<String> {
+    let dir = dir.trim_end_matches('/');
+    let prefix = if dir.is_empty() { String::new() } else { format!("{dir}/") };
+    entries.iter().filter_map(|e| e.path.strip_prefix(&prefix)).filter_map(|rest| rest.split('/').next()).map(str::to_string).collect()
+}
+
 pub fn add_entries(archive_path: &str, sources: &[String], internal_dest_dir: &str) -> Result<(), String> {
     if sources.is_empty() {
         return Ok(());
@@ -695,7 +783,18 @@ pub fn add_entries(archive_path: &str, sources: &[String], internal_dest_dir: &s
     if !supports_write(archive_path) {
         return Err("Este tipo de comprimido no soporta agregar archivos (solo .zip/.7z/.tar), prueba extraer, editar afuera y volver a comprimir.".to_string());
     }
-    let staging = std::env::temp_dir().join("waypoint-archive-write").join(format!("{:x}", md5::compute(format!("{archive_path}{internal_dest_dir}{}", std::process::id()))));
+    if !internal_dest_dir.is_empty() && !is_safe_internal_path(internal_dest_dir) {
+        return Err(format!("El comprimido trae una ruta sospechosa ('{internal_dest_dir}'): no se escribe ahí."));
+    }
+    if let Ok(real) = std::fs::canonicalize(archive_path) {
+        if sources.iter().any(|s| std::fs::canonicalize(s).is_ok_and(|s| real.starts_with(&s))) {
+            return Err("No se puede meter un comprimido dentro de sí mismo".to_string());
+        }
+    }
+    let _lock = write_lock();
+    let present = child_names(&list_raw_entries(archive_path)?, internal_dest_dir);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let staging = std::env::temp_dir().join("waypoint-archive-write").join(format!("{:x}", md5::compute(format!("{archive_path}{internal_dest_dir}{}{stamp}", std::process::id()))));
     let dest_dir = if internal_dest_dir.is_empty() { staging.clone() } else { staging.join(internal_dest_dir) };
     std::fs::create_dir_all(&dest_dir).map_err(|e| format!("No se pudo armar la carpeta temporal: {e}"))?;
 
@@ -707,9 +806,10 @@ pub fn add_entries(archive_path: &str, sources: &[String], internal_dest_dir: &s
         // que venía de carpetas distintas) chocaban en el symlink con EEXIST
         // y abortaban TODO el pegado. El segundo (y siguientes) se agregan
         // con nombre único, mismo criterio "1, 2, 3..." que unique_dest.
+        // Tampoco se pisa lo que el comprimido ya tenía con ese nombre.
         let mut final_name = name.to_string_lossy().to_string();
         let mut link = dest_dir.join(&final_name);
-        if link.symlink_metadata().is_ok() {
+        if present.contains(&final_name) || link.symlink_metadata().is_ok() {
             let (stem, ext) = crate::fs_ops::split_name(&name.to_string_lossy(), src_path.is_dir());
             let mut i = 1;
             loop {
@@ -719,7 +819,7 @@ pub fn add_entries(archive_path: &str, sources: &[String], internal_dest_dir: &s
                     None => format!("{stem} {i}"),
                 };
                 link = dest_dir.join(&final_name);
-                if link.symlink_metadata().is_err() {
+                if !present.contains(&final_name) && link.symlink_metadata().is_err() {
                     break;
                 }
             }
@@ -747,6 +847,7 @@ pub fn add_entries(archive_path: &str, sources: &[String], internal_dest_dir: &s
         // cuenta y guarda el contenido REAL adentro del comprimido, no un
         // puntero roto. Confirmado contra un .zip real del usuario, con
         // un archivo suelto Y una carpeta entera con subcarpetas.
+        .arg("--")
         .arg(&abs_archive)
         .args(&rel_paths)
         .current_dir(&staging)
@@ -757,7 +858,7 @@ pub fn add_entries(archive_path: &str, sources: &[String], internal_dest_dir: &s
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("7z no pudo agregar al comprimido: {}", stderr.trim()));
+        return Err(format!("7z no pudo agregar al comprimido: {}", seven_zip_error(&stderr)));
     }
     Ok(())
 }
@@ -772,17 +873,26 @@ pub fn delete_entries(archive_path: &str, internal_paths: &[String]) -> Result<(
     if !supports_write(archive_path) {
         return Err("Este tipo de comprimido no soporta borrar archivos de adentro (solo .zip/.7z/.tar).".to_string());
     }
+    let _lock = write_lock();
+    // Cada entrada exacta, sin `-r`: con él, borrar «a.txt» se llevaba los «a.txt» de TODAS las
+    // carpetas. De una carpeta se nombra además todo lo que tiene adentro.
+    let entries = list_raw_entries(archive_path)?;
+    let mut names: Vec<&str> = Vec::new();
+    for internal in internal_paths {
+        let internal = internal.trim_end_matches('/');
+        let prefix = format!("{internal}/");
+        names.extend(entries.iter().map(|e| e.path.as_str()).filter(|p| *p == internal || p.starts_with(&prefix)));
+    }
+    if names.is_empty() {
+        return Ok(());
+    }
     let output = seven_zip()
         .arg("d")
         .arg("-spd")
+        .arg("-r-")
+        .arg("--")
         .arg(archive_path)
-        .args(internal_paths)
-        // -r: recursivo — SIN esto, borrar la ENTRADA de una carpeta no
-        // se lleva a sus hijos con ella (confirmado a mano contra un .zip
-        // real: sin -r el resto queda huérfano adentro). Con -r, borrar
-        // "Carlos Duty/audios" se lleva la carpeta Y todo lo de adentro,
-        // igual que "Eliminar" en cualquier explorador de archivos común.
-        .arg("-r")
+        .args(&names)
         .output()
         .map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
     if !output.status.success() {
@@ -799,9 +909,20 @@ pub fn rename_entry(archive_path: &str, old_internal: &str, new_internal: &str) 
     if !supports_write(archive_path) {
         return Err("Este tipo de comprimido no soporta renombrar adentro (solo .zip/.7z/.tar).".to_string());
     }
+    let _lock = write_lock();
+    if old_internal == new_internal {
+        return Ok(());
+    }
+    // Dos entradas con el mismo nombre: al extraer, una pisa a la otra.
+    let prefix = format!("{new_internal}/");
+    if list_raw_entries(archive_path)?.iter().any(|e| e.path == new_internal || e.path.starts_with(&prefix)) {
+        let name = new_internal.rsplit('/').next().unwrap_or(new_internal);
+        return Err(format!("Ya existe '{name}' en esta carpeta"));
+    }
     let output = seven_zip()
         .arg("rn")
         .arg("-spd")
+        .arg("--")
         .arg(archive_path)
         .arg(old_internal)
         .arg(new_internal)
@@ -866,34 +987,55 @@ pub fn move_paths_smart(paths: Vec<String>, dest: String) -> Result<(), String> 
     result
 }
 
+/// Copia o mueve entradas de un comprimido a una carpeta de otro (o del mismo).
+pub fn transfer_between_archives(src_archive: &str, internals: &[String], dest_archive: &str, dest_internal: &str, remove_source: bool) -> Result<(), String> {
+    if internals.is_empty() {
+        return Ok(());
+    }
+    let same_archive = std::fs::canonicalize(src_archive).ok() == std::fs::canonicalize(dest_archive).ok();
+    let dest_internal = dest_internal.trim_matches('/');
+    let mut internals: Vec<String> = internals.iter().map(|i| i.trim_end_matches('/').to_string()).collect();
+    if same_archive {
+        if internals.iter().any(|i| dest_internal == i || dest_internal.starts_with(&format!("{i}/"))) {
+            return Err("Una carpeta no se puede copiar ni mover dentro de sí misma".to_string());
+        }
+        // Moverlo a donde ya está es no hacer nada (antes se agregaba encima y después se borraba).
+        if remove_source {
+            internals.retain(|i| i.rsplit_once('/').map_or("", |(parent, _)| parent) != dest_internal);
+            if internals.is_empty() {
+                return Ok(());
+            }
+        }
+    }
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let tmp = std::env::temp_dir().join("waypoint-archive-move").join(format!("{:x}", md5::compute(format!("{src_archive}{dest_archive}{stamp}{}", std::process::id()))));
+    let result = extract_entries(src_archive, &internals, &tmp.to_string_lossy()).and_then(|()| {
+        // La extracción conserva la ruta completa; `add_entries` toma solo el nombre propio.
+        let sources: Vec<String> = internals.iter().map(|i| tmp.join(i).to_string_lossy().to_string()).collect();
+        add_entries(dest_archive, &sources, dest_internal)
+    });
+    let _ = std::fs::remove_dir_all(&tmp);
+    result?;
+    if remove_source {
+        delete_entries(src_archive, &internals).map_err(|e| format!("Se copió al destino, pero no se pudo borrar del comprimido de origen: {e}"))?;
+    }
+    Ok(())
+}
+
 /// La mitad "adentro de un comprimido" de move_paths_smart — ver el
 /// comentario grande ahí.
 fn move_virtuals(paths: Vec<String>, dest: String, dest_virtual: Option<(String, String)>) -> Result<(), String> {
-    let src_virtual = paths.first().and_then(|p| parse_virtual_path(p));
-    match (src_virtual, dest_virtual) {
-        (Some((src_archive, _)), Some((dest_archive, dest_internal))) => {
-            let internals: Vec<String> = paths.iter().filter_map(|p| parse_virtual_path(p)).map(|(_, i)| i).collect();
-            let tmp = std::env::temp_dir().join("waypoint-archive-move").join(format!("{:x}", md5::compute(format!("{src_archive}{dest_archive}{:?}{}", std::time::SystemTime::now(), std::process::id()))));
-            let result = extract_entries(&src_archive, &internals, &tmp.to_string_lossy()).and_then(|_| {
-                let sources: Vec<String> = internals.iter().map(|i| tmp.join(i).to_string_lossy().to_string()).collect();
-                add_entries(&dest_archive, &sources, &dest_internal)
-            });
-            let _ = std::fs::remove_dir_all(&tmp);
-            result?;
-            delete_entries(&src_archive, &internals)
-        }
-        (Some((archive_path, _)), None) => {
-            let internals: Vec<String> = paths.iter().filter_map(|p| parse_virtual_path(p)).map(|(_, internal)| internal).collect();
-            extract_entries_keeping_existing(&archive_path, &internals, &dest)?;
-            if supports_write(&archive_path) {
-                delete_entries(&archive_path, &internals)?;
+    let Some((src_archive, _)) = paths.first().and_then(|p| parse_virtual_path(p)) else { return Ok(()) };
+    let internals: Vec<String> = paths.iter().filter_map(|p| parse_virtual_path(p)).map(|(_, i)| i).collect();
+    match dest_virtual {
+        Some((dest_archive, dest_internal)) => transfer_between_archives(&src_archive, &internals, &dest_archive, &dest_internal, true),
+        None => {
+            extract_entries_keeping_existing(&src_archive, &internals, &dest)?;
+            if supports_write(&src_archive) {
+                delete_entries(&src_archive, &internals)?;
             }
             Ok(())
         }
-        // Selección de adentro de un comprimido con destino real/partición
-        // desconocida: no hay nada que hacer acá (no debería pasar — la
-        // carpeta actual es una sola a la vez).
-        (None, _) => Ok(()),
     }
 }
 
