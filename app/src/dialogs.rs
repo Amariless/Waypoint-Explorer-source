@@ -778,6 +778,7 @@ pub fn show_shortcuts(parent: &gtk::Window, on_customize: impl Fn() + 'static) {
         let group_list = gtk::ListBox::new();
         group_list.set_selection_mode(gtk::SelectionMode::None);
         group_list.add_css_class("boxed-list");
+        group_list.add_css_class("no-hover");
         for (keys, desc) in shortcuts {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
             row.set_margin_all(8);
@@ -791,6 +792,10 @@ pub fn show_shortcuts(parent: &gtk::Window, on_customize: impl Fn() + 'static) {
             row.append(&keys_lbl);
             row.append(&desc_lbl);
             group_list.append(&row);
+            // No se pulsan: que no se iluminen como si fueran botones.
+            if let Some(holder) = row.parent().and_downcast::<gtk::ListBoxRow>() {
+                holder.set_activatable(false);
+            }
             rows.push((row, format!("{} {}", keys_lbl.label(), desc_lbl.label()).to_lowercase()));
         }
         list.append(&group_list);
@@ -871,6 +876,7 @@ pub fn show_conflicts(
 
     let list = gtk::ListBox::new();
     list.set_selection_mode(gtk::SelectionMode::None);
+    list.add_css_class("no-hover");
     list.add_css_class("boxed-list");
     let mut rows: Vec<(String, gtk::DropDown)> = Vec::new();
     for c in &conflicts {
@@ -1062,6 +1068,7 @@ pub fn picker(parent: &gtk::Window, title: &str, placeholder: &str, items: Vec<P
     list.set_selection_mode(gtk::SelectionMode::Single);
     list.add_css_class("navigation-sidebar");
     list.add_css_class("picker-list");
+    list.add_css_class("no-hover");
     let none = gtk::Label::new(Some(crate::i18n::tr("Nada coincide")));
     none.add_css_class("dim-label");
     none.set_margin_top(24);
@@ -1121,6 +1128,14 @@ pub fn picker(parent: &gtk::Window, title: &str, placeholder: &str, items: Vec<P
                 }
                 list.append(&row);
                 out.push(i);
+                // El ratón mueve la elección: antes quedaban dos filas marcadas, la del teclado y
+                // la de debajo del puntero. Solo al moverlo, para no robarla mientras se escribe.
+                if let Some(holder) = row.parent().and_downcast::<gtk::ListBoxRow>() {
+                    let motion = gtk::EventControllerMotion::new();
+                    let (list, target) = (list.clone(), holder.clone());
+                    motion.connect_motion(move |_, _, _| list.select_row(Some(&target)));
+                    holder.add_controller(motion);
+                }
             }
             *shown.borrow_mut() = out;
             if let Some(first) = list.row_at_index(0) {

@@ -30,6 +30,7 @@ pub fn show_rules_manager(parent: &gtk::Window, on_changed: impl Fn() + 'static 
     let list = gtk::ListBox::new();
     // Las filas no se eligen: con selección, la primera salía marcada al abrir la ventana.
     list.set_selection_mode(gtk::SelectionMode::None);
+    list.add_css_class("no-hover");
     list.add_css_class("boxed-list");
     scroll.set_child(Some(&list));
     root.append(&scroll);

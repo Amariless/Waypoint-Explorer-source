@@ -61,6 +61,7 @@ pub fn show_disk_usage(parent: &gtk::Window, start_path: String, on_trashed: imp
     scroll.set_vexpand(true);
     let list = gtk::ListBox::new();
     list.set_selection_mode(gtk::SelectionMode::None);
+    list.add_css_class("no-hover");
     list.add_css_class("boxed-list");
     scroll.set_child(Some(&list));
     root.append(&scroll);

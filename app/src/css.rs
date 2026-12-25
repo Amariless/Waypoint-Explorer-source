@@ -89,6 +89,13 @@ pub(crate) fn theme_prefix(dark: bool) -> String {
     )
 }
 
+/// Listas que no se pulsan (o donde el ratón mueve la propia elección): pasar por encima no marca
+/// nada. Va al final de la hoja principal y de la del estilo de resaltado, que manda sobre ella.
+pub const PLAIN_LISTS: &str = "
+.no-hover > row:hover:not(:selected):not(.vlist-footer) { background-color: transparent; }
+.boxed-list.no-hover > row, .boxed-list.no-hover > row:hover:not(:selected):not(.vlist-footer) { background-color: @theme_base_color; }
+";
+
 /// Resto del CSS de la app — estático, no depende de claro/oscuro (los
 /// tokens @waypoint_* de arriba ya resuelven eso). Separado en su
 /// propia constante (en vez de vivir pegado al `load_from_data` de más
@@ -1139,5 +1146,5 @@ pub(crate) const APP_CSS: &str = "
 pub(crate) fn full_css(dark: bool) -> String {
     // Muestras de color de carpeta: salen de la misma tabla que pinta los íconos.
     let swatches: String = waypoint_core::folder_colors::COLORS.iter().map(|(id, _, hex)| format!(".swatch.swatch-{id} {{ background-color: {hex}; }}\n")).collect();
-    format!("{}{}{}", theme_prefix(dark), APP_CSS, swatches)
+    format!("{}{}{}{}", theme_prefix(dark), APP_CSS, swatches, PLAIN_LISTS)
 }

@@ -747,7 +747,9 @@ pub fn apply_highlight_style(style: &str) {
         // Esta hoja manda sobre la principal (GTK no compara especificidad entre hojas): lo que la
         // principal quita en las listas desplegables hay que repetirlo aquí.
         let dropdown = if css.is_empty() { "" } else { "\ndropdown popover listview > row:hover:not(:selected):not(.vlist-footer) { background-color: transparent; }" };
-        provider.load_from_data(&format!("{css}{dropdown}"));
+        // Listas que no se pulsan, o donde el ratón mueve la propia elección: sin segunda marca.
+        let plain = if css.is_empty() { "" } else { crate::css::PLAIN_LISTS };
+        provider.load_from_data(&format!("{css}{dropdown}{plain}"));
     });
 }
 
