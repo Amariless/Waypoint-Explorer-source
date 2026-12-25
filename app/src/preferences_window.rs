@@ -873,7 +873,9 @@ pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, cur
                         };
                         // Solo se aceptan archivos .json sueltos (nada de rutas ni "..").
                         let safe = !names.is_empty() && names.iter().all(|n| n.ends_with(".json") && !n.contains('/') && !n.contains(".."));
-                        if !safe {
+                        // Ni enlaces ni nada que no sea un archivo: se escribiría a través de ellos.
+                        let plain = std::process::Command::new("tar").arg("-tvzf").arg(&src).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).lines().all(|l| l.starts_with('-')));
+                        if !safe || !plain {
                             status.set_label(crate::i18n::tr("Ese archivo no es una copia de configuración válida"));
                             return;
                         }

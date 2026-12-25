@@ -159,11 +159,12 @@ pub fn show_disk_usage(parent: &gtk::Window, start_path: String, on_trashed: imp
                                             let paths = vec![path.clone()];
                                             let ask = crate::helpers::needs_delete_confirmation(&paths);
                                             let on_trashed = on_trashed.clone();
-                                            let delete = move || {
-                                                if fs_ops::delete_to_trash(paths.clone()).is_ok() {
+                                            let delete = move || match fs_ops::delete_to_trash(paths.clone()) {
+                                                Ok(()) => {
                                                     gtk_row3.set_visible(false);
                                                     on_trashed(paths.clone());
                                                 }
+                                                Err(e) => gtk_row3.set_tooltip_text(Some(&crate::i18n::tr_dyn(&format!("No se pudo eliminar: {e}")))),
                                             };
                                             if ask {
                                                 crate::dialogs::confirm(&win, "Eliminar", &format!("¿Mover «{name}» a la papelera?"), "Eliminar", true, delete);
@@ -297,13 +298,11 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_trashed: impl
                             header.append(&keep_btn);
                             group_box.append(&header);
                             // Pedido real (revisión de comodidad): "no se
-                            // puede elegir qué copia conservar" — antes
-                            // "Mantener 1ra copia" era la ÚNICA acción
-                            // posible; si la copia que el usuario quería
-                            // conservar de verdad no era justo la
-                            // primera, no había forma de decirlo desde
-                            // acá. Ahora cada ruta tiene su propio botón
-                            // de borrar — el usuario elige cuál se va.
+                            // puede elegir qué copia conservar" — cada ruta
+                            // tiene su propio botón de borrar. Nunca se puede
+                            // tirar la última que queda.
+                            let mut buttons: Vec<(String, gtk::Button)> = Vec::new();
+                            let mut rows: Vec<(String, gtk::Box)> = Vec::new();
                             for p in &g.paths {
                                 let path_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
                                 let lbl = gtk::Label::new(Some(p));
@@ -315,31 +314,55 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_trashed: impl
                                 let del_btn = gtk::Button::from_icon_name("user-trash-symbolic");
                                 del_btn.add_css_class("flat");
                                 del_btn.set_tooltip_text(Some(crate::i18n::tr("Mandar esta copia a la papelera")));
-                                {
-                                    let path = p.clone();
-                                    let on_trashed = on_trashed.clone();
-                                    let path_row2 = path_row.clone();
-                                    del_btn.connect_clicked(move |_| {
-                                        if fs_ops::delete_to_trash(vec![path.clone()]).is_ok() {
-                                            path_row2.set_visible(false);
-                                            on_trashed(vec![path.clone()]);
-                                        }
-                                    });
-                                }
                                 path_row.append(&del_btn);
                                 group_box.append(&path_row);
+                                buttons.push((p.clone(), del_btn));
+                                rows.push((p.clone(), path_row));
                             }
-                            {
-                                let to_delete: Vec<String> = g.paths.iter().skip(1).cloned().collect();
-                                let on_trashed = on_trashed.clone();
-                                let group_box2 = group_box.clone();
-                                keep_btn.connect_clicked(move |_| {
-                                    if fs_ops::delete_to_trash(to_delete.clone()).is_ok() {
-                                        group_box2.set_visible(false);
-                                        on_trashed(to_delete.clone());
+                            let size = g.size;
+                            let buttons = Rc::new(buttons);
+                            let rows = Rc::new(rows);
+                            // Las copias que siguen ahí y con el mismo tamaño que al buscarlas.
+                            let present: Rc<dyn Fn() -> Vec<String>> = {
+                                let buttons = buttons.clone();
+                                Rc::new(move || buttons.iter().map(|(p, _)| p.clone()).filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file() && m.len() == size)).collect())
+                            };
+                            let trash: Rc<dyn Fn(Vec<String>)> = {
+                                let (rows, buttons, present) = (rows.clone(), buttons.clone(), present.clone());
+                                let (on_trashed, status, keep_btn) = (on_trashed.clone(), status.clone(), keep_btn.clone());
+                                Rc::new(move |doomed: Vec<String>| {
+                                    if let Err(e) = fs_ops::delete_to_trash(doomed.clone()) {
+                                        status.set_label(&crate::i18n::tr_dyn(&format!("No se pudo eliminar: {e}")));
+                                    }
+                                    let gone: Vec<String> = doomed.into_iter().filter(|p| std::fs::symlink_metadata(p).is_err()).collect();
+                                    for (path, row) in rows.iter() {
+                                        if gone.contains(path) {
+                                            row.set_visible(false);
+                                        }
+                                    }
+                                    if present().len() < 2 {
+                                        buttons.iter().for_each(|(_, b)| b.set_sensitive(false));
+                                        keep_btn.set_sensitive(false);
+                                    }
+                                    if !gone.is_empty() {
+                                        on_trashed(gone);
+                                    }
+                                })
+                            };
+                            for (path, del_btn) in buttons.iter() {
+                                let (path, trash, present) = (path.clone(), trash.clone(), present.clone());
+                                del_btn.connect_clicked(move |_| {
+                                    if present().iter().any(|p| *p != path) {
+                                        trash(vec![path.clone()]);
                                     }
                                 });
                             }
+                            keep_btn.connect_clicked(move |_| {
+                                let doomed: Vec<String> = present().into_iter().skip(1).collect();
+                                if !doomed.is_empty() {
+                                    trash(doomed);
+                                }
+                            });
                             list.append(&group_box);
                         }
                     }

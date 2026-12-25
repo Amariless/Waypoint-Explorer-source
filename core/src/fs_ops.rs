@@ -842,13 +842,15 @@ pub fn set_permissions_recursive(path: &str, mode_octal: &str) -> Result<usize, 
             return Ok(());
         }
         let new_mode = if meta.is_dir() { mode } else { (mode & 0o666) | (meta.permissions().mode() & 0o111) };
-        fs::set_permissions(p, fs::Permissions::from_mode(new_mode)).map_err(|e| format!("{}: {e}", p.display()))?;
-        *count += 1;
+        // Primero lo de adentro: si el modo nuevo quita el permiso de entrar, ponérselo antes a la
+        // carpeta dejaba el cambio a medias.
         if meta.is_dir() {
             for entry in fs::read_dir(p).map_err(|e| format!("{}: {e}", p.display()))?.flatten() {
                 walk(&entry.path(), mode, count)?;
             }
         }
+        fs::set_permissions(p, fs::Permissions::from_mode(new_mode)).map_err(|e| format!("{}: {e}", p.display()))?;
+        *count += 1;
         Ok(())
     }
     let mut count = 0;
@@ -2893,7 +2895,7 @@ pub fn fix_invalid_name(path: &str) -> Result<String, String> {
     let fixed: String = bytes.as_bytes().iter().map(|&b| b as char).filter(|c| !c.is_control()).collect();
     let fixed = if fixed.trim().is_empty() { "sin nombre".to_string() } else { fixed };
     let dest = unique_dest(parent, &fixed, found.path().is_dir());
-    fs::rename(found.path(), &dest).map_err(|e| e.to_string())?;
+    rename_noreplace(&found.path(), &dest).map_err(|e| e.to_string())?;
     Ok(dest.to_string_lossy().to_string())
 }
 
