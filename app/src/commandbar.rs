@@ -171,7 +171,18 @@ fn flyout(into: &gtk::Box, title: &str, icon: &str) -> gtk::Box {
     pop.set_parent(&mb);
     {
         let pop = pop.clone();
-        mb.connect_clicked(move |_| pop.popup());
+        mb.connect_clicked(move |b| {
+            b.add_css_class("submenu-open");
+            pop.popup();
+        });
+    }
+    {
+        let mb = mb.downgrade();
+        pop.connect_closed(move |_| {
+            if let Some(mb) = mb.upgrade() {
+                mb.remove_css_class("submenu-open");
+            }
+        });
     }
     mb.connect_destroy({
         let pop = pop.clone();

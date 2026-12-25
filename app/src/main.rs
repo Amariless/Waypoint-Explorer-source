@@ -4879,6 +4879,8 @@ impl SimpleComponent for AppModel {
                     btn.set_tooltip_text(Some(path));
                     if let Some(l) = btn.child().and_then(|c| c.downcast::<gtk::Label>().ok()) {
                         l.set_xalign(0.0);
+                        l.set_margin_start(6);
+                        l.set_margin_end(6);
                         l.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
                         l.set_max_width_chars(32);
                     }

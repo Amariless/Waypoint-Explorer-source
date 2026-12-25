@@ -116,6 +116,8 @@ pub fn crumb_separator(parent_path: String, highlight: Option<String>, hidden: b
                 let item = gtk::Button::builder().css_classes(["flat"]).build();
                 let lbl = gtk::Label::new(Some(name));
                 lbl.set_halign(gtk::Align::Start);
+                lbl.set_margin_start(6);
+                lbl.set_margin_end(6);
                 lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
                 lbl.set_max_width_chars(36);
                 if highlight.as_deref() == Some(name.as_str()) {

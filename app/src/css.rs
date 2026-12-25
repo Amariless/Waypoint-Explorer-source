@@ -191,6 +191,8 @@ pub(crate) const APP_CSS: &str = "
                 border-radius: 8px;
                 box-shadow: 0 2px 10px alpha(black, 0.35);
                 padding: 0;
+                /* Colgadas de una fila activa heredaban su negrita. */
+                font-weight: normal;
             }
             /* Pedido real: 'me gustaría que estuviera otra vez el
             triangulito que marcaba a dónde estaba el archivo' — al
@@ -401,6 +403,8 @@ pub(crate) const APP_CSS: &str = "
             .note-title { font-weight: 600; font-size: 0.9em; color: #d9a514; }
             /* El mismo resaltado con el mouse encima y mientras su submenu esta abierto: al
             abrirse el submenu el boton pierde el 'hover' un instante y parpadeaba. */
+            /* Igual en todas las ventanitas: en la barra salía el borde azul del tema. */
+            popover button.flat:hover, popover button.flat.submenu-open,
             .context-menu button.flat:hover, .context-menu button.submenu-open {
                 background-image: none; background-color: alpha(currentColor, 0.10); border-color: transparent; box-shadow: none;
             }
@@ -934,10 +938,10 @@ pub(crate) const APP_CSS: &str = "
                 background-color: @waypoint_surface2;
                 border-radius: 6px; padding: 3px 4px;
             }
-            .crumb-btn {
-                padding: 2px 6px; min-height: 0;
-                font-family: monospace; font-size: 0.90em;
-            }
+            .crumb-btn { padding: 2px 6px; min-height: 0; }
+            /* La letra va en el texto de la miga y no en el botón: su menú de subcarpetas cuelga de
+            él y salía diminuto y en monoespaciada. */
+            .crumb-btn > label, .crumb-btn > box > label { font-family: monospace; font-size: 0.90em; }
             /* Mismo alto en modo migas y modo edición (pedido real: la caja
             saltaba de tamaño al hacer clic) — la Entry se aplana adentro de
             la barra y comparte min-height con los botones de miga. */
@@ -948,8 +952,9 @@ pub(crate) const APP_CSS: &str = "
                 background: transparent; border: none; box-shadow: none; outline: none;
             }
             .crumb-btn:hover { background-color: alpha(currentColor, 0.08); }
-            .crumb-btn-last { font-weight: 600; }
-            .crumb-sep { color: alpha(currentColor, 0.35); font-size: 0.83em; padding: 0 1px; }
+            .crumb-btn-last > label, label.crumb-btn-last { font-weight: 600; }
+            .crumb-sep { padding: 0 1px; }
+            .crumb-sep > label { color: alpha(currentColor, 0.35); font-size: 0.83em; }
             /* Renombrado/creación in-line — rename_entry vive como hijo
             de gtk::Overlay, posicionado pixel a pixel sobre el Label del
             nombre (ver start_rename en main.rs), no un Popover (que por
