@@ -5,6 +5,8 @@ KWin virtual con su propio bus de mensajes, una app de depuracion con datos
 propios y un inyector de mouse/teclado que habla solo con ese KWin.
 
 Piezas (todas esperan vivir en /tmp/claude-1000, ajustar rutas si cambia):
+- Ni el KWin ni la app usan tu carpeta personal: `vk.sh` y `vapp.sh` arrancan con `HOME` y
+  `XDG_*` propios dentro de `/tmp/claude-1000`.
 - `vk.sh`: levanta `kwin_wayland --virtual` (socket `wl-vtest`, 1600x1000) con
   bus propio; deja la direccion en `vbus.env`. IMPORTANTE: no usar `pkill -f` con
   el texto "kwin_wayland --virtual" dentro del mismo comando bash (se mata a si mismo);

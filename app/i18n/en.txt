@@ -1109,3 +1109,5 @@ Copia verificada: {} archivos idénticos al original	Copy verified: {} files ide
 No coincide con el original: {}	Does not match the original: {}
 {} archivos no coinciden con el original: {}	{} files do not match the original: {}
 1 elemento	1 item
+Mostrar	Show
+Ocultar	Hide

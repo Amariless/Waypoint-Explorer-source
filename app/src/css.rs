@@ -734,6 +734,10 @@ pub(crate) const APP_CSS: &str = "
             mete un poco para adentro para que no se salga del borde de
             la fila. */
             .drop-ok { background-color: alpha(currentColor, 0.10); outline: 2px solid alpha(currentColor, 0.7); outline-offset: -2px; border-radius: 6px; }
+            /* Los avisos al pasar el ratón también son '.background': sin esto toman el fondo de la
+            ventana y, en temas con letra blanca (Adwaita), no se leen. */
+            tooltip.background { background-color: @waypoint_paper; border: 1px solid @waypoint_hair; box-shadow: none; }
+            tooltip.background, tooltip.background label { color: @theme_fg_color; }
             /* Lo que se arrastra: con fondo propio, o el nombre queda del color del fondo de atrás. */
             .drag-chip {
                 background-color: @waypoint_paper; color: @theme_fg_color;

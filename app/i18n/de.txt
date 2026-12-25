@@ -1092,3 +1092,5 @@ Copia verificada: {} archivos idénticos al original	Kopie überprüft: {} Datei
 No coincide con el original: {}	Stimmt nicht mit dem Original überein: {}
 {} archivos no coinciden con el original: {}	{} Dateien stimmen nicht mit dem Original überein: {}
 1 elemento	1 Element
+Mostrar	Einblenden
+Ocultar	Ausblenden

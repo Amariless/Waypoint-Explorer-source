@@ -1092,3 +1092,5 @@ Copia verificada: {} archivos idénticos al original	Copie vérifiée : {} fichi
 No coincide con el original: {}	Ne correspond pas à l'original : {}
 {} archivos no coinciden con el original: {}	{} fichiers ne correspondent pas à l'original : {}
 1 elemento	1 élément
+Mostrar	Afficher
+Ocultar	Masquer

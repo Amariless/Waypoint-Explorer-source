@@ -1378,6 +1378,21 @@ impl SimpleComponent for AppModel {
                     }
                 }
             },
+            // F6 y F8 se atienden antes que nadie: los separadores (GtkPaned) se quedan con ellas y un
+            // atajo puesto ahí no hacía nada con el foco en los archivos. El resto sigue su camino
+            // normal (F2 en el panel derecho la atiende ese panel).
+            add_controller = gtk::EventControllerKey {
+                set_propagation_phase: gtk::PropagationPhase::Capture,
+                connect_key_pressed[sender] => move |_, key, _, state| {
+                    let msg = matches!(key, gtk::gdk::Key::F6 | gtk::gdk::Key::F8)
+                        .then(|| shortcuts::action_for(key, state).and_then(shortcuts::message))
+                        .flatten();
+                    match msg {
+                        Some(m) => { sender.input(m); gtk::glib::Propagation::Stop }
+                        None => gtk::glib::Propagation::Proceed,
+                    }
+                }
+            },
             // Botones de los costados del mouse (atrás/adelante) —
             // pedido real, no hacían nada todavía. GDK los reporta como
             // botones 8 y 9 (BUTTON_BACK/BUTTON_FORWARD) — a nivel

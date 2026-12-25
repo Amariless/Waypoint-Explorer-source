@@ -941,7 +941,7 @@ impl SidebarModel {
             header.append(&lbl);
             header.append(&arrow);
             header.set_cursor_from_name(Some("pointer"));
-            header.set_tooltip_text(Some(if is_collapsed { "Mostrar" } else { "Ocultar" }));
+            header.set_tooltip_text(Some(crate::i18n::tr(if is_collapsed { "Mostrar" } else { "Ocultar" })));
             let click = gtk::GestureClick::new();
             let (s, title) = (sender.clone(), label.to_string());
             click.connect_released(move |_, _, _, _| s.input(SidebarMsg::ToggleSection(title.clone())));
@@ -990,7 +990,11 @@ impl SidebarModel {
         if let Some(p) = &self.dirs.videos {
             add_row(crate::i18n::tr("Vídeos"), "folder-videos", p.clone(), None, None);
         }
-        add_sep();
+        // Sin ninguna de esas carpetas quedaban dos líneas seguidas.
+        let d = &self.dirs;
+        if [&d.desktop, &d.download, &d.documents, &d.pictures, &d.music, &d.videos].iter().any(|p| p.is_some()) {
+            add_sep();
+        }
         {
             let btn = gtk::Button::builder().css_classes(["flat"]).build();
             btn.add_css_class("sidebar-row");
@@ -1043,7 +1047,10 @@ impl SidebarModel {
                     ("Abrir en pestaña nueva", "tab-new-symbolic", SidebarOutput::NewTab("Papelera".to_string())),
                     ("Vaciar papelera", "user-trash-symbolic", SidebarOutput::EmptyTrash),
                 ] {
-                    col.append(&output_item(label, icon, out, sender));
+                    let empties = matches!(out, SidebarOutput::EmptyTrash);
+                    let item = output_item(label, icon, out, sender);
+                    item.set_sensitive(!empties || trash_count > 0);
+                    col.append(&item);
                 }
                 attach_popover(&btn, &col);
             }
