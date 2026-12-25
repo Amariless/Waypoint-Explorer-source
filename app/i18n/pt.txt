@@ -387,7 +387,6 @@ No se pudo montar la unidad: {}	Não foi possível montar a unidade: {}
 No se pudo expulsar la unidad: {}	Não foi possível ejetar a unidade: {}
 … y {} más	… e mais {}
 Hay una versión nueva ({})	Há uma nova versão ({})
-{} pestaña(s) oculta(s) {}	{} aba(s) oculta(s) {}
 a la izquierda	à esquerda
 a la derecha	à direita
 Desplazar pestañas	Rolar abas
@@ -425,8 +424,6 @@ Antes del nombre	Antes do nome
 Después del nombre	Depois do nome
 Con estas opciones ningún nombre cambia.	Com estas opções nenhum nome muda.
 {} archivos seleccionados. Elige cómo cambiar sus nombres:	{} arquivos selecionados. Escolha como alterar seus nomes:
-{} nombre(s) chocan con otro archivo o quedan vacíos.	{} nome(s) conflitam com outro arquivo ou ficam vazios.
-Se van a renombrar {} archivo(s).	{} arquivo(s) serão renomeados.
 Archivo ejecutable	Arquivo executável
 Ejecutar en terminal	Executar no terminal
 Abrir como texto	Abrir como texto
@@ -566,7 +563,6 @@ Archivo anterior / siguiente	Arquivo anterior / seguinte
 ←  /  →  (con la vista previa abierta)	←  /  →  (com a pré-visualização aberta)
 Ctrl + rueda del mouse	Ctrl + roda do mouse
 {} en total	{} no total
-{} ítem(s)	{} item(ns)
 Agregar…	Adicionar…
 Editar…	Editar…
 Nombre de la plantilla:	Nome do modelo:
@@ -600,7 +596,6 @@ Se agregó al comprimido, pero no se pudo borrar el original: {}	Adicionado ao a
 No se pudo copiar desde el comprimido: {}	Não foi possível copiar do arquivo compactado: {}
 Se copió afuera, pero no se pudo borrar del comprimido: {}	Copiado para fora, mas não foi possível apagar do arquivo compactado: {}
 Verificando la copia…	Verificando a cópia…
-Copia verificada: {} archivo(s) idénticos al original	Cópia verificada: {} arquivo(s) idêntico(s) ao original
 Migración de nombres lista.	Migração de nomes concluída.
 El renombrado en lote no funciona adentro de un comprimido	A renomeação em lote não funciona dentro de um arquivo compactado
 Ya es la app predeterminada para este tipo	Já é o app padrão para este tipo
@@ -640,7 +635,6 @@ El archivo descargado no es válido.	O arquivo baixado não é válido.
 No se pudo escribir en {}: {}	Não foi possível escrever em {}: {}
 No se pudo reemplazar el binario: {}	Não foi possível substituir o binário: {}
 No se pudo analizar: {}	Não foi possível analisar: {}
-{} grupo(s) de duplicados encontrados:	{} grupo(s) de duplicados encontrados:
 No se pudo buscar: {}	Não foi possível pesquisar: {}
 Descripción	Descrição
 Versión	Versão
@@ -1085,3 +1079,16 @@ No se pudo recrear la carpeta original: {}	Não foi possível recriar a pasta or
 Renombrando '{}': {}	Renomeando '{}': {}
 Renombrando a '{}': {}	Renomeando para '{}': {}
 Dos archivos quedarían con el nombre '{}'	Dois arquivos ficariam com o nome '{}'
+1 nombre choca con otro archivo o queda vacío.	1 nome conflita com outro arquivo ou fica vazio.
+{} nombres chocan con otro archivo o quedan vacíos.	{} nomes conflitam com outro arquivo ou ficam vazios.
+Se va a renombrar 1 archivo.	1 arquivo será renomeado.
+Se van a renombrar {} archivos.	{} arquivos serão renomeados.
+Copia verificada: 1 archivo idéntico al original	Cópia verificada: 1 arquivo idêntico ao original
+Copia verificada: {} archivos idénticos al original	Cópia verificada: {} arquivos idênticos ao original
+1 grupo de duplicados encontrado:	1 grupo de duplicados encontrado:
+{} grupos de duplicados encontrados:	{} grupos de duplicados encontrados:
+1 pestaña oculta {}	1 aba oculta {}
+{} pestañas ocultas {}	{} abas ocultas {}
+No coincide con el original: {}	Não coincide com o original: {}
+{} archivos no coinciden con el original: {}	{} arquivos não coincidem com o original: {}
+1 elemento	1 item

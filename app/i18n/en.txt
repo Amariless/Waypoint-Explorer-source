@@ -388,7 +388,6 @@ No se pudo montar la unidad: {}	Could not mount the drive: {}
 No se pudo expulsar la unidad: {}	Could not eject the drive: {}
 … y {} más	… and {} more
 Hay una versión nueva ({})	There is a new version ({})
-{} pestaña(s) oculta(s) {}	{} hidden tab(s) {}
 a la izquierda	to the left
 a la derecha	to the right
 Desplazar pestañas	Scroll tabs
@@ -426,8 +425,6 @@ Antes del nombre	Before the name
 Después del nombre	After the name
 Con estas opciones ningún nombre cambia.	With these options no name changes.
 {} archivos seleccionados. Elige cómo cambiar sus nombres:	{} files selected. Choose how to change their names:
-{} nombre(s) chocan con otro archivo o quedan vacíos.	{} name(s) clash with another file or end up empty.
-Se van a renombrar {} archivo(s).	{} file(s) will be renamed.
 Archivo ejecutable	Executable file
 Ejecutar en terminal	Run in terminal
 Abrir como texto	Open as text
@@ -583,7 +580,6 @@ Archivo anterior / siguiente	Previous / next file
 ←  /  →  (con la vista previa abierta)	←  /  →  (with the preview open)
 Ctrl + rueda del mouse	Ctrl + mouse wheel
 {} en total	{} in total
-{} ítem(s)	{} item(s)
 Agregar…	Add…
 Editar…	Edit…
 Nombre de la plantilla:	Template name:
@@ -617,7 +613,6 @@ Se agregó al comprimido, pero no se pudo borrar el original: {}	Added to the ar
 No se pudo copiar desde el comprimido: {}	Could not copy from the archive: {}
 Se copió afuera, pero no se pudo borrar del comprimido: {}	Copied out, but could not delete from the archive: {}
 Verificando la copia…	Verifying the copy…
-Copia verificada: {} archivo(s) idénticos al original	Copy verified: {} file(s) identical to the original
 Migración de nombres lista.	Name migration done.
 El renombrado en lote no funciona adentro de un comprimido	Batch rename does not work inside an archive
 Ya es la app predeterminada para este tipo	It is already the default app for this type
@@ -657,7 +652,6 @@ El archivo descargado no es válido.	The downloaded file is not valid.
 No se pudo escribir en {}: {}	Could not write to {}: {}
 No se pudo reemplazar el binario: {}	Could not replace the binary: {}
 No se pudo analizar: {}	Could not analyze: {}
-{} grupo(s) de duplicados encontrados:	{} group(s) of duplicates found:
 No se pudo buscar: {}	Could not search: {}
 Descripción	Description
 Versión	Version
@@ -1102,3 +1096,16 @@ No se pudo recrear la carpeta original: {}	Couldn't recreate the original folder
 Renombrando '{}': {}	Renaming '{}': {}
 Renombrando a '{}': {}	Renaming to '{}': {}
 Dos archivos quedarían con el nombre '{}'	Two files would end up named '{}'
+1 nombre choca con otro archivo o queda vacío.	1 name clashes with another file or ends up empty.
+{} nombres chocan con otro archivo o quedan vacíos.	{} names clash with another file or end up empty.
+Se va a renombrar 1 archivo.	1 file will be renamed.
+Se van a renombrar {} archivos.	{} files will be renamed.
+Copia verificada: 1 archivo idéntico al original	Copy verified: 1 file identical to the original
+Copia verificada: {} archivos idénticos al original	Copy verified: {} files identical to the original
+1 grupo de duplicados encontrado:	1 group of duplicates found:
+{} grupos de duplicados encontrados:	{} groups of duplicates found:
+1 pestaña oculta {}	1 hidden tab {}
+{} pestañas ocultas {}	{} hidden tabs {}
+No coincide con el original: {}	Does not match the original: {}
+{} archivos no coinciden con el original: {}	{} files do not match the original: {}
+1 elemento	1 item

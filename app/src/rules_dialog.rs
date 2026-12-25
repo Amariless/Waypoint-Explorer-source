@@ -28,6 +28,8 @@ pub fn show_rules_manager(parent: &gtk::Window, on_changed: impl Fn() + 'static 
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_vexpand(true);
     let list = gtk::ListBox::new();
+    // Las filas no se eligen: con selección, la primera salía marcada al abrir la ventana.
+    list.set_selection_mode(gtk::SelectionMode::None);
     list.add_css_class("boxed-list");
     scroll.set_child(Some(&list));
     root.append(&scroll);
@@ -52,14 +54,14 @@ pub fn show_rules_manager(parent: &gtk::Window, on_changed: impl Fn() + 'static 
             }
             for rule in relations::list_relation_rules() {
                 list.append(&rule_row(&win, rule, on_changed.clone()));
+                // Al clicar la fila no pasa nada (se usan sus botones): que tampoco lo aparente.
+                if let Some(row) = list.last_child().and_downcast::<gtk::ListBoxRow>() {
+                    row.set_activatable(false);
+                }
             }
         })
     };
 
-    {
-        let rebuild = rebuild.clone();
-        list.connect_row_activated(move |_, _| rebuild());
-    }
     {
         let win = win.clone();
         let on_changed = on_changed.clone();

@@ -2786,7 +2786,8 @@ pub fn verify_copies(pairs: &[(String, String)]) -> Result<u64, String> {
         Ok(ok)
     } else {
         let shown: Vec<_> = bad.iter().take(5).cloned().collect();
-        Err(format!("{} archivo(s) no coinciden con el original: {}{}", bad.len(), shown.join(", "), if bad.len() > 5 { "…" } else { "" }))
+        let what = if bad.len() == 1 { "No coincide con el original".to_string() } else { format!("{} archivos no coinciden con el original", bad.len()) };
+        Err(format!("{what}: {}{}", shown.join(", "), if bad.len() > 5 { "…" } else { "" }))
     }
 }
 

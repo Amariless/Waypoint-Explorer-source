@@ -3759,7 +3759,12 @@ impl SimpleComponent for AppModel {
                     for (btn, lbl, n, word) in [(&left, &left_lbl, hidden_l, "a la izquierda"), (&right, &right_lbl, hidden_r, "a la derecha")] {
                         lbl.set_visible(n > 0);
                         lbl.set_label(&n.to_string());
-                        btn.set_tooltip_text(Some(&if n > 0 { crate::i18n::tr_dyn(&format!("{n} pestaña(s) oculta(s) {word}")) } else { crate::i18n::tr("Desplazar pestañas").to_string() }));
+                        let tip = match n {
+                            0 => crate::i18n::tr("Desplazar pestañas").to_string(),
+                            1 => crate::i18n::tr_dyn(&format!("1 pestaña oculta {word}")),
+                            _ => crate::i18n::tr_dyn(&format!("{n} pestañas ocultas {word}")),
+                        };
+                        btn.set_tooltip_text(Some(&tip));
                     }
                 }
             };
@@ -7147,7 +7152,8 @@ impl SimpleComponent for AppModel {
                 self.load(&cur, &sender);
             }
             AppMsg::VerifyDone(result) => match result {
-                Ok(n) => sender.input(AppMsg::ShowNotice(format!("Copia verificada: {n} archivo(s) idénticos al original"))),
+                Ok(1) => sender.input(AppMsg::ShowNotice("Copia verificada: 1 archivo idéntico al original".to_string())),
+                Ok(n) => sender.input(AppMsg::ShowNotice(format!("Copia verificada: {n} archivos idénticos al original"))),
                 Err(e) => self.error = Some(e),
             },
             AppMsg::PasteArchiveDone(result, clear_clipboard) => {

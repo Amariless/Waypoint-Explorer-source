@@ -411,7 +411,11 @@ impl AppModel {
         if width <= 0 {
             return;
         }
-        let (info, tree) = if width < 1150 { (240, 180) } else { (300, 230) };
+        let (info, tree) = match width {
+            w if w < 1000 => (180, 140),
+            w if w < 1150 => (240, 180),
+            _ => (300, 230),
+        };
         if self.info_panel.root.width_request() != info {
             self.info_panel.root.set_width_request(info);
         }

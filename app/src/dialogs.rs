@@ -384,13 +384,21 @@ pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl F
                 preview_list.append(&row);
             }
             if clashes > 0 {
-                status.set_text(&crate::i18n::tr_dyn(&format!("{clashes} nombre(s) chocan con otro archivo o quedan vacíos.")));
+                status.set_text(&if clashes == 1 {
+                    crate::i18n::tr("1 nombre choca con otro archivo o queda vacío.").to_string()
+                } else {
+                    crate::i18n::tr_dyn(&format!("{clashes} nombres chocan con otro archivo o quedan vacíos."))
+                });
                 status.add_css_class("error");
             } else if changed == 0 {
                 status.set_text(crate::i18n::tr("Con estas opciones ningún nombre cambia."));
                 status.remove_css_class("error");
             } else {
-                status.set_text(&crate::i18n::tr_dyn(&format!("Se van a renombrar {changed} archivo(s).")));
+                status.set_text(&if changed == 1 {
+                    crate::i18n::tr("Se va a renombrar 1 archivo.").to_string()
+                } else {
+                    crate::i18n::tr_dyn(&format!("Se van a renombrar {changed} archivos."))
+                });
                 status.remove_css_class("error");
             }
             accept.set_sensitive(clashes == 0 && changed > 0);

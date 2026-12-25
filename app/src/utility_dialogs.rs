@@ -60,6 +60,7 @@ pub fn show_disk_usage(parent: &gtk::Window, start_path: String, on_trashed: imp
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_vexpand(true);
     let list = gtk::ListBox::new();
+    list.set_selection_mode(gtk::SelectionMode::None);
     list.add_css_class("boxed-list");
     scroll.set_child(Some(&list));
     root.append(&scroll);
@@ -289,7 +290,11 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_trashed: impl
                         status.set_label(crate::i18n::tr("No se encontraron duplicados."));
                     }
                     Ok(groups) => {
-                        status.set_label(&crate::i18n::tr_dyn(&format!("{} grupo(s) de duplicados encontrados:", groups.len())));
+                        status.set_label(&if groups.len() == 1 {
+                            crate::i18n::tr("1 grupo de duplicados encontrado:").to_string()
+                        } else {
+                            crate::i18n::tr_dyn(&format!("{} grupos de duplicados encontrados:", groups.len()))
+                        });
                         for g in groups {
                             let group_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
                             group_box.add_css_class("card");

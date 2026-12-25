@@ -381,7 +381,8 @@ pub fn show(parent: &gtk::Window, props: Properties, on_changed: impl Fn() + 'st
             ("Tamaño".into(), if props.is_dir { tr("Calculando…").to_string() } else { size_text(props.size) }),
         ];
         if let Some(n) = props.item_count {
-            rows.push(("Contiene".into(), tr_dyn(&format!("{n} ítem(s)"))));
+            let count = if n == 1 { tr("1 elemento").to_string() } else { tr_dyn(&format!("{n} elementos")) };
+            rows.push(("Contiene".into(), count));
         }
         rows.push(("Modificado".into(), format_ts(props.modified)));
         rows.push(("Accedido".into(), format_ts(props.accessed)));

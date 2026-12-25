@@ -271,6 +271,14 @@ pub(crate) const APP_CSS: &str = "
             button.suggested-action:active, button.suggested-action:checked { background-color: shade(@waypoint_accent, 0.9); }
             button.suggested-action:disabled { opacity: 0.5; }
             button.suggested-action:backdrop { opacity: 0.85; }
+            /* Borrar: sigue rojo con el ratón encima (el tema lo dejaba como un botón cualquiera). */
+            button.destructive-action {
+                background-image: none; background-color: alpha(@waypoint_danger, 0.12); color: @waypoint_danger;
+                border-color: alpha(@waypoint_danger, 0.45); box-shadow: none;
+            }
+            button.destructive-action:hover { background-color: alpha(@waypoint_danger, 0.22); border-color: @waypoint_danger; }
+            button.destructive-action:active { background-color: alpha(@waypoint_danger, 0.32); }
+            button.destructive-action:disabled { opacity: 0.5; }
             /* Deslizadores (zoom): algunos temas (Yaru) les dan margenes negativos y GTK avisa 'slider reported min width -2'. */
             scale slider { min-width: 14px; min-height: 14px; }
             switch slider {

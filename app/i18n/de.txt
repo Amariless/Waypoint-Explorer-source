@@ -387,7 +387,6 @@ No se pudo montar la unidad: {}	Laufwerk konnte nicht eingehängt werden: {}
 No se pudo expulsar la unidad: {}	Laufwerk konnte nicht ausgeworfen werden: {}
 … y {} más	… und {} weitere
 Hay una versión nueva ({})	Es gibt eine neue Version ({})
-{} pestaña(s) oculta(s) {}	{} Tab(s) ausgeblendet {}
 a la izquierda	links
 a la derecha	rechts
 Desplazar pestañas	Tabs scrollen
@@ -425,8 +424,6 @@ Antes del nombre	Vor dem Namen
 Después del nombre	Nach dem Namen
 Con estas opciones ningún nombre cambia.	Mit diesen Optionen ändert sich kein Name.
 {} archivos seleccionados. Elige cómo cambiar sus nombres:	{} Dateien ausgewählt. Wählen Sie, wie ihre Namen geändert werden sollen:
-{} nombre(s) chocan con otro archivo o quedan vacíos.	{} Name(n) kollidieren mit einer anderen Datei oder bleiben leer.
-Se van a renombrar {} archivo(s).	{} Datei(en) werden umbenannt.
 Archivo ejecutable	Ausführbare Datei
 Ejecutar en terminal	Im Terminal ausführen
 Abrir como texto	Als Text öffnen
@@ -566,7 +563,6 @@ Archivo anterior / siguiente	Vorherige / nächste Datei
 ←  /  →  (con la vista previa abierta)	←  /  →  (bei geöffneter Vorschau)
 Ctrl + rueda del mouse	Strg + Mausrad
 {} en total	{} insgesamt
-{} ítem(s)	{} Element(e)
 Agregar…	Hinzufügen…
 Editar…	Bearbeiten…
 Nombre de la plantilla:	Name der Vorlage:
@@ -600,7 +596,6 @@ Se agregó al comprimido, pero no se pudo borrar el original: {}	Zum Archiv hinz
 No se pudo copiar desde el comprimido: {}	Kopieren aus dem Archiv nicht möglich: {}
 Se copió afuera, pero no se pudo borrar del comprimido: {}	Nach außen kopiert, aber Löschen im Archiv nicht möglich: {}
 Verificando la copia…	Kopie wird überprüft…
-Copia verificada: {} archivo(s) idénticos al original	Kopie überprüft: {} Datei(en) identisch mit dem Original
 Migración de nombres lista.	Namensmigration abgeschlossen.
 El renombrado en lote no funciona adentro de un comprimido	Stapelumbenennung funktioniert innerhalb eines Archivs nicht
 Ya es la app predeterminada para este tipo	Ist bereits die Standard-App für diesen Typ
@@ -640,7 +635,6 @@ El archivo descargado no es válido.	Die heruntergeladene Datei ist ungültig.
 No se pudo escribir en {}: {}	Schreiben in {} nicht möglich: {}
 No se pudo reemplazar el binario: {}	Die Binärdatei konnte nicht ersetzt werden: {}
 No se pudo analizar: {}	Analyse nicht möglich: {}
-{} grupo(s) de duplicados encontrados:	{} Gruppe(n) von Duplikaten gefunden:
 No se pudo buscar: {}	Suche nicht möglich: {}
 Descripción	Beschreibung
 Versión	Version
@@ -1085,3 +1079,16 @@ No se pudo recrear la carpeta original: {}	Der ursprüngliche Ordner konnte nich
 Renombrando '{}': {}	Umbenennen von '{}': {}
 Renombrando a '{}': {}	Umbenennen in '{}': {}
 Dos archivos quedarían con el nombre '{}'	Zwei Dateien hießen dann '{}'
+1 nombre choca con otro archivo o queda vacío.	1 Name kollidiert mit einer anderen Datei oder bleibt leer.
+{} nombres chocan con otro archivo o quedan vacíos.	{} Namen kollidieren mit einer anderen Datei oder bleiben leer.
+Se va a renombrar 1 archivo.	1 Datei wird umbenannt.
+Se van a renombrar {} archivos.	{} Dateien werden umbenannt.
+Copia verificada: 1 archivo idéntico al original	Kopie überprüft: 1 Datei identisch mit dem Original
+Copia verificada: {} archivos idénticos al original	Kopie überprüft: {} Dateien identisch mit dem Original
+1 grupo de duplicados encontrado:	1 Gruppe von Duplikaten gefunden:
+{} grupos de duplicados encontrados:	{} Gruppen von Duplikaten gefunden:
+1 pestaña oculta {}	1 Tab ausgeblendet {}
+{} pestañas ocultas {}	{} Tabs ausgeblendet {}
+No coincide con el original: {}	Stimmt nicht mit dem Original überein: {}
+{} archivos no coinciden con el original: {}	{} Dateien stimmen nicht mit dem Original überein: {}
+1 elemento	1 Element

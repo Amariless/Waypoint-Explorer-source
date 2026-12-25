@@ -387,7 +387,6 @@ No se pudo montar la unidad: {}	Impossible de monter le lecteur : {}
 No se pudo expulsar la unidad: {}	Impossible d'éjecter le lecteur : {}
 … y {} más	… et {} de plus
 Hay una versión nueva ({})	Une nouvelle version est disponible ({})
-{} pestaña(s) oculta(s) {}	{} onglet(s) masqué(s) {}
 a la izquierda	à gauche
 a la derecha	à droite
 Desplazar pestañas	Faire défiler les onglets
@@ -425,8 +424,6 @@ Antes del nombre	Avant le nom
 Después del nombre	Après le nom
 Con estas opciones ningún nombre cambia.	Avec ces options, aucun nom ne change.
 {} archivos seleccionados. Elige cómo cambiar sus nombres:	{} fichiers sélectionnés. Choisissez comment changer leurs noms :
-{} nombre(s) chocan con otro archivo o quedan vacíos.	{} nom(s) entrent en conflit avec un autre fichier ou restent vides.
-Se van a renombrar {} archivo(s).	{} fichier(s) vont être renommés.
 Archivo ejecutable	Fichier exécutable
 Ejecutar en terminal	Exécuter dans un terminal
 Abrir como texto	Ouvrir comme texte
@@ -566,7 +563,6 @@ Archivo anterior / siguiente	Fichier précédent / suivant
 ←  /  →  (con la vista previa abierta)	←  /  →  (aperçu ouvert)
 Ctrl + rueda del mouse	Ctrl + molette de la souris
 {} en total	{} au total
-{} ítem(s)	{} élément(s)
 Agregar…	Ajouter…
 Editar…	Modifier…
 Nombre de la plantilla:	Nom du modèle :
@@ -600,7 +596,6 @@ Se agregó al comprimido, pero no se pudo borrar el original: {}	Ajouté à l'ar
 No se pudo copiar desde el comprimido: {}	Impossible de copier depuis l'archive : {}
 Se copió afuera, pero no se pudo borrar del comprimido: {}	Copié à l'extérieur, mais impossible de supprimer de l'archive : {}
 Verificando la copia…	Vérification de la copie…
-Copia verificada: {} archivo(s) idénticos al original	Copie vérifiée : {} fichier(s) identique(s) à l'original
 Migración de nombres lista.	Migration des noms terminée.
 El renombrado en lote no funciona adentro de un comprimido	Le renommage par lot ne fonctionne pas à l'intérieur d'une archive
 Ya es la app predeterminada para este tipo	C'est déjà l'app par défaut pour ce type
@@ -640,7 +635,6 @@ El archivo descargado no es válido.	Le fichier téléchargé n'est pas valide.
 No se pudo escribir en {}: {}	Impossible d'écrire dans {} : {}
 No se pudo reemplazar el binario: {}	Impossible de remplacer le binaire : {}
 No se pudo analizar: {}	Impossible d'analyser : {}
-{} grupo(s) de duplicados encontrados:	{} groupe(s) de doublons trouvé(s) :
 No se pudo buscar: {}	Impossible de rechercher : {}
 Descripción	Description
 Versión	Version
@@ -1085,3 +1079,16 @@ No se pudo recrear la carpeta original: {}	Impossible de recréer le dossier d'o
 Renombrando '{}': {}	Renommage de '{}' : {}
 Renombrando a '{}': {}	Renommage en '{}' : {}
 Dos archivos quedarían con el nombre '{}'	Deux fichiers auraient le nom '{}'
+1 nombre choca con otro archivo o queda vacío.	1 nom entre en conflit avec un autre fichier ou reste vide.
+{} nombres chocan con otro archivo o quedan vacíos.	{} noms entrent en conflit avec un autre fichier ou restent vides.
+Se va a renombrar 1 archivo.	1 fichier va être renommé.
+Se van a renombrar {} archivos.	{} fichiers vont être renommés.
+Copia verificada: 1 archivo idéntico al original	Copie vérifiée : 1 fichier identique à l'original
+Copia verificada: {} archivos idénticos al original	Copie vérifiée : {} fichiers identiques à l'original
+1 grupo de duplicados encontrado:	1 groupe de doublons trouvé :
+{} grupos de duplicados encontrados:	{} groupes de doublons trouvés :
+1 pestaña oculta {}	1 onglet masqué {}
+{} pestañas ocultas {}	{} onglets masqués {}
+No coincide con el original: {}	Ne correspond pas à l'original : {}
+{} archivos no coinciden con el original: {}	{} fichiers ne correspondent pas à l'original : {}
+1 elemento	1 élément

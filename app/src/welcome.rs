@@ -119,7 +119,7 @@ pub fn show(host: &gtk::Box, cb: Callbacks) {
             }
             state.previews.borrow_mut().clear();
             let again = build.borrow().clone().expect("rebuild listo");
-            root.append(&brand_panel(&state));
+            root.append(&scrolls_if_short(&brand_panel(&state)));
             root.append(&content_panel(&close, &state, &cb, again));
             crate::a11y::label_icon_buttons(&root);
         })
@@ -127,6 +127,16 @@ pub fn show(host: &gtk::Box, cb: Callbacks) {
     *build.borrow_mut() = Some(rebuild.clone());
     rebuild();
 
+}
+
+/// En una pantalla chica (o con la escala al 150 %) los pasos no entran: se desplazan y la barra de
+/// «Siguiente» queda siempre a la vista.
+fn scrolls_if_short(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroll.set_vexpand(true);
+    scroll.set_child(Some(child));
+    scroll
 }
 
 // ---------------------------------------------------------------- panel de marca
@@ -195,7 +205,7 @@ fn content_panel(close: &Rc<dyn Fn()>, state: &Rc<State>, cb: &Callbacks, rebuil
     stack.add_named(&icons_page(cb), Some("3"));
     stack.add_named(&default_page(state), Some("4"));
     stack.set_visible_child_name(&state.step.get().to_string());
-    panel.append(&stack);
+    panel.append(&scrolls_if_short(&stack));
 
     // Barra de abajo: Omitir a la izquierda, Atrás y Siguiente a la derecha.
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
