@@ -1132,14 +1132,6 @@ pub fn picker(parent: &gtk::Window, title: &str, placeholder: &str, items: Vec<P
                 }
                 list.append(&row);
                 out.push(i);
-                // El ratón mueve la elección: antes quedaban dos filas marcadas, la del teclado y
-                // la de debajo del puntero. Solo al moverlo, para no robarla mientras se escribe.
-                if let Some(holder) = row.parent().and_downcast::<gtk::ListBoxRow>() {
-                    let motion = gtk::EventControllerMotion::new();
-                    let (list, target) = (list.clone(), holder.clone());
-                    motion.connect_motion(move |_, _, _| list.select_row(Some(&target)));
-                    holder.add_controller(motion);
-                }
             }
             *shown.borrow_mut() = out;
             if let Some(first) = list.row_at_index(0) {
@@ -1191,6 +1183,26 @@ pub fn picker(parent: &gtk::Window, title: &str, placeholder: &str, items: Vec<P
         });
     }
     entry.add_controller(key);
+    // El ratón mueve la elección, para que no queden dos filas marcadas (la del teclado y la de
+    // debajo del puntero). Solo cuando se mueve de verdad: al rehacerse la lista bajo un puntero
+    // quieto GTK también avisa, y eso robaba la elección mientras se escribía.
+    {
+        let last = std::rc::Rc::new(std::cell::Cell::new(None::<(f64, f64)>));
+        let motion = gtk::EventControllerMotion::new();
+        let seen = last.clone();
+        motion.connect_enter(move |_, x, y| seen.set(Some((x, y))));
+        let (list, area) = (list.clone(), scroll.clone());
+        motion.connect_motion(move |_, x, y| {
+            if last.replace(Some((x, y))).is_none_or(|before| before == (x, y)) {
+                return;
+            }
+            let point = area.compute_point(&list, &gtk::graphene::Point::new(x as f32, y as f32));
+            if let Some(row) = point.and_then(|p| list.row_at_y(p.y() as i32)) {
+                list.select_row(Some(&row));
+            }
+        });
+        scroll.add_controller(motion);
+    }
     win.present();
     entry.grab_focus();
 }
