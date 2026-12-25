@@ -2047,7 +2047,7 @@ impl SimpleComponent for AppModel {
                             set_margin_top: 4,
                             set_margin_bottom: 4,
                             append = &gtk::DropDown {
-                                set_model: Some(&gtk::StringList::new(&["Cualquier tipo", "Carpetas", "Imágenes", "Documentos", "Audio", "Video", "Comprimidos"])),
+                                set_model: Some(&gtk::StringList::new(&["Cualquier tipo", "Carpetas", "Imágenes", "Documentos", "Audio", "Vídeos", "Comprimidos"])),
                                 #[watch]
                                 set_selected: model.filter_type,
                                 connect_selected_notify[sender] => move |d| sender.input(AppMsg::SetSearchFilter(0, d.selected())),
