@@ -728,6 +728,8 @@ pub fn show_shortcuts(parent: &gtk::Window, on_customize: impl Fn() + 'static) {
     // un piso real.
     scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
     let list = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    // La barra de desplazamiento va por encima y tapaba el final de cada renglón.
+    list.set_margin_end(14);
     scroll.set_child(Some(&list));
     root.append(&scroll);
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -1076,6 +1078,8 @@ pub fn picker(parent: &gtk::Window, title: &str, placeholder: &str, items: Vec<P
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_vexpand(true);
     scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
+    // La barra de desplazamiento va por encima y tapaba las teclas de cada renglón.
+    list.set_margin_end(10);
     scroll.set_child(Some(&list));
     root.append(&scroll);
     win.set_child(Some(&root));

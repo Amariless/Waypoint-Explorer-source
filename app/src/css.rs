@@ -93,7 +93,7 @@ pub(crate) fn theme_prefix(dark: bool) -> String {
 /// nada. Va al final de la hoja principal y de la del estilo de resaltado, que manda sobre ella.
 pub const PLAIN_LISTS: &str = "
 .no-hover > row:hover:not(:selected):not(.vlist-footer) { background-color: transparent; }
-.boxed-list.no-hover > row, .boxed-list.no-hover > row:hover:not(:selected):not(.vlist-footer) { background-color: @theme_base_color; }
+.boxed-list.no-hover > row, .boxed-list.no-hover > row:hover:not(:selected):not(.vlist-footer) { background-color: @theme_base_color; border-radius: 0; }
 ";
 
 /// Resto del CSS de la app — estático, no depende de claro/oscuro (los
