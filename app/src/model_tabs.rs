@@ -467,6 +467,7 @@ impl AppModel {
             close_btn_menu.set_sensitive(self.tabs.len() > 1);
             let tear_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
             tear_box.set_margin_all(4);
+            tear_box.add_css_class("context-menu");
             tear_box.append(&dup_btn);
             tear_box.append(&tear_btn);
             tear_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -1075,5 +1076,5 @@ fn menu_button(label: &str, shortcut: &str) -> gtk::Button {
         hint.add_css_class("caption");
         row.append(&hint);
     }
-    gtk::Button::builder().child(&row).css_classes(["flat"]).build()
+    gtk::Button::builder().child(&row).css_classes(["flat", "menu-text-item"]).build()
 }

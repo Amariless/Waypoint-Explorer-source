@@ -275,7 +275,11 @@ pub(crate) const APP_CSS: &str = "
             }
             button.suggested-action:hover { background-color: shade(@waypoint_accent, 1.07); }
             button.suggested-action:active, button.suggested-action:checked { background-color: shade(@waypoint_accent, 0.9); }
-            button.suggested-action:disabled { opacity: 0.5; }
+            /* Apagado va en gris: con el acento a media opacidad, en oscuro la letra no se leia. */
+            button.suggested-action:disabled {
+                background-color: alpha(@theme_fg_color, 0.08); border-color: transparent; color: alpha(@theme_fg_color, 0.5);
+            }
+            button.suggested-action:disabled label { color: alpha(@theme_fg_color, 0.5); }
             button.suggested-action:backdrop { opacity: 0.85; }
             /* Borrar: sigue rojo con el ratón encima (el tema lo dejaba como un botón cualquiera). */
             button.destructive-action {
@@ -352,6 +356,8 @@ pub(crate) const APP_CSS: &str = "
             .video-surface { background-color: #000000; }
             .info-panel-host { border-left: 1px solid @waypoint_hair; background-color: @waypoint_paper; }
             .context-menu button { min-height: 0; padding-top: 5px; padding-bottom: 5px; }
+            /* El menú de la pestaña no lleva íconos: sin esto salía más apretado que los demás. */
+            .context-menu button.menu-text-item { padding: 4px 10px; }
             /* Eliminar: en rojo, pero sin caja hasta que se pasa por encima. */
             .context-menu button.destructive-action {
                 background-image: none; background-color: transparent; border-color: transparent; box-shadow: none; color: @waypoint_danger;
