@@ -594,7 +594,7 @@ fn trash_back(paths: Vec<String>) -> UndoReport {
     });
     UndoReport {
         done: if done.is_empty() { UndoAction::Nothing } else { UndoAction::Delete(done) },
-        left: (!left.is_empty()).then(|| UndoAction::Copy(left)),
+        left: (!left.is_empty()).then_some(UndoAction::Copy(left)),
         error,
     }
 }
@@ -638,7 +638,7 @@ pub(crate) fn perform_undo(action: UndoAction) -> UndoReport {
             });
             UndoReport {
                 done: if done.is_empty() { UndoAction::Nothing } else { UndoAction::Copy(done) },
-                left: (!left.is_empty()).then(|| UndoAction::Delete(left)),
+                left: (!left.is_empty()).then_some(UndoAction::Delete(left)),
                 error,
             }
         }
