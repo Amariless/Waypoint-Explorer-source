@@ -57,6 +57,46 @@ fn seven_zip_error(stderr: &str) -> String {
     }
 }
 
+/// En una orden del sistema caben unos 2 MB de argumentos, contando el entorno: con decenas de miles
+/// de nombres hay que repartirlos en tandas. No van en un archivo de lista porque 7z le recorta los
+/// espacios a cada línea: «informe.txt » acabaría siendo «informe.txt».
+const ARG_BUDGET: usize = 500_000;
+
+fn batches<T: AsRef<std::ffi::OsStr>>(names: &[T]) -> Vec<&[T]> {
+    let mut out = Vec::new();
+    let (mut start, mut used) = (0, 0);
+    for (i, name) in names.iter().enumerate() {
+        let cost = name.as_ref().len() + 16; // el texto, su cierre y el puntero
+        if used + cost > ARG_BUDGET && i > start {
+            out.push(&names[start..i]);
+            (start, used) = (i, 0);
+        }
+        used += cost;
+    }
+    if start < names.len() {
+        out.push(&names[start..]);
+    }
+    out
+}
+
+/// Cambia un comprimido. Si el cambio necesita varias órdenes, se hace sobre una copia que solo al
+/// final reemplaza al original: un fallo a mitad no lo deja a medias. Con una sola, 7z ya trabaja así.
+fn edit_archive(archive: &Path, steps: usize, change: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+    if steps <= 1 {
+        return change(archive);
+    }
+    let failed = |e: std::io::Error| format!("No se pudo preparar la copia del comprimido: {e}");
+    let real = std::fs::canonicalize(archive).map_err(failed)?;
+    let ext = real.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let copy = real.with_file_name(format!(".waypoint-editar-{}-{stamp}.{ext}", std::process::id()));
+    let result = std::fs::copy(&real, &copy).map_err(failed).and_then(|_| change(&copy)).and_then(|()| std::fs::rename(&copy, &real).map_err(failed));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&copy);
+    }
+    result
+}
+
 // En todas las órdenes, los nombres van después de `--`: sin eso, un archivo llamado «-r» o
 // «@lista» se tomaba como una orden para 7z.
 
@@ -66,7 +106,12 @@ const PROGRESS: [&str; 2] = ["-bso0", "-bsp1"];
 /// Corre un comando de 7z mostrando el avance: `-bsp1` hace que 7z escriba
 /// "NN%" en su salida, y ese número va a `progress` (modo porcentaje). Si se
 /// cancela desde la UI se mata el proceso. Sin `progress` corre igual.
-fn run_7z(mut cmd: std::process::Command, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
+fn run_7z(cmd: std::process::Command, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
+    run_7z_part(cmd, progress, (0, 1))
+}
+
+/// `part` = (tanda, total de tandas), para que el avance no vuelva a cero en cada una.
+fn run_7z_part(mut cmd: std::process::Command, progress: Option<&crate::fs_ops::OpProgress>, part: (usize, usize)) -> Result<(), String> {
     use std::io::Read;
     use std::sync::atomic::Ordering;
     cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
@@ -100,7 +145,7 @@ fn run_7z(mut cmd: std::process::Command, progress: Option<&crate::fs_ops::OpPro
                 if let Some(idx) = text.rfind('%') {
                     let digits: String = text[..idx].chars().rev().take_while(|c| c.is_ascii_digit()).collect::<Vec<_>>().into_iter().rev().collect();
                     if let Ok(v) = digits.parse::<u64>() {
-                        p.done.store(v.min(100), Ordering::Relaxed);
+                        p.done.store((part.0 as u64 * 100 + v.min(100)) / part.1 as u64, Ordering::Relaxed);
                     }
                 }
             }
@@ -300,6 +345,15 @@ fn compress_entries_with(entries: &[std::path::PathBuf], dest_archive: &str, opt
     }
 }
 
+/// Borra la carpeta temporal al salir, por donde sea que se salga.
+struct RemoveOnDrop(std::path::PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 fn write_archive(entries: &[std::path::PathBuf], dest_archive: &Path, opts: &CompressOptions, progress: Option<&crate::fs_ops::OpProgress>) -> Result<(), String> {
     // BUG REAL que reemplaza esto: pasando rutas ABSOLUTAS ("7z a dest.zip
     // /home/usuario/...") 7z solo les pela la barra inicial y el .zip salía con
@@ -332,14 +386,23 @@ fn write_archive(entries: &[std::path::PathBuf], dest_archive: &Path, opts: &Com
             }
         }
         cmd.arg(dest_archive);
-        for (parent, names) in &by_parent {
-            cmd.arg("-C").arg(parent);
+        // Los nombres van en una lista por carpeta, separados por cero y tomados al pie de la letra:
+        // así caben cualquiera que sea la cantidad y uno que empiece con guion no es una orden.
+        let tmp_error = |e: std::io::Error| format!("No se pudo armar la carpeta temporal: {e}");
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let lists = std::env::temp_dir().join("waypoint-archive-write").join(format!("listas-{}-{stamp}", std::process::id()));
+        std::fs::create_dir_all(&lists).map_err(tmp_error)?;
+        let _cleanup = RemoveOnDrop(lists.clone());
+        for (i, (parent, names)) in by_parent.iter().enumerate() {
+            use std::os::unix::ffi::OsStrExt;
+            let mut bytes = Vec::new();
             for n in names {
-                // Un nombre que empieza con guion («--checkpoint-action=...») era una orden para tar.
-                let mut arg = std::ffi::OsString::from("--add-file=");
-                arg.push(n);
-                cmd.arg(arg);
+                bytes.extend_from_slice(n.as_bytes());
+                bytes.push(0);
             }
+            let list = lists.join(i.to_string());
+            std::fs::write(&list, bytes).map_err(tmp_error)?;
+            cmd.arg("-C").arg(parent).args(["--null", "--verbatim-files-from", "-T"]).arg(list);
         }
         cmd.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
         let mut child = cmd.spawn().map_err(|e| format!("No se pudo ejecutar tar: {e}"))?;
@@ -368,7 +431,8 @@ fn write_archive(entries: &[std::path::PathBuf], dest_archive: &Path, opts: &Com
             }
         }
     }
-    for (parent, names) in by_parent {
+    let jobs: Vec<(&Path, &[&std::ffi::OsStr])> = by_parent.iter().flat_map(|(parent, names)| batches(names).into_iter().map(move |b| (*parent, b))).collect();
+    for (i, (parent, names)) in jobs.iter().enumerate() {
         let mut cmd = seven_zip();
         cmd.arg("a").arg("-spd").args(PROGRESS).arg(if opts.format == CompressFormat::SevenZ { "-t7z" } else { "-tzip" }).arg(format!("-mx={level}"));
         if let Some(pw) = opts.password.as_deref().filter(|p| !p.is_empty()) {
@@ -376,12 +440,9 @@ fn write_archive(entries: &[std::path::PathBuf], dest_archive: &Path, opts: &Com
             // Cifrado fuerte (el de ZIP por defecto es débil); en 7z también esconde los nombres.
             cmd.arg(if opts.format == CompressFormat::SevenZ { "-mhe=on" } else { "-mem=AES256" });
         }
-        cmd.arg("--").arg(dest_archive);
-        for name in names {
-            cmd.arg(name);
-        }
+        cmd.arg("--").arg(dest_archive).args(*names);
         cmd.current_dir(parent);
-        run_7z(cmd, progress).map_err(|e| format!("7z no pudo comprimir: {e}"))?;
+        run_7z_part(cmd, progress, (i, jobs.len())).map_err(|e| format!("7z no pudo comprimir: {e}"))?;
     }
     Ok(())
 }
@@ -632,20 +693,22 @@ pub fn extract_entries(archive_path: &str, internal_paths: &[String], dest_dir: 
         return Err(format!("El comprimido trae una ruta sospechosa ('{bad}'): no se extrae."));
     }
     std::fs::create_dir_all(dest_dir).map_err(|e| format!("No se pudo crear la carpeta de destino: {e}"))?;
-    let output = seven_zip()
-        .arg("x")
-        .arg("-spd")
-        .arg("-p")
-        .arg("-y")
-        .arg(format!("-o{dest_dir}"))
-        .arg("--")
-        .arg(archive_path)
-        .args(internal_paths)
-        .output()
-        .map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("7z no pudo extraer: {}", seven_zip_error(&stderr)));
+    for batch in batches(internal_paths) {
+        let output = seven_zip()
+            .arg("x")
+            .arg("-spd")
+            .arg("-p")
+            .arg("-y")
+            .arg(format!("-o{dest_dir}"))
+            .arg("--")
+            .arg(archive_path)
+            .args(batch)
+            .output()
+            .map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("7z no pudo extraer: {}", seven_zip_error(&stderr)));
+        }
     }
     Ok(())
 }
@@ -839,28 +902,29 @@ pub fn add_entries(archive_path: &str, sources: &[String], internal_dest_dir: &s
     // válida desde ahí (una relativa se rompería).
     let abs_archive = std::fs::canonicalize(archive_path).map_err(|e| format!("No se pudo resolver la ruta del comprimido: {e}"))?;
 
-    let output = seven_zip()
-        .arg("a")
-        .arg("-spd")
-        // Sin -l (esa versión de 7z ni la reconoce — "Unknown switch",
-        // confirmado a mano) — sigue los symlinks de `staging` por su
-        // cuenta y guarda el contenido REAL adentro del comprimido, no un
-        // puntero roto. Confirmado contra un .zip real del usuario, con
-        // un archivo suelto Y una carpeta entera con subcarpetas.
-        .arg("--")
-        .arg(&abs_archive)
-        .args(&rel_paths)
-        .current_dir(&staging)
-        .output()
-        .map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
-
+    let parts = batches(&rel_paths);
+    let result = edit_archive(&abs_archive, parts.len(), |target| {
+        for batch in &parts {
+            // Sin -l (esa versión de 7z ni la reconoce): sigue los symlinks de `staging` por su
+            // cuenta y guarda el contenido REAL adentro del comprimido, no un puntero roto.
+            let output = seven_zip()
+                .arg("a")
+                .arg("-spd")
+                .arg("--")
+                .arg(target)
+                .args(*batch)
+                .current_dir(&staging)
+                .output()
+                .map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                return Err(format!("7z no pudo agregar al comprimido: {}", seven_zip_error(&stderr)));
+            }
+        }
+        Ok(())
+    });
     let _ = std::fs::remove_dir_all(&staging);
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("7z no pudo agregar al comprimido: {}", seven_zip_error(&stderr)));
-    }
-    Ok(())
+    result
 }
 
 /// Borra entradas (archivos o carpetas enteras) de ADENTRO de un
@@ -886,20 +950,25 @@ pub fn delete_entries(archive_path: &str, internal_paths: &[String]) -> Result<(
     if names.is_empty() {
         return Ok(());
     }
-    let output = seven_zip()
-        .arg("d")
-        .arg("-spd")
-        .arg("-r-")
-        .arg("--")
-        .arg(archive_path)
-        .args(&names)
-        .output()
-        .map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("7z no pudo borrar del comprimido: {}", stderr.trim()));
-    }
-    Ok(())
+    let parts = batches(&names);
+    edit_archive(Path::new(archive_path), parts.len(), |target| {
+        for batch in &parts {
+            let output = seven_zip()
+                .arg("d")
+                .arg("-spd")
+                .arg("-r-")
+                .arg("--")
+                .arg(target)
+                .args(*batch)
+                .output()
+                .map_err(|e| format!("No se pudo ejecutar 7z (instala 'p7zip' o '7zip'): {e}"))?;
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                return Err(format!("7z no pudo borrar del comprimido: {}", stderr.trim()));
+            }
+        }
+        Ok(())
+    })
 }
 
 /// Renombra (o mueve, es la misma operación) una entrada adentro de un
@@ -1042,6 +1111,34 @@ fn move_virtuals(paths: Vec<String>, dest: String, dest_virtual: Option<(String,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn las_tandas_no_pierden_ni_repiten_nombres() {
+        let names: Vec<String> = (0..30_000).map(|i| format!("{i:040}")).collect();
+        let parts = batches(&names);
+        assert!(parts.len() > 1);
+        assert!(parts.iter().all(|p| p.iter().map(|n| n.len() + 16).sum::<usize>() <= ARG_BUDGET));
+        assert_eq!(parts.concat(), names);
+    }
+
+    #[test]
+    fn un_cambio_en_varias_tandas_que_falla_no_toca_el_comprimido() {
+        let dir = std::env::temp_dir().join(format!("waypoint-prueba-tandas-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let zip = dir.join("a.zip");
+        std::fs::write(&zip, "original").unwrap();
+        let failed = edit_archive(&zip, 2, |copy| {
+            std::fs::write(copy, "a medias").unwrap();
+            Err("se llenó el disco".to_string())
+        });
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read_to_string(&zip).unwrap(), "original");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        edit_archive(&zip, 2, |copy| std::fs::write(copy, "cambiado").map_err(|e| e.to_string())).unwrap();
+        assert_eq!(std::fs::read_to_string(&zip).unwrap(), "cambiado");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn rutas_internas_seguras() {

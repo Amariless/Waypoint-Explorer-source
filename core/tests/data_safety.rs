@@ -369,3 +369,68 @@ fn renombrar_en_lote_que_falla_no_deja_nombres_temporales() {
     assert!(files.iter().all(|f| !f.contains("waypoint-batch")), "quedaron temporales: {files:?}");
     assert_eq!(files.len(), 2);
 }
+
+/// En una orden del sistema caben unos 2 MB de nombres. Pasado eso, comprimir, pegar dentro, sacar y
+/// borrar fallaban con «la lista de argumentos es demasiado larga». Nombres largos para llegar pronto.
+#[test]
+fn comprimir_pegar_y_sacar_no_tienen_tope_de_nombres() {
+    const N: usize = 12_000;
+    let dir = sandbox("muchos-nombres");
+    let src = dir.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let names: Vec<String> = (0..N).map(|i| format!("{i:06} {}", "n".repeat(190))).collect();
+    for name in &names {
+        std::fs::write(src.join(name), "x").unwrap();
+    }
+    let sources: Vec<String> = names.iter().map(|n| s(&src.join(n))).collect();
+
+    // Comprimir el contenido de la carpeta (cada archivo va nombrado).
+    let zip = dir.join("grande.zip");
+    archive::compress_dir_contents(&s(&src), &s(&zip), None).unwrap();
+    assert_eq!(archive::list_archive_dir(&s(&zip), "").unwrap().len(), N);
+
+    // Con tar, repartido en dos carpetas y con un nombre que parece una orden.
+    let tar = dir.join("grande.tar.gz");
+    write(&dir.join("otra/--checkpoint=1"), "x");
+    let mut paths = sources.clone();
+    paths.push(s(&dir.join("otra/--checkpoint=1")));
+    let opts = archive::CompressOptions { format: archive::CompressFormat::TarGz, level: 1, password: None };
+    archive::compress_paths_with(&paths, &s(&tar), &opts, None).unwrap();
+    let listed = std::process::Command::new("tar").arg("-tzf").arg(&tar).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&listed.stdout).lines().count(), N + 1);
+
+    // Pegar dentro de un comprimido.
+    let zip = dir.join("pegar.zip");
+    std::fs::create_dir_all(dir.join("vacia/carpeta")).unwrap();
+    archive::compress_paths(&[s(&dir.join("vacia/carpeta"))], &s(&zip), None).unwrap();
+    archive::add_entries(&s(&zip), &sources, "carpeta").unwrap();
+    assert_eq!(archive::list_archive_dir(&s(&zip), "carpeta").unwrap().len(), N);
+
+    // Sacar una selección enorme.
+    let internals: Vec<String> = names.iter().map(|n| format!("carpeta/{n}")).collect();
+    let out = dir.join("fuera");
+    archive::extract_entries_keeping_existing(&s(&zip), &internals, &s(&out)).unwrap();
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), N);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn borrar_una_carpeta_con_60000_entradas_de_un_comprimido() {
+    const N: usize = 60_000;
+    let dir = sandbox("borrar-60000");
+    write(&dir.join("src/queda.txt"), "queda");
+    std::fs::create_dir_all(dir.join("src/carpeta")).unwrap();
+    for i in 0..N {
+        std::fs::write(dir.join(format!("src/carpeta/archivo de prueba {i:06}.txt")), "x").unwrap();
+    }
+    // El comprimido se arma sin pasar por la app.
+    let zip = dir.join("a.zip");
+    let made = std::process::Command::new("7z").args(["a", "-bso0", "-bsp0"]).arg(&zip).args(["carpeta", "queda.txt"]).current_dir(dir.join("src")).status().unwrap();
+    assert!(made.success());
+
+    archive::delete_entries(&s(&zip), &["carpeta".to_string()]).unwrap();
+    let left: Vec<String> = archive::list_archive_dir(&s(&zip), "").unwrap().into_iter().map(|e| e.name).collect();
+    assert_eq!(left, ["queda.txt"]);
+    assert!(!std::fs::read_dir(&dir).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with(".waypoint-")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
