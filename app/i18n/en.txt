@@ -1111,3 +1111,23 @@ Ocultar	Hide
 {} elementos seleccionados. Elige cómo cambiar sus nombres:	{} items selected. Choose how to change their names:
 Se va a renombrar 1 elemento.	1 item will be renamed.
 Se van a renombrar {} elementos.	{} items will be renamed.
+Novedades	What's new
+Novedades de la versión {}	What's new in version {}
+Waypoint Explorer se actualizó a la versión {}	Waypoint Explorer was updated to version {}
+Cuida mejor tus archivos y corrige muchos fallos.	It takes better care of your files and fixes many problems.
+Ver novedades	See what's new
+Tus archivos, más seguros	Your files are safer
+Mover, pegar o borrar dentro de un archivo comprimido ya no puede borrar ni pisar otros archivos por error.	Moving, pasting or deleting inside a compressed file can no longer delete or overwrite other files by mistake.
+Al mover entre discos, el original solo se borra si la copia llegó entera.	When moving between drives, the original is removed only if the copy arrived complete.
+Si algo falla o lo cancelas a la mitad, puedes deshacer lo que ya se hizo.	If something fails or you cancel it halfway, you can undo what was already done.
+Al borrar duplicados ya no puedes quedarte sin ninguna copia.	Removing duplicates can no longer leave you without any copy.
+Ya se pueden comprimir, extraer y borrar carpetas con decenas de miles de archivos.	Folders with tens of thousands of files can now be compressed, extracted and deleted.
+Se ve mejor	It looks better
+En menús y listas se marca una sola fila: la que vas a elegir.	Menus and lists highlight a single row: the one you are about to choose.
+El tema oscuro tiene el mismo estilo que el resto del sistema.	The dark theme now matches the style of the rest of the system.
+Arreglados los textos que no se leían o salían cortados, también en pantallas pequeñas o ampliadas.	Fixed text that was unreadable or cut off, also on small or scaled screens.
+«Abrir con» muestra las aplicaciones ordenadas y sin repetir, con una estrella en la predeterminada.	"Open with" lists apps in order, without repeats, with a star on the default one.
+Y además	Also
+F6 y F8 vuelven a funcionar como atajos.	F6 and F8 work as shortcuts again.
+Al arrastrar archivos con el tema claro se ve dónde van a caer.	When dragging files in the light theme you can see where they will land.
+Una carpeta para la que no tienes permiso lo dice, en lugar de parecer vacía.	A folder you have no permission for says so instead of looking empty.

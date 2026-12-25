@@ -39,6 +39,7 @@ mod info_panel;
 mod kwin;
 mod installed_apps;
 mod pathbar;
+mod news;
 mod palette;
 mod popmenu;
 mod taskbar;
@@ -1000,6 +1001,7 @@ enum AppMsg {
     /// Preferencias abierta en la página de atajos.
     OpenShortcutEditor,
     OpenAbout,
+    OpenNews,
     OpenWelcome,
     /// El teclado vuelve a la lista de archivos (al cerrar la bienvenida).
     FocusFiles,
@@ -6715,6 +6717,7 @@ impl SimpleComponent for AppModel {
                 preferences::show_default_app_settings(&self.window);
             }
             AppMsg::OpenAbout => dialogs::show_about(&self.window),
+            AppMsg::OpenNews => news::show(&self.window),
             AppMsg::ClipboardChanged => {}
             AppMsg::FocusFiles => {
                 self.focus_view_after_load = true;

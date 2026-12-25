@@ -217,6 +217,9 @@ pub struct AppPrefs {
     /// (quien ya usa la app no la ve), solo un primer arranque de verdad la muestra.
     #[serde(default)]
     pub welcome_seen: Option<bool>,
+    /// Última versión de la que se avisó que había novedades (ver news.rs).
+    #[serde(default)]
+    pub news_seen: String,
     /// Ya se ofreció «Añadir al menú de aplicaciones» (solo se ofrece una vez, y solo en un AppImage).
     #[serde(default)]
     pub appimage_menu_asked: bool,
@@ -298,6 +301,7 @@ pub fn load() -> AppPrefs {
         p.window_buttons = "system".to_string();
     }
     if is_first_run {
+        p.news_seen = crate::updater::VERSION.to_string();
         p.sort_field = default_sort_field();
         p.sort_ascending = true;
         p.col_modified_visible = true;

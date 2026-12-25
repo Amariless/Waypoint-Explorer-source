@@ -1094,3 +1094,23 @@ Ocultar	Masquer
 {} elementos seleccionados. Elige cómo cambiar sus nombres:	{} éléments sélectionnés. Choisissez comment changer leurs noms :
 Se va a renombrar 1 elemento.	1 élément va être renommé.
 Se van a renombrar {} elementos.	{} éléments vont être renommés.
+Novedades	Nouveautés
+Novedades de la versión {}	Nouveautés de la version {}
+Waypoint Explorer se actualizó a la versión {}	Waypoint Explorer a été mis à jour vers la version {}
+Cuida mejor tus archivos y corrige muchos fallos.	Il prend mieux soin de vos fichiers et corrige de nombreux problèmes.
+Ver novedades	Voir les nouveautés
+Tus archivos, más seguros	Vos fichiers mieux protégés
+Mover, pegar o borrar dentro de un archivo comprimido ya no puede borrar ni pisar otros archivos por error.	Déplacer, coller ou supprimer dans un fichier compressé ne peut plus effacer ni écraser d'autres fichiers par erreur.
+Al mover entre discos, el original solo se borra si la copia llegó entera.	Lors d'un déplacement entre disques, l'original n'est supprimé que si la copie est complète.
+Si algo falla o lo cancelas a la mitad, puedes deshacer lo que ya se hizo.	Si une opération échoue ou si vous l'annulez en cours de route, vous pouvez défaire ce qui a déjà été fait.
+Al borrar duplicados ya no puedes quedarte sin ninguna copia.	En supprimant des doublons, vous ne pouvez plus vous retrouver sans aucune copie.
+Ya se pueden comprimir, extraer y borrar carpetas con decenas de miles de archivos.	Les dossiers contenant des dizaines de milliers de fichiers peuvent désormais être compressés, extraits et supprimés.
+Se ve mejor	Un affichage plus soigné
+En menús y listas se marca una sola fila: la que vas a elegir.	Dans les menus et les listes, une seule ligne est mise en évidence : celle que vous allez choisir.
+El tema oscuro tiene el mismo estilo que el resto del sistema.	Le thème sombre a le même style que le reste du système.
+Arreglados los textos que no se leían o salían cortados, también en pantallas pequeñas o ampliadas.	Correction des textes illisibles ou coupés, aussi sur les écrans petits ou agrandis.
+«Abrir con» muestra las aplicaciones ordenadas y sin repetir, con una estrella en la predeterminada.	« Ouvrir avec » affiche les applications triées et sans doublons, avec une étoile sur celle par défaut.
+Y además	Et aussi
+F6 y F8 vuelven a funcionar como atajos.	F6 et F8 fonctionnent à nouveau comme raccourcis.
+Al arrastrar archivos con el tema claro se ve dónde van a caer.	En faisant glisser des fichiers avec le thème clair, on voit où ils vont atterrir.
+Una carpeta para la que no tienes permiso lo dice, en lugar de parecer vacía.	Un dossier auquel vous n'avez pas accès le dit, au lieu de paraître vide.

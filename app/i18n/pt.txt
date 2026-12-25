@@ -1094,3 +1094,23 @@ Ocultar	Ocultar
 {} elementos seleccionados. Elige cómo cambiar sus nombres:	{} itens selecionados. Escolha como mudar os nomes:
 Se va a renombrar 1 elemento.	1 item será renomeado.
 Se van a renombrar {} elementos.	{} itens serão renomeados.
+Novedades	Novidades
+Novedades de la versión {}	Novidades da versão {}
+Waypoint Explorer se actualizó a la versión {}	O Waypoint Explorer foi atualizado para a versão {}
+Cuida mejor tus archivos y corrige muchos fallos.	Cuida melhor dos seus arquivos e corrige muitas falhas.
+Ver novedades	Ver novidades
+Tus archivos, más seguros	Seus arquivos, mais seguros
+Mover, pegar o borrar dentro de un archivo comprimido ya no puede borrar ni pisar otros archivos por error.	Mover, colar ou excluir dentro de um arquivo compactado não pode mais apagar nem sobrescrever outros arquivos por engano.
+Al mover entre discos, el original solo se borra si la copia llegó entera.	Ao mover entre discos, o original só é apagado se a cópia chegou inteira.
+Si algo falla o lo cancelas a la mitad, puedes deshacer lo que ya se hizo.	Se algo falhar ou você cancelar no meio, é possível desfazer o que já foi feito.
+Al borrar duplicados ya no puedes quedarte sin ninguna copia.	Ao excluir duplicados, você não fica mais sem nenhuma cópia.
+Ya se pueden comprimir, extraer y borrar carpetas con decenas de miles de archivos.	Agora é possível compactar, extrair e excluir pastas com dezenas de milhares de arquivos.
+Se ve mejor	Visual melhor
+En menús y listas se marca una sola fila: la que vas a elegir.	Em menus e listas, só uma linha fica destacada: a que você vai escolher.
+El tema oscuro tiene el mismo estilo que el resto del sistema.	O tema escuro tem o mesmo estilo do resto do sistema.
+Arreglados los textos que no se leían o salían cortados, también en pantallas pequeñas o ampliadas.	Corrigidos textos ilegíveis ou cortados, também em telas pequenas ou ampliadas.
+«Abrir con» muestra las aplicaciones ordenadas y sin repetir, con una estrella en la predeterminada.	"Abrir com" mostra os aplicativos em ordem e sem repetições, com uma estrela no padrão.
+Y además	E ainda
+F6 y F8 vuelven a funcionar como atajos.	F6 e F8 voltam a funcionar como atalhos.
+Al arrastrar archivos con el tema claro se ve dónde van a caer.	Ao arrastar arquivos no tema claro, dá para ver onde eles vão cair.
+Una carpeta para la que no tienes permiso lo dice, en lugar de parecer vacía.	Uma pasta sem permissão avisa, em vez de parecer vazia.

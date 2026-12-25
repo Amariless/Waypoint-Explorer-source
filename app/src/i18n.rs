@@ -54,6 +54,12 @@ fn table_for(code: &str) -> Option<&'static HashMap<&'static str, &'static str>>
     }
 }
 
+/// ¿Hay traducción de este texto en ese idioma? Para las pruebas de listas que no usan `tr("...")`.
+#[cfg(test)]
+pub fn has(code: &str, text: &str) -> bool {
+    table_for(code).is_some_and(|t| t.contains_key(text))
+}
+
 /// Idioma del sistema (LANGUAGE / LC_ALL / LC_MESSAGES / LANG, en ese orden, ignorando las vacías
 /// y "C"/"POSIX") si la app lo tiene; si no, inglés.
 pub fn detect() -> &'static str {

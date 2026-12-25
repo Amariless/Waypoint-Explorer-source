@@ -1094,3 +1094,23 @@ Ocultar	Ausblenden
 {} elementos seleccionados. Elige cómo cambiar sus nombres:	{} Elemente ausgewählt. Wählen Sie, wie ihre Namen geändert werden:
 Se va a renombrar 1 elemento.	1 Element wird umbenannt.
 Se van a renombrar {} elementos.	{} Elemente werden umbenannt.
+Novedades	Neuigkeiten
+Novedades de la versión {}	Neues in Version {}
+Waypoint Explorer se actualizó a la versión {}	Waypoint Explorer wurde auf Version {} aktualisiert
+Cuida mejor tus archivos y corrige muchos fallos.	Deine Dateien sind besser geschützt und viele Fehler sind behoben.
+Ver novedades	Neuigkeiten ansehen
+Tus archivos, más seguros	Deine Dateien sind sicherer
+Mover, pegar o borrar dentro de un archivo comprimido ya no puede borrar ni pisar otros archivos por error.	Verschieben, Einfügen oder Löschen in einem Archiv kann nicht mehr versehentlich andere Dateien löschen oder überschreiben.
+Al mover entre discos, el original solo se borra si la copia llegó entera.	Beim Verschieben zwischen Laufwerken wird das Original nur gelöscht, wenn die Kopie vollständig angekommen ist.
+Si algo falla o lo cancelas a la mitad, puedes deshacer lo que ya se hizo.	Wenn etwas fehlschlägt oder du es mittendrin abbrichst, kannst du das bereits Erledigte rückgängig machen.
+Al borrar duplicados ya no puedes quedarte sin ninguna copia.	Beim Löschen von Duplikaten bleibt immer mindestens eine Kopie übrig.
+Ya se pueden comprimir, extraer y borrar carpetas con decenas de miles de archivos.	Ordner mit Zehntausenden von Dateien lassen sich jetzt packen, entpacken und löschen.
+Se ve mejor	Bessere Darstellung
+En menús y listas se marca una sola fila: la que vas a elegir.	In Menüs und Listen ist nur eine Zeile markiert: die, die du gleich wählst.
+El tema oscuro tiene el mismo estilo que el resto del sistema.	Das dunkle Design passt jetzt zum Stil des übrigen Systems.
+Arreglados los textos que no se leían o salían cortados, también en pantallas pequeñas o ampliadas.	Unlesbare oder abgeschnittene Texte sind behoben, auch auf kleinen oder skalierten Bildschirmen.
+«Abrir con» muestra las aplicaciones ordenadas y sin repetir, con una estrella en la predeterminada.	„Öffnen mit“ zeigt die Programme sortiert und ohne Doppelte, mit einem Stern beim Standardprogramm.
+Y además	Außerdem
+F6 y F8 vuelven a funcionar como atajos.	F6 und F8 funktionieren wieder als Tastenkürzel.
+Al arrastrar archivos con el tema claro se ve dónde van a caer.	Beim Ziehen von Dateien im hellen Design sieht man, wo sie landen.
+Una carpeta para la que no tienes permiso lo dice, en lugar de parecer vacía.	Ein Ordner ohne Zugriffsrecht sagt das, statt leer zu wirken.

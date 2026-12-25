@@ -28,6 +28,8 @@ enum Notice {
     Failed(ReleaseInfo, String),
     /// Ya reemplazada en disco; falta reiniciar (había una operación en curso).
     Installed(PathBuf),
+    /// Primer arranque tras actualizar: ofrece ver qué cambió.
+    News,
 }
 
 thread_local! {
@@ -63,7 +65,7 @@ fn offer(info: ReleaseInfo) {
     if DISMISSED.with(|d| *d.borrow() == info.tag) {
         return;
     }
-    if matches!(current(), Notice::Hidden | Notice::Offer(_) | Notice::Failed(..)) {
+    if matches!(current(), Notice::Hidden | Notice::Offer(_) | Notice::Failed(..) | Notice::News) {
         set(Notice::Offer(info));
     }
 }
@@ -102,6 +104,13 @@ fn check_quietly() {
 fn start_checking() {
     if STARTED.replace(true) {
         return;
+    }
+    let mut prefs = crate::preferences::load();
+    if crate::news::pending(&prefs.news_seen, prefs.welcome_seen, updater::VERSION) {
+        // Se anota al enseñarla: sale una sola vez, se cierre como se cierre.
+        prefs.news_seen = updater::VERSION.to_string();
+        crate::preferences::save(&prefs);
+        set(Notice::News);
     }
     glib::timeout_add_local_once(FIRST_CHECK, check_quietly);
     glib::timeout_add_local(RECHECK, || {
@@ -231,7 +240,13 @@ pub fn card(busy: &Rc<Cell<bool>>) -> gtk::Revealer {
         }
         set(Notice::Hidden);
     });
-    action.connect_clicked(|_| match current() {
+    action.connect_clicked(|button| match current() {
+        Notice::News => {
+            if let Some(window) = button.root().and_downcast::<gtk::Window>() {
+                crate::news::show(&window);
+            }
+            set(Notice::Hidden);
+        }
         Notice::Installed(binary) => {
             if !restart(&binary) {
                 // Se repinta para explicar por qué todavía no.
@@ -251,8 +266,14 @@ pub fn card(busy: &Rc<Cell<bool>>) -> gtk::Revealer {
         spinner.set_visible(installing);
         action.set_sensitive(!installing);
         later.set_visible(!installing);
+        later.set_label(if matches!(notice, Notice::News) { tr("Cerrar") } else { tr("Más tarde") });
         match notice {
             Notice::Hidden => {}
+            Notice::News => {
+                title.set_label(&trf("Waypoint Explorer se actualizó a la versión {}", &[updater::VERSION]));
+                detail.set_label(tr("Cuida mejor tus archivos y corrige muchos fallos."));
+                action.set_label(tr("Ver novedades"));
+            }
             Notice::Offer(info) => {
                 title.set_label(tr("Hay una versión nueva de Waypoint Explorer"));
                 let notes = summary(&info.notes);

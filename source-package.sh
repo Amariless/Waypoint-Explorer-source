@@ -14,7 +14,7 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$TMP/$NAME" "$OUT"
-git archive HEAD Cargo.toml Cargo.lock core app icons build.sh install.sh uninstall.sh LICENSE CREDITOS.md | tar -x -C "$TMP/$NAME"
+git archive HEAD Cargo.toml Cargo.lock core app icons build.sh install.sh uninstall.sh LICENSE CREDITOS.md CHANGELOG.md | tar -x -C "$TMP/$NAME"
 # El README del paquete es otro: el de la raíz es la guía interna del repositorio.
 git show HEAD:README.md > "$TMP/$NAME/README.md"
 tar -czf "$OUT/$NAME.tar.gz" -C "$TMP" "$NAME"
