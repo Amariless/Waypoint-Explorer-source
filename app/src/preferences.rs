@@ -719,7 +719,10 @@ pub fn apply_highlight_style(style: &str) {
             gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
             provider
         });
-        provider.load_from_data(&css);
+        // Esta hoja manda sobre la principal (GTK no compara especificidad entre hojas): lo que la
+        // principal quita en las listas desplegables hay que repetirlo aquí.
+        let dropdown = if css.is_empty() { "" } else { "\ndropdown popover listview > row:hover:not(:selected):not(.vlist-footer) { background-color: transparent; }" };
+        provider.load_from_data(&format!("{css}{dropdown}"));
     });
 }
 

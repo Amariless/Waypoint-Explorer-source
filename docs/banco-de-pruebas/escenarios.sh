@@ -172,6 +172,28 @@ esc_menu_contextual() {
   ok "abrir y cerrar el menu no toca archivos" '[ -f "$W/a.txt" ] && [ -f "$W/b.txt" ]'
 }
 
+# El color de un punto de la captura (coordenadas relativas a la ventana).
+color() { magick "$T/esc/$1.png" -crop 1x1+$2+$3 txt:- | tail -1 | awk '{print $3}'; }
+
+# Una sola fila marcada en los menus: ni al abrir con el raton, ni al pasar por otra, ni con flechas.
+# x=590 es el borde derecho del menu (sin texto); filas: Abrir 41, Abrir con 74, Cortar 114, Copiar 147.
+esc_menu_una_marca() {
+  preparar
+  $T/vt.sh rclick 420 221
+  sleep 0.8
+  $T/vt.sh shot esc/menu_abierto
+  ok "al abrir no hay ninguna fila marcada" '[ $(color menu_abierto 590 41) = $(color menu_abierto 590 114) ]'
+  $T/vt.sh move 488 72; $T/vt.sh move 495 75; sleep 0.4
+  $T/vt.sh shot esc/menu_puntero
+  ok "con el raton solo se marca la de debajo" '[ $(color menu_puntero 590 41) = $(color menu_puntero 590 114) ] && [ $(color menu_puntero 590 74) != $(color menu_puntero 590 114) ]'
+  tecla 108
+  sleep 0.4
+  $T/vt.sh shot esc/menu_flecha
+  ok "con la flecha la marca pasa a la siguiente" '[ $(color menu_flecha 590 74) = $(color menu_flecha 590 147) ] && [ $(color menu_flecha 590 114) != $(color menu_flecha 590 147) ]'
+  tecla 1
+  sleep 0.5
+}
+
 esc_arrastrar_enlace() {
   preparar
   source $T/vbus.env
@@ -372,7 +394,7 @@ esc_borrar_mucho() {
   poner_prefs '{"confirm_delete_mode": "never"}'
 }
 
-todos="panel_dividido pegar_en_panel_derecho arrastrar_a_papelera comprimir_extraer reemplazar_y_deshacer copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
+todos="panel_dividido pegar_en_panel_derecho arrastrar_a_papelera comprimir_extraer reemplazar_y_deshacer copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual menu_una_marca juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
 lista=${*:-$todos}
 for e in $lista; do
   echo "== $e"

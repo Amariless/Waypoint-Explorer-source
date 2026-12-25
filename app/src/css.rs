@@ -343,9 +343,24 @@ pub(crate) const APP_CSS: &str = "
                 background-image: none; background-color: transparent; border-color: transparent; box-shadow: none; color: @waypoint_danger;
             }
             .context-menu button.destructive-action:hover { background-color: alpha(@waypoint_danger, 0.16); }
-            /* La entrada en la que esta el teclado: el recuadro del tema no se veia en oscuro. */
-            .context-menu button.flat:focus { background-color: alpha(currentColor, 0.10); }
-            .context-menu button.destructive-action:focus { background-color: alpha(@waypoint_danger, 0.16); }
+            /* Una sola fila marcada en menus y ventanitas (ver popmenu.rs). Con el raton el foco no se
+            dibuja; con el teclado (.kbd-menu) solo se dibuja el foco y no lo que quedo bajo el puntero. */
+            popover:not(.kbd-menu) button.flat:focus:not(:hover):not(.submenu-open),
+            popover:not(.kbd-menu) checkbutton.menu-radio:focus:not(:hover) {
+                background-color: transparent; background-image: none; border-color: transparent; box-shadow: none; outline: none;
+            }
+            popover:not(.kbd-menu) button.swatch:focus:not(:hover):not(.chosen) { box-shadow: none; outline: none; }
+            popover:not(.kbd-menu) switch:focus { outline: none; }
+            popover.kbd-menu button.flat:hover:not(:focus),
+            popover.kbd-menu checkbutton.menu-radio:hover:not(:focus),
+            popover.kbd-menu .menu-switch-row:hover:not(:focus-within) {
+                background-color: transparent; background-image: none; border-color: transparent; box-shadow: none; outline: none;
+            }
+            popover.kbd-menu button.swatch:hover:not(:focus):not(.chosen) { box-shadow: none; }
+            popover.kbd-menu button.flat:focus, popover.kbd-menu checkbutton.menu-radio:focus, popover.kbd-menu .menu-switch-row:focus-within {
+                background-color: alpha(currentColor, 0.10); border-color: transparent;
+            }
+            popover.kbd-menu button.destructive-action:focus { background-color: alpha(@waypoint_danger, 0.16); }
             /* Listas de datos seleccionables: texto suelto, sin fondo de cuadro de texto. */
             textview.field-list, textview.field-list text { background: transparent; background-color: transparent; }
             /* Sus barras nunca se ven, pero su tamano minimo le sumaba aire a las listas de un renglon. */
@@ -618,6 +633,10 @@ pub(crate) const APP_CSS: &str = "
             listview, gridview { background: none; }
             /* El texto elegido de un desplegable es una fila: sin esto arrastraba un recuadro oscuro. */
             dropdown > button row, dropdown > button row:hover, dropdown > button row:selected { background: none; box-shadow: none; }
+            /* La lista que se despliega: aire a los lados (el texto tocaba el borde) y una sola marca. La
+            seleccion ya sigue al raton y a las flechas, asi que el paso del raton no pinta aparte. */
+            dropdown popover listview > row { padding: 6px 10px; margin: 1px 4px; border-radius: 6px; }
+            dropdown popover listview > row:hover:not(:selected):not(.vlist-footer) { background-color: transparent; }
             /* Pedido real, con captura: 'al seleccionar un archivo... por
             un segundo se ve un delineado blanco'. Es el anillo de foco
             nativo de Breeze (una fila ListBox/FlowBox agarra el foco de

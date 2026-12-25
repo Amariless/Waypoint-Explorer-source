@@ -40,6 +40,7 @@ mod kwin;
 mod installed_apps;
 mod pathbar;
 mod palette;
+mod popmenu;
 mod taskbar;
 mod preferences;
 mod preferences_window;
@@ -3155,6 +3156,7 @@ impl SimpleComponent for AppModel {
         app_icon::install_taskbar_icon_best_effort();
         root.set_icon_name(Some("waypoint-explorer"));
         helpers::track_keyboard_focus(root.upcast_ref());
+        popmenu::install();
         // CSS propio — la medallita de "archivos agrupados" (ver
         // entry_row.rs/grid_entry_row.rs) más un repaso de estilo real
         // (pedido: "se ve demasiado del sistema, estilizala"): la barra de
@@ -4965,6 +4967,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::FocusFirstMenuEntry => {
                 if let Some(first) = self.context_popover.child().and_then(|c| helpers::first_button(&c)) {
+                    popmenu::set_keyboard(&self.context_popover, true);
                     first.grab_focus();
                     gtk::prelude::GtkWindowExt::set_focus_visible(&self.window, true);
                 }
