@@ -201,11 +201,12 @@ pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl F
         .build();
     crate::screenfit::fit(&win);
     bind_escape_to_close(&win);
+    slim_titlebar(&win, crate::i18n::tr("Renombrar en lote"));
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
     body.set_margin_all(12);
 
-    let lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(&format!("{} archivos seleccionados. Elige cómo cambiar sus nombres:", paths.len()))));
+    let lbl = gtk::Label::new(Some(&crate::i18n::tr_dyn(&format!("{} elementos seleccionados. Elige cómo cambiar sus nombres:", paths.len()))));
     lbl.set_halign(gtk::Align::Start);
     lbl.set_wrap(true);
     body.append(&lbl);
@@ -395,9 +396,9 @@ pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl F
                 status.remove_css_class("error");
             } else {
                 status.set_text(&if changed == 1 {
-                    crate::i18n::tr("Se va a renombrar 1 archivo.").to_string()
+                    crate::i18n::tr("Se va a renombrar 1 elemento.").to_string()
                 } else {
-                    crate::i18n::tr_dyn(&format!("Se van a renombrar {changed} archivos."))
+                    crate::i18n::tr_dyn(&format!("Se van a renombrar {changed} elementos."))
                 });
                 status.remove_css_class("error");
             }

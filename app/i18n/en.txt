@@ -424,7 +424,6 @@ Solo la primera letra	Only the first letter
 Antes del nombre	Before the name
 Después del nombre	After the name
 Con estas opciones ningún nombre cambia.	With these options no name changes.
-{} archivos seleccionados. Elige cómo cambiar sus nombres:	{} files selected. Choose how to change their names:
 Archivo ejecutable	Executable file
 Ejecutar en terminal	Run in terminal
 Abrir como texto	Open as text
@@ -1098,8 +1097,6 @@ Renombrando a '{}': {}	Renaming to '{}': {}
 Dos archivos quedarían con el nombre '{}'	Two files would end up named '{}'
 1 nombre choca con otro archivo o queda vacío.	1 name clashes with another file or ends up empty.
 {} nombres chocan con otro archivo o quedan vacíos.	{} names clash with another file or end up empty.
-Se va a renombrar 1 archivo.	1 file will be renamed.
-Se van a renombrar {} archivos.	{} files will be renamed.
 Copia verificada: 1 archivo idéntico al original	Copy verified: 1 file identical to the original
 Copia verificada: {} archivos idénticos al original	Copy verified: {} files identical to the original
 1 grupo de duplicados encontrado:	1 group of duplicates found:
@@ -1111,3 +1108,6 @@ No coincide con el original: {}	Does not match the original: {}
 1 elemento	1 item
 Mostrar	Show
 Ocultar	Hide
+{} elementos seleccionados. Elige cómo cambiar sus nombres:	{} items selected. Choose how to change their names:
+Se va a renombrar 1 elemento.	1 item will be renamed.
+Se van a renombrar {} elementos.	{} items will be renamed.

@@ -423,7 +423,6 @@ Solo la primera letra	Nur der erste Buchstabe
 Antes del nombre	Vor dem Namen
 Después del nombre	Nach dem Namen
 Con estas opciones ningún nombre cambia.	Mit diesen Optionen ändert sich kein Name.
-{} archivos seleccionados. Elige cómo cambiar sus nombres:	{} Dateien ausgewählt. Wählen Sie, wie ihre Namen geändert werden sollen:
 Archivo ejecutable	Ausführbare Datei
 Ejecutar en terminal	Im Terminal ausführen
 Abrir como texto	Als Text öffnen
@@ -1081,8 +1080,6 @@ Renombrando a '{}': {}	Umbenennen in '{}': {}
 Dos archivos quedarían con el nombre '{}'	Zwei Dateien hießen dann '{}'
 1 nombre choca con otro archivo o queda vacío.	1 Name kollidiert mit einer anderen Datei oder bleibt leer.
 {} nombres chocan con otro archivo o quedan vacíos.	{} Namen kollidieren mit einer anderen Datei oder bleiben leer.
-Se va a renombrar 1 archivo.	1 Datei wird umbenannt.
-Se van a renombrar {} archivos.	{} Dateien werden umbenannt.
 Copia verificada: 1 archivo idéntico al original	Kopie überprüft: 1 Datei identisch mit dem Original
 Copia verificada: {} archivos idénticos al original	Kopie überprüft: {} Dateien identisch mit dem Original
 1 grupo de duplicados encontrado:	1 Gruppe von Duplikaten gefunden:
@@ -1094,3 +1091,6 @@ No coincide con el original: {}	Stimmt nicht mit dem Original überein: {}
 1 elemento	1 Element
 Mostrar	Einblenden
 Ocultar	Ausblenden
+{} elementos seleccionados. Elige cómo cambiar sus nombres:	{} Elemente ausgewählt. Wählen Sie, wie ihre Namen geändert werden:
+Se va a renombrar 1 elemento.	1 Element wird umbenannt.
+Se van a renombrar {} elementos.	{} Elemente werden umbenannt.

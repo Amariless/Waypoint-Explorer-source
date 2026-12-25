@@ -423,7 +423,6 @@ Solo la primera letra	Só a primeira letra
 Antes del nombre	Antes do nome
 Después del nombre	Depois do nome
 Con estas opciones ningún nombre cambia.	Com estas opções nenhum nome muda.
-{} archivos seleccionados. Elige cómo cambiar sus nombres:	{} arquivos selecionados. Escolha como alterar seus nomes:
 Archivo ejecutable	Arquivo executável
 Ejecutar en terminal	Executar no terminal
 Abrir como texto	Abrir como texto
@@ -1081,8 +1080,6 @@ Renombrando a '{}': {}	Renomeando para '{}': {}
 Dos archivos quedarían con el nombre '{}'	Dois arquivos ficariam com o nome '{}'
 1 nombre choca con otro archivo o queda vacío.	1 nome conflita com outro arquivo ou fica vazio.
 {} nombres chocan con otro archivo o quedan vacíos.	{} nomes conflitam com outro arquivo ou ficam vazios.
-Se va a renombrar 1 archivo.	1 arquivo será renomeado.
-Se van a renombrar {} archivos.	{} arquivos serão renomeados.
 Copia verificada: 1 archivo idéntico al original	Cópia verificada: 1 arquivo idêntico ao original
 Copia verificada: {} archivos idénticos al original	Cópia verificada: {} arquivos idênticos ao original
 1 grupo de duplicados encontrado:	1 grupo de duplicados encontrado:
@@ -1094,3 +1091,6 @@ No coincide con el original: {}	Não coincide com o original: {}
 1 elemento	1 item
 Mostrar	Mostrar
 Ocultar	Ocultar
+{} elementos seleccionados. Elige cómo cambiar sus nombres:	{} itens selecionados. Escolha como mudar os nomes:
+Se va a renombrar 1 elemento.	1 item será renomeado.
+Se van a renombrar {} elementos.	{} itens serão renomeados.

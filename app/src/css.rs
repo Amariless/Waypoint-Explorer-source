@@ -251,10 +251,12 @@ pub(crate) const APP_CSS: &str = "
 .picker-list row { border-radius: 6px; }
 .similar-note { opacity: 0.8; }
             .prefs-nav-box { background-color: @waypoint_surface2; border-right: 1px solid @waypoint_hair; }
-            .prefs-nav { background-color: transparent; }
-            .prefs-nav row { border-radius: 0; padding: 9px 16px; border-left: 3px solid transparent; background-color: transparent; background-image: none; }
-            .prefs-nav row:hover { background-color: alpha(currentColor, 0.06); }
-            .prefs-nav row:selected { background-color: alpha(@waypoint_accent, 0.14); border-left-color: @waypoint_accent; color: inherit; }
+            .prefs-nav { background-color: transparent; padding-top: 4px; }
+            /* La sección elegida se marca como en el panel lateral (según el estilo de resaltado
+            elegido): la rayita azul propia quedaba pegada al borde y cortada. */
+            .prefs-nav row { padding: 8px 10px; margin: 1px 6px; border-radius: 6px; }
+            .prefs-nav row:not(:selected) { background-color: transparent; background-image: none; }
+            .prefs-nav row:not(:selected):hover { background-color: alpha(currentColor, 0.06); }
             .prefs-nav row:selected label { font-weight: 600; }
             .prefs-title { font-weight: 600; }
             /* Interruptores, checks y campos de texto de la app. */
