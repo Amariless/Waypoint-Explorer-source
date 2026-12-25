@@ -47,6 +47,7 @@ mod preview_dialog;
 mod properties;
 mod rich_view;
 mod rules_dialog;
+mod screenfit;
 mod shortcuts;
 mod sidebar;
 mod split_pane;
@@ -3230,7 +3231,9 @@ impl SimpleComponent for AppModel {
         // visual. Maximizado se aplica recién al final de init() (ver
         // root.maximize() más abajo) — se necesita que la ventana ya
         // tenga su tamaño puesto primero.
-        root.set_default_size(startup_prefs.window_width.max(400), startup_prefs.window_height.max(300));
+        let (win_w, win_h) = screenfit::size(None, startup_prefs.window_width.max(400), startup_prefs.window_height.max(300));
+        root.set_default_size(win_w, win_h);
+        screenfit::watch(root.upcast_ref());
         let startup_maximized = startup_prefs.window_maximized;
         let busy_flag: Rc<Cell<bool>> = Rc::new(Cell::new(false));
         // Carpeta real donde arranca ESTA ventana — si vino un argumento

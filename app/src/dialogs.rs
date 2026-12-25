@@ -199,6 +199,7 @@ pub fn batch_rename(parent: &gtk::Window, paths: Vec<String>, on_confirm: impl F
         .default_width(520)
         .default_height(560)
         .build();
+    crate::screenfit::fit(&win);
     bind_escape_to_close(&win);
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -667,6 +668,7 @@ pub fn show_about(parent: &gtk::Window) {
 
 pub fn show_shortcuts(parent: &gtk::Window, on_customize: impl Fn() + 'static) {
     let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").title(crate::i18n::tr("Atajos de teclado")).default_width(480).default_height(680).build();
+    crate::screenfit::fit(&win);
     slim_titlebar(&win, crate::i18n::tr("Atajos de teclado"));
     // Bug real reportado: "la ventana se puede aplastar mucho, haciendo
     // que desaparezca la columna que dice qué hace el atajo" — cada fila

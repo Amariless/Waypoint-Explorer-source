@@ -233,6 +233,7 @@ fn extension_editor(notify: Rc<dyn Fn()>) -> gtk::Box {
 
 pub fn show(parent: &gtk::Window, current_theme: &str, current_winbtn: &str, current_startup_folder: &str, current_two_rows: bool, start_page: Option<&str>, cb: PrefsCallbacks) {
     let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").default_width(780).default_height(580).build();
+    crate::screenfit::fit(&win);
     win.add_css_class("prefs-window");
     crate::dialogs::bind_escape_to_close(&win);
     crate::dialogs::slim_titlebar(&win, crate::i18n::tr("Preferencias"));

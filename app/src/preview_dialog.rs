@@ -346,6 +346,7 @@ fn build_body(entry: &EntryMeta, stopper: &Stopper, page_nav: &PageNav, win: &gt
             }
         });
         win.set_default_size(900, 620);
+        crate::screenfit::fit(&win);
     } else if is_audio {
         // Portada (si tiene), datos y reproductor con barra de avance.
         let cover_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -435,6 +436,7 @@ fn build_body(entry: &EntryMeta, stopper: &Stopper, page_nav: &PageNav, win: &gt
     } else if is_pdf && waypoint_core::preview_docs::can_render_pdf() {
         body.append(&pdf_viewer(entry.path.clone(), page_nav));
         win.set_default_size(760, 820);
+        crate::screenfit::fit(&win);
     } else if !entry.is_dir && (is_office || ext_ref.is_some_and(waypoint_core::richdoc::is_rich_extension)) {
         // Con LibreOffice se ve con su formato real (como PDF); sin él, una página dibujada
         // acá con títulos, negritas, listas y tablas (docx, odt, xlsx, pptx, rtf, md, csv).
@@ -469,6 +471,7 @@ fn build_body(entry: &EntryMeta, stopper: &Stopper, page_nav: &PageNav, win: &gt
             },
         );
         win.set_default_size(780, 700);
+        crate::screenfit::fit(&win);
     } else if !entry.is_dir {
         // Texto y código. Se lee SOLO el tope de la vista previa en un hilo (un log gigante no
         // cuelga la ventana) y ahí mismo se resalta según el lenguaje. Un archivo de tipo
@@ -545,6 +548,7 @@ fn build_body(entry: &EntryMeta, stopper: &Stopper, page_nav: &PageNav, win: &gt
 /// llamar acá.
 pub fn show(parent: &gtk::Window, entries: Vec<EntryMeta>, index: usize) {
     let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").default_width(680).default_height(540).build();
+    crate::screenfit::fit(&win);
     crate::dialogs::viewer_titlebar(&win, "");
     let stopper: Stopper = Rc::new(RefCell::new(None));
     let page_nav: PageNav = Rc::new(RefCell::new(None));
@@ -633,6 +637,7 @@ pub fn show(parent: &gtk::Window, entries: Vec<EntryMeta>, index: usize) {
 /// Ventana con las diferencias entre dos archivos o carpetas (salida de `diff`), con colores.
 pub fn show_diff(parent: &gtk::Window, title: &str, text: &str) {
     let win = gtk::Window::builder().transient_for(parent).modal(false).icon_name("waypoint-explorer").default_width(860).default_height(620).title(title).build();
+    crate::screenfit::fit(&win);
     crate::dialogs::viewer_titlebar(&win, title);
     let dark = is_dark(parent);
     let h = waypoint_core::highlight::highlight("cambios.diff", text, dark);

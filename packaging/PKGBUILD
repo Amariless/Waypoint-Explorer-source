@@ -4,7 +4,7 @@
 # cuando exista la release. Cada release nueva: subir pkgver al de la etiqueta (sin la v) y regenerar el
 # checksum con `updpkgsums`.
 pkgname=waypoint-explorer-bin
-pkgver=1.0.1
+pkgver=1.0.2
 pkgrel=1
 pkgdesc='Explorador de archivos para KDE/GTK con notas, etiquetas, vista previa y vista simple de Descargas'
 arch=('x86_64')

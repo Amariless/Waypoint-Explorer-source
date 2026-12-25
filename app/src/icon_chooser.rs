@@ -24,6 +24,7 @@ const BATCH: usize = 48;
 pub fn show(parent: &gtk::Window, kind: Kind, current: Option<String>, on_pick: impl Fn(Option<String>) + 'static) {
     let win = crate::dialogs::modal_window(parent, "Elegir ícono");
     win.set_default_size(560, 540);
+    crate::screenfit::fit(&win);
     win.set_resizable(true);
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
