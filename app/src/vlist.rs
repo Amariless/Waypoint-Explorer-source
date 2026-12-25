@@ -647,6 +647,7 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             }
             let icon_size = icon_size_ref.get();
             let mini = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            mini.add_css_class("drag-chip");
             mini.set_margin_start(4);
             mini.set_margin_end(4);
             mini.set_margin_top(4);

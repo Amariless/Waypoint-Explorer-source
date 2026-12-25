@@ -722,12 +722,10 @@ pub(crate) const APP_CSS: &str = "
             /* Pedido real: 'ahora ya no muestra nada, ahora pon que se
             marque la CAJA (no el texto) con el blanco de antes'. Con el
             nativo apagado del todo (arriba) no queda NINGÚN indicio de
-            que una carpeta acepta el archivo — se prende esto a mano en
-            vez, en blanco fijo (no @waypoint_accent — así no vuelve a
-            depender de qué color de acento tenga el tema de turno). Se
-            aplica sobre el row/flowboxchild — el 'botón seleccionable'
-            entero, la CAJA — no sobre el Label del nombre solo. Ver
-            connect_enter/leave en entry_row.rs/grid_entry_row.rs. */
+            que una carpeta acepta el archivo — se prende esto a mano, en
+            el color del texto (no el de acento, para no depender del tema de
+            turno; el blanco fijo de antes no se veía en tema claro). Se
+            aplica sobre la fila o celda entera, no sobre el nombre solo. */
             /* outline, no border — pedido real: 'eso cambia el tamaño de
             la caja, haciendo que salten las cajas alrededor'. Un border
             de verdad ocupa espacio y empuja el layout; un outline se
@@ -735,7 +733,12 @@ pub(crate) const APP_CSS: &str = "
             apagarlo no mueve nada alrededor. outline-offset negativo lo
             mete un poco para adentro para que no se salga del borde de
             la fila. */
-            .drop-ok { background-color: alpha(#ffffff, 0.18); outline: 2px solid #ffffff; outline-offset: -2px; border-radius: 6px; }
+            .drop-ok { background-color: alpha(currentColor, 0.10); outline: 2px solid alpha(currentColor, 0.7); outline-offset: -2px; border-radius: 6px; }
+            /* Lo que se arrastra: con fondo propio, o el nombre queda del color del fondo de atrás. */
+            .drag-chip {
+                background-color: @waypoint_paper; color: @theme_fg_color;
+                border: 1px solid @waypoint_hair; border-radius: 8px; padding: 4px 8px;
+            }
             /* Pedido real (revisión de comodidad): 'no hay ninguna
             señal de cuál panel está activo en pantalla dividida' — un
             borde izquierdo del color de acento en el panel con el foco
