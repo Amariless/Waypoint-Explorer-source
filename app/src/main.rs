@@ -303,6 +303,7 @@ struct AppModel {
     // entrada) pero el Popover en sí es el mismo de siempre — evita ir
     // creando y desechando Popovers reales cada clic.
     open_with_popover: gtk::Popover,
+    open_with_host: gtk::Box,
     // Menú de clic derecho en el FONDO (ningún archivo puntual) — Nueva
     // carpeta/archivo/plantilla, Pegar, Actualizar. Separado del de arriba
     // porque las opciones no tienen nada que ver con un ítem concreto.
@@ -3444,6 +3445,9 @@ impl SimpleComponent for AppModel {
         context_popover.set_has_arrow(true);
         let open_with_popover = gtk::Popover::new();
         open_with_popover.set_has_arrow(true);
+        // Con muchas apps la lista se salía de la pantalla: entra con desplazamiento, como los menús.
+        let open_with_host = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        helpers::set_scrollable_menu(&open_with_popover, &open_with_host);
         let background_popover = gtk::Popover::new();
 
         // Vista simple compartida — el panel dividido aplica el mismo
@@ -3497,6 +3501,7 @@ impl SimpleComponent for AppModel {
             context_idx: None,
             bg_service_host: gtk::Box::new(gtk::Orientation::Vertical, 2),
             open_with_popover,
+            open_with_host,
             background_popover,
             context_pos: (0.0, 0.0),
             background_pos: (0.0, 0.0),
@@ -4242,7 +4247,7 @@ impl SimpleComponent for AppModel {
             btn.add_controller(gesture);
         }
         // Con un menú abierto no salen los recuadros de las filas: lo tapaban.
-        for menu in [&model.context_popover, &model.background_popover] {
+        for menu in [&model.context_popover, &model.background_popover, &model.open_with_popover] {
             menu.connect_show(|_| vlist::set_tooltips_enabled(false));
             menu.connect_closed(|_| vlist::set_tooltips_enabled(true));
         }

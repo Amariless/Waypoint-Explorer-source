@@ -251,6 +251,8 @@ pub(crate) const APP_CSS: &str = "
 .picker-list row { border-radius: 6px; }
 .similar-note { opacity: 0.8; }
             .prefs-nav-box { background-color: @waypoint_surface2; border-right: 1px solid @waypoint_hair; }
+            /* El logo de Acerca de quedaba del tamaño de un ícono de menú. */
+            window.aboutdialog image.large-icons { -gtk-icon-size: 64px; }
             .prefs-nav { background-color: transparent; padding-top: 4px; }
             /* La sección elegida se marca como en el panel lateral (según el estilo de resaltado
             elegido): la rayita azul propia quedaba pegada al borde y cortada. */

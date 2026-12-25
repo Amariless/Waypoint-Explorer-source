@@ -666,7 +666,10 @@ pub fn show_about(parent: &gtk::Window) {
         .website_label(crate::i18n::tr("Descargas y novedades"))
         .authors(vec!["Amariless".to_string()])
         .copyright("© 2026 Amariless")
-        .license_type(gtk::License::MitX11)
+        // La licencia va entera en su pestaña: con la de fábrica GTK escribe «Consulte la La licencia».
+        .license_type(gtk::License::Custom)
+        .license(include_str!("../../LICENSE"))
+        .wrap_license(true)
         .build();
     if let Some(logo) = crate::app_icon::logo_texture() {
         about.set_logo(Some(&logo));

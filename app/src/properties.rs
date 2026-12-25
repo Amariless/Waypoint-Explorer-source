@@ -225,7 +225,10 @@ fn parent_of(path: &str) -> String {
 fn open_with_row(slot: gtk::Box, mime: String) {
     let wanted = mime.clone();
     spawn_then(
-        move || (waypoint_core::apps::list_apps_for_mime(wanted.clone()), waypoint_core::apps::get_default_app_for_mime(wanted).map(|a| a.id)),
+        move || {
+            let current = waypoint_core::apps::get_default_app_for_mime(wanted.clone()).map(|a| a.id);
+            (waypoint_core::apps::tidy_apps(waypoint_core::apps::list_apps_for_mime(wanted), current.as_deref()), current)
+        },
         move |(apps, current)| {
             if apps.is_empty() {
                 return;

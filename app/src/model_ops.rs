@@ -970,8 +970,9 @@ impl AppModel {
         let mime = entry.mime.clone();
         let apps = mime.as_deref().map(|m| waypoint_core::apps::list_apps_for_mime(m.to_string())).unwrap_or_default();
         let current_default = mime.as_deref().and_then(|m| waypoint_core::apps::get_default_app_for_mime(m.to_string())).map(|a| a.id);
+        let apps = waypoint_core::apps::tidy_apps(apps, current_default.as_deref());
         let list_box = self.open_with_body(&entry.path, apps, current_default, mime, sender);
-        self.open_with_popover.set_child(Some(&list_box));
+        crate::helpers::replace_child(&self.open_with_host, &list_box);
         self.reparent_popover_to_active_view(&self.open_with_popover.clone());
 
         let (x, y) = self.context_pos;
@@ -1029,8 +1030,9 @@ impl AppModel {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
             row.append(&Self::open_with_button(&app.name, &app.exec, path, sender));
             // Estrellita: poner la app como predeterminada para este tipo (rellena = ya lo es).
+            // Con un ✓ en cada fila parecían estar todas elegidas.
             let is_default = current_default.as_deref() == Some(app.id.as_str());
-            let default_btn = gtk::Button::builder().icon_name("object-select-symbolic").css_classes(if is_default { vec!["flat"] } else { vec!["flat", "dim-label"] }).build();
+            let default_btn = gtk::Button::builder().icon_name(if is_default { "starred-symbolic" } else { "non-starred-symbolic" }).css_classes(if is_default { vec!["flat"] } else { vec!["flat", "dim-label"] }).build();
             default_btn.set_tooltip_text(Some(crate::i18n::tr(if is_default { "Ya es la app predeterminada para este tipo" } else { "Poner como predeterminada para este tipo" })));
             default_btn.set_sensitive(!is_default);
             if let Some(m) = mime.clone() {
@@ -1058,8 +1060,8 @@ impl AppModel {
         let all = gtk::Button::builder().label(crate::i18n::tr("Todas las aplicaciones…")).css_classes(["flat"]).build();
         all.child().unwrap().set_halign(gtk::Align::Start);
         {
-            let (popover, path, sender) = (self.open_with_popover.clone(), path.to_string(), sender.clone());
-            all.connect_clicked(move |_| popover.set_child(Some(&Self::all_apps_view(&path, &sender))));
+            let (host, path, sender) = (self.open_with_host.clone(), path.to_string(), sender.clone());
+            all.connect_clicked(move |_| crate::helpers::replace_child(&host, &Self::all_apps_view(&path, &sender)));
         }
         list_box.append(&all);
         list_box
@@ -1116,7 +1118,7 @@ impl AppModel {
             row.append(&mv);
             col.append(&row);
         }
-        self.open_with_popover.set_child(Some(&col));
+        crate::helpers::replace_child(&self.open_with_host, &col);
         self.reparent_popover_to_active_view(&self.open_with_popover.clone());
         let (x, y) = self.context_pos;
         self.open_with_popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
@@ -1129,9 +1131,9 @@ impl AppModel {
     /// EntryMeta a mano (la carpeta ACTUAL no es una fila de la lista).
     pub(crate) fn show_open_with_for(&mut self, path: String, mime: String, sender: &ComponentSender<Self>) {
         self.background_popover.popdown();
-        let apps = waypoint_core::apps::list_apps_for_mime(mime);
+        let apps = waypoint_core::apps::tidy_apps(waypoint_core::apps::list_apps_for_mime(mime), None);
         let list_box = self.open_with_body(&path, apps, None, None, sender);
-        self.open_with_popover.set_child(Some(&list_box));
+        crate::helpers::replace_child(&self.open_with_host, &list_box);
         self.reparent_popover_to_active_view(&self.open_with_popover.clone());
 
         let (x, y) = self.background_pos;
@@ -1170,7 +1172,7 @@ impl AppModel {
                 list_box.append(&btn);
             }
         }
-        self.open_with_popover.set_child(Some(&list_box));
+        crate::helpers::replace_child(&self.open_with_host, &list_box);
         self.reparent_popover_to_active_view(&self.open_with_popover.clone());
         let (x, y) = self.context_pos;
         let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);

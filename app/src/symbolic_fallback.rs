@@ -31,6 +31,7 @@ const ICONS: &[(&str, &str)] = &[
     ("insert-link-symbolic", include_str!("../icons-fallback/insert-link-symbolic.svg")),
     ("insert-text-symbolic", include_str!("../icons-fallback/insert-text-symbolic.svg")),
     ("mail-send-symbolic", include_str!("../icons-fallback/mail-send-symbolic.svg")),
+    ("non-starred-symbolic", include_str!("../icons-fallback/non-starred-symbolic.svg")),
     ("package-x-generic-symbolic", include_str!("../icons-fallback/package-x-generic-symbolic.svg")),
     ("phone-symbolic", include_str!("../icons-fallback/phone-symbolic.svg")),
     ("preferences-desktop-default-applications-symbolic", include_str!("../icons-fallback/preferences-desktop-default-applications-symbolic.svg")),

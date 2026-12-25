@@ -485,6 +485,15 @@ pub fn list_apps_for_mime(mime: String) -> Vec<AppEntry> {
         .collect()
 }
 
+/// Para enseñar la lista: primero la predeterminada, el resto por nombre, y sin las repetidas
+/// (Chrome, por ejemplo, instala dos accesos iguales). Sin esto el orden cambiaba cada vez.
+pub fn tidy_apps(mut apps: Vec<AppEntry>, default: Option<&str>) -> Vec<AppEntry> {
+    apps.sort_by_cached_key(|a| (Some(a.id.as_str()) != default, a.name.to_lowercase(), a.no_display, a.id.clone()));
+    let mut seen = std::collections::HashSet::new();
+    apps.retain(|a| seen.insert((a.name.clone(), a.exec.clone())));
+    apps
+}
+
 /// Con qué app se abre este tipo de archivo AHORA MISMO — para la pestaña
 /// "General" de Propiedades ("Abrir con", como cualquier explorador de
 /// verdad). Es una asociación por MIMETYPE (spec freedesktop), no por
@@ -677,5 +686,26 @@ mod shortcut_tests {
         std::fs::remove_file(a).unwrap();
         std::fs::remove_file(b).unwrap();
         std::fs::remove_dir(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app(id: &str, name: &str, no_display: bool) -> AppEntry {
+        let (id, name) = (id.to_string(), name.to_string());
+        AppEntry { id, original_name: name.clone(), exec: format!("{name} %U"), name, icon: None, icon_path: None,
+            categories: Vec::new(), mime_types: Vec::new(), no_display, path: String::new(), is_user_override: false, is_flatpak: false }
+    }
+
+    #[test]
+    fn la_lista_de_apps_sale_ordenada_y_sin_repetidas() {
+        let apps = vec![app("z.desktop", "Zeta", false), app("com.google.Chrome.desktop", "Google Chrome", true),
+            app("google-chrome.desktop", "Google Chrome", false), app("a.desktop", "alfa", false)];
+        let ids = |v: Vec<AppEntry>| v.into_iter().map(|a| a.id).collect::<Vec<_>>();
+        assert_eq!(ids(tidy_apps(apps.clone(), None)), ["a.desktop", "google-chrome.desktop", "z.desktop"]);
+        // La predeterminada va primero y es la que se conserva aunque sea la copia oculta.
+        assert_eq!(ids(tidy_apps(apps, Some("com.google.Chrome.desktop"))), ["com.google.Chrome.desktop", "a.desktop", "z.desktop"]);
     }
 }

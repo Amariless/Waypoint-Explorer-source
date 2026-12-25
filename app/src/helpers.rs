@@ -843,6 +843,13 @@ pub(crate) fn new_items_menu(into: &gtk::Box, sender: &ComponentSender<AppModel>
     }
 }
 
+pub fn replace_child(host: &gtk::Box, child: &impl IsA<gtk::Widget>) {
+    while let Some(old) = host.first_child() {
+        host.remove(&old);
+    }
+    host.append(child);
+}
+
 /// Pone `content` como menú del popover. Se abre hacia abajo o hacia arriba según dónde haya
 /// lugar y, si no entra en ninguno de los dos, se abre al costado del puntero (corrido hacia
 /// arriba quedaba con una opción cualquiera bajo el cursor); solo se desplaza cuando es más alto
