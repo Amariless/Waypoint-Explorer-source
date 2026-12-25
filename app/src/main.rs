@@ -863,7 +863,8 @@ enum AppMsg {
     PerformPasteReal(ClipMode, Vec<(String, fs_ops::ConflictMode)>, String, bool),
     /// El último dato: si algún archivo se REEMPLAZÓ (entonces no se ofrece deshacer).
     /// (resultado, modo, cuántos se reemplazaban, sus fichas en la papelera, venía del portapapeles)
-    PasteRealDone(Result<Vec<(String, String)>, String>, ClipMode, usize, Vec<String>, bool),
+    /// (lo hecho y el error que lo cortó), modo, cuántos reemplazó, sus fichas, vino del portapapeles, orígenes.
+    PasteRealDone(fs_ops::PlanOutcome, ClipMode, usize, Vec<String>, bool, Vec<String>),
     /// Ctrl+Shift+P.
     OpenPalette,
     /// Copiar (true) o mover lo seleccionado a la carpeta del otro panel.
@@ -885,7 +886,7 @@ enum AppMsg {
     // Soltar un archivo arrastrado desde el panel de pantalla dividida o
     // sobre una pestaña — antes se tragaba el error en silencio
     // (.is_ok() sin más) además de correr sincrónico.
-    DropMoveDone(Result<dnd::Done, String>),
+    DropMoveDone((dnd::Done, Option<String>)),
     BackgroundProperties,
     PerformNewFromTemplate(String, String),
     ContextCreateShortcut,
@@ -925,7 +926,7 @@ enum AppMsg {
     /// El área de archivos cambió de ancho (ventana, panel de información...).
     ContentResized,
     /// Resultado de deshacer/rehacer: la acción inversa y si fue un rehacer.
-    UndoDone(Result<UndoAction, String>, bool),
+    UndoDone(UndoReport, bool),
     SetViewMode(ViewMode),
     ToggleSplitView,
     DroppedFromSplit(String),
@@ -5213,7 +5214,9 @@ impl SimpleComponent for AppModel {
                 let s = sender.clone();
                 std::thread::spawn(move || s.input(AppMsg::DeleteDone(fs_ops::delete_permanently(paths), None, Vec::new())));
             }
-            AppMsg::DeleteDone(result, min_index, undo_items) => {
+            AppMsg::DeleteDone(result, min_index, mut undo_items) => {
+                // Con un error a medias, lo que sí salió tiene que poder deshacerse.
+                undo_items.retain(|(name, parent)| std::fs::symlink_metadata(std::path::Path::new(parent).join(name)).is_err());
                 if let Err(e) = result {
                     self.error = Some(format!("No se pudo eliminar: {e}"));
                 } else {
@@ -5224,13 +5227,13 @@ impl SimpleComponent for AppModel {
                     // El teclado sigue donde estaba (sin seleccionar nada); sin esto el foco
                     // saltaba a la cabecera de las columnas.
                     self.focus_index_after_load = min_index;
-                    if !undo_items.is_empty() {
-                        self.push_undo(UndoAction::Delete(undo_items));
-                    }
-                    self.refresh_split();
-                    let path = self.current_path.clone();
-                    self.load(&path, &sender);
                 }
+                if !undo_items.is_empty() {
+                    self.push_undo(UndoAction::Delete(undo_items));
+                }
+                self.refresh_split();
+                let path = self.current_path.clone();
+                self.load(&path, &sender);
             }
             AppMsg::RestoreTrashItem(entry) => {
                 if let Err(e) = fs_ops::restore_trash_entry(&entry.id) {
@@ -5490,10 +5493,7 @@ impl SimpleComponent for AppModel {
                     let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
                 std::thread::spawn(move || {
                     let result = waypoint_core::archive::compress_dir_contents(&source, &dest.to_string_lossy(), Some(&progress))
-                        .map(|()| dest.to_string_lossy().to_string());
-                    if result.is_err() {
-                        let _ = std::fs::remove_file(&dest);
-                    }
+                        ;
                     s.input(AppMsg::CompressDone(result));
                 });
                 });
@@ -5521,10 +5521,7 @@ impl SimpleComponent for AppModel {
                     let s = sender.clone();
                     let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
                 std::thread::spawn(move || {
-                    let result = waypoint_core::archive::compress_paths(&paths, &dest.to_string_lossy(), Some(&progress)).map(|()| dest.to_string_lossy().to_string());
-                    if result.is_err() {
-                        let _ = std::fs::remove_file(&dest);
-                    }
+                    let result = waypoint_core::archive::compress_paths(&paths, &dest.to_string_lossy(), Some(&progress));
                     s.input(AppMsg::CompressDone(result));
                 });
                 });
@@ -5565,10 +5562,7 @@ impl SimpleComponent for AppModel {
                     let s = sender.clone();
                     let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
                     std::thread::spawn(move || {
-                        let result = waypoint_core::archive::compress_paths_with(&paths, &dest.to_string_lossy(), &opts, Some(&progress)).map(|()| dest.to_string_lossy().to_string());
-                        if result.is_err() {
-                            let _ = std::fs::remove_file(&dest);
-                        }
+                        let result = waypoint_core::archive::compress_paths_with(&paths, &dest.to_string_lossy(), &opts, Some(&progress));
                         s.input(AppMsg::CompressDone(result));
                     });
                 });
@@ -5878,21 +5872,21 @@ impl SimpleComponent for AppModel {
                     s.input(AppMsg::UndoDone(perform_undo(action), is_redo));
                 });
             }
-            AppMsg::UndoDone(result, was_redo) => match result {
-                Ok(inverse) => {
-                    // La inversa va a la pila contraria (sin tocar la de rehacer al deshacer).
-                    if matches!(inverse, UndoAction::Nothing) {
-                    } else if was_redo {
-                        self.undo_stack.push(inverse);
-                    } else {
-                        self.redo_stack.push(inverse);
-                    }
-                    self.refresh_split();
-                    let cur = self.current_path.clone();
-                    self.load(&cur, &sender);
+            AppMsg::UndoDone(report, was_redo) => {
+                // La inversa va a la pila contraria; lo que no se pudo, se queda en la suya.
+                if let Some(left) = report.left {
+                    if was_redo { &mut self.redo_stack } else { &mut self.undo_stack }.push(left);
                 }
-                Err(e) => self.error = Some(format!("No se pudo {}: {e}", if was_redo { "rehacer" } else { "deshacer" })),
-            },
+                if !matches!(report.done, UndoAction::Nothing) {
+                    if was_redo { &mut self.undo_stack } else { &mut self.redo_stack }.push(report.done);
+                }
+                if let Some(e) = report.error {
+                    self.error = Some(format!("No se pudo {}: {e}", if was_redo { "rehacer" } else { "deshacer" }));
+                }
+                self.refresh_split();
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
+            }
             AppMsg::SetViewMode(mode) => {
                 self.view_mode = mode;
                 self.split_pane.emit(split_pane::SplitPaneMsg::SetViewGrid(mode == ViewMode::Grid));
@@ -6142,20 +6136,18 @@ impl SimpleComponent for AppModel {
                     s.input(AppMsg::DropMoveDone(dnd::transfer_undoable(paths, dest, copy)));
                 });
             }
-            AppMsg::DropMoveDone(result) => {
-                match result {
-                    Err(e) => self.error = Some(format!("No se pudo mover: {e}")),
-                    Ok(done) => {
-                        match done {
-                            dnd::Done::Moved(pairs) if !pairs.is_empty() => self.push_undo(UndoAction::Move(pairs)),
-                            dnd::Done::Copied(pairs) if !pairs.is_empty() => self.push_undo(UndoAction::Copy(pairs.into_iter().map(|(_, copy)| copy).collect())),
-                            _ => {}
-                        }
-                        self.refresh_split();
-                        let cur = self.current_path.clone();
-                        self.load(&cur, &sender);
-                    }
+            AppMsg::DropMoveDone((done, error)) => {
+                if let Some(e) = error {
+                    self.error = Some(format!("No se pudo mover: {e}"));
                 }
+                match done {
+                    dnd::Done::Moved(pairs) if !pairs.is_empty() => self.push_undo(UndoAction::Move(pairs)),
+                    dnd::Done::Copied(pairs) if !pairs.is_empty() => self.push_undo(UndoAction::Copy(pairs.into_iter().map(|(_, copy)| copy).collect())),
+                    _ => {}
+                }
+                self.refresh_split();
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
             }
             AppMsg::CopySelected => {
                 // cascade_move (no cascade_delete) — copiar es, en el
@@ -6295,10 +6287,7 @@ impl SimpleComponent for AppModel {
                     let s = sender.clone();
                     let progress = me.start_op_progress(sender, "Comprimiendo…", &dest.to_string_lossy());
                 std::thread::spawn(move || {
-                    let result = waypoint_core::archive::compress_paths(&paths, &dest.to_string_lossy(), Some(&progress)).map(|()| dest.to_string_lossy().to_string());
-                    if result.is_err() {
-                        let _ = std::fs::remove_file(&dest);
-                    }
+                    let result = waypoint_core::archive::compress_paths(&paths, &dest.to_string_lossy(), Some(&progress));
                     s.input(AppMsg::CompressDone(result));
                 });
                 });
@@ -6904,38 +6893,10 @@ impl SimpleComponent for AppModel {
                             self.busy_flag.set(true);
                             let s = sender.clone();
                             std::thread::spawn(move || {
-                                let tmp = std::env::temp_dir().join("waypoint-archive-move").join(uuid::Uuid::new_v4().to_string());
-                                let result = waypoint_core::archive::extract_entries(&src_archive, &internals, &tmp.to_string_lossy())
-                                    .and_then(|_| {
-                                        // extract_entries preserva la ruta
-                                        // COMPLETA de cada `i` adentro de
-                                        // `tmp` (ej. "Carlos Duty/audios/
-                                        // foo.mp3", no solo "foo.mp3") — acá
-                                        // se apunta directo a esa ruta
-                                        // completa por cada selección;
-                                        // add_entries ya se encarga de tomar
-                                        // solo su nombre propio (file_name())
-                                        // al agregarla, sin arrastrar a sus
-                                        // carpetas ancestras.
-                                        let sources: Vec<String> = internals.iter().map(|i| tmp.join(i).to_string_lossy().to_string()).collect();
-                                        waypoint_core::archive::add_entries(&dest_archive, &sources, &dest_internal)
-                                    });
-                                let _ = std::fs::remove_dir_all(&tmp);
-                                let mut clear_clipboard = false;
-                                let outcome: Result<(), String> = match result {
-                                    Err(e) => Err(format!("No se pudo mover/copiar entre comprimidos: {e}")),
-                                    Ok(()) => {
-                                        if matches!(mode, ClipMode::Cut) {
-                                            clear_clipboard = true;
-                                            match waypoint_core::archive::delete_entries(&src_archive, &internals) {
-                                                Err(e) => Err(format!("Se copió al destino, pero no se pudo borrar del comprimido de origen: {e}")),
-                                                Ok(()) => Ok(()),
-                                            }
-                                        } else {
-                                            Ok(())
-                                        }
-                                    }
-                                };
+                                let cut = matches!(mode, ClipMode::Cut);
+                                let outcome = waypoint_core::archive::transfer_between_archives(&src_archive, &internals, &dest_archive, &dest_internal, cut)
+                                    .map_err(|e| format!("No se pudo mover/copiar entre comprimidos: {e}"));
+                                let clear_clipboard = cut && outcome.is_ok();
                                 s.input(AppMsg::PasteArchiveDone(outcome, clear_clipboard));
                             });
                         }
@@ -7072,7 +7033,7 @@ impl SimpleComponent for AppModel {
                     .iter()
                     .filter(|(_, m)| *m == fs_ops::ConflictMode::Overwrite)
                     .filter_map(|(p, _)| Some(std::path::Path::new(&dest).join(std::path::Path::new(p).file_name()?)))
-                    .filter(|target| target.exists())
+                    .filter(|target| std::fs::symlink_metadata(target).is_ok())
                     .map(|target| target.to_string_lossy().to_string())
                     .collect();
                 me.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
@@ -7093,51 +7054,61 @@ impl SimpleComponent for AppModel {
                 }
                 let s = sender.clone();
                 std::thread::spawn(move || {
-                    let result = match mode {
-                        ClipMode::Copy => fs_ops::copy_paths_plan(plan, dest, Some(&progress)),
-                        ClipMode::Cut => fs_ops::move_paths_plan(plan, dest, Some(&progress)),
+                    let sources: Vec<String> = plan.iter().map(|(p, _)| p.clone()).collect();
+                    let (done, error) = match mode {
+                        ClipMode::Copy => fs_ops::copy_paths_partial(plan, dest, Some(&progress)),
+                        ClipMode::Cut => fs_ops::move_paths_partial(plan, dest, Some(&progress)),
                     };
-                    let ids = if replaced.is_empty() || result.is_err() { Vec::new() } else { fs_ops::trashed_ids(&replaced) };
-                    s.input(AppMsg::PasteRealDone(result, mode, replaced.len(), ids, from_clipboard));
+                    // Solo lo reemplazado por algo que sí llegó (lo demás el núcleo ya lo devolvió).
+                    let replaced: Vec<String> = replaced.into_iter().filter(|r| done.iter().any(|(_, to)| to == r)).collect();
+                    let ids = if replaced.is_empty() { Vec::new() } else { fs_ops::trashed_ids(&replaced) };
+                    s.input(AppMsg::PasteRealDone((done, error), mode, replaced.len(), ids, from_clipboard, sources));
                 });
                 });
             }
-            AppMsg::PasteRealDone(result, mode, replaced, replaced_ids, from_clipboard) => {
+            AppMsg::PasteRealDone((pairs, error), mode, replaced, replaced_ids, from_clipboard, sources) => {
                 self.op_progress = None;
                 taskbar::set_progress(None);
-                if result.is_ok() && !self.window.is_active() {
+                if error.is_none() && !self.window.is_active() {
                     let what = if matches!(mode, ClipMode::Cut) { "Se terminó de mover" } else { "Se terminó de copiar" };
                     taskbar::notify("Waypoint Explorer", what);
                 }
                 self.busy_label = None;
                 self.busy_flag.set(false);
                 self.next_queued();
-                match result {
-                    Err(e) if e == "Cancelado" => {}
-                    Err(e) => self.error = Some(format!("No se pudo pegar: {e}")),
-                    Ok(pairs) => {
-                        if matches!(mode, ClipMode::Copy) && !pairs.is_empty() && preferences::load().verify_copies {
-                            sender.input(AppMsg::ShowNotice("Verificando la copia…".to_string()));
-                            let (s, pairs) = (sender.clone(), pairs.clone());
-                            std::thread::spawn(move || s.input(AppMsg::VerifyDone(fs_ops::verify_copies(&pairs))));
-                        }
-                        let made = if matches!(mode, ClipMode::Cut) {
-                            if from_clipboard {
-                                self.clipboard = None;
-                                sysclip::clear();
-                            }
-                            (!pairs.is_empty()).then_some(UndoAction::Move(pairs))
-                        } else {
-                            (!pairs.is_empty()).then(|| UndoAction::Copy(pairs.into_iter().map(|(_, copy)| copy).collect()))
-                        };
-                        // Si de algo reemplazado no se encontró la ficha, mejor no ofrecer un
-                        // deshacer que deje las cosas a medias.
-                        match made {
-                            Some(made) if replaced == 0 => self.push_undo(made),
-                            Some(made) if replaced_ids.len() == replaced => self.push_undo(UndoAction::Replace { made: Box::new(made), replaced: replaced_ids }),
-                            _ => {}
-                        }
+                if matches!(mode, ClipMode::Cut) && from_clipboard && !(pairs.is_empty() && error.is_some()) {
+                    // Lo que no se llegó a mover sigue cortado, para volver a pegarlo.
+                    let rest: Vec<String> = if error.is_some() { sources.into_iter().filter(|p| !pairs.iter().any(|(from, _)| from == p)).collect() } else { Vec::new() };
+                    if rest.is_empty() {
+                        self.clipboard = None;
+                        sysclip::clear();
+                    } else {
+                        sysclip::publish(&rest, true);
+                        self.clipboard = Some((ClipMode::Cut, rest));
                     }
+                }
+                if let Some(e) = error.as_ref().filter(|e| *e != "Cancelado") {
+                    self.error = Some(format!("No se pudo pegar: {e}"));
+                }
+                if error.is_none() && matches!(mode, ClipMode::Copy) && !pairs.is_empty() && preferences::load().verify_copies {
+                    sender.input(AppMsg::ShowNotice("Verificando la copia…".to_string()));
+                    let (s, pairs) = (sender.clone(), pairs.clone());
+                    std::thread::spawn(move || s.input(AppMsg::VerifyDone(fs_ops::verify_copies(&pairs))));
+                }
+                // Lo que sí se hizo se puede deshacer, aunque el resto fallara o se cancelara.
+                let made = if pairs.is_empty() {
+                    None
+                } else if matches!(mode, ClipMode::Cut) {
+                    Some(UndoAction::Move(pairs))
+                } else {
+                    Some(UndoAction::Copy(pairs.into_iter().map(|(_, copy)| copy).collect()))
+                };
+                // Si de algo reemplazado no se encontró la ficha, mejor no ofrecer un
+                // deshacer que deje las cosas a medias.
+                match made {
+                    Some(made) if replaced == 0 => self.push_undo(made),
+                    Some(made) if replaced_ids.len() == replaced => self.push_undo(UndoAction::Replace { made: Box::new(made), replaced: replaced_ids }),
+                    _ => {}
                 }
                 self.refresh_split();
                 let cur = self.current_path.clone();

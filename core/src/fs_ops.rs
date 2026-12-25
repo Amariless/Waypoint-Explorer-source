@@ -1781,6 +1781,28 @@ fn move_one(src: &Path, dest: &Path, mode: ConflictMode, prog: Option<&OpProgres
 /// que la cortó, si lo hubo.
 pub type PlanOutcome = (Vec<(String, String)>, Option<String>);
 
+/// Devuelve `current` a `original` (deshacer un movimiento): con su nombre de antes, aunque al
+/// moverlo se hubiera numerado, y creando la carpeta si ya no está. Si ese nombre se ocupó
+/// mientras tanto, queda numerado. Devuelve dónde quedó.
+pub fn move_back(current: &str, original: &str) -> Result<String, String> {
+    let (current, original) = (Path::new(current), Path::new(original));
+    if !taken(current) {
+        let name = current.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        return Err(format!("'{name}' ya no está donde se dejó"));
+    }
+    let parent = original.parent().ok_or("Ruta inválida")?;
+    fs::create_dir_all(parent).map_err(|e| format!("no se pudo recrear la carpeta original: {e}"))?;
+    let landed = if current.parent() == Some(parent) { current.to_path_buf() } else { move_one(current, parent, ConflictMode::AutoRename, None)?.unwrap_or_else(|| current.to_path_buf()) };
+    if landed != original && !taken(original) {
+        let old_key = sidecar::canon_key_path(&landed);
+        if rename_noreplace(&landed, original).is_ok() {
+            metadata_migrate::on_path_moved(&old_key, &sidecar::canon_key_path(original));
+            return Ok(original.to_string_lossy().to_string());
+        }
+    }
+    Ok(landed.to_string_lossy().to_string())
+}
+
 pub fn copy_paths(paths: Vec<String>, dest_dir: String, mode: ConflictMode) -> Result<(), String> {
     copy_paths_progress(paths, dest_dir, mode, None)
 }

@@ -154,7 +154,15 @@ impl AppModel {
                     // Lugar sin papelera (red, MTP, kio-fuse...): en vez de un
                     // error críptico, se ofrece borrar para siempre (con aviso).
                     Err(e) if fs_ops::trash_unsupported_error(&e) => {
-                        s.input(AppMsg::DeleteNoTrash(paths));
+                        let left: Vec<String> = paths.into_iter().filter(|p| std::fs::symlink_metadata(p).is_ok()).collect();
+                        // Si es por permisos, ofrecer «eliminar para siempre» no tiene sentido.
+                        let denied = left.iter().any(|p| std::path::Path::new(p).parent().is_some_and(|d| !fs_ops::dir_writable(&d.to_string_lossy())));
+                        if denied {
+                            s.input(AppMsg::DeleteDone(Err("No tienes permiso para eliminar en esta carpeta".to_string()), min_index, undo_items));
+                        } else {
+                            s.input(AppMsg::DeleteDone(Ok(()), min_index, undo_items));
+                            s.input(AppMsg::DeleteNoTrash(left));
+                        }
                         return;
                     }
                     r => r,

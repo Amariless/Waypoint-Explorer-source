@@ -248,10 +248,10 @@ pub enum Done {
 
 /// Mueve o copia `paths` a `dest` y devuelve lo que hizo (para Ctrl+Z). Copiar solo aplica entre
 /// carpetas reales (adentro de comprimidos se usa move_paths_smart, que extrae/agrega según el caso).
-pub fn transfer_undoable(paths: Vec<String>, dest: String, copy: bool) -> Result<Done, String> {
+pub fn transfer_undoable(paths: Vec<String>, dest: String, copy: bool) -> (Done, Option<String>) {
     // Arrastre con Ctrl+Mayús: enlaces simbólicos (el deshacer los quita como a una copia).
     if !paths.is_empty() && paths.iter().all(|p| p.starts_with(LINK_MARK)) {
-        let mut made = Vec::new();
+        let (mut made, mut error) = (Vec::new(), None);
         for p in &paths {
             let src = p.trim_start_matches(LINK_MARK);
             let name = std::path::Path::new(src).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -259,26 +259,32 @@ pub fn transfer_undoable(paths: Vec<String>, dest: String, copy: bool) -> Result
                 continue;
             }
             let target = fs_ops::fresh_path(&std::path::Path::new(&dest).join(&name));
-            std::os::unix::fs::symlink(src, &target).map_err(|e| format!("No se pudo crear el enlace: {e}"))?;
-            made.push((src.to_string(), target.to_string_lossy().to_string()));
+            match std::os::unix::fs::symlink(src, &target) {
+                Ok(()) => made.push((src.to_string(), target.to_string_lossy().to_string())),
+                Err(e) => {
+                    error = Some(format!("No se pudo crear el enlace: {e}"));
+                    break;
+                }
+            }
         }
-        return Ok(if made.is_empty() { Done::Nothing } else { Done::Copied(made) });
+        return (Done::Copied(made), error);
     }
     // Soltar en la misma carpeta donde ya están no hace nada (ni mover ni copiar).
     let paths: Vec<String> = paths.into_iter().filter(|p| std::path::Path::new(p).parent() != Some(std::path::Path::new(&dest))).collect();
     if paths.is_empty() {
-        return Ok(Done::Nothing);
+        return (Done::Nothing, None);
     }
     let all_real = archive::parse_virtual_path(&dest).is_none() && paths.iter().all(|p| archive::parse_virtual_path(p).is_none());
     if all_real {
-        let plan_mode = fs_ops::ConflictMode::AutoRename;
+        let plan = paths.into_iter().map(|p| (p, fs_ops::ConflictMode::AutoRename)).collect();
         if copy {
-            let plan = paths.into_iter().map(|p| (p, plan_mode)).collect();
-            return fs_ops::copy_paths_plan(plan, dest, None).map(Done::Copied);
+            let (done, error) = fs_ops::copy_paths_partial(plan, dest, None);
+            return (Done::Copied(done), error);
         }
-        return fs_ops::move_paths(paths, dest, plan_mode).map(Done::Moved);
+        let (done, error) = fs_ops::move_paths_partial(plan, dest, None);
+        return (Done::Moved(done), error);
     }
-    archive::move_paths_smart(paths, dest).map(|()| Done::Nothing)
+    (Done::Nothing, archive::move_paths_smart(paths, dest).err())
 }
 
 #[cfg(test)]

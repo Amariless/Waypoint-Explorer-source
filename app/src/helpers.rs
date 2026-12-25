@@ -548,80 +548,122 @@ pub(crate) fn name_and_parent(path: &str) -> Result<(String, String), String> {
     Ok((name, parent))
 }
 
-/// Revierte una `UndoAction` de verdad — función libre (no método de AppModel) porque corre en un
-/// hilo de fondo (ver AppMsg::Undo), sin acceso a `self`. Devuelve la acción INVERSA: la que, al
-/// revertirse a su vez, vuelve a aplicar lo que se acaba de revertir (así Rehacer es lo mismo que
-/// Deshacer sobre la otra pila). Mismo criterio "mejor esfuerzo" que el resto de la app: si una
-/// parte de un lote falla, se corta ahí.
-pub(crate) fn perform_undo(action: UndoAction) -> Result<UndoAction, String> {
-    match action {
-        UndoAction::Replace { made, replaced } => {
-            perform_undo(*made)?;
-            for id in &replaced {
-                fs_ops::restore_trash_entry(id)?;
+/// Lo que pasó al deshacer (o rehacer).
+#[derive(Debug, Clone)]
+pub(crate) struct UndoReport {
+    /// La acción INVERSA de lo que se revirtió: revertirla vuelve a aplicarlo (así Rehacer es lo
+    /// mismo que Deshacer sobre la otra pila).
+    pub done: UndoAction,
+    /// Lo que no se pudo revertir: vuelve a la pila para intentarlo cuando se quite el estorbo.
+    pub left: Option<UndoAction>,
+    pub error: Option<String>,
+}
+
+/// Aplica `step` a cada elemento sin cortar en el primer fallo: devuelve lo hecho, lo que quedó y
+/// el primer error.
+fn each<T, R>(items: Vec<T>, mut step: impl FnMut(&T) -> Result<R, String>) -> (Vec<R>, Vec<T>, Option<String>) {
+    let (mut done, mut left, mut error) = (Vec::new(), Vec::new(), None);
+    for item in items {
+        match step(&item) {
+            Ok(r) => done.push(r),
+            Err(e) => {
+                error.get_or_insert(e);
+                left.push(item);
             }
-            Ok(UndoAction::Nothing)
         }
-        UndoAction::Nothing => Ok(UndoAction::Nothing),
+    }
+    (done, left, error)
+}
+
+fn report<T>(done: Vec<T>, left: Vec<T>, error: Option<String>, inverse: impl FnOnce(Vec<T>) -> UndoAction, again: impl FnOnce(Vec<T>) -> UndoAction) -> UndoReport {
+    UndoReport {
+        done: if done.is_empty() { UndoAction::Nothing } else { inverse(done) },
+        left: (!left.is_empty()).then(|| again(left)),
+        error,
+    }
+}
+
+/// Manda a la papelera lo que todavía esté; devuelve con qué devolverlo.
+fn trash_back(paths: Vec<String>) -> UndoReport {
+    let present: Vec<String> = paths.into_iter().filter(|p| std::fs::symlink_metadata(p).is_ok()).collect();
+    let (done, left, error) = each(present, |p| {
+        fs_ops::delete_to_trash(vec![p.clone()])?;
+        name_and_parent(p)
+    });
+    UndoReport {
+        done: if done.is_empty() { UndoAction::Nothing } else { UndoAction::Delete(done) },
+        left: (!left.is_empty()).then(|| UndoAction::Copy(left)),
+        error,
+    }
+}
+
+/// Revierte una `UndoAction` de verdad — función libre (no método de AppModel) porque corre en un
+/// hilo de fondo (ver AppMsg::Undo), sin acceso a `self`.
+pub(crate) fn perform_undo(action: UndoAction) -> UndoReport {
+    match action {
+        UndoAction::Nothing => UndoReport { done: UndoAction::Nothing, left: None, error: None },
+        UndoAction::Replace { made, replaced } => {
+            let made = perform_undo(*made);
+            let (_, left, error) = each(replaced, |id| fs_ops::restore_trash_entry(id));
+            // No se puede rehacer (habría que volver a copiar lo de antes).
+            UndoReport { done: UndoAction::Nothing, left: None, error: made.error.or(error.filter(|_| !left.is_empty())) }
+        }
         UndoAction::Rename { old_path, new_path } => {
-            let name = std::path::Path::new(&old_path).file_name().ok_or("Ruta inválida")?.to_string_lossy().to_string();
-            fs_ops::rename_path(new_path.clone(), name)?;
-            Ok(UndoAction::Rename { old_path: new_path, new_path: old_path })
+            let renamed = fs_ops::move_back(&new_path, &old_path);
+            match renamed {
+                Ok(back) => UndoReport { done: UndoAction::Rename { old_path: new_path, new_path: back }, left: None, error: None },
+                Err(e) => UndoReport { done: UndoAction::Nothing, left: Some(UndoAction::Rename { old_path, new_path }), error: Some(e) },
+            }
         }
         UndoAction::BatchRename(pairs) => {
-            for (old_path, new_path) in &pairs {
-                let name = std::path::Path::new(old_path).file_name().ok_or("Ruta inválida")?.to_string_lossy().to_string();
-                fs_ops::rename_path(new_path.clone(), name)?;
+            // Todos a la vez: uno por uno, una numeración corrida chocaba consigo misma.
+            let back: Vec<_> = pairs.iter().map(|(o, n)| (std::path::PathBuf::from(n), std::path::PathBuf::from(o))).collect();
+            match fs_ops::rename_pairs(&back) {
+                Ok(()) => UndoReport { done: UndoAction::BatchRename(pairs.into_iter().map(|(o, n)| (n, o)).collect()), left: None, error: None },
+                Err(e) => UndoReport { done: UndoAction::Nothing, left: Some(UndoAction::BatchRename(pairs)), error: Some(e) },
             }
-            Ok(UndoAction::BatchRename(pairs.into_iter().map(|(o, n)| (n, o)).collect()))
         }
         UndoAction::Move(pairs) => {
-            // Una a una (cada ítem puede volver a una carpeta distinta y puede haberse
-            // auto-renombrado al volver); así se sabe dónde quedó cada uno para rehacer.
-            let mut inverse = Vec::new();
-            for (original, moved_to) in pairs {
-                let parent = std::path::Path::new(&original).parent().ok_or("Ruta inválida")?.to_string_lossy().to_string();
-                let done = fs_ops::move_paths(vec![moved_to.clone()], parent, fs_ops::ConflictMode::AutoRename)?;
-                let back = done.into_iter().next().map(|(_, to)| to).unwrap_or(original);
-                inverse.push((moved_to, back));
-            }
-            Ok(UndoAction::Move(inverse))
+            // Cada ítem puede volver a una carpeta distinta y numerarse si el nombre se ocupó; se
+            // anota dónde quedó cada uno para rehacer.
+            let (done, left, error) = each(pairs, |(original, moved_to)| fs_ops::move_back(moved_to, original).map(|back| (moved_to.clone(), back)));
+            report(done, left, error, UndoAction::Move, UndoAction::Move)
         }
         UndoAction::Delete(items) => {
-            let mut restored = Vec::new();
-            for (name, parent) in items {
-                let _ = fs_ops::restore_trash_item(name.clone(), parent.clone())?;
-                restored.push(std::path::Path::new(&parent).join(&name).to_string_lossy().to_string());
+            let (done, left, error) = each(items, |(name, parent)| {
+                fs_ops::restore_trash_item(name.clone(), parent.clone())?;
+                Ok(std::path::Path::new(parent).join(name).to_string_lossy().to_string())
+            });
+            UndoReport {
+                done: if done.is_empty() { UndoAction::Nothing } else { UndoAction::Copy(done) },
+                left: (!left.is_empty()).then(|| UndoAction::Delete(left)),
+                error,
             }
-            Ok(UndoAction::Copy(restored))
         }
-        UndoAction::Create { path } => {
-            fs_ops::delete_to_trash(vec![path.clone()])?;
-            Ok(UndoAction::Delete(vec![name_and_parent(&path)?]))
-        }
-        UndoAction::Copy(copies) => {
-            fs_ops::delete_to_trash(copies.clone())?;
-            let items: Result<Vec<_>, String> = copies.iter().map(|c| name_and_parent(c)).collect();
-            Ok(UndoAction::Delete(items?))
-        }
+        UndoAction::Create { path } => trash_back(vec![path]),
+        UndoAction::Copy(copies) => trash_back(copies),
         UndoAction::Gather { dir, pairs } => {
-            let mut sources = Vec::new();
-            for (original, moved_to) in pairs {
-                let parent = std::path::Path::new(&original).parent().ok_or("Ruta inválida")?.to_string_lossy().to_string();
-                let done = fs_ops::move_paths(vec![moved_to], parent, fs_ops::ConflictMode::AutoRename)?;
-                sources.push(done.into_iter().next().map(|(_, to)| to).unwrap_or(original));
-            }
+            let (sources, left, error) = each(pairs, |(original, moved_to)| fs_ops::move_back(moved_to, original));
             // Solo se quita si quedó vacía: lo que se haya agregado después no se toca.
             let _ = std::fs::remove_dir(&dir);
-            Ok(UndoAction::Regather { dir, sources })
+            UndoReport {
+                left: (!left.is_empty()).then(|| UndoAction::Gather { dir: dir.clone(), pairs: left }),
+                done: if sources.is_empty() { UndoAction::Nothing } else { UndoAction::Regather { dir, sources } },
+                error,
+            }
         }
         UndoAction::Regather { dir, sources } => {
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let mut pairs = Vec::new();
-            for source in sources {
-                pairs.extend(fs_ops::move_paths(vec![source], dir.clone(), fs_ops::ConflictMode::AutoRename)?);
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                return UndoReport { done: UndoAction::Nothing, error: Some(e.to_string()), left: Some(UndoAction::Regather { dir, sources }) };
             }
-            Ok(UndoAction::Gather { dir, pairs })
+            let (pairs, left, error) = each(sources, |source| {
+                fs_ops::move_paths(vec![source.clone()], dir.clone(), fs_ops::ConflictMode::AutoRename)?.pop().ok_or_else(|| "No había nada que mover".to_string())
+            });
+            UndoReport {
+                left: (!left.is_empty()).then(|| UndoAction::Regather { dir: dir.clone(), sources: left }),
+                done: if pairs.is_empty() { UndoAction::Nothing } else { UndoAction::Gather { dir, pairs } },
+                error,
+            }
         }
     }
 }
@@ -962,4 +1004,85 @@ pub(crate) fn paint_folders(dirs: &[String], color: Option<&str>) {
         }
     }
     waypoint_core::folder_colors::set_many(dirs, color);
+}
+
+#[cfg(test)]
+mod undo_tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    /// Carpeta limpia en `target/tmp`; la papelera y las fichas quedan ahí, no en las reales.
+    fn sandbox(name: &str) -> PathBuf {
+        static ENV: std::sync::Once = std::sync::Once::new();
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/tmp/undo");
+        ENV.call_once(|| std::env::set_var("XDG_DATA_HOME", base.join("xdg")));
+        let dir = base.join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::canonicalize(dir).unwrap()
+    }
+
+    fn write(p: &Path, text: &str) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+
+    fn s(p: &Path) -> String {
+        p.to_string_lossy().to_string()
+    }
+
+    #[test]
+    fn deshacer_un_movimiento_numerado_devuelve_el_nombre_de_antes() {
+        let d = sandbox("numerado");
+        write(&d.join("a/informe.txt"), "el mío");
+        write(&d.join("b/informe.txt"), "el otro");
+        let pairs = fs_ops::move_paths(vec![s(&d.join("a/informe.txt"))], s(&d.join("b")), fs_ops::ConflictMode::AutoRename).unwrap();
+        let report = perform_undo(UndoAction::Move(pairs));
+        assert_eq!(report.error, None);
+        assert_eq!(std::fs::read_to_string(d.join("a/informe.txt")).unwrap(), "el mío");
+        assert_eq!(std::fs::read_to_string(d.join("b/informe.txt")).unwrap(), "el otro");
+    }
+
+    #[test]
+    fn deshacer_borrar_recupera_lo_que_puede_y_guarda_el_resto() {
+        let d = sandbox("choque");
+        for n in ["uno.txt", "dos.txt"] {
+            write(&d.join(n), n);
+        }
+        fs_ops::delete_to_trash(vec![s(&d.join("uno.txt")), s(&d.join("dos.txt"))]).unwrap();
+        write(&d.join("uno.txt"), "nuevo");
+        let report = perform_undo(UndoAction::Delete(vec![("uno.txt".into(), s(&d)), ("dos.txt".into(), s(&d))]));
+        assert!(report.error.is_some_and(|e| e.contains("uno.txt") && !e.contains('{')), "mensaje claro");
+        assert_eq!(std::fs::read_to_string(d.join("dos.txt")).unwrap(), "dos.txt", "el otro sí vuelve");
+        assert_eq!(std::fs::read_to_string(d.join("uno.txt")).unwrap(), "nuevo");
+        // Quitado el estorbo, el mismo deshacer lo recupera.
+        std::fs::remove_file(d.join("uno.txt")).unwrap();
+        assert_eq!(perform_undo(report.left.unwrap()).error, None);
+        assert_eq!(std::fs::read_to_string(d.join("uno.txt")).unwrap(), "uno.txt");
+    }
+
+    #[test]
+    fn deshacer_una_numeracion_corrida() {
+        let d = sandbox("corrida");
+        write(&d.join("f 1.txt"), "primero");
+        write(&d.join("f 2.txt"), "segundo");
+        // f 1 -> f 2 y f 2 -> f 3
+        let pairs = vec![(s(&d.join("f 1.txt")), s(&d.join("f 2.txt"))), (s(&d.join("f 2.txt")), s(&d.join("f 3.txt")))];
+        let moves: Vec<_> = pairs.iter().map(|(a, b)| (PathBuf::from(a), PathBuf::from(b))).collect();
+        fs_ops::rename_pairs(&moves).unwrap();
+        let report = perform_undo(UndoAction::BatchRename(pairs));
+        assert_eq!(report.error, None);
+        assert_eq!(std::fs::read_to_string(d.join("f 1.txt")).unwrap(), "primero");
+        assert_eq!(std::fs::read_to_string(d.join("f 2.txt")).unwrap(), "segundo");
+        assert!(!d.join("f 3.txt").exists());
+    }
+
+    #[test]
+    fn deshacer_una_copia_aunque_falte_una() {
+        let d = sandbox("copias");
+        write(&d.join("queda.txt"), "q");
+        let report = perform_undo(UndoAction::Copy(vec![s(&d.join("ya-no-esta.txt")), s(&d.join("queda.txt"))]));
+        assert_eq!(report.error, None);
+        assert!(!d.join("queda.txt").exists());
+    }
 }
