@@ -54,6 +54,11 @@ pub fn has_files() -> bool {
     })
 }
 
+/// Hay algo que «Pegar» pueda usar: archivos, o una imagen o texto para crear un archivo.
+pub fn has_anything() -> bool {
+    has_files() || new_file_label().is_some()
+}
+
 /// Qué se crearía al pegar si en el portapapeles no hay archivos sino una imagen o un texto.
 pub fn new_file_label() -> Option<&'static str> {
     if has_files() {

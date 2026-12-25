@@ -34,6 +34,7 @@ pub fn show_disk_usage(parent: &gtk::Window, start_path: String, on_trashed: imp
         .default_height(420)
         .build();
     crate::dialogs::bind_escape_to_close(&win);
+    crate::dialogs::slim_titlebar(&win, &win.title().unwrap_or_default());
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 6);
     root.set_margin_all(12);
@@ -233,6 +234,7 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_trashed: impl
         .default_height(440)
         .build();
     crate::dialogs::bind_escape_to_close(&win);
+    crate::dialogs::slim_titlebar(&win, &win.title().unwrap_or_default());
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 6);
     root.set_margin_all(12);
@@ -272,6 +274,7 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_trashed: impl
     // segundos, sin ningún signo de vida real. Mismo patrón de hilo +
     // canal + sondeo que show_disk_usage.
     let (tx, rx) = std::sync::mpsc::channel::<Result<Vec<duplicates::DuplicateGroup>, String>>();
+    let base_dir = root_path.clone();
     std::thread::spawn(move || {
         let _ = tx.send(duplicates::find_duplicates(root_path, false));
     });
@@ -292,7 +295,7 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_trashed: impl
                             group_box.add_css_class("card");
                             group_box.set_margin_all(8);
                             let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                            header.append(&gtk::Label::new(Some(&format!("{}, {} copias", human_size(g.size), g.paths.len()))));
+                            header.append(&gtk::Label::new(Some(&crate::i18n::tr_dyn(&format!("{}, {} copias", human_size(g.size), g.paths.len())))));
                             let keep_btn = gtk::Button::with_label(crate::i18n::tr("Mantener 1ra copia, borrar el resto"));
                             keep_btn.add_css_class("destructive-action");
                             header.append(&keep_btn);
@@ -305,7 +308,11 @@ pub fn show_duplicates(parent: &gtk::Window, root_path: String, on_trashed: impl
                             let mut rows: Vec<(String, gtk::Box)> = Vec::new();
                             for p in &g.paths {
                                 let path_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-                                let lbl = gtk::Label::new(Some(p));
+                                // Relativa a la carpeta analizada: la ruta completa se repetia en cada
+                                // linea y los recortes no dejaban distinguirlas.
+                                let shown = std::path::Path::new(p).strip_prefix(&base_dir).map(|r| r.display().to_string()).unwrap_or_else(|_| p.clone());
+                                let lbl = gtk::Label::new(Some(&shown));
+                                lbl.set_tooltip_text(Some(p));
                                 lbl.set_halign(gtk::Align::Start);
                                 lbl.set_hexpand(true);
                                 lbl.set_ellipsize(gtk::pango::EllipsizeMode::Middle);

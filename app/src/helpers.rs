@@ -9,11 +9,13 @@ pub(crate) fn track_keyboard_focus(window: &gtk::Window) {
     let w = window.downgrade();
     keys.connect_key_pressed(move |_, key, _, _| {
         use gtk::gdk::Key;
-        let modifier = matches!(
+        // Solo las teclas que mueven el foco encienden el anillo: con Escape o un atajo quedaba
+        // un recuadro pegado sobre lo que GTK dejara enfocado.
+        let moves_focus = matches!(
             key,
-            Key::Shift_L | Key::Shift_R | Key::Control_L | Key::Control_R | Key::Alt_L | Key::Alt_R | Key::Super_L | Key::Super_R | Key::Meta_L | Key::Meta_R
+            Key::Tab | Key::ISO_Left_Tab | Key::Up | Key::Down | Key::Left | Key::Right | Key::Home | Key::End | Key::Page_Up | Key::Page_Down | Key::F6 | Key::F10 | Key::Menu
         );
-        if !modifier {
+        if moves_focus {
             if let Some(w) = w.upgrade() {
                 w.add_css_class("kbd-nav");
             }
@@ -1085,4 +1087,131 @@ mod undo_tests {
         assert_eq!(report.error, None);
         assert!(!d.join("queda.txt").exists());
     }
+}
+
+/// Qué abrir con lo que llega por la línea de comandos: (lugar, archivo a dejar seleccionado).
+pub(crate) fn location_for_argument(arg: Option<String>) -> (Option<String>, Option<String>) {
+    let Some(arg) = arg else { return (None, None) };
+    let path = std::path::Path::new(&arg);
+    if !path.is_file() {
+        return (Some(arg), None);
+    }
+    if waypoint_core::archive::is_archive_extension(&arg) {
+        return (Some(waypoint_core::archive::make_virtual_root(&arg)), None);
+    }
+    // Una ruta relativa sin carpeta («notas.txt») está en la carpeta actual. No se resuelve el
+    // archivo en sí: si es un enlace, lo que se pidió es el enlace.
+    let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let parent = full.parent().map(|p| p.to_string_lossy().to_string());
+    (parent, Some(full.to_string_lossy().to_string()))
+}
+
+#[cfg(test)]
+mod argument_tests {
+    use super::location_for_argument;
+
+    #[test]
+    fn un_archivo_abre_su_carpeta_y_lo_selecciona() {
+        let dir = std::env::temp_dir().join(format!("waypoint-arg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("notas.txt");
+        std::fs::write(&file, "x").unwrap();
+        std::fs::write(dir.join("p.zip"), "x").unwrap();
+        let dir = std::fs::canonicalize(&dir).unwrap();
+        let file = dir.join("notas.txt").to_string_lossy().to_string();
+        let zip = dir.join("p.zip").to_string_lossy().to_string();
+
+        assert_eq!(location_for_argument(Some(file.clone())), (Some(dir.to_string_lossy().to_string()), Some(file)));
+        assert_eq!(location_for_argument(Some(zip.clone())), (Some(format!("{zip}!/")), None));
+        assert_eq!(location_for_argument(Some("Papelera".into())), (Some("Papelera".into()), None));
+        assert_eq!(location_for_argument(None), (None, None));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/// La ruta como la muestran las migas: la carpeta personal se llama «Inicio».
+pub(crate) fn short_location(path: &str, home: &str) -> String {
+    let inicio = crate::i18n::tr("Inicio");
+    match path.strip_prefix(home) {
+        Some("") => inicio.to_string(),
+        Some(rest) if rest.starts_with('/') => format!("{inicio}{rest}"),
+        _ => path.to_string(),
+    }
+}
+
+/// Nombres para una lista de carpetas: las que se llaman igual dicen además dónde están.
+pub(crate) fn distinct_names(paths: &[String]) -> Vec<String> {
+    let name = |p: &str| std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.to_string());
+    let names: Vec<String> = paths.iter().map(|p| name(p)).collect();
+    paths
+        .iter()
+        .zip(&names)
+        .map(|(p, n)| {
+            let parent = std::path::Path::new(p).parent().and_then(|d| d.file_name());
+            match parent {
+                Some(parent) if names.iter().filter(|other| *other == n).count() > 1 => format!("{n}  ({})", parent.to_string_lossy()),
+                _ => n.clone(),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod label_tests {
+    #[test]
+    fn carpetas_homonimas_se_distinguen_por_la_de_arriba() {
+        let paths = ["/a/uno/work".to_string(), "/a/dos/work".to_string(), "/a/fotos".to_string()];
+        assert_eq!(super::distinct_names(&paths), ["work  (uno)", "work  (dos)", "fotos"]);
+    }
+}
+
+/// Clic derecho en la Papelera: Restaurar o Eliminar para siempre sobre lo seleccionado.
+pub(crate) fn trash_context_menu(list: &gtk::ListBox, host: &gtk::Box, sender: &ComponentSender<AppModel>) {
+    use gtk::prelude::*;
+    let popover = gtk::Popover::new();
+    popover.set_has_arrow(false);
+    popover.set_halign(gtk::Align::Start);
+    popover.add_css_class("context-menu");
+    let entries = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let entry = |label: &'static str, icon: &str, msg: fn() -> AppMsg| {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        row.append(&gtk::Image::from_icon_name(icon));
+        row.append(&gtk::Label::new(Some(crate::i18n::tr(label))));
+        let button = gtk::Button::builder().child(&row).css_classes(["flat"]).build();
+        let (sender, popover) = (sender.clone(), popover.clone());
+        button.connect_clicked(move |_| {
+            popover.popdown();
+            sender.input(msg());
+        });
+        entries.append(&button);
+        button
+    };
+    entry("Restaurar", "edit-undo-symbolic", || AppMsg::RestoreSelectedTrash);
+    entry("Eliminar para siempre", "edit-delete-symbolic", || AppMsg::ConfirmDeleteSelectedTrashForever).add_css_class("destructive-action");
+    popover.set_child(Some(&entries));
+    pin_popover(&popover, host);
+
+    let click = gtk::GestureClick::new();
+    click.set_button(3);
+    let (host, sender) = (host.clone(), sender.clone());
+    click.connect_pressed(move |gesture, _, x, y| {
+        let Some(list) = gesture.widget().and_then(|w| w.downcast::<gtk::ListBox>().ok()) else { return };
+        let Some(row) = list.row_at_y(y as i32) else {
+            list.unselect_all();
+            sender.input(AppMsg::TrashSelectionChanged);
+            return;
+        };
+        // Sobre algo ya marcado, el menú vale para todo lo marcado; si no, solo para esa fila.
+        if !row.is_selected() {
+            list.unselect_all();
+            list.select_row(Some(&row));
+            sender.input(AppMsg::TrashSelectionChanged);
+        }
+        if let Some(p) = list.compute_point(&host, &gtk::graphene::Point::new(x as f32, y as f32)) {
+            popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(p.x() as i32, p.y() as i32, 1, 1)));
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+            popover.popup();
+        }
+    });
+    list.add_controller(click);
 }

@@ -457,11 +457,11 @@ impl AppModel {
             // larga acumulaba Popovers huérfanos).
             let tear_popover = gtk::Popover::new();
             crate::helpers::pin_popover(&tear_popover, &btn);
-            let tear_btn = gtk::Button::builder().label(crate::i18n::tr("Abrir en ventana nueva")).css_classes(["flat"]).build();
-            let dup_btn = gtk::Button::builder().label(crate::shortcuts::with_hint("Duplicar pestaña", "dup_tab")).css_classes(["flat"]).build();
-            let close_btn_menu = gtk::Button::builder().label(crate::shortcuts::with_hint("Cerrar pestaña", "close_tab")).css_classes(["flat"]).build();
-            let close_others_btn = gtk::Button::builder().label(crate::i18n::tr("Cerrar las demás")).css_classes(["flat"]).build();
-            let close_right_btn = gtk::Button::builder().label(crate::i18n::tr("Cerrar las de la derecha")).css_classes(["flat"]).build();
+            let tear_btn = menu_button(crate::i18n::tr("Abrir en ventana nueva"), "");
+            let dup_btn = menu_button(crate::i18n::tr("Duplicar pestaña"), "dup_tab");
+            let close_btn_menu = menu_button(crate::i18n::tr("Cerrar pestaña"), "close_tab");
+            let close_others_btn = menu_button(crate::i18n::tr("Cerrar las demás"), "");
+            let close_right_btn = menu_button(crate::i18n::tr("Cerrar las de la derecha"), "");
             close_others_btn.set_sensitive(self.tabs.len() > 1);
             close_right_btn.set_sensitive(i + 1 < self.tabs.len());
             close_btn_menu.set_sensitive(self.tabs.len() > 1);
@@ -1059,4 +1059,21 @@ impl AppModel {
             }
         }
     }
+}
+
+/// Entrada de menú con el texto a la izquierda y su atajo (si tiene) a la derecha.
+fn menu_button(label: &str, shortcut: &str) -> gtk::Button {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 24);
+    let text = gtk::Label::new(Some(label));
+    text.set_xalign(0.0);
+    text.set_hexpand(true);
+    row.append(&text);
+    let keys = crate::shortcuts::short(shortcut);
+    if !keys.is_empty() {
+        let hint = gtk::Label::new(Some(&keys));
+        hint.add_css_class("dim-label");
+        hint.add_css_class("caption");
+        row.append(&hint);
+    }
+    gtk::Button::builder().child(&row).css_classes(["flat"]).build()
 }

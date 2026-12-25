@@ -47,6 +47,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
     // win.close() dispara connect_close_request (ver más abajo) — Escape
     // pasa por el MISMO chequeo de cambios sin guardar, no lo saltea.
     crate::dialogs::bind_escape_to_close(&win);
+    crate::dialogs::slim_titlebar(&win, &win.title().unwrap_or_default());
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
     root.set_margin_all(12);
@@ -487,6 +488,7 @@ pub fn show_icon_theme_manager(parent: &gtk::Window, on_changed: impl Fn() + 'st
             // (mismo efecto que la X de la ventana, que ya se podía usar
             // para "no, seguí editando" sin un botón de Cancelar propio).
             crate::dialogs::bind_escape_to_close(&prompt);
+            crate::dialogs::slim_titlebar(&prompt, &prompt.title().unwrap_or_default());
             let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
             body.set_margin_all(16);
             body.append(&gtk::Label::builder().label(crate::i18n::tr("Tienes cambios de íconos sin guardar en este tema.")).wrap(true).build());

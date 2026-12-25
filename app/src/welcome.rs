@@ -215,6 +215,13 @@ fn content_panel(close: &Rc<dyn Fn()>, state: &Rc<State>, cb: &Callbacks, rebuil
     bar.append(&back);
     bar.append(&next);
     panel.append(&bar);
+    {
+        // Enter avanza; sin esto el foco quedaba en la barra de arriba, detras de la bienvenida.
+        let next = next.clone();
+        gtk::glib::idle_add_local_once(move || {
+            next.grab_focus();
+        });
+    }
 
     {
         let close = close.clone();

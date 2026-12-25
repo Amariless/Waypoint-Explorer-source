@@ -1050,6 +1050,10 @@ pub fn picker(parent: &gtk::Window, title: &str, placeholder: &str, items: Vec<P
     list.set_selection_mode(gtk::SelectionMode::Single);
     list.add_css_class("navigation-sidebar");
     list.add_css_class("picker-list");
+    let none = gtk::Label::new(Some(crate::i18n::tr("Nada coincide")));
+    none.add_css_class("dim-label");
+    none.set_margin_top(24);
+    list.set_placeholder(Some(&none));
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_vexpand(true);
     scroll.set_hscrollbar_policy(gtk::PolicyType::Never);
@@ -1061,8 +1065,9 @@ pub fn picker(parent: &gtk::Window, title: &str, placeholder: &str, items: Vec<P
     let refill = {
         let (list, shown, items) = (list.clone(), shown.clone(), std::rc::Rc::new(items));
         move |query: &str| {
-            while let Some(c) = list.first_child() {
-                list.remove(&c);
+            // Solo las filas: el aviso de «Nada coincide» también es hijo de la lista.
+            while let Some(row) = list.row_at_index(0) {
+                list.remove(&row);
             }
             let mut scored: Vec<(i32, usize)> = items.iter().enumerate().filter_map(|(i, it)| fuzzy_score(query, &it.search).map(|s| (s, i))).collect();
             // Nada coincide: se prueba perdonando errores de tecleo, solo los más parecidos.

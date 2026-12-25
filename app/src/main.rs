@@ -355,6 +355,10 @@ struct AppModel {
     // esperándolo (una carpeta grande puede tardar segundos en recorrerse
     // entera).
     recursive_total_size: Option<u64>,
+    /// Por qué no se pudo leer la carpeta que se ve (para no decir que está vacía).
+    load_failed: Option<String>,
+    /// Al terminar la carga, el teclado pasa a la lista de archivos (arranque y pestañas).
+    focus_view_after_load: bool,
     // Pantalla dividida: panel navegable propio (no comparte estado con
     // el principal). Se crea UNA sola vez al arrancar (no cada vez que se
     // prende el toggle) — así su navegación no se pierde al apagar y
@@ -996,6 +1000,10 @@ enum AppMsg {
     OpenShortcutEditor,
     OpenAbout,
     OpenWelcome,
+    /// El teclado vuelve a la lista de archivos (al cerrar la bienvenida).
+    FocusFiles,
+    /// Cambió el portapapeles: «Pegar» de la barra se enciende o se apaga.
+    ClipboardChanged,
     SetSimpleMode(bool),
     NewWindow,
     CopyPath,
@@ -2523,7 +2531,7 @@ impl SimpleComponent for AppModel {
 
                             gtk::Image {
                                 #[watch]
-                                set_icon_name: Some(if model.searching() { "system-search-symbolic" } else { "folder-open-symbolic" }),
+                                set_icon_name: Some(model.empty_icon()),
                                 set_pixel_size: 64,
                                 add_css_class: "dim-label",
                             },
@@ -2728,7 +2736,7 @@ impl SimpleComponent for AppModel {
 
                             gtk::Image {
                                 #[watch]
-                                set_icon_name: Some(if model.searching() { "system-search-symbolic" } else { "folder-open-symbolic" }),
+                                set_icon_name: Some(model.empty_icon()),
                                 set_pixel_size: 64,
                                 add_css_class: "dim-label",
                             },
@@ -3257,6 +3265,9 @@ impl SimpleComponent for AppModel {
         // criterio "mejor esfuerzo" del resto de la app) — si eso deja
         // la lista vacía, cae al mismo fallback preferred_startup/Inicio
         // de siempre.
+        // Un archivo como argumento: un comprimido se abre por dentro; cualquier otro, su carpeta
+        // con él seleccionado (antes se abría Inicio sin decir nada).
+        let (init_path, init_select) = helpers::location_for_argument(init_path);
         let remote_start = init_path.clone().filter(|p| fs_ops::is_remote_uri(p));
         let restored_tabs: Vec<String> = if init_path.is_none() && startup_prefs.restore_tabs {
             startup_prefs.open_tabs.iter().filter(|p| p.as_str() == "Papelera" || std::path::Path::new(p).is_dir()).cloned().collect()
@@ -3265,7 +3276,7 @@ impl SimpleComponent for AppModel {
         };
         let initial_tabs: Vec<TabState> = if restored_tabs.is_empty() {
             let single = init_path
-                .filter(|p| p == "Papelera" || std::path::Path::new(p).is_dir())
+                .filter(|p| p == "Papelera" || std::path::Path::new(p).is_dir() || waypoint_core::archive::parse_virtual_path(p).is_some())
                 .or(preferred_startup)
                 .unwrap_or_else(|| home.clone());
             vec![TabState { path: single, back: Vec::new(), forward: Vec::new() }]
@@ -3490,6 +3501,8 @@ impl SimpleComponent for AppModel {
             open_tabs_snapshot,
             notice_gen: std::rc::Rc::new(std::cell::Cell::new(0)),
             recursive_total_size: None,
+            load_failed: None,
+            focus_view_after_load: true,
             split_pane: split_pane_controller,
             split_view: false,
             mode: Mode::Folder,
@@ -3645,6 +3658,11 @@ impl SimpleComponent for AppModel {
         // puede correr después sin chocar con ese préstamo.
         startup_mark("init: modelo armado");
         model.load(&start_path, &sender);
+        model.pending_select_after_load = init_select;
+        {
+            let sender = sender.clone();
+            model.window.clipboard().connect_changed(move |_| sender.input(AppMsg::ClipboardChanged));
+        }
         if let Some(uri) = remote_start {
             sender.input(AppMsg::MountAndOpen(uri));
         }
@@ -3886,6 +3904,7 @@ impl SimpleComponent for AppModel {
             // La papelera avisa de cualquier cambio de selección (clic, teclado) y de su ancho.
             let s = sender.clone();
             model.trash_entries.widget().connect_selected_rows_changed(move |_| s.input(AppMsg::TrashSelectionChanged));
+            helpers::trash_context_menu(model.trash_entries.widget(), &widgets.trash_box, &sender);
             let (s, last) = (sender.clone(), Cell::new(0));
             widgets.trash_box.add_tick_callback(move |w, _| {
                 let width = w.width();
@@ -6414,6 +6433,7 @@ impl SimpleComponent for AppModel {
                 self.back.clear();
                 self.forward.clear();
                 self.force_tab_rebuild.set(true);
+                self.focus_view_after_load = true;
                 self.load(&path, &sender);
             }
             AppMsg::ExternalShow(paths, select, startup) => {
@@ -6541,6 +6561,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::PropertiesOf(path) => self.show_properties(path, &sender),
             AppMsg::NewTabAt(path) => {
+                self.focus_view_after_load = true;
                 self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
                 self.tabs.push(TabState { path: path.clone(), back: Vec::new(), forward: Vec::new() });
                 self.active_tab = self.tabs.len() - 1;
@@ -6550,6 +6571,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::SwitchTab(idx) => {
                 if idx != self.active_tab && idx < self.tabs.len() {
+                    self.focus_view_after_load = true;
                     self.tabs[self.active_tab] = TabState { path: self.current_path.clone(), back: self.back.clone(), forward: self.forward.clone() };
                     self.active_tab = idx;
                     let t = self.tabs[idx].clone();
@@ -6581,6 +6603,7 @@ impl SimpleComponent for AppModel {
                     self.tab_close_hint.set(Some(idx));
                     self.tabs.remove(idx);
                     if idx == self.active_tab {
+                        self.focus_view_after_load = true;
                         self.active_tab = idx.min(self.tabs.len() - 1);
                         let t = self.tabs[self.active_tab].clone();
                         self.back = t.back;
@@ -6665,8 +6688,13 @@ impl SimpleComponent for AppModel {
                 preferences::show_default_app_settings(&self.window);
             }
             AppMsg::OpenAbout => dialogs::show_about(&self.window),
+            AppMsg::ClipboardChanged => {}
+            AppMsg::FocusFiles => {
+                self.focus_view_after_load = true;
+                self.focus_view_if_lost();
+            }
             AppMsg::OpenWelcome => {
-                let (s1, s2, s3) = (sender.clone(), sender.clone(), sender.clone());
+                let (s1, s2, s3, s4) = (sender.clone(), sender.clone(), sender.clone(), sender.clone());
                 let paned = self.content_paned.clone();
                 welcome::show(
                     &self.welcome_host,
@@ -6684,6 +6712,7 @@ impl SimpleComponent for AppModel {
                         },
                         on_close: Rc::new(move |language_changed| {
                             welcome::show_sidebar(&paned);
+                            s4.input(AppMsg::FocusFiles);
                             if language_changed {
                                 if let Ok(exe) = std::env::current_exe() {
                                     update_notice::restart(&exe);

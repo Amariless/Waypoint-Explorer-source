@@ -23,7 +23,7 @@ impl AppModel {
             sel_single_dir: self.sel_single_dir,
             loading: self.loading,
             can_create: self.here.can_create,
-            can_paste: self.here.can_paste,
+            can_paste: self.here.can_paste && (self.clipboard.is_some() || sysclip::has_anything()),
             can_change: self.here.can_change,
             show_hidden: self.show_hidden,
             simple_mode: self.simple_mode,
@@ -179,7 +179,20 @@ impl AppModel {
     }
 
     /// Texto del aviso cuando no hay nada que mostrar.
+    pub(crate) fn empty_icon(&self) -> &'static str {
+        if self.searching() {
+            "system-search-symbolic"
+        } else if self.load_failed.is_some() {
+            "dialog-warning-symbolic"
+        } else {
+            "folder-open-symbolic"
+        }
+    }
+
     pub(crate) fn empty_title(&self) -> String {
+        if let (false, Some(reason)) = (self.searching(), &self.load_failed) {
+            return crate::i18n::trf("No se pudo abrir esta carpeta: {}", &[crate::i18n::tr_dyn(reason).as_str()]);
+        }
         if !self.searching() {
             return crate::i18n::tr("Esta carpeta está vacía").to_string();
         }
@@ -211,6 +224,9 @@ impl AppModel {
 
     pub(crate) fn status_label_text(&self) -> String {
         let mut base = crate::i18n::tr_dyn(&self.status_text());
+        if base.is_empty() {
+            return base;
+        }
         if self.mode == Mode::Folder {
             if let Some(status) = self.git.of(&self.current_path) {
                 base = format!("{base} · {}", gitmarks::summary(status));
@@ -256,14 +272,23 @@ impl AppModel {
                 None => base,
             };
         }
+        if self.load_failed.is_some() && !self.searching() {
+            return String::new();
+        }
         let dirs = self.groups.iter().filter(|g| g.primary.is_dir).count();
         let files = self.groups.len() - dirs;
-        let size_str = match self.recursive_total_size {
+        // Buscando, el peso es el de lo encontrado; en una carpeta, el de todo lo que tiene.
+        let total = if self.searching() {
+            Some(self.groups.iter().flat_map(|g| std::iter::once(&g.primary).chain(&g.secondary)).filter(|e| !e.is_dir).map(|e| e.size).sum())
+        } else {
+            self.recursive_total_size
+        };
+        let size_str = match total {
             Some(total) => format::human_size(total),
             None => "calculando…".to_string(),
         };
         // Con carpetas, el peso incluye lo de adentro: decirlo, o '0 archivos · 2 MB' no se entiende.
-        let tail = if dirs > 0 { "con subcarpetas" } else { "en total" };
+        let tail = if dirs > 0 && !self.searching() { "con subcarpetas" } else { "en total" };
         let base = format!(
             "{files} archivo{} · {dirs} carpeta{} · {size_str} {tail}",
             if files == 1 { "" } else { "s" },

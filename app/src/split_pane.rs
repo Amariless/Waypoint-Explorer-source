@@ -187,7 +187,9 @@ impl SimpleComponent for SplitPaneModel {
                 },
                 gtk::Label {
                     #[watch]
-                    set_label: model.error.as_deref().unwrap_or(&model.current_path),
+                    set_label: &model.error.clone().unwrap_or_else(|| crate::helpers::short_location(&model.current_path, &waypoint_core::user_dirs::get_user_dirs().home)),
+                    #[watch]
+                    set_tooltip_text: Some(&model.current_path),
                     set_ellipsize: gtk::pango::EllipsizeMode::Middle,
                     set_hexpand: true,
                     set_halign: gtk::Align::Start,

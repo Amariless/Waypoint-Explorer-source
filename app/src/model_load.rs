@@ -87,6 +87,7 @@ impl AppModel {
         self.load_gen += 1;
         let gen = self.load_gen;
         self.loading = true;
+        self.load_failed = None;
         // Un error de la operación que acaba de terminar (pegar, borrar...) tiene que sobrevivir a la
         // recarga de la misma carpeta; solo se borra al ir a otra carpeta o al refrescar a mano.
         if path != self.current_path {
@@ -742,11 +743,32 @@ impl AppModel {
                     self.error = Some(msg);
                     return;
                 }
+                // No hay adonde volver (se abrió directo aquí): la vista vacía lo explica.
+                self.load_failed = Some(e);
                 self.error = Some(msg);
             }
         }
+        self.focus_view_if_lost();
         self.refresh_installed_apps(sender);
         self.rebuild_tab_bar(sender);
+    }
+
+    /// El teclado queda en los archivos al arrancar, al cambiar de pestaña, o si lo que lo tenía
+    /// ya no se ve (si no, GTK se lo da al botón «Subir» y Enter o las flechas actúan sobre él).
+    pub(crate) fn focus_view_if_lost(&mut self) {
+        let wanted = std::mem::take(&mut self.focus_view_after_load);
+        let lost = gtk::prelude::GtkWindowExt::focus(&self.window).is_none_or(|w| !w.is_mapped());
+        if !(wanted || lost) || self.welcome_host.is_visible() || !self.selected_entries().is_empty() {
+            return;
+        }
+        let view = match self.view_mode {
+            ViewMode::List => self.list_widget.clone(),
+            ViewMode::Grid => self.grid_list.clone(),
+        };
+        // Después de repintar: antes las filas todavía no existen.
+        gtk::glib::idle_add_local_once(move || {
+            view.widget().grab_focus();
+        });
     }
 
     /// Llena SOLO la factory de la vista activa (lista o grilla) a partir

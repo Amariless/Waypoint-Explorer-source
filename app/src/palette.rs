@@ -72,7 +72,7 @@ pub(crate) fn show(window: &gtk::Window, sender: &ComponentSender<AppModel>, c: 
     add(true, "Deshacer", "undo", "edit-undo-symbolic", AppMsg::Undo);
     add(true, "Rehacer", "redo", "edit-redo-symbolic", AppMsg::Redo);
 
-    add(true, "Uso de disco…", "", "drive-harddisk-symbolic", AppMsg::OpenDiskUsage);
+    add(true, "Analizar espacio en disco…", "", "drive-harddisk-symbolic", AppMsg::OpenDiskUsage);
     add(true, "Archivos duplicados…", "", "edit-copy-symbolic", AppMsg::OpenDuplicates);
     add(true, "Reglas de agrupamiento…", "", "view-list-symbolic", AppMsg::OpenRulesManager);
     add(true, "Temas de íconos…", "", "applications-graphics-symbolic", AppMsg::OpenIconThemes);

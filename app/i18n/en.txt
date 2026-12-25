@@ -1080,3 +1080,25 @@ el archivo cambió mientras se copiaba	the file changed while it was being copie
 Copiando '{}': {}	Copying '{}': {}
 Moviendo '{}': {}	Moving '{}': {}
 Reemplazando '{}': {}	Replacing '{}': {}
+No se pudo abrir esta carpeta: {}	Couldn't open this folder: {}
+El enlace apunta a algo que ya no existe	The link points to something that no longer exists
+Nada coincide	Nothing matches
+{}, {} copias	{}, {} copies
+El comprimido tiene contraseña	The archive is password protected
+El comprimido trae una ruta sospechosa ('{}'): no se escribe ahí.	The archive has a suspicious path ('{}'): nothing is written there.
+El nombre no puede contener '/'	The name can't contain '/'
+El nombre no puede ser '.' ni '..'	The name can't be '.' or '..'
+el origen y el destino son el mismo archivo	the source and the destination are the same file
+Hay dos archivos llamados '{}' y uno pisaría al otro dentro del comprimido	There are two files named '{}' and one would overwrite the other inside the archive
+lo que se reemplazaría contiene al origen	what would be replaced contains the source
+'{}' se copió, pero en el origen quedó lo que cambió mientras se movía o no se pudo quitar	'{}' was copied, but what changed while moving or couldn't be removed is still in the original place
+'{}' ya no está donde se dejó	'{}' is no longer where it was left
+No se puede meter un comprimido dentro de sí mismo	An archive can't be put inside itself
+Una carpeta no se puede copiar ni mover dentro de sí misma	A folder can't be copied or moved into itself
+Ya existe '{}' en la carpeta original	'{}' already exists in the original folder
+Ya existe '{}' en esta carpeta	'{}' already exists in this folder
+No tienes permiso para eliminar en esta carpeta	You don't have permission to delete in this folder
+No se pudo recrear la carpeta original: {}	Couldn't recreate the original folder: {}
+Renombrando '{}': {}	Renaming '{}': {}
+Renombrando a '{}': {}	Renaming to '{}': {}
+Dos archivos quedarían con el nombre '{}'	Two files would end up named '{}'

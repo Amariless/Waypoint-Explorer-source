@@ -1063,3 +1063,25 @@ el archivo cambió mientras se copiaba	die Datei hat sich während des Kopierens
 Copiando '{}': {}	Kopieren von '{}': {}
 Moviendo '{}': {}	Verschieben von '{}': {}
 Reemplazando '{}': {}	Ersetzen von '{}': {}
+No se pudo abrir esta carpeta: {}	Dieser Ordner konnte nicht geöffnet werden: {}
+El enlace apunta a algo que ya no existe	Der Link zeigt auf etwas, das es nicht mehr gibt
+Nada coincide	Keine Treffer
+{}, {} copias	{}, {} Kopien
+El comprimido tiene contraseña	Das Archiv ist passwortgeschützt
+El comprimido trae una ruta sospechosa ('{}'): no se escribe ahí.	Das Archiv enthält einen verdächtigen Pfad ('{}'): dorthin wird nicht geschrieben.
+El nombre no puede contener '/'	Der Name darf kein '/' enthalten
+El nombre no puede ser '.' ni '..'	Der Name darf nicht '.' oder '..' sein
+el origen y el destino son el mismo archivo	Quelle und Ziel sind dieselbe Datei
+Hay dos archivos llamados '{}' y uno pisaría al otro dentro del comprimido	Zwei Dateien heißen '{}', eine würde die andere im Archiv überschreiben
+lo que se reemplazaría contiene al origen	das zu Ersetzende enthält die Quelle
+'{}' se copió, pero en el origen quedó lo que cambió mientras se movía o no se pudo quitar	'{}' wurde kopiert, aber am Ursprung blieb, was sich beim Verschieben geändert hat oder nicht entfernt werden konnte
+'{}' ya no está donde se dejó	'{}' ist nicht mehr dort, wo es abgelegt wurde
+No se puede meter un comprimido dentro de sí mismo	Ein Archiv kann nicht in sich selbst gelegt werden
+Una carpeta no se puede copiar ni mover dentro de sí misma	Ein Ordner kann nicht in sich selbst kopiert oder verschoben werden
+Ya existe '{}' en la carpeta original	'{}' ist im ursprünglichen Ordner schon vorhanden
+Ya existe '{}' en esta carpeta	'{}' ist in diesem Ordner schon vorhanden
+No tienes permiso para eliminar en esta carpeta	Du darfst in diesem Ordner nichts löschen
+No se pudo recrear la carpeta original: {}	Der ursprüngliche Ordner konnte nicht wiederhergestellt werden: {}
+Renombrando '{}': {}	Umbenennen von '{}': {}
+Renombrando a '{}': {}	Umbenennen in '{}': {}
+Dos archivos quedarían con el nombre '{}'	Zwei Dateien hießen dann '{}'

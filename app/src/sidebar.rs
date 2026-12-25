@@ -1121,8 +1121,7 @@ impl SidebarModel {
                 // Carpetas visitadas hace poco que no tienen fila propia.
                         if !recents.is_empty()
                     && !add_section_title("Recientes") {
-                        for p in &recents {
-                            let name = std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.clone());
+                        for (p, name) in recents.iter().zip(crate::helpers::distinct_names(&recents)) {
                             add_row(&name, "folder", p.clone(), None, None);
                         }
                     }

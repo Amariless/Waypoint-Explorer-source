@@ -540,6 +540,14 @@ pub(crate) const APP_CSS: &str = "
             botón normal (pedido real: 'los títulos de las columnas no
             están arriba de su respectiva columna'). */
             .column-header-btn { padding: 2px 0; }
+            /* Al pasar el mouse, el mismo fondo suave que el resto de los botones (el tema les
+            dibujaba un recuadro azul que parecia un foco pegado). */
+            .column-header-btn:hover, .column-header-btn:active {
+                background-image: none;
+                background-color: alpha(currentColor, 0.07);
+                border-color: transparent;
+                box-shadow: none;
+            }
             /* Pedido real: 'todavía está la caja negra donde están los
             archivos'. GtkListBox/GtkFlowBox traen su propio nodo CSS
             'view'/'background' que en algunos temas se pinta con un
@@ -741,8 +749,8 @@ pub(crate) const APP_CSS: &str = "
                 border-radius: 0 3px 3px 0;
             }
             .drive-usage-bar { min-height: 6px; margin-top: 4px; margin-bottom: 2px; }
-            .drive-usage-bar trough { min-height: 6px; border-radius: 3px; background-color: alpha(currentColor, 0.12); border: none; padding: 0; }
-            .drive-usage-bar block { min-height: 6px; border: none; }
+            .drive-usage-bar trough { min-height: 6px; border-radius: 3px; background-color: alpha(currentColor, 0.12); background-image: none; border: none; padding: 0; }
+            .drive-usage-bar block { min-height: 6px; border: none; background-image: none; }
             .drive-usage-bar block.filled { border-radius: 3px; background-color: @waypoint_accent; transition: background-color 200ms ease; }
             .drive-usage-bar block.filled.drive-warn { background-color: #E8A23D; }
             .drive-usage-bar block.filled.drive-full { background-color: #E5484D; }
@@ -1080,6 +1088,12 @@ pub(crate) const APP_CSS: &str = "
             .kbd-nav button:focus, .kbd-nav menubutton > button:focus, .kbd-nav togglebutton:focus, .kbd-nav .flat:focus {
                 outline: 2px solid @waypoint_accent; outline-offset: -2px;
             }
+            /* El tema pinta ademas un borde de foco en los botones planos: sin teclado (al cerrar
+            un menu, GTK devuelve el foco) quedaba un recuadro pegado. */
+            window:not(.kbd-nav) button.flat:focus:not(:hover):not(:checked) {
+                border-top-color: transparent; border-right-color: transparent; border-bottom-color: transparent; box-shadow: none;
+            }
+            window:not(.kbd-nav) button.flat:focus:not(:hover):not(:checked):not(.sidebar-row-active) { border-left-color: transparent; }
             /* Fila con el cursor del teclado pero sin seleccionar (Ctrl+flechas): contorno fino. */
             .kbd-nav row:focus:not(:selected), .kbd-nav flowboxchild:focus:not(:selected), .kbd-nav gridview > child:focus:not(:selected) {
                 outline: 1px solid alpha(@waypoint_accent, 0.9); outline-offset: -2px;

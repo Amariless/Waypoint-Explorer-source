@@ -240,6 +240,11 @@ fn build_body(entry: &EntryMeta, stopper: &Stopper, page_nav: &PageNav, win: &gt
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
     body.set_margin_all(12);
 
+    if entry.is_symlink && !std::path::Path::new(&entry.path).exists() {
+        body.append(&placeholder(entry, "El enlace apunta a algo que ya no existe"));
+        return body;
+    }
+
     let mime = entry.mime.clone();
     let ext = entry.extension.clone().map(|e| e.to_lowercase());
     let mime_ref = mime.as_deref();

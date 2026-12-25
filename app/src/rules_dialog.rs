@@ -12,6 +12,7 @@ use uuid::Uuid;
 pub fn show_rules_manager(parent: &gtk::Window, on_changed: impl Fn() + 'static + Clone + 'static) {
     let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title(crate::i18n::tr("Reglas de relación entre archivos")).default_width(480).default_height(420).build();
     crate::dialogs::bind_escape_to_close(&win);
+    crate::dialogs::slim_titlebar(&win, &win.title().unwrap_or_default());
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
     root.set_margin_all(12);
@@ -102,6 +103,10 @@ fn rule_row(parent: &gtk::Window, rule: RelationRule, on_changed: impl Fn() + 's
     name_lbl.set_halign(gtk::Align::Start);
     let kind_lbl = gtk::Label::new(Some(&kind_summary(&rule.kind)));
     kind_lbl.set_halign(gtk::Align::Start);
+    // La lista de sufijos es larga: en varias lineas, no cortada por el borde.
+    kind_lbl.set_wrap(true);
+    kind_lbl.set_xalign(0.0);
+    kind_lbl.set_max_width_chars(48);
     kind_lbl.add_css_class("dim-label");
     kind_lbl.add_css_class("caption");
     text.append(&name_lbl);
@@ -112,6 +117,8 @@ fn rule_row(parent: &gtk::Window, rule: RelationRule, on_changed: impl Fn() + 's
     edit_btn.set_tooltip_text(Some(crate::i18n::tr("Editar")));
     let delete_btn = gtk::Button::from_icon_name("user-trash-symbolic");
     delete_btn.set_tooltip_text(Some(crate::i18n::tr("Eliminar")));
+    edit_btn.set_valign(gtk::Align::Center);
+    delete_btn.set_valign(gtk::Align::Center);
     row.append(&edit_btn);
     row.append(&delete_btn);
 
@@ -157,6 +164,7 @@ fn show_rule_editor(parent: &gtk::Window, existing: Option<RelationRule>, on_sav
     let is_suffix_default = matches!(existing.as_ref().map(|r| &r.kind), Some(RuleKind::SuffixGroup { .. }));
     let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title(crate::i18n::tr(if existing.is_some() { "Editar regla" } else { "Nueva regla" })).default_width(380).build();
     crate::dialogs::bind_escape_to_close(&win);
+    crate::dialogs::slim_titlebar(&win, &win.title().unwrap_or_default());
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
     body.set_margin_all(16);

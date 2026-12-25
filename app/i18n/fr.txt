@@ -1063,3 +1063,25 @@ el archivo cambió mientras se copiaba	le fichier a changé pendant la copie
 Copiando '{}': {}	Copie de '{}' : {}
 Moviendo '{}': {}	Déplacement de '{}' : {}
 Reemplazando '{}': {}	Remplacement de '{}' : {}
+No se pudo abrir esta carpeta: {}	Impossible d'ouvrir ce dossier : {}
+El enlace apunta a algo que ya no existe	Le lien pointe vers quelque chose qui n'existe plus
+Nada coincide	Aucun résultat
+{}, {} copias	{}, {} copies
+El comprimido tiene contraseña	L'archive est protégée par un mot de passe
+El comprimido trae una ruta sospechosa ('{}'): no se escribe ahí.	L'archive contient un chemin suspect ('{}') : rien n'y est écrit.
+El nombre no puede contener '/'	Le nom ne peut pas contenir '/'
+El nombre no puede ser '.' ni '..'	Le nom ne peut pas être '.' ni '..'
+el origen y el destino son el mismo archivo	la source et la destination sont le même fichier
+Hay dos archivos llamados '{}' y uno pisaría al otro dentro del comprimido	Deux fichiers s'appellent '{}' et l'un écraserait l'autre dans l'archive
+lo que se reemplazaría contiene al origen	ce qui serait remplacé contient la source
+'{}' se copió, pero en el origen quedó lo que cambió mientras se movía o no se pudo quitar	'{}' a été copié, mais ce qui a changé pendant le déplacement ou n'a pas pu être retiré est resté à l'origine
+'{}' ya no está donde se dejó	'{}' n'est plus là où il avait été laissé
+No se puede meter un comprimido dentro de sí mismo	Impossible de mettre une archive dans elle-même
+Una carpeta no se puede copiar ni mover dentro de sí misma	Un dossier ne peut pas être copié ni déplacé dans lui-même
+Ya existe '{}' en la carpeta original	'{}' existe déjà dans le dossier d'origine
+Ya existe '{}' en esta carpeta	'{}' existe déjà dans ce dossier
+No tienes permiso para eliminar en esta carpeta	Vous n'avez pas la permission de supprimer dans ce dossier
+No se pudo recrear la carpeta original: {}	Impossible de recréer le dossier d'origine : {}
+Renombrando '{}': {}	Renommage de '{}' : {}
+Renombrando a '{}': {}	Renommage en '{}' : {}
+Dos archivos quedarían con el nombre '{}'	Deux fichiers auraient le nom '{}'

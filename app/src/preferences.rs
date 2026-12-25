@@ -425,12 +425,36 @@ pub fn save(prefs: &AppPrefs) {
 /// ¿Existe una variante instalada de este tema? Busca la carpeta
 /// gtk-4.0 correspondiente en los mismos sitios donde GTK busca temas.
 fn theme_variant_exists(name: &str) -> bool {
+    theme_has(name, "gtk-4.0")
+}
+
+/// El tema trae su propia hoja oscura. Si no la trae y se le pide «preferir oscuro», GTK no usa
+/// la hoja normal: carga su tema genérico (pasaba con Breeze-Dark y la app dejaba de verse Breeze).
+fn theme_has_dark_css(name: &str) -> bool {
+    theme_has(name, "gtk-4.0/gtk-dark.css")
+}
+
+/// Cómo pedirle a GTK la versión oscura de `base`: (nombre del tema, preferir oscuro).
+fn dark_request(base: &str, has_dark_css: impl Fn(&str) -> bool, exists: impl Fn(&str) -> bool) -> (String, bool) {
+    if has_dark_css(base) {
+        return (base.to_string(), true);
+    }
+    match [format!("{base}-dark"), format!("{base}-Dark")].into_iter().find(|c| exists(c)) {
+        Some(variant) => {
+            let prefer = has_dark_css(&variant);
+            (variant, prefer)
+        }
+        None => (base.to_string(), true),
+    }
+}
+
+fn theme_has(name: &str, file: &str) -> bool {
     let mut dirs = vec!["/usr/share/themes".to_string(), "/usr/local/share/themes".to_string()];
     if let Ok(home) = std::env::var("HOME") {
         dirs.push(format!("{home}/.themes"));
         dirs.push(format!("{home}/.local/share/themes"));
     }
-    dirs.iter().any(|d| std::path::Path::new(d).join(name).join("gtk-4.0").is_dir())
+    dirs.iter().any(|d| std::path::Path::new(d).join(name).join(file).exists())
 }
 
 /// Aplica el tema elegido. Sin libadwaita de por medio, así que no
@@ -464,14 +488,10 @@ pub fn apply_theme(theme: &str) {
     let original_icons = ORIGINAL_ICONS.with(|o| o.borrow().clone());
     match theme {
         "dark" => {
-            settings.set_gtk_application_prefer_dark_theme(true);
+            let (name, prefer) = dark_request(&base, theme_has_dark_css, theme_variant_exists);
+            settings.set_gtk_application_prefer_dark_theme(prefer);
             set_color_scheme(&settings, "dark");
-            for candidate in [format!("{base}-dark"), format!("{base}-Dark")] {
-                if theme_variant_exists(&candidate) {
-                    settings.set_gtk_theme_name(Some(&candidate));
-                    break;
-                }
-            }
+            settings.set_gtk_theme_name(Some(&name));
             set_palette_override(Some(false));
             set_icon_variant(&settings, original_icons.as_deref(), Some(false));
             gtk::glib::idle_add_local_once(refresh_after_theme_change);
@@ -495,6 +515,11 @@ pub fn apply_theme(theme: &str) {
                 }
                 if settings.gtk_theme_name().is_some_and(|n| n.as_str() != name) {
                     settings.set_gtk_theme_name(Some(&name));
+                }
+                // El sistema puede venir ya con esa combinación que GTK no sabe cargar.
+                let is_dark_variant = name.ends_with("-dark") || name.ends_with("-Dark");
+                if prefer_dark && is_dark_variant && theme_variant_exists(&name) && !theme_has_dark_css(&name) {
+                    settings.set_gtk_application_prefer_dark_theme(false);
                 }
             }
             set_palette_override(None);
@@ -826,6 +851,7 @@ pub fn show_default_app_settings(parent: &gtk::Window) {
 
     let win = gtk::Window::builder().transient_for(parent).modal(true).icon_name("waypoint-explorer").title(crate::i18n::tr("Waypoint Explorer predeterminado")).default_width(420).build();
     crate::dialogs::bind_escape_to_close(&win);
+    crate::dialogs::slim_titlebar(&win, &win.title().unwrap_or_default());
     let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
     body.set_margin_all(16);
 
@@ -917,6 +943,7 @@ pub fn show_dev_updater(parent: &gtk::Window) {
     // marca `cancelled` igual que el botón "Cerrar" — Escape no se salta
     // esa cancelación.
     crate::dialogs::bind_escape_to_close(&win);
+    crate::dialogs::slim_titlebar(&win, &win.title().unwrap_or_default());
 
     let body = gtk::Box::new(gtk::Orientation::Vertical, 10);
     body.set_margin_all(16);
@@ -1119,5 +1146,28 @@ mod layout_tests {
         assert_eq!(kde_buttons("XAI"), vec![WinBtn::Close, WinBtn::Maximize, WinBtn::Minimize]);
         assert_eq!(gtk_buttons("close,minimize"), vec![WinBtn::Close, WinBtn::Minimize]);
         assert!(gtk_buttons("appmenu").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::dark_request;
+
+    #[test]
+    fn breeze_oscuro_usa_su_hoja_oscura_sin_cambiar_de_nombre() {
+        let r = dark_request("Breeze", |n| n == "Breeze", |n| n == "Breeze-Dark");
+        assert_eq!(r, ("Breeze".to_string(), true));
+    }
+
+    #[test]
+    fn una_variante_sin_hoja_oscura_no_pide_preferir_oscuro() {
+        let r = dark_request("Orchis", |_| false, |n| n == "Orchis-Dark");
+        assert_eq!(r, ("Orchis-Dark".to_string(), false));
+    }
+
+    #[test]
+    fn sin_variante_queda_la_preferencia() {
+        let r = dark_request("Raro", |_| false, |_| false);
+        assert_eq!(r, ("Raro".to_string(), true));
     }
 }

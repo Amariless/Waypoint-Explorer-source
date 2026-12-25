@@ -163,10 +163,10 @@ impl FactoryComponent for TrashRow {
                     set_tooltip_text: Some(&self.entry.name),
                 },
                 gtk::Label {
-                    set_label: &format!("Estaba en: {}", self.entry.original_path),
+                    set_label: &crate::i18n::tr_dyn(&format!("Estaba en: {}", self.entry.original_path)),
                     set_halign: gtk::Align::Start,
                     set_ellipsize: gtk::pango::EllipsizeMode::Middle,
-                    set_tooltip_text: Some(&format!("{}, estaba en: {}", self.entry.name, self.entry.original_path)),
+                    set_tooltip_text: Some(&crate::i18n::tr_dyn(&format!("{}, estaba en: {}", self.entry.name, self.entry.original_path))),
                     add_css_class: "dim-label",
                     add_css_class: "caption",
                 },

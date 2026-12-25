@@ -1063,3 +1063,25 @@ el archivo cambió mientras se copiaba	o arquivo mudou enquanto era copiado
 Copiando '{}': {}	Copiando '{}': {}
 Moviendo '{}': {}	Movendo '{}': {}
 Reemplazando '{}': {}	Substituindo '{}': {}
+No se pudo abrir esta carpeta: {}	Não foi possível abrir esta pasta: {}
+El enlace apunta a algo que ya no existe	O link aponta para algo que não existe mais
+Nada coincide	Nada corresponde
+{}, {} copias	{}, {} cópias
+El comprimido tiene contraseña	O arquivo compactado tem senha
+El comprimido trae una ruta sospechosa ('{}'): no se escribe ahí.	O arquivo compactado traz um caminho suspeito ('{}'): nada é gravado ali.
+El nombre no puede contener '/'	O nome não pode conter '/'
+El nombre no puede ser '.' ni '..'	O nome não pode ser '.' nem '..'
+el origen y el destino son el mismo archivo	a origem e o destino são o mesmo arquivo
+Hay dos archivos llamados '{}' y uno pisaría al otro dentro del comprimido	Há dois arquivos chamados '{}' e um sobrescreveria o outro dentro do arquivo compactado
+lo que se reemplazaría contiene al origen	o que seria substituído contém a origem
+'{}' se copió, pero en el origen quedó lo que cambió mientras se movía o no se pudo quitar	'{}' foi copiado, mas na origem ficou o que mudou durante a movimentação ou não pôde ser removido
+'{}' ya no está donde se dejó	'{}' não está mais onde foi deixado
+No se puede meter un comprimido dentro de sí mismo	Não é possível colocar um arquivo compactado dentro dele mesmo
+Una carpeta no se puede copiar ni mover dentro de sí misma	Uma pasta não pode ser copiada nem movida para dentro dela mesma
+Ya existe '{}' en la carpeta original	'{}' já existe na pasta original
+Ya existe '{}' en esta carpeta	'{}' já existe nesta pasta
+No tienes permiso para eliminar en esta carpeta	Você não tem permissão para excluir nesta pasta
+No se pudo recrear la carpeta original: {}	Não foi possível recriar a pasta original: {}
+Renombrando '{}': {}	Renomeando '{}': {}
+Renombrando a '{}': {}	Renomeando para '{}': {}
+Dos archivos quedarían con el nombre '{}'	Dois arquivos ficariam com o nome '{}'

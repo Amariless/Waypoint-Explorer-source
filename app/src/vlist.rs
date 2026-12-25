@@ -262,6 +262,10 @@ struct Inner {
     footer: RefCell<Option<gtk::Widget>>,
     /// Filas que esperan a que la vista tenga ancho (ver `sync`).
     pending: RefCell<Option<(Vec<RowData>, i32)>>,
+    /// Selección y foco pedidos mientras las filas esperaban en `pending` (al arrancar, la vista
+    /// aún no tiene ancho): se aplican cuando las filas existen.
+    queued_select: RefCell<Vec<u32>>,
+    queued_focus: Cell<Option<u32>>,
     states: Rc<RefCell<HashMap<usize, Rc<RowState>>>>,
     /// Hasta cuándo se corrige el desplazamiento de GTK al armar los grupos (ver `guard_first_header`).
     guard_until: Cell<Option<std::time::Instant>>,
@@ -1282,6 +1286,8 @@ impl FileList {
             keys: RefCell::new(Vec::new()),
             footer: RefCell::new(None),
             pending: RefCell::new(None),
+            queued_select: RefCell::new(Vec::new()),
+            queued_focus: Cell::new(None),
             states: states.clone(),
             guard_until: Cell::new(None),
             guard_hooked: Cell::new(false),
@@ -1544,6 +1550,7 @@ impl FileList {
     }
 
     pub fn unselect_all(&self) {
+        self.0.queued_select.borrow_mut().clear();
         self.0.selection.unselect_all();
     }
 
@@ -1556,7 +1563,11 @@ impl FileList {
 
     /// Suma esta fila a la selección actual.
     pub fn select_index(&self, i: i32) {
-        if i >= 0 && (i as u32) < self.len() {
+        if self.0.pending.borrow().is_some() {
+            if i >= 0 {
+                self.0.queued_select.borrow_mut().push(i as u32);
+            }
+        } else if i >= 0 && (i as u32) < self.len() {
             self.0.selection.select_item(i as u32, false);
         }
     }
@@ -1608,7 +1619,11 @@ impl FileList {
     /// Trae la fila a la vista y le pasa el foco (reemplaza a
     /// `row.grab_focus()` de la lista vieja, que hacía scroll como efecto).
     pub fn focus_index(&self, i: i32) {
-        if i >= 0 && (i as u32) < self.len() {
+        if self.0.pending.borrow().is_some() {
+            if i >= 0 {
+                self.0.queued_focus.set(Some(i as u32));
+            }
+        } else if i >= 0 && (i as u32) < self.len() {
             self.scroll(i as u32, gtk::ListScrollFlags::FOCUS);
             // scroll_to deja la fila pegada al borde; se centra en el cuadro siguiente.
             let list = self.clone();
@@ -1863,6 +1878,7 @@ impl FileList {
                     let pending = list.0.pending.borrow_mut().take();
                     if let Some((rows, icon_size)) = pending {
                         list.sync_now(rows, icon_size);
+                        list.apply_queued();
                     }
                     glib::ControlFlow::Break
                 });
@@ -1871,6 +1887,17 @@ impl FileList {
         }
         self.0.pending.borrow_mut().take();
         self.sync_now(rows, icon_size);
+        self.apply_queued();
+    }
+
+    fn apply_queued(&self) {
+        let selected = std::mem::take(&mut *self.0.queued_select.borrow_mut());
+        for i in selected {
+            self.select_index(i as i32);
+        }
+        if let Some(i) = self.0.queued_focus.take() {
+            self.focus_index(i as i32);
+        }
     }
 
     /// GTK ancla la lista en la primera FILA y deja el encabezado del primer grupo justo arriba,
