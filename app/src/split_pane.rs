@@ -387,9 +387,14 @@ impl SimpleComponent for SplitPaneModel {
         // Sin padre hasta el primer popup_context_menu (que lo cuelga del Stack): colgado de la
         // lista, destruir el panel antes del primer clic derecho cuelga el bucle de remove de GTK.
         model.context_popover.set_has_arrow(true);
+        // Igual que en el panel principal: con el menú abierto no salen los recuadros de las filas.
+        model.context_popover.connect_show(|_| crate::vlist::set_tooltips_enabled(false));
+        model.context_popover.connect_closed(|_| crate::vlist::set_tooltips_enabled(true));
         {
             let menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
             menu.set_margin_all(4);
+            // Los mismos estilos que los demás menús (sin esto «Eliminar» salía con una caja).
+            menu.add_css_class("context-menu");
             let mk = |label: &str, icon: &str, css: &[&str]| {
                 let btn = gtk::Button::builder().build();
                 let inner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -416,8 +421,9 @@ impl SimpleComponent for SplitPaneModel {
             let delete_btn = mk(crate::i18n::tr("Eliminar"), "user-trash-symbolic", &["destructive-action"]);
             menu.append(&open_btn);
             menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-            menu.append(&copy_btn);
+            // Mismo orden que el menú del panel principal.
             menu.append(&cut_btn);
+            menu.append(&copy_btn);
             menu.append(&paste_btn);
             menu.append(&rename_btn);
             menu.append(&copy_main_btn);
