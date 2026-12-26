@@ -15,4 +15,6 @@ mkdir -p $H/.config/gtk-4.0
 printf '[Settings]\ngtk-theme-name=Breeze\ngtk-font-name=Noto Sans,  10\ngtk-icon-theme-name=breeze\n' > $H/.config/gtk-4.0/settings.ini
 unset DISPLAY
 export GDK_BACKEND=wayland WAYLAND_DISPLAY=wl-vtest XDG_DATA_HOME=/tmp/claude-1000/xdgdata WAYPOINT_DEBUG_TIMING=1 WAYPOINT_DEBUG_VLIST=1
-exec ./target/debug/waypoint-explorer "$@" > /tmp/claude-1000/vapp.log 2>&1
+# Los discos de quien prueba quedan tapados: sin esto la app de prueba ve sus papeleras
+# (.Trash-UID en cada disco) y un clic en Vaciar borraria archivos de verdad.
+exec bwrap --dev-bind / / --tmpfs /mnt --tmpfs /run/media -- ./target/debug/waypoint-explorer "$@" > /tmp/claude-1000/vapp.log 2>&1

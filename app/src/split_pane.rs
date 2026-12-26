@@ -50,6 +50,9 @@ pub struct SplitPaneModel {
     // panel ignoraba la vista simple: con ella prendida, el principal
     // escondía los .part/.crdownload y acá seguían viéndose.
     simple_mode: bool,
+    show_hidden: bool,
+    /// Ya hay una comprobación de «¿sigue ahí la carpeta?» en marcha.
+    checking: std::sync::Arc<std::sync::atomic::AtomicBool>,
     context_popover: gtk::Popover,
     context_idx: Option<i32>,
     // Botones del menú contextual que solo tienen sentido con un ítem
@@ -69,6 +72,11 @@ pub enum SplitPaneOutput {
     /// Copiar (true) o mover estas rutas a la carpeta del panel principal.
     Transfer(Vec<String>, bool),
     Delete(Vec<String>),
+    DeleteForever(Vec<String>),
+    /// (carpeta, nombre, es carpeta)
+    Create(String, String, bool),
+    CopyText(String),
+    Error(String),
     /// (ruta, nombre nuevo)
     Rename(String, String),
     /// Ctrl+C (false) o Ctrl+X (true) sobre estas rutas.
@@ -116,6 +124,18 @@ pub enum SplitPaneMsg {
     ContextCut,
     ContextPaste,
     ContextProperties,
+    /// Shift+Supr: borrar para siempre.
+    DeleteForever,
+    GoHome,
+    OpenTerminal,
+    InvertSelection,
+    CopyPath,
+    KeyboardMenu,
+    /// Carpeta (true) o archivo nuevo en la carpeta de este panel.
+    NewEntry(bool),
+    /// La carpeta que se veía ya no existe: (la que era, la más cercana que sigue).
+    FolderGone(String, String),
+    SetShowHidden(bool),
     /// Copiar (true) o mover lo seleccionado al panel principal.
     ContextToMain(bool),
     // Espejo de la vista simple del panel principal (ver el campo) —
@@ -148,25 +168,14 @@ impl SimpleComponent for SplitPaneModel {
             // ninguno puesto).
             set_width_request: 220,
 
-            // Atajos básicos — mismas teclas que el panel principal,
-            // alcance más chico (ver el comentario grande al inicio del
-            // archivo).
+            // Las teclas con el foco en este panel: qué hace cada una, en gate.rs.
+            add_css_class: "split-pane",
             add_controller = gtk::EventControllerKey {
                 connect_key_pressed[sender] => move |_, key, _, state| {
-                    let msg = match crate::shortcuts::action_for(key, state) {
-                        Some("delete" | "delete_forever") => Some(SplitPaneMsg::ContextDelete),
-                        Some("rename") => Some(SplitPaneMsg::ContextRename),
-                        Some("select_all") => Some(SplitPaneMsg::SelectAll),
-                        Some("copy") => Some(SplitPaneMsg::ContextCopy),
-                        Some("cut") => Some(SplitPaneMsg::ContextCut),
-                        Some("paste") => Some(SplitPaneMsg::ContextPaste),
-                        Some("copy_other") => Some(SplitPaneMsg::ContextToMain(true)),
-                        Some("move_other") => Some(SplitPaneMsg::ContextToMain(false)),
-                        _ => None,
-                    };
-                    match msg {
-                        Some(m) => { sender.input(m); gtk::glib::Propagation::Stop }
-                        None => gtk::glib::Propagation::Proceed,
+                    match crate::shortcuts::action_for(key, state).map(crate::gate::pane_key) {
+                        Some(crate::gate::PaneKey::Own(m)) => { sender.input(m); gtk::glib::Propagation::Stop }
+                        Some(crate::gate::PaneKey::Swallow) => gtk::glib::Propagation::Stop,
+                        _ => gtk::glib::Propagation::Proceed,
                     }
                 }
             },
@@ -373,6 +382,8 @@ impl SimpleComponent for SplitPaneModel {
             context_popover: gtk::Popover::new(),
             context_idx: None,
             simple_mode: crate::preferences::load().simple_mode,
+            show_hidden: crate::preferences::load().show_hidden,
+            checking: Default::default(),
             context_item_only_btns: std::rc::Rc::new(Vec::new()), // placeholder — reemplazado abajo, una vez armados los botones del popover
         };
         model.load(&home, &sender);
@@ -496,7 +507,60 @@ impl SimpleComponent for SplitPaneModel {
                 let _ = sender.output(SplitPaneOutput::NewTab(path));
             }
             SplitPaneMsg::Refresh => {
-                let cur = crate::helpers::surviving_folder(&self.current_path).unwrap_or_else(|| self.current_path.clone());
+                // La comprobación va en otro hilo: en un disco de red caído tardaría mucho.
+                let s = sender.clone();
+                crate::helpers::check_gone(&self.current_path, &self.checking, move |was, up| s.input(SplitPaneMsg::FolderGone(was, up)));
+                let cur = self.current_path.clone();
+                self.load(&cur, &sender);
+            }
+            SplitPaneMsg::FolderGone(was, up) => {
+                if was == self.current_path {
+                    self.load(&up, &sender);
+                }
+            }
+            SplitPaneMsg::GoHome => sender.input(SplitPaneMsg::Navigate(waypoint_core::user_dirs::get_user_dirs().home)),
+            SplitPaneMsg::OpenTerminal => {
+                if let Err(e) = waypoint_core::terminal::open_terminal(self.current_path.clone()) {
+                    let _ = sender.output(SplitPaneOutput::Error(format!("No se pudo abrir una terminal: {e}")));
+                }
+            }
+            SplitPaneMsg::DeleteForever => {
+                let paths = self.selected_paths();
+                if !paths.is_empty() {
+                    let _ = sender.output(SplitPaneOutput::DeleteForever(paths));
+                }
+            }
+            SplitPaneMsg::InvertSelection => {
+                let selected = self.active().selected_indices();
+                let rest: Vec<i32> = (0..self.rows.len()).filter(|i| !selected.contains(i)).map(|i| i as i32).collect();
+                if rest.is_empty() {
+                    self.active().unselect_all();
+                } else {
+                    self.active().select_only(&rest);
+                }
+            }
+            SplitPaneMsg::CopyPath => {
+                let paths = self.selected_paths();
+                let text = if paths.is_empty() { self.current_path.clone() } else { paths.join("\n") };
+                let _ = sender.output(SplitPaneOutput::CopyText(text));
+            }
+            SplitPaneMsg::KeyboardMenu => match self.active().selected_indices().first() {
+                Some(&i) => sender.input(SplitPaneMsg::ContextMenuAt(i as i32, 40.0, 40.0)),
+                None => sender.input(SplitPaneMsg::ContextMenuAtBackground(40.0, 40.0)),
+            },
+            SplitPaneMsg::NewEntry(is_dir) => {
+                if let Some(window) = self.window() {
+                    let dir = self.current_path.clone();
+                    let (title, name) = if is_dir { ("Nueva carpeta", "Carpeta nueva") } else { ("Nuevo archivo", "Documento nuevo.txt") };
+                    let s = sender.clone();
+                    dialogs::prompt_file_name(&window, title, "Nombre:", crate::i18n::tr(name), is_dir, move |name| {
+                        let _ = s.output(SplitPaneOutput::Create(dir.clone(), name, is_dir));
+                    });
+                }
+            }
+            SplitPaneMsg::SetShowHidden(on) => {
+                self.show_hidden = on;
+                let cur = self.current_path.clone();
                 self.load(&cur, &sender);
             }
             SplitPaneMsg::DirLoadBatch(gen, batch) => {
@@ -511,7 +575,7 @@ impl SimpleComponent for SplitPaneModel {
                     self.load_gen_cleared = gen;
                 }
                 for entry in batch {
-                    if !entry.dotfile_hidden && !entry.app_hidden {
+                    if self.show_hidden || (!entry.dotfile_hidden && !entry.app_hidden) {
                         // Mismo filtro de "ruido" que filter_entries en
                         // main.rs — el panel dividido respeta la vista simple igual que el principal.
                         if self.simple_mode {

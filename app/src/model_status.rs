@@ -1,8 +1,38 @@
 use super::*;
 
-thread_local! {
-    /// Espacio libre de la carpeta que se ve: (carpeta, cuándo se leyó, bytes).
-    static FREE_SPACE: std::cell::RefCell<(String, Option<std::time::Instant>, u64)> = const { std::cell::RefCell::new((String::new(), None, 0)) };
+/// Espacio libre de la carpeta que se ve. Se lee en otro hilo: en un disco de red caído la
+/// consulta no vuelve y la ventana quedaría congelada.
+#[derive(Default)]
+pub(crate) struct FreeSpace {
+    path: String,
+    bytes: u64,
+    read_at: Option<std::time::Instant>,
+    /// Carpeta cuya consulta sigue sin contestar.
+    asking: Option<String>,
+}
+
+impl FreeSpace {
+    /// Lo que se sabe de `path` (0 = nada) y si hay que preguntar de nuevo.
+    fn want(&mut self, path: &str) -> (u64, bool) {
+        let known = if self.path == path { self.bytes } else { 0 };
+        let fresh = self.path == path && self.read_at.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(5));
+        if fresh || self.asking.as_deref() == Some(path) {
+            return (known, false);
+        }
+        self.asking = Some(path.to_string());
+        (known, true)
+    }
+
+    pub(crate) fn arrived(&mut self, path: String, bytes: u64) {
+        if self.asking.as_deref() == Some(path.as_str()) {
+            self.asking = None;
+        }
+        (self.path, self.bytes, self.read_at) = (path, bytes, Some(std::time::Instant::now()));
+    }
+
+    fn stale(&mut self) {
+        self.read_at = None;
+    }
 }
 
 impl AppModel {
@@ -14,6 +44,8 @@ impl AppModel {
         let home = waypoint_core::user_dirs::get_user_dirs().home;
         let name = if self.current_path == home {
             crate::i18n::tr("Inicio").to_string()
+        } else if let Some(tag) = self.current_path.strip_prefix("etiqueta:") {
+            crate::i18n::tr_dyn(tag)
         } else {
             crate::helpers::path_title(&self.current_path)
         };
@@ -124,7 +156,7 @@ impl AppModel {
 
     /// El espacio de los discos pudo cambiar: se vuelve a leer (barra lateral y barra de estado).
     pub(crate) fn refresh_space(&self) {
-        FREE_SPACE.with(|c| c.borrow_mut().1 = None);
+        self.free_space.borrow_mut().stale();
         self.sidebar.emit(sidebar::SidebarMsg::RefreshData);
     }
 
@@ -248,15 +280,14 @@ impl AppModel {
         if self.mode == Mode::Trash || !path.starts_with('/') || waypoint_core::archive::parse_virtual_path(path).is_some() {
             return base;
         }
-        let free = FREE_SPACE.with(|c| {
-            let mut c = c.borrow_mut();
-            let fresh = c.0 == *path && c.1.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(5));
-            if !fresh {
-                let (total, free) = waypoint_core::fs_ops::disk_space(path);
-                *c = (path.clone(), Some(std::time::Instant::now()), if total == 0 { 0 } else { free });
-            }
-            c.2
-        });
+        let (free, ask) = self.free_space.borrow_mut().want(path);
+        if ask {
+            let (s, path) = (self.input.clone(), path.clone());
+            std::thread::spawn(move || {
+                let (total, free) = waypoint_core::fs_ops::disk_space(&path);
+                s.emit(AppMsg::FreeSpace(path, if total == 0 { 0 } else { free }));
+            });
+        }
         if free == 0 {
             return base;
         }
@@ -631,5 +662,24 @@ impl AppModel {
             };
             if ascending { ord } else { ord.reverse() }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FreeSpace;
+
+    #[test]
+    fn el_espacio_libre_no_pregunta_dos_veces_lo_mismo() {
+        let mut f = FreeSpace::default();
+        assert_eq!(f.want("/a"), (0, true));
+        // Un disco que no contesta no acumula consultas, y no impide preguntar por otra carpeta.
+        assert_eq!(f.want("/a"), (0, false));
+        assert_eq!(f.want("/b"), (0, true));
+        f.arrived("/b".into(), 7);
+        assert_eq!(f.want("/b"), (7, false));
+        f.stale();
+        // Mientras llega lo nuevo se sigue mostrando lo anterior.
+        assert_eq!(f.want("/b"), (7, true));
     }
 }

@@ -1080,3 +1080,6 @@ Y además	Also
 F6 y F8 vuelven a funcionar como atajos.	F6 and F8 work as shortcuts again.
 Al arrastrar archivos con el tema claro se ve dónde van a caer.	When dragging files in the light theme you can see where they will land.
 Una carpeta para la que no tienes permiso lo dice, en lugar de parecer vacía.	A folder you have no permission for says so instead of looking empty.
+No se pudo crear: {}	Could not create it: {}
+«{}» tiene archivos ocultos. ¿Eliminarla para siempre?	“{}” has hidden files. Delete it permanently?
+Eliminando…	Deleting…

@@ -456,6 +456,30 @@ pub(crate) fn surviving_folder(path: &str) -> Option<String> {
     real.ancestors().skip(1).find(|p| !gone(p)).map(|p| p.to_string_lossy().to_string())
 }
 
+/// Pestañas que se pueden volver a abrir: carpetas, la Papelera, una etiqueta o dentro de un
+/// comprimido que sigue ahí.
+pub(crate) fn restorable_tab(path: &str) -> bool {
+    path == "Papelera" || path.starts_with("etiqueta:") || std::path::Path::new(path).is_dir() || waypoint_core::archive::parse_virtual_path(path).is_some()
+}
+
+/// `surviving_folder` en otro hilo (en un disco de red caído puede tardar mucho, y esto se
+/// repite cada pocos segundos). `gone(la que era, la que sigue)` solo si desapareció; mientras
+/// haya una comprobación sin terminar no se lanza otra.
+pub(crate) fn check_gone(path: &str, busy: &std::sync::Arc<std::sync::atomic::AtomicBool>, gone: impl FnOnce(String, String) + Send + 'static) {
+    use std::sync::atomic::Ordering::SeqCst;
+    if busy.swap(true, SeqCst) {
+        return;
+    }
+    let (path, busy) = (path.to_string(), busy.clone());
+    std::thread::spawn(move || {
+        let up = surviving_folder(&path);
+        busy.store(false, SeqCst);
+        if let Some(up) = up {
+            gone(path, up);
+        }
+    });
+}
+
 /// Reglas de confirmación al eliminar. De fábrica no se pregunta ("never"); "smart" es parecido a
 /// Windows con papelera): a la papelera se va sin preguntar mientras sea poco y
 /// liviano (se recupera y además está Ctrl+Z); se pregunta si son 10 o más ítems, si

@@ -450,7 +450,75 @@ esc_atajos_en_papelera() {
   $T/vt.sh shot esc/atajos_papelera
 }
 
-todos="atajos_en_papelera pegado_seleccionado carpeta_borrada_fuera borrar_carpeta_vacia panel_dividido pegar_en_panel_derecho arrastrar_a_papelera comprimir_extraer reemplazar_y_deshacer copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual menu_una_marca juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
+# Con el foco en el panel derecho, las teclas son de ese panel: Shift+Supr pregunta (no manda a
+# la papelera), Ctrl+Shift+N crea en SU carpeta y Retroceso sube SU carpeta.
+esc_teclas_del_panel_derecho() {
+  preparar
+  tecla 61                      # F3
+  sleep 2
+  $T/vt.sh dclick 683 187       # entra en carpeta, a la derecha
+  sleep 1.5
+  $T/vt.sh click 683 187        # x.txt
+  $T/vt.sh key K 42 1 K 111 1 K 111 0 K 42 0
+  sleep 1.5
+  ok "Shift+Supr en el panel derecho pregunta antes" '[ -f "$W/carpeta/x.txt" ]'
+  tecla 1
+  sleep 0.8
+  $T/vt.sh key K 29 1 K 42 1 K 49 1 K 49 0 K 42 0 K 29 0   # Ctrl+Shift+N
+  sleep 1.2
+  tecla 28
+  sleep 2
+  ok "Ctrl+Shift+N crea en la carpeta del panel derecho" '[ -d "$W/carpeta/Carpeta nueva" ] && [ ! -e "$W/Carpeta nueva" ]'
+  tecla 14                      # Retroceso
+  sleep 1.5
+  $T/vt.sh key K 29 1 K 42 1 K 49 1 K 49 0 K 42 0 K 29 0
+  sleep 1.2
+  tecla 28
+  sleep 2
+  ok "Retroceso sube en el panel derecho" '[ -d "$W/Carpeta nueva" ]'
+  $T/vt.sh shot esc/panel_derecho
+}
+
+# Una pestana de etiqueta vuelve al reabrir, y ahi no se crea ni se pega nada.
+esc_vista_de_etiqueta() {
+  preparar
+  cerrar
+  printf '{"%s/a.txt":["Rojo"]}' "$W" > "$T/xdgdata/waypoint-explorer/tags.json"
+  poner_prefs '{"restore_tabs": true, "open_tabs": ["etiqueta:Rojo"], "active_tab_index": 0}'
+  ( nohup $T/vapp.sh >/dev/null 2>&1 & )
+  sleep 5
+  $T/vt.sh key K 29 1 K 42 1 K 49 1 K 49 0 K 42 0 K 29 0   # Ctrl+Shift+N
+  con_ctrl 47                   # Ctrl+V
+  sleep 1.5
+  ok "en la etiqueta no se crea nada" '[ "$(ls "$W" | wc -l)" = 4 ] && [ ! -e "etiqueta:Rojo" ]'
+  $T/vt.sh shot esc/etiqueta
+  $T/vt.sh click 400 183        # a.txt, el unico con la etiqueta
+  tecla 111
+  sleep 2
+  ok "la pestana de la etiqueta volvio y Supr actua sobre lo que se ve" '[ ! -e "$W/a.txt" ]'
+  rm -f "$T/xdgdata/waypoint-explorer/tags.json"
+  poner_prefs '{"restore_tabs": false, "open_tabs": []}'
+}
+
+# Lo escrito en la barra de ruta no se borra con los refrescos (el espacio libre, cada 10 s).
+esc_ruta_escrita_a_mano() {
+  preparar
+  con_ctrl 38                   # Ctrl+L
+  sleep 1
+  tecla 106                     # derecha: el cursor al final, sin seleccion
+  $T/vt.sh key K 42 1 K 8 1 K 8 0 K 42 0                    # /
+  for k in 46 30 19 25 18 20 30; do tecla $k; done          # carpeta
+  sleep 11.5
+  tecla 28
+  sleep 1.5
+  $T/vt.sh key K 29 1 K 42 1 K 49 1 K 49 0 K 42 0 K 29 0
+  sleep 2
+  ok "lo escrito seguia ahi y Enter lo abrio" '[ -d "$W/carpeta/Carpeta nueva" ]'
+  $T/vt.sh shot esc/ruta
+  tecla 1
+}
+
+todos="teclas_del_panel_derecho vista_de_etiqueta ruta_escrita_a_mano atajos_en_papelera pegado_seleccionado carpeta_borrada_fuera borrar_carpeta_vacia panel_dividido pegar_en_panel_derecho arrastrar_a_papelera comprimir_extraer reemplazar_y_deshacer copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual menu_una_marca juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
 lista=${*:-$todos}
 for e in $lista; do
   echo "== $e"

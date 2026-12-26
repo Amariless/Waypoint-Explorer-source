@@ -132,11 +132,17 @@ impl AppModel {
         if let Some(tag) = path.strip_prefix("etiqueta:") {
             self.recursive_total_size = None;
             let (tag, path_owned, s) = (tag.to_string(), path.to_string(), sender.clone());
+            let (query, opts) = (self.search_query.clone(), fs_ops::SearchOpts { case_sensitive: self.search_case, regex: self.search_regex });
             std::thread::spawn(move || {
                 let list: Vec<EntryMeta> = waypoint_core::tags::paths_with_tag(&tag).iter().filter_map(|p| fs_ops::entry_for_path(p)).collect();
                 s.input(AppMsg::RecursiveSizeComputed(gen, list.iter().filter(|e| !e.is_dir).map(|e| e.size).sum()));
-                s.input(AppMsg::DirLoadBatch(gen, list));
-                s.input(AppMsg::DirLoadDone(gen, path_owned, Ok(None)));
+                match fs_ops::filter_by_name(list, &query, opts) {
+                    Ok(list) => {
+                        s.input(AppMsg::DirLoadBatch(gen, list));
+                        s.input(AppMsg::DirLoadDone(gen, path_owned, Ok(None)));
+                    }
+                    Err(e) => s.input(AppMsg::DirLoadDone(gen, path_owned, Err(e))),
+                }
             });
             return;
         }
@@ -151,13 +157,14 @@ impl AppModel {
             self.recursive_total_size = None;
             let path_owned = path.to_string();
             let s = sender.clone();
+            let (query, opts) = (self.search_query.clone(), fs_ops::SearchOpts { case_sensitive: self.search_case, regex: self.search_regex });
             std::thread::spawn(move || {
                 // "7z l" ya trae TODO de una — el tamaño recursivo sale
                 // gratis del mismo listado, no hace falta un hilo aparte
                 // como en el caso real de abajo.
                 let total = waypoint_core::archive::recursive_size(&archive_path, &internal);
                 s.input(AppMsg::RecursiveSizeComputed(gen, total));
-                let result = waypoint_core::archive::list_archive_dir(&archive_path, &internal);
+                let result = waypoint_core::archive::list_archive_dir(&archive_path, &internal).and_then(|list| fs_ops::filter_by_name(list, &query, opts));
                 match result {
                     Ok(list) => {
                         s.input(AppMsg::DirLoadBatch(gen, list));

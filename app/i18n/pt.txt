@@ -1063,3 +1063,6 @@ Y además	E ainda
 F6 y F8 vuelven a funcionar como atajos.	F6 e F8 voltam a funcionar como atalhos.
 Al arrastrar archivos con el tema claro se ve dónde van a caer.	Ao arrastar arquivos no tema claro, dá para ver onde eles vão cair.
 Una carpeta para la que no tienes permiso lo dice, en lugar de parecer vacía.	Uma pasta sem permissão avisa, em vez de parecer vazia.
+No se pudo crear: {}	Não foi possível criar: {}
+«{}» tiene archivos ocultos. ¿Eliminarla para siempre?	«{}» tem arquivos ocultos. Excluir definitivamente?
+Eliminando…	Excluindo…

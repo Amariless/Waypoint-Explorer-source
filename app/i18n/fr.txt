@@ -1063,3 +1063,6 @@ Y además	Et aussi
 F6 y F8 vuelven a funcionar como atajos.	F6 et F8 fonctionnent à nouveau comme raccourcis.
 Al arrastrar archivos con el tema claro se ve dónde van a caer.	En faisant glisser des fichiers avec le thème clair, on voit où ils vont atterrir.
 Una carpeta para la que no tienes permiso lo dice, en lugar de parecer vacía.	Un dossier auquel vous n'avez pas accès le dit, au lieu de paraître vide.
+No se pudo crear: {}	Impossible de créer : {}
+«{}» tiene archivos ocultos. ¿Eliminarla para siempre?	« {} » contient des fichiers cachés. Le supprimer définitivement ?
+Eliminando…	Suppression…

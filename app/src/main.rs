@@ -24,6 +24,7 @@ mod dnd;
 mod dialogs;
 mod entry_row;
 mod fields;
+mod gate;
 mod gitmarks;
 mod icon_chooser;
 mod icon_choice;
@@ -519,6 +520,11 @@ struct AppModel {
     watch_gen: Rc<Cell<u64>>,
     /// Vigilancia de la carpeta que se ve en ESTA ventana.
     dir_watch: Option<waypoint_core::watch::DirWatch>,
+    free_space: std::cell::RefCell<model_status::FreeSpace>,
+    /// Ya hay una comprobación de «¿sigue ahí la carpeta?» en marcha.
+    checking_folder: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Para lo que pide algo a la propia ventana desde fuera de `update`.
+    input: relm4::Sender<AppMsg>,
     /// Lo que se acaba de pegar en la carpeta actual: queda seleccionado al recargar.
     paste_select: Vec<String>,
     // true mientras hay una lectura en curso (ver el Spinner al lado de
@@ -762,6 +768,7 @@ enum AppMsg {
     RestoreSelectedTrashDone(bool),
     ConfirmDeleteSelectedTrashForever,
     PerformDeleteSelectedTrashForever(Vec<(String, String)>),
+    TrashForeverDone(Result<(), String>),
     EntryActivatedIndex(i32),
     // Doble clic desde una celda de la grilla — la activación nativa
     // (child_activated) está bloqueada junto con todo el manejo nativo de
@@ -794,6 +801,10 @@ enum AppMsg {
     Refresh,
     /// Volver a leer el espacio libre de los discos (cambia sin que la app haga nada).
     RefreshSpace,
+    /// La carpeta que se ve ya no existe: (la que era, la más cercana que sigue).
+    FolderGone(String, String),
+    FreeSpace(String, u64),
+    CreateInOtherPane(String, String, bool),
     /// Repoblado puntual sin recargar la carpeta — a diferencia de
     /// Refresh (relee del disco), esto solo rearma las filas de la
     /// factory con self.groups tal cual está. Usado al agarrar una
@@ -1596,15 +1607,12 @@ impl SimpleComponent for AppModel {
                             // Enter navega a lo que esté escrito y vuelve
                             // a mostrar las migas; Escape o sacar el foco
                             // sin confirmar también vuelve a las migas,
-                            // sin navegar a ningún lado. No se actualiza
-                            // el texto mientras el usuario escribe (nada
-                            // de #[watch] sobre cada tecla) — solo al
-                            // navegar de verdad, así no le pisa lo que
-                            // está tipeando.
+                            // sin navegar a ningún lado. El texto se pone
+                            // al entrar (EnterPathEditMode) y nunca desde la
+                            // vista: cualquier refresco (cada 10 s se relee el
+                            // espacio libre) borraba lo que se estaba escribiendo.
                             #[name(path_entry)]
                             gtk::Entry {
-                                #[watch]
-                                set_text: model.error.as_deref().unwrap_or(&model.current_path),
                                 set_hexpand: true,
                                 add_css_class: "path-entry-mono",
                                 #[watch]
@@ -3299,7 +3307,7 @@ impl SimpleComponent for AppModel {
         let (init_path, init_select) = helpers::location_for_argument(init_path);
         let remote_start = init_path.clone().filter(|p| fs_ops::is_remote_uri(p));
         let restored_tabs: Vec<String> = if init_path.is_none() && startup_prefs.restore_tabs {
-            startup_prefs.open_tabs.iter().filter(|p| p.as_str() == "Papelera" || std::path::Path::new(p).is_dir()).cloned().collect()
+            startup_prefs.open_tabs.iter().filter(|p| helpers::restorable_tab(p)).cloned().collect()
         } else {
             Vec::new()
         };
@@ -3470,6 +3478,10 @@ impl SimpleComponent for AppModel {
                 split_pane::SplitPaneOutput::NewTab(p) => AppMsg::NewTabBackground(p),
                 split_pane::SplitPaneOutput::Transfer(paths, copy) => AppMsg::FromOtherPane(paths, copy),
                 split_pane::SplitPaneOutput::Delete(paths) => AppMsg::DeleteFromOutside(paths),
+                split_pane::SplitPaneOutput::DeleteForever(paths) => AppMsg::DeleteNoTrashAsk(paths),
+                split_pane::SplitPaneOutput::Create(dir, name, is_dir) => AppMsg::CreateInOtherPane(dir, name, is_dir),
+                split_pane::SplitPaneOutput::CopyText(text) => AppMsg::CopyText(text),
+                split_pane::SplitPaneOutput::Error(e) => AppMsg::ServiceFailed(e),
                 split_pane::SplitPaneOutput::Rename(path, name) => AppMsg::RenameInOtherPane(path, name),
                 split_pane::SplitPaneOutput::Clip(paths, cut) => AppMsg::ClipFromOtherPane(paths, cut),
                 split_pane::SplitPaneOutput::Paste(dest) => AppMsg::PasteInOtherPane(dest),
@@ -3600,6 +3612,9 @@ impl SimpleComponent for AppModel {
             zoom_gen: Rc::new(Cell::new(0)),
             watch_gen: Rc::new(Cell::new(0)),
             dir_watch: None,
+            free_space: Default::default(),
+            checking_folder: Default::default(),
+            input: sender.input_sender().clone(),
             paste_select: Vec::new(),
             loading: false,
             load_gen_cleared: 0,
@@ -3920,7 +3935,8 @@ impl SimpleComponent for AppModel {
                     None => true,
                     Some(w) => {
                         let is_view = |x: &gtk::Widget| x.is::<gtk::ListView>() || x.is::<gtk::GridView>();
-                        is_view(&w) || w.ancestor(gtk::ListView::static_type()).is_some() || w.ancestor(gtk::GridView::static_type()).is_some()
+                        let in_pane = std::iter::successors(Some(w.clone()), |x| x.parent()).any(|x| x.has_css_class("split-pane"));
+                        !in_pane && (is_view(&w) || w.ancestor(gtk::ListView::static_type()).is_some() || w.ancestor(gtk::GridView::static_type()).is_some())
                     }
                 };
                 if !in_files {
@@ -4603,7 +4619,7 @@ impl SimpleComponent for AppModel {
     }
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
-        if self.mode == Mode::Trash && self.handled_in_trash(&msg, &sender) {
+        if !self.passes_gate(&msg, &sender) {
             return;
         }
         match msg {
@@ -4852,10 +4868,25 @@ impl SimpleComponent for AppModel {
                 });
             }
             AppMsg::PerformDeleteSelectedTrashForever(pairs) => {
-                if let Err(e) = fs_ops::delete_trash_items_forever(pairs.into_iter().map(|(_, id)| id).collect()) {
+                // En un hilo aparte: borrar una carpeta grande congelaba la ventana.
+                self.busy_label = Some("Eliminando…".to_string());
+                self.busy_flag.set(true);
+                let s = sender.clone();
+                std::thread::spawn(move || {
+                    let ids = pairs.into_iter().map(|(_, id)| id).collect();
+                    s.input(AppMsg::TrashForeverDone(fs_ops::delete_trash_items_forever(ids)));
+                });
+            }
+            AppMsg::TrashForeverDone(result) => {
+                self.busy_label = None;
+                self.busy_flag.set(false);
+                if let Err(e) = result {
                     self.error = Some(format!("No se pudo eliminar: {e}"));
                 }
-                self.reload_trash();
+                self.refresh_space();
+                if self.mode == Mode::Trash {
+                    self.reload_trash();
+                }
                 self.sidebar.emit(sidebar::SidebarMsg::Refresh);
             }
             AppMsg::EntryActivatedIndex(idx) => {
@@ -5158,16 +5189,26 @@ impl SimpleComponent for AppModel {
             AppMsg::RefreshSpace => {
                 self.refresh_space();
                 // La carpeta que se ve pudo desaparecer sin avisar (se renombró una de más arriba).
-                if self.mode == Mode::Folder && helpers::surviving_folder(&self.current_path).is_some() {
-                    sender.input(AppMsg::Refresh);
+                self.check_folder_gone(&sender);
+            }
+            AppMsg::FolderGone(was, up) => {
+                // Borrada o movida desde fuera: se pasa a la carpeta más cercana que sigue ahí.
+                if self.mode == Mode::Folder && was == self.current_path {
+                    self.load(&up, &sender);
                 }
             }
-            AppMsg::Refresh => {
-                // Borrada o movida desde fuera: se pasa a la carpeta más cercana que sigue ahí.
-                if let Some(up) = (self.mode == Mode::Folder).then(|| helpers::surviving_folder(&self.current_path)).flatten() {
-                    self.load(&up, &sender);
-                    return;
+            AppMsg::FreeSpace(path, free) => self.free_space.borrow_mut().arrived(path, free),
+            AppMsg::CreateInOtherPane(dir, name, is_dir) => {
+                let name = fs_ops::unique_create_name(&dir, &name);
+                let made = if is_dir { fs_ops::create_dir(dir, name) } else { fs_ops::create_file(dir, name) };
+                match made {
+                    Ok(path) => self.push_undo(UndoAction::Create { path }),
+                    Err(e) => self.error = Some(format!("No se pudo crear: {e}")),
                 }
+                self.refresh_split();
+            }
+            AppMsg::Refresh => {
+                self.check_folder_gone(&sender);
                 self.refresh_space();
                 let path = self.current_path.clone();
                 self.error = None;
@@ -5214,7 +5255,7 @@ impl SimpleComponent for AppModel {
             AppMsg::PropertiesSelected => {
                 // Varios elementos: propiedades de la selección entera.
                 let sel = self.selected_entries();
-                if sel.len() > 1 && self.current_path != "Papelera" {
+                if sel.len() > 1 {
                     {
                     let s = sender.clone();
                     properties::show_multi(&self.window, sel, move || s.input(AppMsg::Refresh));
@@ -5223,7 +5264,7 @@ impl SimpleComponent for AppModel {
                 }
                 // Con selección: sus propiedades; sin nada seleccionado: las de la carpeta actual.
                 let path = self.selected_entries().first().map(|e| e.path.clone()).unwrap_or_else(|| self.current_path.clone());
-                if path != "Papelera" {
+                if path.starts_with('/') {
                     self.show_properties(path, &sender);
                 }
             }
@@ -5288,7 +5329,12 @@ impl SimpleComponent for AppModel {
                 let n = paths.len();
                 let msg = if n == 1 {
                     let name = std::path::Path::new(&paths[0]).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                    format!("¿Eliminar «{name}» para siempre?")
+                    // Una carpeta que se ve vacía puede tener ocultos: se dice, para que se entienda la pregunta.
+                    if !self.show_hidden && fs_ops::only_hidden_inside(&paths[0]) {
+                        format!("«{name}» tiene archivos ocultos. ¿Eliminarla para siempre?")
+                    } else {
+                        format!("¿Eliminar «{name}» para siempre?")
+                    }
                 } else {
                     format!("¿Eliminar {n} elementos para siempre?")
                 };
@@ -5417,12 +5463,12 @@ impl SimpleComponent for AppModel {
                 // usa icon_theme_dialog.rs para "dejar que la ventana se
                 // muestre primero".
                 let entry = self.path_entry_widget.clone();
+                let path = self.current_path.clone();
                 gtk::glib::idle_add_local_once(move || {
                     entry.grab_focus();
-                    // Recién ahora se ve: poner el texto de nuevo trae las subcarpetas y las
+                    // Recién ahora se ve: poner el texto aquí trae las subcarpetas y las
                     // muestra (mientras está escondida el autocompletado no lee nada).
-                    let text = entry.text();
-                    entry.set_text(&text);
+                    entry.set_text(&path);
                     // El autocompletado en línea agrega la "/" final en el siguiente ciclo: la
                     // selección va después para que abarque toda la ruta.
                     gtk::glib::idle_add_local_once(move || entry.select_region(0, -1));
@@ -5626,8 +5672,9 @@ impl SimpleComponent for AppModel {
                     return;
                 }
                 let base_name = compress_base_name(&paths);
-                let unique_name = fs_ops::unique_create_name(&self.current_path, &format!("{base_name}.zip"));
-                let dest = std::path::Path::new(&self.current_path).join(unique_name);
+                let dir = self.output_dir(&paths);
+                let unique_name = fs_ops::unique_create_name(&dir, &format!("{base_name}.zip"));
+                let dest = std::path::Path::new(&dir).join(unique_name);
                 let qlabel = format!("Comprimir: {}", std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
                 self.run_or_queue(&sender, qlabel, move |me, sender| {
                     let dest = fs_ops::fresh_path(&dest);
@@ -5668,7 +5715,8 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::CompressWith(paths, name, opts) => {
                 let file = format!("{name}.{}", opts.format.extension());
-                let dest = std::path::Path::new(&self.current_path).join(fs_ops::unique_create_name(&self.current_path, &file));
+                let dir = self.output_dir(&paths);
+                let dest = std::path::Path::new(&dir).join(fs_ops::unique_create_name(&dir, &file));
                 let qlabel = format!("Comprimir: {}", std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
                 self.run_or_queue(&sender, qlabel, move |me, sender| {
                     let dest = fs_ops::fresh_path(&dest);
@@ -5723,7 +5771,7 @@ impl SimpleComponent for AppModel {
             AppMsg::ContextCreateShortcut => {
                 if let Some(entry) = self.context_entry() {
                     let s = sender.clone();
-                    let dest_dir = self.current_path.clone();
+                    let dest_dir = self.output_dir(std::slice::from_ref(&entry.path));
                     dialogs::prompt_file_name(&self.window, "Crear acceso directo", "Nombre:", &entry.name, entry.is_dir, move |name| {
                         s.input(AppMsg::ShortcutDone(waypoint_core::apps::create_shortcut(entry.path.clone(), name, dest_dir.clone())));
                     });
@@ -5755,6 +5803,7 @@ impl SimpleComponent for AppModel {
                 let mut p = preferences::load();
                 p.show_hidden = self.show_hidden;
                 preferences::save(&p);
+                self.split_pane.emit(split_pane::SplitPaneMsg::SetShowHidden(self.show_hidden));
                 let cur = self.current_path.clone();
                 self.load(&cur, &sender);
             }
@@ -6198,29 +6247,7 @@ impl SimpleComponent for AppModel {
                 // calculaba — se descarta en silencio, la carpeta nueva
                 // ya tiene su propio cálculo en camino (ver load()).
             }
-            AppMsg::DroppedFromSplit(path) => {
-                let dest = self.current_path.clone();
-                let (paths, copy) = dnd::parse(&path);
-                // Bug real reportado: "arrastrar un archivo y volverlo a
-                // soltar en la misma carpeta (sin cambios) se reinicia
-                // la carpeta igual". `move_paths` (core) ya trataba esto
-                // como no-op de verdad (no renombra el archivo contra sí
-                // mismo) — pero acá arriba SIEMPRE se mandaba a recargar
-                // la carpeta apenas terminaba, sin mirar si en realidad
-                // se movió algo. Si TODOS los archivos soltados ya
-                // estaban en esta carpeta, ni vale la pena tirar el
-                // hilo — nada va a cambiar.
-                if paths.iter().all(|p| std::path::Path::new(p).parent() == Some(std::path::Path::new(&dest))) {
-                    return;
-                }
-                // Corre en un hilo aparte (revisión a fondo) — antes esto
-                // también se tragaba el error en silencio (.is_ok(), sin
-                // avisar nada si fallaba) además de trabar la ventana.
-                let s = sender.clone();
-                std::thread::spawn(move || {
-                    s.input(AppMsg::DropMoveDone(dnd::transfer_undoable(paths, dest, copy)));
-                });
-            }
+            AppMsg::DroppedFromSplit(payload) => sender.input(AppMsg::DroppedOnPath(self.current_path.clone(), payload)),
             AppMsg::DroppedOnTab(idx, dragged) => {
                 // Resuelve la carpeta ACTUAL de esa pestaña recién ACÁ
                 // (no en el closure de rebuild_tab_bar) — ver el
@@ -6231,10 +6258,15 @@ impl SimpleComponent for AppModel {
                 sender.input(AppMsg::DroppedOnPath(dest, dragged));
             }
             AppMsg::DroppedOnPath(dest, dragged) => {
-                if dest.is_empty() {
+                let (paths, copy) = dnd::parse(&dragged);
+                if dest == "Papelera" {
+                    sender.input(AppMsg::DeleteFromOutside(paths));
                     return;
                 }
-                let (paths, copy) = dnd::parse(&dragged);
+                // Una etiqueta no es una carpeta: ahí no se suelta nada.
+                if !dest.starts_with('/') {
+                    return;
+                }
                 if paths.iter().any(|p| p == &dest) {
                     return; // soltar en la carpeta que ya es ESTA — no-op
                 }
@@ -6392,8 +6424,9 @@ impl SimpleComponent for AppModel {
                     return;
                 }
                 let base_name = compress_base_name(&paths);
-                let unique_name = fs_ops::unique_create_name(&self.current_path, &format!("{base_name}.zip"));
-                let dest = std::path::Path::new(&self.current_path).join(unique_name);
+                let dir = self.output_dir(&paths);
+                let unique_name = fs_ops::unique_create_name(&dir, &format!("{base_name}.zip"));
+                let dest = std::path::Path::new(&dir).join(unique_name);
                 let qlabel = format!("Comprimir: {}", std::path::Path::new(&dest).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
                 self.run_or_queue(&sender, qlabel, move |me, sender| {
                     let dest = fs_ops::fresh_path(&dest);
@@ -6434,7 +6467,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::OpenDiskUsage => {
                 let s = sender.clone();
-                utility_dialogs::show_disk_usage(&self.window, self.current_path.clone(), move |paths| {
+                utility_dialogs::show_disk_usage(&self.window, self.folder_or_home(), move |paths| {
                     s.input(AppMsg::TrashedInDialog(paths));
                 });
             }
@@ -6489,7 +6522,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::OpenDuplicates => {
                 let s = sender.clone();
-                utility_dialogs::show_duplicates(&self.window, self.current_path.clone(), move |paths| {
+                utility_dialogs::show_duplicates(&self.window, self.folder_or_home(), move |paths| {
                     s.input(AppMsg::TrashedInDialog(paths));
                 });
             }
@@ -6826,6 +6859,9 @@ impl SimpleComponent for AppModel {
             AppMsg::CopyPath => {
                 // La ruta de lo seleccionado (una por línea) o, sin selección, la de la carpeta actual.
                 let sel = self.selected_entries();
+                if sel.is_empty() && !self.current_path.starts_with('/') {
+                    return;
+                }
                 let text = if sel.is_empty() { self.current_path.clone() } else { sel.iter().map(|e| e.path.clone()).collect::<Vec<_>>().join("\n") };
                 gtk::prelude::WidgetExt::display(&self.window).clipboard().set_text(&text);
             }

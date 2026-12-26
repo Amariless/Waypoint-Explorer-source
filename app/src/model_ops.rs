@@ -87,32 +87,49 @@ impl AppModel {
         self.load(&path, sender);
     }
 
-    /// Con la Papelera a la vista, los atajos no pueden actuar sobre la carpeta que quedó oculta
-    /// (ni sobre una ruta «Papelera» que no existe): Supr y Ctrl+A actúan sobre la papelera y lo
-    /// que solo tiene sentido en una carpeta no hace nada. true = ya está resuelto.
-    pub(crate) fn handled_in_trash(&self, msg: &AppMsg, sender: &ComponentSender<Self>) -> bool {
-        match msg {
-            AppMsg::DeleteSelected | AppMsg::DeleteSelectedPermanent => sender.input(AppMsg::ConfirmDeleteSelectedTrashForever),
-            AppMsg::SelectAll => self.trash_entries.widget().select_all(),
-            AppMsg::InvertSelection
-            | AppMsg::SelectByPatternPrompt
-            | AppMsg::NewFolder
-            | AppMsg::NewFile
-            | AppMsg::NewFolderFromSelection
-            | AppMsg::Paste
-            | AppMsg::CopySelected
-            | AppMsg::CutSelected
-            | AppMsg::CopyPath
-            | AppMsg::RenameSelected
-            | AppMsg::CompressSelected
-            | AppMsg::ExtractSelected
-            | AppMsg::ToOtherPane(_)
-            | AppMsg::BackgroundOpenTerminal
-            | AppMsg::TogglePreview
-            | AppMsg::KeyboardMenu => {}
-            _ => return false,
+    /// El portero de las acciones (ver gate.rs). `false`: aquí no se hace.
+    pub(crate) fn passes_gate(&mut self, msg: &AppMsg, sender: &ComponentSender<Self>) -> bool {
+        match gate::gate(gate::View::of(self.mode == Mode::Trash, &self.current_path, &self.search_query), msg) {
+            gate::Gate::Go => return true,
+            gate::Gate::Ignore => {}
+            gate::Gate::CannotPaste => self.error = Some("En esta carpeta no se puede pegar".to_string()),
+            gate::Gate::ClearSearch => {
+                self.search_query.clear();
+                self.search_entry_widget.set_text("");
+                let cur = self.current_path.clone();
+                self.load(&cur, sender);
+                return true;
+            }
+            gate::Gate::TrashForever => sender.input(AppMsg::ConfirmDeleteSelectedTrashForever),
+            gate::Gate::TrashSelectAll => self.trash_entries.widget().select_all(),
         }
-        true
+        false
+    }
+
+    /// Si la carpeta que se ve ya no está, la ventana pasa a la más cercana (`FolderGone`).
+    pub(crate) fn check_folder_gone(&self, sender: &ComponentSender<Self>) {
+        if self.mode == Mode::Folder {
+            let s = sender.clone();
+            helpers::check_gone(&self.current_path, &self.checking_folder, move |was, up| s.input(AppMsg::FolderGone(was, up)));
+        }
+    }
+
+    /// Carpeta de verdad para lo que se cree a partir de `paths`: la que se ve o, en una vista de
+    /// etiqueta, la del primero.
+    pub(crate) fn output_dir(&self, paths: &[String]) -> String {
+        match paths.first().and_then(|p| std::path::Path::new(p).parent()) {
+            Some(parent) if !self.current_path.starts_with('/') => parent.to_string_lossy().to_string(),
+            _ => self.current_path.clone(),
+        }
+    }
+
+    /// La carpeta que se ve o, si lo que se ve no es una carpeta, la personal.
+    pub(crate) fn folder_or_home(&self) -> String {
+        if std::path::Path::new(&self.current_path).is_absolute() && std::path::Path::new(&self.current_path).is_dir() {
+            self.current_path.clone()
+        } else {
+            waypoint_core::user_dirs::get_user_dirs().home
+        }
     }
 
     pub(crate) fn confirm_delete(&self, paths: Vec<String>, sender: &ComponentSender<Self>) {

@@ -1926,6 +1926,19 @@ pub fn trash_unsupported_error(e: &str) -> bool {
 }
 
 /// true si todo lo pedido son carpetas vacías: borrarlas no pierde nada.
+/// Una carpeta que se ve vacía (sin los ocultos a la vista) pero no lo está.
+pub fn only_hidden_inside(path: &str) -> bool {
+    let Ok(entries) = std::fs::read_dir(path) else { return false };
+    let mut any = false;
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with('.') {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
+
 pub fn only_empty_dirs(paths: &[String]) -> bool {
     !paths.is_empty()
         && paths.iter().all(|p| {
@@ -2596,6 +2609,15 @@ impl NameMatcher {
     }
 }
 
+/// Deja solo lo que coincide por nombre. Para las listas que no salen de recorrer una carpeta
+/// (una etiqueta, el interior de un comprimido), con las mismas reglas que la búsqueda.
+pub fn filter_by_name(mut list: Vec<EntryMeta>, query: &str, opts: SearchOpts) -> Result<Vec<EntryMeta>, String> {
+    if let Some(matcher) = NameMatcher::new(query, opts)? {
+        list.retain(|e| matcher.matches(&e.name));
+    }
+    Ok(list)
+}
+
 /// Búsqueda por nombre (y opcionalmente por contenido) que entrega los
 /// resultados EN TANDAS a medida que los encuentra y se puede cancelar
 /// (`is_cancelled`) apenas el usuario escribe otra cosa o navega. Devuelve
@@ -3200,6 +3222,14 @@ mod tests {
         assert!(!only_empty_dirs(&[path("vacia"), path("llena")]));
         assert!(!only_empty_dirs(&[path("llena/a.txt")]));
         assert!(!only_empty_dirs(&[path("enlace")]));
+        fs::create_dir_all(dir.join("solo-ocultos")).unwrap();
+        fs::write(dir.join("solo-ocultos/.x"), b"x").unwrap();
+        assert!(only_hidden_inside(&path("solo-ocultos")));
+        assert!(!only_empty_dirs(&[path("solo-ocultos")]));
+        assert!(!only_hidden_inside(&path("vacia")) && !only_hidden_inside(&path("llena")));
+        // Las vistas que no recorren carpetas se filtran con las mismas reglas.
+        let found = |q: &str| filter_by_name(vec![entry_for_path(&path("llena/a.txt")).unwrap()], q, SearchOpts::default()).unwrap().len();
+        assert_eq!((found(""), found("A.T"), found("zzz")), (1, 1, 0));
         // Si la carpeta dejó de estar vacía, no se toca su contenido.
         assert!(remove_empty_dirs(vec![path("llena")]).is_err());
         assert!(dir.join("llena/a.txt").exists());
