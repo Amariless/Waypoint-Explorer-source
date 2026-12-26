@@ -5361,7 +5361,13 @@ impl SimpleComponent for AppModel {
                 let entry = self.path_entry_widget.clone();
                 gtk::glib::idle_add_local_once(move || {
                     entry.grab_focus();
-                    entry.select_region(0, -1);
+                    // Recién ahora se ve: poner el texto de nuevo trae las subcarpetas y las
+                    // muestra (mientras está escondida el autocompletado no lee nada).
+                    let text = entry.text();
+                    entry.set_text(&text);
+                    // El autocompletado en línea agrega la "/" final en el siguiente ciclo: la
+                    // selección va después para que abarque toda la ruta.
+                    gtk::glib::idle_add_local_once(move || entry.select_region(0, -1));
                 });
             }
             AppMsg::ExitPathEditMode => {

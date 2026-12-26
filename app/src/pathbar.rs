@@ -26,7 +26,8 @@ pub fn list_subdirs(dir: &Path, hidden: bool) -> Vec<String> {
     let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut names: Vec<String> = read
         .flatten()
-        .filter(|e| e.path().is_dir())
+        // El tipo viene con la lectura de la carpeta; solo un enlace pide mirar a dónde apunta.
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() || (t.is_symlink() && e.path().is_dir())))
         .map(|e| e.file_name().to_string_lossy().to_string())
         .filter(|n| hidden || !n.starts_with('.'))
         .collect();
@@ -51,7 +52,17 @@ pub fn install_completion(entry: &gtk::Entry) {
 
     // La carpeta cuyas subcarpetas están hoy en `store` (para no releer en cada tecla).
     let loaded_dir: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
+    // Al esconder la barra se olvida lo leído: la próxima vez se mira de nuevo.
+    {
+        let loaded_dir = loaded_dir.clone();
+        entry.connect_unmap(move |_| *loaded_dir.borrow_mut() = None);
+    }
     entry.connect_changed(move |e| {
+        // Cada navegación cambia el texto aunque la barra esté escondida: ahí no se lee nada
+        // (en una carpeta de 100.000 archivos era un cuarto del tiempo de abrirla).
+        if !e.is_mapped() {
+            return;
+        }
         let text = expand_tilde(&e.text());
         let Some(slash) = text.rfind('/') else { return };
         let dir = if slash == 0 { "/".to_string() } else { text[..slash].to_string() };
