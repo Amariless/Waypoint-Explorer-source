@@ -675,13 +675,20 @@ impl AppModel {
                 }
 
                 // Documentos (PDF, Office...): primera página con las herramientas del sistema.
+                // Saber si un tipo se puede miniaturizar busca el programa por todo el PATH: una vez
+                // por tipo, no por archivo.
+                let mut candidates = std::collections::HashMap::new();
                 let pending_docs: Vec<(String, Option<String>)> = self
                     .groups
                     .iter()
                     .flat_map(|g| std::iter::once(&g.primary).chain(g.secondary.iter()))
                     .filter(|e| !e.is_dir && e.icon_path.as_deref().is_none_or(|p| !p.contains("/waypoint-doc/")))
                     .filter(|e| e.icon_path.is_none() || e.mime.as_deref() == Some("application/pdf"))
-                    .filter(|e| waypoint_core::icon_resolve::is_document_thumbnail_candidate(e.mime.as_deref(), e.extension.as_deref()))
+                    .filter(|e| {
+                        *candidates
+                            .entry((e.mime.as_deref(), e.extension.as_deref()))
+                            .or_insert_with(|| waypoint_core::icon_resolve::is_document_thumbnail_candidate(e.mime.as_deref(), e.extension.as_deref()))
+                    })
                     .map(|e| (e.path.clone(), e.mime.clone()))
                     .collect();
                 if !pending_docs.is_empty() {
