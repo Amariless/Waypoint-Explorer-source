@@ -34,7 +34,6 @@ Barras	Barras
 Borrar	Excluir
 Botones de ventana	Botões da janela
 Busca el texto también DENTRO de cada archivo, no solo en el nombre	Procura o texto também DENTRO de cada arquivo, não só no nome
-Buscando íconos ya en uso…	Procurando ícones já em uso…
 Buscando…	Procurando…
 Buscar	Procurar
 Buscar actualizaciones	Procurar atualizações
@@ -80,7 +79,6 @@ Documento Markdown	Documento Markdown
 Documento de texto	Documento de texto
 Duplicar pestaña  Ctrl+D	Duplicar aba  Ctrl+D
 Editar	Editar
-Elegir archivo de imagen…	Escolher arquivo de imagem…
 Elegir carpeta de inicio	Escolher pasta inicial
 Elegir carpeta…	Escolher pasta…
 Elegir la carpeta del proyecto	Escolher a pasta do projeto
@@ -104,7 +102,6 @@ Extensiones:	Extensões:
 Extraer	Extrair
 Extraer el archivo comprimido seleccionado	Extrair o arquivo compactado selecionado
 Falló la consulta	A consulta falhou
-Filtrar:	Filtrar:
 Guardado ✓	Salvo ✓
 Guardar	Salvar
 Guardar permisos	Salvar permissões
@@ -112,12 +109,9 @@ Guardar y cerrar	Salvar e fechar
 Herramientas	Ferramentas
 Inicio	Início
 Instalada, reiniciando…	Instalado, reiniciando…
-Instalada. Cierra y vuelve a abrir Waypoint Explorer.	Instalado. Feche e abra o Waypoint Explorer novamente.
 Instalar y reiniciar	Instalar e reiniciar
 Invertir selección	Inverter seleção
 Invertir selección  Ctrl+Shift+A	Inverter seleção  Ctrl+Shift+A
-Las carpetas no tienen detalles propios.	As pastas não têm detalhes próprios.
-Leyendo detalles…	Lendo detalhes…
 Listado	Listagem
 Listo, reiniciando…	Pronto, reiniciando…
 MODIFICADO	MODIFICADO
@@ -135,10 +129,8 @@ Más opciones de vista	Mais opções de visualização
 Más opciones y ajustes	Mais opções e ajustes
 NOMBRE	NOME
 No hay otra app asociada a este tipo de archivo.	Não há outro app associado a este tipo de arquivo.
-No hay otra app asociada a este tipo.	Não há outro app associado a este tipo.
 No se encontraron duplicados.	Nenhum duplicado encontrado.
 No se encontró ningún dispositivo de KDE Connect visible.	Nenhum dispositivo do KDE Connect visível foi encontrado.
-No se pudo calcular	Não foi possível calcular
 Nombre	Nome
 Nombre con sufijo agrupado (ej. textura_normal + textura_basecolor)	Nome com sufixo agrupado (ex.: textura_normal + textura_basecolor)
 Nombre:	Nome:
@@ -146,7 +138,6 @@ Nota	Nota
 Nueva pestaña	Nova aba
 Nuevo	Novo
 Nuevo tema	Novo tema
-O usar uno que ya está en otro tema:	Ou usar um que já está em outro tema:
 Ordenar	Ordenar
 Ordenar los archivos	Ordenar os arquivos
 Ordenar por	Ordenar por
@@ -156,7 +147,6 @@ Papelera	Lixeira
 Para desarrolladores	Para desenvolvedores
 Para todos:	Para todos:
 Pegar	Colar
-Personalizar esta barra	Personalizar esta barra
 Poner como predeterminado	Definir como padrão
 Por Bluetooth	Por Bluetooth
 Por correo	Por e-mail
@@ -165,10 +155,8 @@ Predeterminado (sistema)	Padrão (sistema)
 Preferencias…	Preferências…
 Preguntar al soltar desde otras apps	Perguntar ao soltar de outros apps
 Propiedades	Propriedades
-Página HTML	Página HTML
 Página web (HTML)	Página web (HTML)
 Quitar	Remover
-Quitar (usar predeterminado)	Remover (usar o padrão)
 Quitar marcador	Remover favorito
 Recompila esta app desde una carpeta de desarrollo y la relanza, para seguir iterando sobre la copia instalada sin reinstalar a mano cada vez.	Recompila este app a partir de uma pasta de desenvolvimento e o reinicia, para continuar iterando sobre a cópia instalada sem reinstalar manualmente a cada vez.
 Recordar la vista por carpeta	Lembrar a visualização por pasta
@@ -184,7 +172,6 @@ Script de shell	Script de shell
 Seleccionar por patrón…	Selecionar por padrão…
 Seleccionar por patrón…  Ctrl+S	Selecionar por padrão…  Ctrl+S
 Si se apaga, solo busca entre lo que se ve en esta carpeta	Se desligado, procura só entre o que se vê nesta pasta
-Sin nota	Sem nota
 Sin subcarpetas	Sem subpastas
 Subir un nivel	Subir um nível
 TAMAÑO	TAMANHO
@@ -198,7 +185,6 @@ Tienes cambios de íconos sin guardar en este tema.	Você tem alterações de í
 Tipo	Tipo
 Tipo:	Tipo:
 Todavía no hay plantillas. Agrega una desde Propiedades de cualquier archivo.	Ainda não há modelos. Adicione um pelas Propriedades de qualquer arquivo.
-Uso de disco…	Uso do disco…
 Vaciar	Esvaziar
 Vaciar la papelera sola	Esvaziar a lixeira automaticamente
 Vaciar papelera	Esvaziar lixeira
@@ -209,7 +195,6 @@ Vista previa	Pré-visualização
 Vista previa truncada, el archivo sigue después de esto.	Pré-visualização truncada; o arquivo continua depois disto.
 Vista previa:	Pré-visualização:
 Volver a abrir en tu carpeta personal	Reabrir na sua pasta pessoal
-Volver a una sola barra	Voltar a uma única barra
 Volver al archivo principal original	Voltar ao arquivo principal original
 Waypoint Explorer predeterminado	Waypoint Explorer como padrão
 Waypoint Explorer predeterminado y Meta+E	Waypoint Explorer como padrão e Meta+E
@@ -218,7 +203,6 @@ cortado	recortado
 ej. blend, psd, zip	ex.: blend, psd, zip
 extensión (ej. pdf)	extensão (ex.: pdf)
 Íconos	Ícones
-Íconos de carpetas y tipos de archivo	Ícones de pastas e tipos de arquivo
 Íconos más chicos	Ícones menores
 Íconos más grandes	Ícones maiores
 Nuevo tema de íconos	Novo tema de ícones
@@ -275,7 +259,6 @@ Cambiar a vista de grilla	Mudar para a visualização em grade
 Cambiar a vista de lista	Mudar para a visualização em lista
 Buscar en la papelera	Procurar na lixeira
 Buscar en {}	Procurar em {}
-Ningún elemento seleccionado	Nenhum item selecionado
 1 elemento seleccionado	1 item selecionado
 {} archivo{} · {} carpeta{} · {} en total	{1} arquivo{2} · {3} pasta{4} · {5} no total
 {} elemento{} seleccionado{} ({} + {} carpeta{})	{1} item{2} selecionado{3} ({4} + {5} pasta{6})
@@ -325,7 +308,6 @@ No se pudo crear la carpeta: {}	Não foi possível criar a pasta: {}
 No se pudo crear el archivo: {}	Não foi possível criar o arquivo: {}
 No se pudo abrir una terminal: {}	Não foi possível abrir um terminal: {}
 No se pudo crear desde la plantilla: {}	Não foi possível criar a partir do modelo: {}
-No se pudo deshacer: {}	Não foi possível desfazer: {}
 No se pudo mover: {}	Não foi possível mover: {}
 No se pudo pegar: {}	Não foi possível colar: {}
 No se pudo abrir con esa app: {}	Não foi possível abrir com esse app: {}
@@ -346,32 +328,24 @@ Abrir con…	Abrir com…
 Cambiar extensión	Alterar extensão
 Seleccionar por patrón	Selecionar por padrão
 Nombre o patrón (ej. *.png, foto?):	Nome ou padrão (ex.: *.png, foto?):
-Nombre base para los {} archivos seleccionados:	Nome base para os {} arquivos selecionados:
 Nuevo nombre	Novo nome
 Navegación	Navegação
 Ir a la carpeta personal	Ir para a pasta pessoal
 Atrás / Adelante	Voltar / Avançar
 Abrir una terminal aquí	Abrir um terminal aqui
 Pestañas	Abas
-Nueva pestaña (carpeta de inicio)	Nova aba (pasta inicial)
 Duplicar la pestaña actual	Duplicar a aba atual
 Reabrir la última pestaña cerrada	Reabrir a última aba fechada
-Siguiente / anterior pestaña	Próxima / aba anterior
 Ir a la pestaña N	Ir para a aba N
-Seleccionar por patrón (*.png, foto?)	Selecionar por padrão (*.png, foto?)
-Copiar / Cortar / Pegar	Copiar / Recortar / Colar
-Eliminar para siempre (pide confirmación)	Excluir para sempre (pede confirmação)
 Nueva carpeta	Nova pasta
 Vista previa rápida	Pré-visualização rápida
 Acercar/alejar íconos	Aumentar/diminuir ícones
 Ubicación	Local
 Dueño	Proprietário
-Texto (vacío = borrar la nota):	Texto (vazio = apagar a nota):
 Error: {}	Erro: {}
 Título	Título
 Álbum	Álbum
 Duración	Duração
-No hay más detalles para este tipo de archivo.	Não há mais detalhes para este tipo de arquivo.
 Ya existen archivos con el mismo nombre	Já existem arquivos com o mesmo nome
 ¿Qué hacer con {}?	O que fazer com {}?
 Viene de otra aplicación. Destino: {}	Vem de outro aplicativo. Destino: {}
@@ -392,7 +366,6 @@ a la derecha	à direita
 Desplazar pestañas	Rolar abas
 No se pudo leer el archivo	Não foi possível ler o arquivo
 Es una carpeta, entra para ver su contenido	É uma pasta, entre para ver o conteúdo
-Hecho	Pronto
 Buscar en esta carpeta	Procurar nesta pasta
 Abrir también: {}	Abrir também: {}
 Abrir también	Abrir também
@@ -441,17 +414,12 @@ Video	Vídeo
 Audio	Áudio
 Tasa de bits	Taxa de bits
 Rehacer	Refazer
-Ctrl + Shift + Z  /  Ctrl + Y	Ctrl + Shift + Z  /  Ctrl + Y
-No se pudo rehacer: {}	Não foi possível refazer: {}
 Ir a carpeta	Ir para a pasta
 Escribe parte del nombre de una carpeta…	Digite parte do nome de uma pasta…
-Ctrl + P	Ctrl + P
-Ir a carpeta (búsqueda rápida)	Ir para a pasta (busca rápida)
 Información	Informações
 Elige un archivo para ver su información.	Escolha um arquivo para ver suas informações.
 {} elementos seleccionados	{} itens selecionados
 Carpetas	Pastas
-Ver información	Ver informações
 Panel de información	Painel de informações
 F11	F11
 Red	Rede
@@ -483,7 +451,6 @@ Copia de seguridad	Cópia de segurança
 Configuración, notas, etiquetas y marcadores	Configurações, notas, etiquetas e favoritos
 Guarda o restaura todo lo tuyo en un solo archivo.	Salva ou restaura tudo o que é seu em um único arquivo.
 Panel de carpetas	Painel de pastas
-Panel de carpetas (árbol)	Painel de pastas (árvore)
 Sistema de archivos	Sistema de arquivos
 F7	F7
 {} líneas	{} linhas
@@ -526,11 +493,6 @@ Permisos	Permissões
 Propietario	Proprietário
 Ruta	Caminho
 Dimensiones	Dimensões
-CREADO	CRIADO
-PERMISOS	PERMISSÕES
-PROPIETARIO	PROPRIETÁRIO
-RUTA	CAMINHO
-DIMENSIONES	DIMENSÕES
 Hoy	Hoje
 Ayer	Ontem
 Relativa	Relativa
@@ -562,11 +524,7 @@ Archivo anterior / siguiente	Arquivo anterior / seguinte
 ←  /  →  (con la vista previa abierta)	←  /  →  (com a pré-visualização aberta)
 Ctrl + rueda del mouse	Ctrl + roda do mouse
 {} en total	{} no total
-Agregar…	Adicionar…
-Editar…	Editar…
 Nombre de la plantilla:	Nome do modelo:
-Las sumas de verificación son solo para archivos.	As somas de verificação são só para arquivos.
-Se calculan bajo pedido: en archivos grandes puede tardar.	São calculadas sob demanda: em arquivos grandes pode demorar.
 Mantener los dos	Manter os dois
 Ya hay algo con ese nombre en "{}". Elige qué hacer:	Já existe algo com esse nome em "{}". Escolha o que fazer:
 {} elementos ya existen en "{}". Elige qué hacer con cada uno:	{} itens já existem em "{}". Escolha o que fazer com cada um:
@@ -578,7 +536,6 @@ Ruta inválida	Caminho inválido
 Argumentos inválidos	Argumentos inválidos
 Cambiar nombre	Alterar nome
 Cualquier tipo	Qualquer tipo
-Buscar en este panel	Procurar neste painel
 Salir igual	Sair mesmo assim
 Carpeta nueva	Nova pasta
 Documento nuevo.txt	Novo documento.txt
@@ -638,7 +595,6 @@ No se pudo buscar: {}	Não foi possível pesquisar: {}
 Descripción	Descrição
 Versión	Versão
 Categorías	Categorias
-'{}' se va a borrar para siempre.	'{}' será apagado para sempre.
 Subir sección	Subir seção
 Bajar sección	Descer seção
 Importante	Importante
@@ -697,17 +653,12 @@ Acerca de Waypoint Explorer	Sobre o Waypoint Explorer
 Explorador de archivos para Linux, hecho con GTK4.	Gerenciador de arquivos para Linux, feito com GTK4.
 Descargas y novedades	Downloads e novidades
 Corregir nombre	Corrigir nome
-Nueva ventana	Nova janela
-Copiar la ruta (texto)	Copiar o caminho (texto)
 Retroceso  /  Alt + ↑	Backspace  /  Alt + ↑
-Alt + Inicio	Alt + Home
 Supr	Del
-Shift + Supr	Shift + Del
 Espacio	Espaço
 Refrescar	Atualizar
 Deshacer	Desfazer
 Vista	Exibição
-Mostrar/ocultar ocultos	Mostrar/ocultar arquivos ocultos
 Aplicar también a todo el contenido	Aplicar também a todo o conteúdo
 ACL	ACL
 Carpetas anteriores	Pastas anteriores
@@ -812,7 +763,6 @@ Eliminado	Excluído
 Paleta de comandos	Paleta de comandos
 Paleta de comandos…	Paleta de comandos…
 Escribe lo que quieres hacer…	Digite o que você quer fazer…
-Ir a carpeta (primero las que más usas)	Ir para pasta (as mais usadas primeiro)
 Nuevo archivo	Novo arquivo
 Nueva carpeta con lo seleccionado	Nova pasta com a seleção
 Copiar al otro panel	Copiar para o outro painel
@@ -991,7 +941,7 @@ Este tipo de comprimido no soporta renombrar adentro (solo .zip/.7z/.tar).	Este 
 7z no pudo renombrar adentro del comprimido: {}	O 7z não conseguiu renomear dentro do arquivo comprimido: {}
 El nombre no puede estar vacío	O nome não pode estar vazio
 Marcador no encontrado	Marcador não encontrado
-xdg-mime no pudo aplicarlo, ¿está instalada la app de verdad? (./install.sh, no 'tauri dev')	O xdg-mime não conseguiu aplicar; o app está mesmo instalado? (./install.sh)
+xdg-mime no pudo aplicarlo, ¿está instalada la app de verdad? (./install.sh)	O xdg-mime não conseguiu aplicar; o app está mesmo instalado? (./install.sh)
 No se pudo ejecutar busctl (¿no es KDE/KWin?): {}	Não foi possível executar o busctl (não é KDE/KWin?): {}
 No se pudo identificar la app	Não foi possível identificar o app
 No se pudo identificar la app de Flatpak	Não foi possível identificar o app Flatpak
@@ -1074,7 +1024,6 @@ Una carpeta no se puede copiar ni mover dentro de sí misma	Uma pasta não pode 
 Ya existe '{}' en la carpeta original	'{}' já existe na pasta original
 Ya existe '{}' en esta carpeta	'{}' já existe nesta pasta
 No tienes permiso para eliminar en esta carpeta	Você não tem permissão para excluir nesta pasta
-No se pudo recrear la carpeta original: {}	Não foi possível recriar a pasta original: {}
 Renombrando '{}': {}	Renomeando '{}': {}
 Renombrando a '{}': {}	Renomeando para '{}': {}
 Dos archivos quedarían con el nombre '{}'	Dois arquivos ficariam com o nome '{}'

@@ -35,7 +35,6 @@ Barras	Bars
 Borrar	Delete
 Botones de ventana	Window buttons
 Busca el texto también DENTRO de cada archivo, no solo en el nombre	Also searches the text INSIDE each file, not just the name
-Buscando íconos ya en uso…	Looking for icons already in use…
 Buscando…	Searching…
 Buscar	Search
 Buscar actualizaciones	Check for updates
@@ -81,7 +80,6 @@ Documento Markdown	Markdown document
 Documento de texto	Text document
 Duplicar pestaña  Ctrl+D	Duplicate tab  Ctrl+D
 Editar	Edit
-Elegir archivo de imagen…	Choose image file…
 Elegir carpeta de inicio	Choose startup folder
 Elegir carpeta…	Choose folder…
 Elegir la carpeta del proyecto	Choose the project folder
@@ -105,7 +103,6 @@ Extensiones:	Extensions:
 Extraer	Extract
 Extraer el archivo comprimido seleccionado	Extract the selected archive
 Falló la consulta	The check failed
-Filtrar:	Filter:
 Guardado ✓	Saved ✓
 Guardar	Save
 Guardar permisos	Save permissions
@@ -113,12 +110,9 @@ Guardar y cerrar	Save and close
 Herramientas	Tools
 Inicio	Home
 Instalada, reiniciando…	Installed, restarting…
-Instalada. Cierra y vuelve a abrir Waypoint Explorer.	Installed. Close and reopen Waypoint Explorer.
 Instalar y reiniciar	Install and restart
 Invertir selección	Invert selection
 Invertir selección  Ctrl+Shift+A	Invert selection  Ctrl+Shift+A
-Las carpetas no tienen detalles propios.	Folders have no details of their own.
-Leyendo detalles…	Reading details…
 Listado	File list
 Listo, reiniciando…	Done, restarting…
 MODIFICADO	MODIFIED
@@ -136,10 +130,8 @@ Más opciones de vista	More view options
 Más opciones y ajustes	More options and settings
 NOMBRE	NAME
 No hay otra app asociada a este tipo de archivo.	There is no other app associated with this file type.
-No hay otra app asociada a este tipo.	There is no other app associated with this type.
 No se encontraron duplicados.	No duplicates found.
 No se encontró ningún dispositivo de KDE Connect visible.	No visible KDE Connect device was found.
-No se pudo calcular	Could not calculate
 Nombre	Name
 Nombre con sufijo agrupado (ej. textura_normal + textura_basecolor)	Name with grouped suffix (e.g. texture_normal + texture_basecolor)
 Nombre:	Name:
@@ -147,7 +139,6 @@ Nota	Note
 Nueva pestaña	New tab
 Nuevo	New
 Nuevo tema	New theme
-O usar uno que ya está en otro tema:	Or use one that is already in another theme:
 Ordenar	Sort
 Ordenar los archivos	Sort files
 Ordenar por	Sort by
@@ -157,7 +148,6 @@ Papelera	Trash
 Para desarrolladores	For developers
 Para todos:	For everyone:
 Pegar	Paste
-Personalizar esta barra	Customize this bar
 Poner como predeterminado	Set as default
 Por Bluetooth	Via Bluetooth
 Por correo	By email
@@ -166,10 +156,8 @@ Predeterminado (sistema)	Default (system)
 Preferencias…	Preferences…
 Preguntar al soltar desde otras apps	Ask when dropping from other apps
 Propiedades	Properties
-Página HTML	HTML page
 Página web (HTML)	Web page (HTML)
 Quitar	Remove
-Quitar (usar predeterminado)	Remove (use default)
 Quitar marcador	Remove bookmark
 Recompila esta app desde una carpeta de desarrollo y la relanza, para seguir iterando sobre la copia instalada sin reinstalar a mano cada vez.	Rebuilds this app from a development folder and relaunches it, so you can keep iterating on the installed copy without reinstalling by hand each time.
 Recordar la vista por carpeta	Remember the view per folder
@@ -185,7 +173,6 @@ Script de shell	Shell script
 Seleccionar por patrón…	Select by pattern…
 Seleccionar por patrón…  Ctrl+S	Select by pattern…  Ctrl+S
 Si se apaga, solo busca entre lo que se ve en esta carpeta	If turned off, it only searches what is visible in this folder
-Sin nota	No note
 Sin subcarpetas	No subfolders
 Subir un nivel	Go up one level
 TAMAÑO	SIZE
@@ -199,7 +186,6 @@ Tienes cambios de íconos sin guardar en este tema.	You have unsaved icon change
 Tipo	Type
 Tipo:	Type:
 Todavía no hay plantillas. Agrega una desde Propiedades de cualquier archivo.	There are no templates yet. Add one from the Properties of any file.
-Uso de disco…	Disk usage…
 Vaciar	Empty
 Vaciar la papelera sola	Empty the trash automatically
 Vaciar papelera	Empty trash
@@ -210,7 +196,6 @@ Vista previa	Preview
 Vista previa truncada, el archivo sigue después de esto.	Preview truncated, the file continues after this.
 Vista previa:	Preview:
 Volver a abrir en tu carpeta personal	Go back to opening in your home folder
-Volver a una sola barra	Back to a single bar
 Volver al archivo principal original	Back to the original main file
 Waypoint Explorer predeterminado	Waypoint Explorer as default
 Waypoint Explorer predeterminado y Meta+E	Waypoint Explorer as default and Meta+E
@@ -219,7 +204,6 @@ cortado	cut
 ej. blend, psd, zip	e.g. blend, psd, zip
 extensión (ej. pdf)	extension (e.g. pdf)
 Íconos	Icons
-Íconos de carpetas y tipos de archivo	Folder and file type icons
 Íconos más chicos	Smaller icons
 Íconos más grandes	Larger icons
 Nuevo tema de íconos	New icon theme
@@ -276,7 +260,6 @@ Cambiar a vista de grilla	Switch to grid view
 Cambiar a vista de lista	Switch to list view
 Buscar en la papelera	Search in trash
 Buscar en {}	Search in {}
-Ningún elemento seleccionado	No items selected
 1 elemento seleccionado	1 item selected
 {} archivo{} · {} carpeta{} · {} en total	{1} file{2} · {3} folder{4} · {5} total
 {} elemento{} seleccionado{} ({} + {} carpeta{})	{1} item{2} selected ({4} + {5} folder{6})
@@ -326,7 +309,6 @@ No se pudo crear la carpeta: {}	Could not create the folder: {}
 No se pudo crear el archivo: {}	Could not create the file: {}
 No se pudo abrir una terminal: {}	Could not open a terminal: {}
 No se pudo crear desde la plantilla: {}	Could not create from the template: {}
-No se pudo deshacer: {}	Could not undo: {}
 No se pudo mover: {}	Could not move: {}
 No se pudo pegar: {}	Could not paste: {}
 No se pudo abrir con esa app: {}	Could not open with that app: {}
@@ -347,32 +329,24 @@ Abrir con…	Open with…
 Cambiar extensión	Change extension
 Seleccionar por patrón	Select by pattern
 Nombre o patrón (ej. *.png, foto?):	Name or pattern (e.g. *.png, photo?):
-Nombre base para los {} archivos seleccionados:	Base name for the {} selected files:
 Nuevo nombre	New name
 Navegación	Navigation
 Ir a la carpeta personal	Go to the home folder
 Atrás / Adelante	Back / Forward
 Abrir una terminal aquí	Open a terminal here
 Pestañas	Tabs
-Nueva pestaña (carpeta de inicio)	New tab (startup folder)
 Duplicar la pestaña actual	Duplicate the current tab
 Reabrir la última pestaña cerrada	Reopen the last closed tab
-Siguiente / anterior pestaña	Next / previous tab
 Ir a la pestaña N	Go to tab N
-Seleccionar por patrón (*.png, foto?)	Select by pattern (*.png, photo?)
-Copiar / Cortar / Pegar	Copy / Cut / Paste
-Eliminar para siempre (pide confirmación)	Delete permanently (asks for confirmation)
 Nueva carpeta	New folder
 Vista previa rápida	Quick preview
 Acercar/alejar íconos	Zoom icons in/out
 Ubicación	Location
 Dueño	Owner
-Texto (vacío = borrar la nota):	Text (empty = delete the note):
 Error: {}	Error: {}
 Título	Title
 Álbum	Album
 Duración	Duration
-No hay más detalles para este tipo de archivo.	There are no more details for this file type.
 Ya existen archivos con el mismo nombre	Files with the same name already exist
 ¿Qué hacer con {}?	What to do with {}?
 Viene de otra aplicación. Destino: {}	Comes from another application. Destination: {}
@@ -393,7 +367,6 @@ a la derecha	to the right
 Desplazar pestañas	Scroll tabs
 No se pudo leer el archivo	Could not read the file
 Es una carpeta, entra para ver su contenido	It is a folder, open it to see its contents
-Hecho	Done
 Buscar en esta carpeta	Search in this folder
 Abrir también: {}	Also open: {}
 Abrir también	Also open
@@ -445,12 +418,8 @@ Video	Video
 Audio	Audio
 Tasa de bits	Bitrate
 Rehacer	Redo
-Ctrl + Shift + Z  /  Ctrl + Y	Ctrl + Shift + Z  /  Ctrl + Y
-No se pudo rehacer: {}	Could not redo: {}
 Ir a carpeta	Go to folder
 Escribe parte del nombre de una carpeta…	Type part of a folder name…
-Ctrl + P	Ctrl + P
-Ir a carpeta (búsqueda rápida)	Go to folder (quick search)
 Información	Information
 Elige un archivo para ver su información.	Pick a file to see its information.
 {} elementos seleccionados	{} items selected
@@ -462,7 +431,6 @@ Modificado	Modified
 Ubicación	Location
 Nota	Note
 Vista previa	Preview
-Ver información	Show information
 Panel de información	Information panel
 F11	F11
 Red	Network
@@ -494,7 +462,6 @@ Copia de seguridad	Backup
 Configuración, notas, etiquetas y marcadores	Settings, notes, tags and bookmarks
 Guarda o restaura todo lo tuyo en un solo archivo.	Saves or restores all your data in a single file.
 Panel de carpetas	Folders panel
-Panel de carpetas (árbol)	Folders panel (tree)
 Carpetas	Folders
 Sistema de archivos	File system
 F7	F7
@@ -542,11 +509,6 @@ Permisos	Permissions
 Propietario	Owner
 Ruta	Path
 Dimensiones	Dimensions
-CREADO	CREATED
-PERMISOS	PERMISSIONS
-PROPIETARIO	OWNER
-RUTA	PATH
-DIMENSIONES	DIMENSIONS
 Hoy	Today
 Ayer	Yesterday
 Relativa	Relative
@@ -579,11 +541,7 @@ Archivo anterior / siguiente	Previous / next file
 ←  /  →  (con la vista previa abierta)	←  /  →  (with the preview open)
 Ctrl + rueda del mouse	Ctrl + mouse wheel
 {} en total	{} in total
-Agregar…	Add…
-Editar…	Edit…
 Nombre de la plantilla:	Template name:
-Las sumas de verificación son solo para archivos.	Checksums are only for files.
-Se calculan bajo pedido: en archivos grandes puede tardar.	They are calculated on request: it may take a while on large files.
 Mantener los dos	Keep both
 Ya hay algo con ese nombre en "{}". Elige qué hacer:	There is already something with that name in "{}". Choose what to do:
 {} elementos ya existen en "{}". Elige qué hacer con cada uno:	{} items already exist in "{}". Choose what to do with each one:
@@ -595,7 +553,6 @@ Ruta inválida	Invalid path
 Argumentos inválidos	Invalid arguments
 Cambiar nombre	Rename
 Cualquier tipo	Any type
-Buscar en este panel	Search in this panel
 Salir igual	Quit anyway
 Carpeta nueva	New folder
 Documento nuevo.txt	New document.txt
@@ -655,7 +612,6 @@ No se pudo buscar: {}	Could not search: {}
 Descripción	Description
 Versión	Version
 Categorías	Categories
-'{}' se va a borrar para siempre.	'{}' will be deleted for good.
 Subir sección	Move section up
 Bajar sección	Move section down
 Importante	Important
@@ -714,17 +670,12 @@ Acerca de Waypoint Explorer	About Waypoint Explorer
 Explorador de archivos para Linux, hecho con GTK4.	File manager for Linux, built with GTK4.
 Descargas y novedades	Downloads and news
 Corregir nombre	Fix name
-Nueva ventana	New window
-Copiar la ruta (texto)	Copy the path (text)
 Retroceso  /  Alt + ↑	Backspace  /  Alt + ↑
-Alt + Inicio	Alt + Home
 Supr	Del
-Shift + Supr	Shift + Del
 Espacio	Space
 Refrescar	Refresh
 Deshacer	Undo
 Vista	View
-Mostrar/ocultar ocultos	Show/hide hidden files
 Aplicar también a todo el contenido	Apply to everything inside as well
 ACL	ACL
 Carpetas anteriores	Previous folders
@@ -829,7 +780,6 @@ Eliminado	Deleted
 Paleta de comandos	Command palette
 Paleta de comandos…	Command palette…
 Escribe lo que quieres hacer…	Type what you want to do…
-Ir a carpeta (primero las que más usas)	Go to folder (your most used first)
 Nuevo archivo	New file
 Nueva carpeta con lo seleccionado	New folder with selection
 Copiar al otro panel	Copy to the other pane
@@ -1008,7 +958,7 @@ Este tipo de comprimido no soporta renombrar adentro (solo .zip/.7z/.tar).	This 
 7z no pudo renombrar adentro del comprimido: {}	7z could not rename inside the archive: {}
 El nombre no puede estar vacío	The name cannot be empty
 Marcador no encontrado	Bookmark not found
-xdg-mime no pudo aplicarlo, ¿está instalada la app de verdad? (./install.sh, no 'tauri dev')	xdg-mime could not apply it; is the app really installed? (./install.sh)
+xdg-mime no pudo aplicarlo, ¿está instalada la app de verdad? (./install.sh)	xdg-mime could not apply it; is the app really installed? (./install.sh)
 No se pudo ejecutar busctl (¿no es KDE/KWin?): {}	Could not run busctl (is this not KDE/KWin?): {}
 No se pudo identificar la app	Could not identify the app
 No se pudo identificar la app de Flatpak	Could not identify the Flatpak app
@@ -1091,7 +1041,6 @@ Una carpeta no se puede copiar ni mover dentro de sí misma	A folder can't be co
 Ya existe '{}' en la carpeta original	'{}' already exists in the original folder
 Ya existe '{}' en esta carpeta	'{}' already exists in this folder
 No tienes permiso para eliminar en esta carpeta	You don't have permission to delete in this folder
-No se pudo recrear la carpeta original: {}	Couldn't recreate the original folder: {}
 Renombrando '{}': {}	Renaming '{}': {}
 Renombrando a '{}': {}	Renaming to '{}': {}
 Dos archivos quedarían con el nombre '{}'	Two files would end up named '{}'

@@ -34,7 +34,6 @@ Barras	Barres
 Borrar	Supprimer
 Botones de ventana	Boutons de fenêtre
 Busca el texto también DENTRO de cada archivo, no solo en el nombre	Cherche le texte aussi À L'INTÉRIEUR de chaque fichier, pas seulement dans le nom
-Buscando íconos ya en uso…	Recherche des icônes déjà utilisées…
 Buscando…	Recherche…
 Buscar	Rechercher
 Buscar actualizaciones	Rechercher des mises à jour
@@ -80,7 +79,6 @@ Documento Markdown	Document Markdown
 Documento de texto	Document texte
 Duplicar pestaña  Ctrl+D	Dupliquer l'onglet  Ctrl+D
 Editar	Modifier
-Elegir archivo de imagen…	Choisir un fichier image…
 Elegir carpeta de inicio	Choisir le dossier de démarrage
 Elegir carpeta…	Choisir un dossier…
 Elegir la carpeta del proyecto	Choisir le dossier du projet
@@ -104,7 +102,6 @@ Extensiones:	Extensions :
 Extraer	Extraire
 Extraer el archivo comprimido seleccionado	Extraire l'archive sélectionnée
 Falló la consulta	La requête a échoué
-Filtrar:	Filtrer :
 Guardado ✓	Enregistré ✓
 Guardar	Enregistrer
 Guardar permisos	Enregistrer les permissions
@@ -112,12 +109,9 @@ Guardar y cerrar	Enregistrer et fermer
 Herramientas	Outils
 Inicio	Accueil
 Instalada, reiniciando…	Installé, redémarrage…
-Instalada. Cierra y vuelve a abrir Waypoint Explorer.	Installé. Fermez et rouvrez Waypoint Explorer.
 Instalar y reiniciar	Installer et redémarrer
 Invertir selección	Inverser la sélection
 Invertir selección  Ctrl+Shift+A	Inverser la sélection  Ctrl+Shift+A
-Las carpetas no tienen detalles propios.	Les dossiers n'ont pas de détails propres.
-Leyendo detalles…	Lecture des détails…
 Listado	Liste
 Listo, reiniciando…	Terminé, redémarrage…
 MODIFICADO	MODIFIÉ
@@ -135,10 +129,8 @@ Más opciones de vista	Plus d'options d'affichage
 Más opciones y ajustes	Plus d'options et de réglages
 NOMBRE	NOM
 No hay otra app asociada a este tipo de archivo.	Aucune autre app n'est associée à ce type de fichier.
-No hay otra app asociada a este tipo.	Aucune autre app n'est associée à ce type.
 No se encontraron duplicados.	Aucun doublon trouvé.
 No se encontró ningún dispositivo de KDE Connect visible.	Aucun appareil KDE Connect visible n'a été trouvé.
-No se pudo calcular	Calcul impossible
 Nombre	Nom
 Nombre con sufijo agrupado (ej. textura_normal + textura_basecolor)	Nom avec suffixe groupé (par ex. texture_normal + texture_basecolor)
 Nombre:	Nom :
@@ -146,7 +138,6 @@ Nota	Note
 Nueva pestaña	Nouvel onglet
 Nuevo	Nouveau
 Nuevo tema	Nouveau thème
-O usar uno que ya está en otro tema:	Ou en utiliser un déjà présent dans un autre thème :
 Ordenar	Trier
 Ordenar los archivos	Trier les fichiers
 Ordenar por	Trier par
@@ -156,7 +147,6 @@ Papelera	Corbeille
 Para desarrolladores	Pour les développeurs
 Para todos:	Pour tous :
 Pegar	Coller
-Personalizar esta barra	Personnaliser cette barre
 Poner como predeterminado	Définir par défaut
 Por Bluetooth	Par Bluetooth
 Por correo	Par e-mail
@@ -165,10 +155,8 @@ Predeterminado (sistema)	Par défaut (système)
 Preferencias…	Préférences…
 Preguntar al soltar desde otras apps	Demander lors d'un dépôt depuis d'autres apps
 Propiedades	Propriétés
-Página HTML	Page HTML
 Página web (HTML)	Page web (HTML)
 Quitar	Retirer
-Quitar (usar predeterminado)	Retirer (utiliser la valeur par défaut)
 Quitar marcador	Retirer le favori
 Recompila esta app desde una carpeta de desarrollo y la relanza, para seguir iterando sobre la copia instalada sin reinstalar a mano cada vez.	Recompile cette app depuis un dossier de développement et la relance, pour continuer à itérer sur la copie installée sans réinstaller à la main à chaque fois.
 Recordar la vista por carpeta	Mémoriser l'affichage par dossier
@@ -184,7 +172,6 @@ Script de shell	Script shell
 Seleccionar por patrón…	Sélectionner par motif…
 Seleccionar por patrón…  Ctrl+S	Sélectionner par motif…  Ctrl+S
 Si se apaga, solo busca entre lo que se ve en esta carpeta	Si désactivé, ne cherche que parmi ce qui est visible dans ce dossier
-Sin nota	Sans note
 Sin subcarpetas	Sans sous-dossiers
 Subir un nivel	Remonter d'un niveau
 TAMAÑO	TAILLE
@@ -198,7 +185,6 @@ Tienes cambios de íconos sin guardar en este tema.	Vous avez des modifications 
 Tipo	Type
 Tipo:	Type :
 Todavía no hay plantillas. Agrega una desde Propiedades de cualquier archivo.	Il n'y a pas encore de modèles. Ajoutez-en un depuis les Propriétés de n'importe quel fichier.
-Uso de disco…	Utilisation du disque…
 Vaciar	Vider
 Vaciar la papelera sola	Vider la corbeille automatiquement
 Vaciar papelera	Vider la corbeille
@@ -209,7 +195,6 @@ Vista previa	Aperçu
 Vista previa truncada, el archivo sigue después de esto.	Aperçu tronqué, le fichier continue après ceci.
 Vista previa:	Aperçu :
 Volver a abrir en tu carpeta personal	Rouvrir dans votre dossier personnel
-Volver a una sola barra	Revenir à une seule barre
 Volver al archivo principal original	Revenir au fichier principal d'origine
 Waypoint Explorer predeterminado	Waypoint Explorer par défaut
 Waypoint Explorer predeterminado y Meta+E	Waypoint Explorer par défaut et Meta+E
@@ -218,7 +203,6 @@ cortado	coupé
 ej. blend, psd, zip	ex. blend, psd, zip
 extensión (ej. pdf)	extension (ex. pdf)
 Íconos	Icônes
-Íconos de carpetas y tipos de archivo	Icônes des dossiers et des types de fichiers
 Íconos más chicos	Icônes plus petites
 Íconos más grandes	Icônes plus grandes
 Nuevo tema de íconos	Nouveau thème d'icônes
@@ -275,7 +259,6 @@ Cambiar a vista de grilla	Passer à l'affichage en grille
 Cambiar a vista de lista	Passer à l'affichage en liste
 Buscar en la papelera	Rechercher dans la corbeille
 Buscar en {}	Rechercher dans {}
-Ningún elemento seleccionado	Aucun élément sélectionné
 1 elemento seleccionado	1 élément sélectionné
 {} archivo{} · {} carpeta{} · {} en total	{1} fichier{2} · {3} dossier{4} · {5} au total
 {} elemento{} seleccionado{} ({} + {} carpeta{})	{1} élément{2} sélectionné{3} ({4} + {5} dossier{6})
@@ -325,7 +308,6 @@ No se pudo crear la carpeta: {}	Impossible de créer le dossier : {}
 No se pudo crear el archivo: {}	Impossible de créer le fichier : {}
 No se pudo abrir una terminal: {}	Impossible d'ouvrir un terminal : {}
 No se pudo crear desde la plantilla: {}	Impossible de créer à partir du modèle : {}
-No se pudo deshacer: {}	Impossible d'annuler : {}
 No se pudo mover: {}	Impossible de déplacer : {}
 No se pudo pegar: {}	Impossible de coller : {}
 No se pudo abrir con esa app: {}	Impossible d'ouvrir avec cette app : {}
@@ -346,32 +328,24 @@ Abrir con…	Ouvrir avec…
 Cambiar extensión	Changer l'extension
 Seleccionar por patrón	Sélectionner par motif
 Nombre o patrón (ej. *.png, foto?):	Nom ou motif (ex. *.png, photo?) :
-Nombre base para los {} archivos seleccionados:	Nom de base pour les {} fichiers sélectionnés :
 Nuevo nombre	Nouveau nom
 Navegación	Navigation
 Ir a la carpeta personal	Aller au dossier personnel
 Atrás / Adelante	Précédent / Suivant
 Abrir una terminal aquí	Ouvrir un terminal ici
 Pestañas	Onglets
-Nueva pestaña (carpeta de inicio)	Nouvel onglet (dossier de démarrage)
 Duplicar la pestaña actual	Dupliquer l'onglet actuel
 Reabrir la última pestaña cerrada	Rouvrir le dernier onglet fermé
-Siguiente / anterior pestaña	Onglet suivant / précédent
 Ir a la pestaña N	Aller à l'onglet N
-Seleccionar por patrón (*.png, foto?)	Sélectionner par motif (*.png, photo?)
-Copiar / Cortar / Pegar	Copier / Couper / Coller
-Eliminar para siempre (pide confirmación)	Supprimer définitivement (demande confirmation)
 Nueva carpeta	Nouveau dossier
 Vista previa rápida	Aperçu rapide
 Acercar/alejar íconos	Agrandir/réduire les icônes
 Ubicación	Emplacement
 Dueño	Propriétaire
-Texto (vacío = borrar la nota):	Texte (vide = supprimer la note) :
 Error: {}	Erreur : {}
 Título	Titre
 Álbum	Album
 Duración	Durée
-No hay más detalles para este tipo de archivo.	Il n'y a pas plus de détails pour ce type de fichier.
 Ya existen archivos con el mismo nombre	Des fichiers portant le même nom existent déjà
 ¿Qué hacer con {}?	Que faire de {} ?
 Viene de otra aplicación. Destino: {}	Provient d'une autre application. Destination : {}
@@ -392,7 +366,6 @@ a la derecha	à droite
 Desplazar pestañas	Faire défiler les onglets
 No se pudo leer el archivo	Impossible de lire le fichier
 Es una carpeta, entra para ver su contenido	C'est un dossier, entrez pour voir son contenu
-Hecho	Terminé
 Buscar en esta carpeta	Rechercher dans ce dossier
 Abrir también: {}	Ouvrir aussi : {}
 Abrir también	Ouvrir aussi
@@ -441,17 +414,12 @@ Video	Vidéo
 Audio	Audio
 Tasa de bits	Débit
 Rehacer	Rétablir
-Ctrl + Shift + Z  /  Ctrl + Y	Ctrl + Maj + Z  /  Ctrl + Y
-No se pudo rehacer: {}	Impossible de rétablir : {}
 Ir a carpeta	Aller au dossier
 Escribe parte del nombre de una carpeta…	Tapez une partie du nom d'un dossier…
-Ctrl + P	Ctrl + P
-Ir a carpeta (búsqueda rápida)	Aller au dossier (recherche rapide)
 Información	Informations
 Elige un archivo para ver su información.	Choisissez un fichier pour voir ses informations.
 {} elementos seleccionados	{} éléments sélectionnés
 Carpetas	Dossiers
-Ver información	Afficher les informations
 Panel de información	Panneau d'informations
 F11	F11
 Red	Réseau
@@ -483,7 +451,6 @@ Copia de seguridad	Sauvegarde
 Configuración, notas, etiquetas y marcadores	Configuration, notes, étiquettes et favoris
 Guarda o restaura todo lo tuyo en un solo archivo.	Enregistre ou restaure tout ce qui vous appartient dans un seul fichier.
 Panel de carpetas	Panneau des dossiers
-Panel de carpetas (árbol)	Panneau des dossiers (arborescence)
 Sistema de archivos	Système de fichiers
 F7	F7
 {} líneas	{} lignes
@@ -526,11 +493,6 @@ Permisos	Permissions
 Propietario	Propriétaire
 Ruta	Chemin
 Dimensiones	Dimensions
-CREADO	CRÉÉ
-PERMISOS	PERMISSIONS
-PROPIETARIO	PROPRIÉTAIRE
-RUTA	CHEMIN
-DIMENSIONES	DIMENSIONS
 Hoy	Aujourd'hui
 Ayer	Hier
 Relativa	Relative
@@ -562,11 +524,7 @@ Archivo anterior / siguiente	Fichier précédent / suivant
 ←  /  →  (con la vista previa abierta)	←  /  →  (aperçu ouvert)
 Ctrl + rueda del mouse	Ctrl + molette de la souris
 {} en total	{} au total
-Agregar…	Ajouter…
-Editar…	Modifier…
 Nombre de la plantilla:	Nom du modèle :
-Las sumas de verificación son solo para archivos.	Les sommes de contrôle ne concernent que les fichiers.
-Se calculan bajo pedido: en archivos grandes puede tardar.	Elles sont calculées à la demande : cela peut prendre du temps sur les gros fichiers.
 Mantener los dos	Garder les deux
 Ya hay algo con ese nombre en "{}". Elige qué hacer:	Il existe déjà quelque chose portant ce nom dans « {} ». Choisissez quoi faire :
 {} elementos ya existen en "{}". Elige qué hacer con cada uno:	{} éléments existent déjà dans « {} ». Choisissez quoi faire pour chacun :
@@ -578,7 +536,6 @@ Ruta inválida	Chemin invalide
 Argumentos inválidos	Arguments invalides
 Cambiar nombre	Changer le nom
 Cualquier tipo	N'importe quel type
-Buscar en este panel	Rechercher dans ce panneau
 Salir igual	Quitter quand même
 Carpeta nueva	Nouveau dossier
 Documento nuevo.txt	Nouveau document.txt
@@ -638,7 +595,6 @@ No se pudo buscar: {}	Impossible de rechercher : {}
 Descripción	Description
 Versión	Version
 Categorías	Catégories
-'{}' se va a borrar para siempre.	'{}' sera supprimé définitivement.
 Subir sección	Monter la section
 Bajar sección	Descendre la section
 Importante	Important
@@ -697,17 +653,12 @@ Acerca de Waypoint Explorer	À propos de Waypoint Explorer
 Explorador de archivos para Linux, hecho con GTK4.	Gestionnaire de fichiers pour Linux, conçu avec GTK4.
 Descargas y novedades	Téléchargements et nouveautés
 Corregir nombre	Corriger le nom
-Nueva ventana	Nouvelle fenêtre
-Copiar la ruta (texto)	Copier le chemin (texte)
 Retroceso  /  Alt + ↑	Retour arrière  /  Alt + ↑
-Alt + Inicio	Alt + Début
 Supr	Suppr
-Shift + Supr	Maj + Suppr
 Espacio	Espace
 Refrescar	Actualiser
 Deshacer	Annuler
 Vista	Affichage
-Mostrar/ocultar ocultos	Afficher/masquer les fichiers cachés
 Aplicar también a todo el contenido	Appliquer aussi à tout le contenu
 ACL	ACL
 Carpetas anteriores	Dossiers précédents
@@ -812,7 +763,6 @@ Eliminado	Supprimé
 Paleta de comandos	Palette de commandes
 Paleta de comandos…	Palette de commandes…
 Escribe lo que quieres hacer…	Tapez ce que vous voulez faire…
-Ir a carpeta (primero las que más usas)	Aller au dossier (les plus utilisés d'abord)
 Nuevo archivo	Nouveau fichier
 Nueva carpeta con lo seleccionado	Nouveau dossier avec la sélection
 Copiar al otro panel	Copier vers l'autre panneau
@@ -991,7 +941,7 @@ Este tipo de comprimido no soporta renombrar adentro (solo .zip/.7z/.tar).	Ce ty
 7z no pudo renombrar adentro del comprimido: {}	7z n'a pas pu renommer dans l'archive : {}
 El nombre no puede estar vacío	Le nom ne peut pas être vide
 Marcador no encontrado	Signet introuvable
-xdg-mime no pudo aplicarlo, ¿está instalada la app de verdad? (./install.sh, no 'tauri dev')	xdg-mime n'a pas pu l'appliquer ; l'application est-elle vraiment installée ? (./install.sh)
+xdg-mime no pudo aplicarlo, ¿está instalada la app de verdad? (./install.sh)	xdg-mime n'a pas pu l'appliquer ; l'application est-elle vraiment installée ? (./install.sh)
 No se pudo ejecutar busctl (¿no es KDE/KWin?): {}	Impossible d'exécuter busctl (ce n'est pas KDE/KWin ?) : {}
 No se pudo identificar la app	Impossible d'identifier l'application
 No se pudo identificar la app de Flatpak	Impossible d'identifier l'application Flatpak
@@ -1074,7 +1024,6 @@ Una carpeta no se puede copiar ni mover dentro de sí misma	Un dossier ne peut p
 Ya existe '{}' en la carpeta original	'{}' existe déjà dans le dossier d'origine
 Ya existe '{}' en esta carpeta	'{}' existe déjà dans ce dossier
 No tienes permiso para eliminar en esta carpeta	Vous n'avez pas la permission de supprimer dans ce dossier
-No se pudo recrear la carpeta original: {}	Impossible de recréer le dossier d'origine : {}
 Renombrando '{}': {}	Renommage de '{}' : {}
 Renombrando a '{}': {}	Renommage en '{}' : {}
 Dos archivos quedarían con el nombre '{}'	Deux fichiers auraient le nom '{}'
