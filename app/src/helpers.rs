@@ -843,6 +843,39 @@ pub(crate) fn new_items_menu(into: &gtk::Box, sender: &ComponentSender<AppModel>
     }
 }
 
+/// Corre `check` después de cada cuadro que dibuja la ventana de `widget`, para enterarse de
+/// cambios de tamaño. A diferencia de `add_tick_callback`, no pide cuadros: con la ventana quieta
+/// no se despierta nunca (con aquello el reloj de dibujo corría 60 veces por segundo sin parar).
+pub fn after_each_frame(widget: &impl IsA<gtk::Widget>, check: impl Fn(&gtk::Widget) + 'static) {
+    let check = std::rc::Rc::new(check);
+    let hooked: std::rc::Rc<RefCell<Option<(gtk::gdk::FrameClock, gtk::glib::SignalHandlerId)>>> = Default::default();
+    let hook = {
+        let hooked = hooked.clone();
+        move |w: &gtk::Widget| {
+            let Some(clock) = w.frame_clock() else { return };
+            let (weak, check) = (w.downgrade(), check.clone());
+            let id = clock.connect_after_paint(move |_| {
+                if let Some(w) = weak.upgrade() {
+                    check(&w);
+                }
+            });
+            if let Some((old, id)) = hooked.borrow_mut().replace((clock, id)) {
+                old.disconnect(id);
+            }
+        }
+    };
+    let widget = widget.upcast_ref::<gtk::Widget>();
+    if widget.is_realized() {
+        hook(widget);
+    }
+    widget.connect_realize(hook);
+    widget.connect_unrealize(move |_| {
+        if let Some((clock, id)) = hooked.borrow_mut().take() {
+            clock.disconnect(id);
+        }
+    });
+}
+
 pub fn replace_child(host: &gtk::Box, child: &impl IsA<gtk::Widget>) {
     while let Some(old) = host.first_child() {
         host.remove(&old);

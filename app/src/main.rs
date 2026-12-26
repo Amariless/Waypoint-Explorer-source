@@ -3836,7 +3836,7 @@ impl SimpleComponent for AppModel {
             }
             let last = Cell::new((0, false));
             let left_vis = left.clone();
-            root.add_tick_callback(move |win, _| {
+            helpers::after_each_frame(&root, move |win| {
                 let w = win.width();
                 let overflow = left_vis.is_visible();
                 if (w, overflow) != last.get() && w > 0 {
@@ -3845,7 +3845,6 @@ impl SimpleComponent for AppModel {
                     // (y las dos flechas cuando aparecen).
                     scroller.set_max_content_width((w - 235 - if overflow { 56 } else { 0 }).max(200));
                 }
-                gtk::glib::ControlFlow::Continue
             });
         }
         // La línea de la pestaña activa sigue a su pastilla cuando cambia el ancho (ventana
@@ -3854,10 +3853,11 @@ impl SimpleComponent for AppModel {
         {
             let (ind, pos, gen) = (model.tab_indicator.clone(), model.tab_ind_pos.clone(), model.tab_ind_gen.clone());
             let last_target = Cell::new((f64::NAN, 0.0));
-            widgets.tab_bar_host.add_tick_callback(move |host, _| {
-                let Some(overlay) = ind.parent() else { return gtk::glib::ControlFlow::Continue };
+            helpers::after_each_frame(&widgets.tab_bar_host, move |w_| {
+                let Some(host) = w_.downcast_ref::<gtk::Box>() else { return };
+                let Some(overlay) = ind.parent() else { return };
                 let active = Self::tab_slots(host).into_iter().find(|w| Self::pill_of(w).has_css_class("active-tab"));
-                let Some(b) = active.and_then(|w| w.compute_bounds(&overlay)).filter(|b| b.width() > 1.0) else { return gtk::glib::ControlFlow::Continue };
+                let Some(b) = active.and_then(|w| w.compute_bounds(&overlay)).filter(|b| b.width() > 1.0) else { return };
                 let (tx, tw) = (b.x() as f64, b.width() as f64);
                 let (lx, lw) = last_target.get();
                 if lx.is_nan() || (lx - tx).abs() > 0.5 || (lw - tw).abs() > 0.5 {
@@ -3871,7 +3871,6 @@ impl SimpleComponent for AppModel {
                         pos.set((tx, tw));
                     }
                 }
-                gtk::glib::ControlFlow::Continue
             });
         }
         {
@@ -3916,13 +3915,12 @@ impl SimpleComponent for AppModel {
         {
             // Avisa cuando cambia el ancho del área de archivos (el modelo decide qué columnas caben).
             let (s, last) = (sender.clone(), Cell::new(0));
-            widgets.list_wrap_box.add_tick_callback(move |w, _| {
+            helpers::after_each_frame(&widgets.list_wrap_box, move |w| {
                 let width = w.width();
                 if width != last.get() {
                     last.set(width);
                     s.input(AppMsg::ContentResized);
                 }
-                gtk::glib::ControlFlow::Continue
             });
         }
         model.grid_wrap_box = widgets.grid_wrap_box.clone();
@@ -3933,13 +3931,12 @@ impl SimpleComponent for AppModel {
             model.trash_entries.widget().connect_selected_rows_changed(move |_| s.input(AppMsg::TrashSelectionChanged));
             helpers::trash_context_menu(model.trash_entries.widget(), &widgets.trash_box, &sender);
             let (s, last) = (sender.clone(), Cell::new(0));
-            widgets.trash_box.add_tick_callback(move |w, _| {
+            helpers::after_each_frame(&widgets.trash_box, move |w| {
                 let width = w.width();
                 if width > 0 && width != last.get() {
                     last.set(width);
                     s.input(AppMsg::TrashResized(width));
                 }
-                gtk::glib::ControlFlow::Continue
             });
         }
 

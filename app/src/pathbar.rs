@@ -342,7 +342,8 @@ fn fit_crumbs(host: &gtk::Box) {
 /// rearman las migas (el primer hijo es otro).
 pub fn install_crumb_fit(host: &gtk::Box) {
     let state: Rc<RefCell<(i32, Option<gtk::Widget>)>> = Rc::new(RefCell::new((0, None)));
-    host.add_tick_callback(move |h, _| {
+    crate::helpers::after_each_frame(host, move |w_| {
+        let Some(h) = w_.downcast_ref::<gtk::Box>() else { return };
         let w = h.width();
         if w > 0 && h.is_mapped() {
             let first = h.first_child();
@@ -354,6 +355,5 @@ pub fn install_crumb_fit(host: &gtk::Box) {
                 fit_crumbs(h);
             }
         }
-        gtk::glib::ControlFlow::Continue
     });
 }

@@ -1299,18 +1299,17 @@ impl FileList {
             adj.connect_notify_local(Some("page-size"), move |_, _| l.fit_columns());
         }
         // El ancho de la grilla cambia al maximizar o mover el divisor del panel lateral sin que el
-        // ajuste horizontal avise: se vigila el ancho en cada cuadro (barato, solo compara).
+        // ajuste horizontal avise: se compara el ancho después de cada cuadro dibujado.
         if view.is::<gtk::GridView>() {
             let l = list.clone();
             let last = Cell::new(0);
             let l2 = list.clone();
-            view.add_tick_callback(move |_, _| {
+            crate::helpers::after_each_frame(&view, move |_| {
                 let w = l2.avail_width();
                 if w != last.get() {
                     last.set(w);
                     l.fit_columns();
                 }
-                glib::ControlFlow::Continue
             });
         }
 
