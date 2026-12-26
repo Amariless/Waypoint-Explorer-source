@@ -78,16 +78,16 @@ thread_local! {
 
 /// Pone en la columna Tamaño cuántas cosas hay dentro de una carpeta. Se cuenta fuera del hilo
 /// de la ventana y solo para las filas que se ven, así abrir una carpeta enorme no se demora.
-fn show_folder_count(label: &gtk::Label, e: &EntryMeta) {
+fn show_folder_count(label: &gtk::Inscription, e: &EntryMeta) {
     let hidden = COUNT_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
     let key = (e.path.clone(), e.modified, hidden);
     // La fila se recicla: el nombre del widget dice para qué carpeta es la cuenta pendiente.
     label.set_widget_name(&e.path);
     if let Some(n) = COUNTS.with(|c| c.borrow().get(&key).copied()) {
-        label.set_label(&count_text(n));
+        label.set_text(Some(&count_text(n)));
         return;
     }
-    label.set_label("");
+    label.set_text(None);
     let weak = label.downgrade();
     glib::spawn_future_local(async move {
         // Si la fila ya pasó a otra carpeta (se desplazó rápido), ni se cuenta.
@@ -104,7 +104,7 @@ fn show_folder_count(label: &gtk::Label, e: &EntryMeta) {
             c.insert(key.clone(), n);
         });
         if let Some(l) = weak.upgrade().filter(|l| l.widget_name() == key.0.as_str()) {
-            l.set_label(&count_text(n));
+            l.set_text(Some(&count_text(n)));
         }
     });
 }
@@ -240,7 +240,7 @@ struct RowState {
     cut_chip: Option<gtk::Label>,
     date: Option<gtk::Label>,
     kind: Option<gtk::Label>,
-    size: Option<gtk::Label>,
+    size: Option<gtk::Inscription>,
     extra: Option<gtk::Label>,
     drop: gtk::DropTarget,
     /// Si la fila contenedora ya tiene la clase de "pie" (ver set_footer_class).
@@ -497,7 +497,17 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             };
             let d = make_col("row-col-date", gtk::Align::Start);
             let k = make_col("row-col-kind", gtk::Align::Start);
-            let z = make_col("row-col-size", gtk::Align::End);
+            // Tamaño no es un Label: la cantidad de cada carpeta llega un instante después, y cambiar
+            // el texto de un Label obliga a GTK a recalcular la lista entera (5 veces más CPU al bajar).
+            let z = gtk::Inscription::new(None);
+            z.set_css_classes(&["dim-label", "tabular-data", "row-col-size"]);
+            z.set_halign(gtk::Align::End);
+            z.set_xalign(1.0);
+            z.set_text_overflow(gtk::InscriptionOverflow::EllipsizeEnd);
+            z.set_min_chars(1);
+            z.set_nat_chars(1);
+            z.set_min_lines(1);
+            z.set_nat_lines(1);
             entry_row.append(&spacer(6));
             entry_row.append(&d);
             entry_row.append(&spacer(6));
@@ -1234,7 +1244,7 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
                 show_folder_count(size, e);
             } else {
                 size.set_widget_name("");
-                size.set_label(&entry_row::human_size(e));
+                size.set_text(Some(&entry_row::human_size(e)));
             }
             date.set_width_request(wd);
             kind.set_width_request(wk);
@@ -1723,12 +1733,12 @@ impl FileList {
 
     /// Recorre las filas armadas con una columna de datos (0 = fecha,
     /// 1 = tipo, 2 = tamaño) para ajustar su ancho/visibilidad en vivo.
-    pub fn for_each_column_label(&self, col: usize, mut f: impl FnMut(&gtk::Label)) {
+    pub fn for_each_column_label(&self, col: usize, mut f: impl FnMut(&gtk::Widget)) {
         for s in self.realized() {
-            let l = match col {
-                0 => &s.date,
-                1 => &s.kind,
-                _ => &s.size,
+            let l: Option<&gtk::Widget> = match col {
+                0 => s.date.as_ref().map(|l| l.upcast_ref()),
+                1 => s.kind.as_ref().map(|l| l.upcast_ref()),
+                _ => s.size.as_ref().map(|l| l.upcast_ref()),
             };
             if let Some(l) = l {
                 f(l);
