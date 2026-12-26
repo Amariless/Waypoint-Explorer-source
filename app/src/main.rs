@@ -2095,6 +2095,8 @@ impl SimpleComponent for AppModel {
                                 },
                                 set_tooltip_text: Some(crate::i18n::tr("Guardar esta búsqueda en la barra lateral")),
                                 add_css_class: "flat",
+                                #[watch]
+                                set_visible: model.in_real_folder(),
                                 connect_clicked[sender] => move |_| sender.input(AppMsg::SaveSearchPrompt),
                             },
                         },

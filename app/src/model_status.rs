@@ -247,9 +247,15 @@ impl AppModel {
     }
 
     /// Ofrecer buscar en todo el equipo: hay índice de plocate y todavía no se está buscando ahí.
+    /// Se está en una carpeta (no en una etiqueta ni dentro de un comprimido): solo ahí tienen
+    /// sentido guardar la búsqueda o ampliarla a todo el equipo.
+    pub(crate) fn in_real_folder(&self) -> bool {
+        matches!(gate::View::of(self.mode == Mode::Trash, &self.current_path, ""), gate::View::Folder)
+    }
+
     pub(crate) fn can_search_global(&self) -> bool {
         static HAS_INDEX: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        !self.search_global && *HAS_INDEX.get_or_init(|| waypoint_core::fs_ops::plocate_age_secs().is_some())
+        !self.search_global && self.in_real_folder() && *HAS_INDEX.get_or_init(|| waypoint_core::fs_ops::plocate_age_secs().is_some())
     }
 
     /// Consulta el estado de Git de lo que se ve (en otro hilo; llega como `GitLoaded`).
