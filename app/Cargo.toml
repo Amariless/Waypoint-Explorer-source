@@ -18,3 +18,8 @@ serde_json = "1"
 # Verificacion de firmas minisign (el formato del actualizador de Tauri) de las actualizaciones.
 minisign-verify = "0.2"
 base64 = "0.22"
+# Solo para medir: gráficos de llamas sin herramientas del sistema (ver app/src/perfil.rs).
+pprof = { version = "0.15", default-features = false, optional = true }
+
+[features]
+perfil = ["dep:pprof"]

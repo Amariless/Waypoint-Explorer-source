@@ -39,6 +39,8 @@ mod info_panel;
 mod kwin;
 mod installed_apps;
 mod pathbar;
+#[cfg(feature = "perfil")]
+mod perfil;
 mod news;
 mod palette;
 mod popmenu;
@@ -7278,6 +7280,8 @@ fn open_new_window(app: &gtk::Application, start_path: Option<String>, startup_i
 
 fn main() {
     startup_mark("main");
+    #[cfg(feature = "perfil")]
+    perfil::install();
     i18n::init(&preferences::load().language);
     // Usado por release.sh para etiquetar la release con la versión real.
     if std::env::args().any(|a| a == "--build-number") {
