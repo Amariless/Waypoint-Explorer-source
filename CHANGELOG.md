@@ -2,6 +2,83 @@
 
 Novedades de cada versión / What changes in each version. Older versions: [releases](https://github.com/Amariless/Waypoint-Explorer/releases).
 
+## 1.1.1
+
+### Español
+
+**Mucho más ligero con fotos**
+
+- Una carpeta de 600 fotos: al abrirla, 340 MB de memoria como máximo en lugar de 3,2 GB.
+- Al bajar por esas fotos: 0,5 GB como máximo en lugar de 21 GB.
+- Las fotos de celular marcadas como giradas ya salen derechas.
+
+**Más rápido**
+
+- Una carpeta de 100.000 archivos: la ventana aparece en 0,35 s en lugar de 0,75 s.
+- Desplazarse por listas con carpetas gasta 5 veces menos procesador.
+- Sin hacer nada, la aplicación se queda dormida: menos de 1 despertar por segundo en lugar de 61.
+- El programa pesa un 25 % menos.
+
+### English
+
+**Much lighter with photos**
+
+- A folder with 600 photos: 340 MB of memory at peak when you open it, down from 3.2 GB.
+- Scrolling through those photos: 0.5 GB at peak, down from 21 GB.
+- Phone photos marked as rotated now show the right way up.
+
+**Faster**
+
+- A folder with 100,000 files: the window appears in 0.35 s instead of 0.75 s.
+- Scrolling through lists with folders uses 5 times less processor time.
+- When you are not doing anything, the app stays asleep: under 1 wake-up per second, down from 61.
+- The program is 25% smaller.
+
+### Português
+
+**Muito mais leve com fotos**
+
+- Uma pasta com 600 fotos: ao abrir, no máximo 340 MB de memória em vez de 3,2 GB.
+- Ao rolar essas fotos: no máximo 0,5 GB em vez de 21 GB.
+- Fotos de celular marcadas como giradas agora aparecem na posição certa.
+
+**Mais rápido**
+
+- Uma pasta com 100.000 arquivos: a janela aparece em 0,35 s em vez de 0,75 s.
+- Rolar listas com pastas usa 5 vezes menos processador.
+- Sem fazer nada, o aplicativo fica dormindo: menos de 1 despertar por segundo em vez de 61.
+- O programa está 25% menor.
+
+### Français
+
+**Beaucoup plus léger avec les photos**
+
+- Un dossier de 600 photos : à l’ouverture, 340 Mo de mémoire au maximum au lieu de 3,2 Go.
+- En faisant défiler ces photos : 0,5 Go au maximum au lieu de 21 Go.
+- Les photos de téléphone marquées comme pivotées s’affichent maintenant à l’endroit.
+
+**Plus rapide**
+
+- Un dossier de 100 000 fichiers : la fenêtre apparaît en 0,35 s au lieu de 0,75 s.
+- Faire défiler des listes avec des dossiers utilise 5 fois moins de processeur.
+- Au repos, l’application reste endormie : moins d’un réveil par seconde au lieu de 61.
+- Le programme est 25 % plus petit.
+
+### Deutsch
+
+**Mit Fotos viel leichter**
+
+- Ein Ordner mit 600 Fotos: beim Öffnen höchstens 340 MB Speicher statt 3,2 GB.
+- Beim Blättern durch diese Fotos: höchstens 0,5 GB statt 21 GB.
+- Als gedreht markierte Handyfotos werden jetzt richtig herum angezeigt.
+
+**Schneller**
+
+- Ein Ordner mit 100.000 Dateien: Das Fenster erscheint in 0,35 s statt in 0,75 s.
+- Das Blättern durch Listen mit Ordnern braucht 5-mal weniger Prozessorzeit.
+- Im Leerlauf bleibt die App ruhig: weniger als 1 Aufwachen pro Sekunde statt 61.
+- Das Programm ist 25 % kleiner.
+
 ## 1.1.0
 
 ### Español
