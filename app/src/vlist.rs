@@ -290,6 +290,7 @@ thread_local! {
 }
 
 fn set_picture_file(pic: &gtk::Picture, path: Option<&str>) {
+    crate::smallthumbs::forget(pic);
     let Some(path) = path else {
         pic.set_paintable(None::<&gdk::Paintable>);
         return;
@@ -299,16 +300,38 @@ fn set_picture_file(pic: &gtk::Picture, path: Option<&str>) {
         pic.set_paintable(Some(&p));
         return;
     }
-    pic.set_filename(Some(path));
-    if let Some(p) = pic.paintable() {
-        ICON_CACHE.with(|c| {
-            let mut c = c.borrow_mut();
-            if c.len() > 1500 {
-                c.clear();
+    // Las fotos grandes se muestran desde una copia chica; si todavía no existe se hace aparte.
+    if waypoint_core::icon_resolve::raster_needs_thumbnail(path) {
+        match waypoint_core::icon_resolve::cached_audio_cover(path) {
+            Some(thumb) => show_file(pic, path, &thumb),
+            None => {
+                let generic = waypoint_core::icon_resolve::resolve("image-x-generic", 128);
+                set_picture_file(pic, generic.as_deref());
+                crate::smallthumbs::request(pic, path);
             }
-            c.insert(path.to_string(), p);
-        });
+        }
+        return;
     }
+    show_file(pic, path, path);
+}
+
+/// Carga `file` en el widget y lo recuerda bajo la ruta `key`.
+pub(crate) fn show_file(pic: &gtk::Picture, key: &str, file: &str) {
+    pic.set_filename(Some(file));
+    if let Some(p) = pic.paintable() {
+        remember_paintable(key, p);
+    }
+}
+
+fn remember_paintable(key: &str, paintable: gdk::Paintable) {
+    ICON_CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        // Pocas a propósito: cada textura que se conserva también ocupa memoria de la tarjeta gráfica.
+        if c.len() > 200 {
+            c.clear();
+        }
+        c.insert(key.to_string(), paintable);
+    });
 }
 
 /// Ancho del nombre en la grilla, en caracteres (ver entry_row/grid_entry_row).
@@ -653,9 +676,13 @@ fn build_row(item: &gtk::ListItem, ctx: &ListContext, shared: &Shared) -> Rc<Row
             mini.set_margin_top(4);
             mini.set_margin_bottom(4);
             let img = gtk::Image::new();
-            match cur.entry.icon_path.clone().or_else(|| entry_row::fallback_icon_file(cur.entry.is_dir)) {
-                Some(f) => img.set_from_file(Some(&f)),
-                None => img.set_icon_name(Some("text-x-generic")),
+            let file = cur.entry.icon_path.clone().or_else(|| entry_row::fallback_icon_file(cur.entry.is_dir));
+            match file.as_ref().and_then(|f| ICON_CACHE.with(|c| c.borrow().get(f).cloned())) {
+                Some(p) => img.set_paintable(Some(&p)),
+                None => match file {
+                    Some(f) => img.set_from_file(Some(&f)),
+                    None => img.set_icon_name(Some("text-x-generic")),
+                },
             }
             img.set_pixel_size(icon_size);
             mini.append(&img);

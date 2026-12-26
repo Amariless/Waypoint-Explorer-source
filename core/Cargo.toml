@@ -52,7 +52,7 @@ png = "0.17"
 # cargar portadas" en bibliotecas grandes (cientos de álbumes). Liviano,
 # de solo lectura, mismo criterio que gif — no hace falta el crate
 # `image` completo.
-jpeg-decoder = "0.3"
+jpeg-decoder = { version = "0.3", default-features = false } # sin rayon: 16 hilos para decodificar miniaturas
 # Decodificar el primer frame de un .gif a mano — mismo motivo que .ico
 # (ver icon_resolve::generate_gif_thumbnail): este sistema no tiene NINGÚN
 # módulo de formato de gdk-pixbuf instalado (ni gif, ni webp, ni bmp...),

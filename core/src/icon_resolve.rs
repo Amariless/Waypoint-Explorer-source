@@ -1225,6 +1225,13 @@ fn decode_jpeg_rgba_scaled(data: &[u8], fit: Option<u16>) -> Result<(u32, u32, V
     Ok((w, h, rgba))
 }
 
+/// ¿Es una foto (PNG/JPEG) demasiado grande para mostrarla desde el original? GTK la decodifica
+/// entera (15 MB una de 2400x1600) y la conserva, aunque el ícono mida 22 px.
+pub fn raster_needs_thumbnail(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [".png", ".jpg", ".jpeg"].iter().any(|e| lower.ends_with(e)) && imagesize::size(path).is_ok_and(|s| s.width.max(s.height) > 384)
+}
+
 pub fn generate_cover_thumbnail(path: &str) -> Result<String, String> {
     if !thumbnail_allowed(path) {
         return Err("miniaturas desactivadas".to_string());
@@ -1670,6 +1677,25 @@ mod resize_tests {
         assert_eq!(&out[0..4], &[255, 0, 0, 255]);
         let last = out.len() - 4;
         assert_eq!(&out[last..], &[0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn solo_las_fotos_grandes_piden_copia_chica() {
+        let dir = std::env::temp_dir().join(format!("waypoint-raster-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = |name: &str, w: u32, h: u32| {
+            let path = dir.join(name);
+            let mut encoder = png::Encoder::new(std::fs::File::create(&path).unwrap(), w, h);
+            encoder.set_color(png::ColorType::Grayscale);
+            encoder.write_header().unwrap().write_image_data(&vec![0; (w * h) as usize]).unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        assert!(raster_needs_thumbnail(&png("grande.PNG", 800, 100)));
+        assert!(!raster_needs_thumbnail(&png("chica.png", 256, 256)));
+        assert!(!raster_needs_thumbnail(&png("grande.otro", 800, 100)));
+        std::fs::write(dir.join("vacia.jpg"), "").unwrap();
+        assert!(!raster_needs_thumbnail(&dir.join("vacia.jpg").to_string_lossy()));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
 

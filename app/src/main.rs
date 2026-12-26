@@ -52,6 +52,7 @@ mod rules_dialog;
 mod screenfit;
 mod shortcuts;
 mod sidebar;
+mod smallthumbs;
 mod split_pane;
 mod syscolors;
 mod sysclip;
