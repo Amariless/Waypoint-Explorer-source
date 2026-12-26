@@ -444,6 +444,18 @@ pub(crate) fn is_big_delete(path: &std::path::Path) -> bool {
     false
 }
 
+/// Si la carpeta (o el comprimido) que se ve ya no existe, la de más arriba que sí. None si sigue
+/// ahí, o si la ruta es de las virtuales (etiquetas, búsquedas, papelera).
+pub(crate) fn surviving_folder(path: &str) -> Option<String> {
+    let real = waypoint_core::archive::parse_virtual_path(path).map_or_else(|| path.to_string(), |(archive, _)| archive);
+    let real = std::path::Path::new(&real);
+    let gone = |p: &std::path::Path| matches!(std::fs::metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+    if !real.is_absolute() || !gone(real) {
+        return None;
+    }
+    real.ancestors().skip(1).find(|p| !gone(p)).map(|p| p.to_string_lossy().to_string())
+}
+
 /// Reglas de confirmación al eliminar. De fábrica no se pregunta ("never"); "smart" es parecido a
 /// Windows con papelera): a la papelera se va sin preguntar mientras sea poco y
 /// liviano (se recupera y además está Ctrl+Z); se pregunta si son 10 o más ítems, si

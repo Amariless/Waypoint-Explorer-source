@@ -1663,10 +1663,25 @@ impl FileList {
             }
         } else if i >= 0 && (i as u32) < self.len() {
             self.scroll(i as u32, gtk::ListScrollFlags::FOCUS);
-            // scroll_to deja la fila pegada al borde; se centra en el cuadro siguiente.
-            let list = self.clone();
-            glib::idle_add_local_once(move || list.center_on(i as u32));
+            // scroll_to deja la fila pegada al borde; se centra cuando ya está colocada.
+            self.center_when_laid_out(i as u32);
         }
+    }
+
+    /// Centra la fila `pos` después de que GTK haya colocado las filas nuevas: en un cuadro
+    /// todavía sin colocar la fila figura arriba del todo y la lista saltaba a otro lado.
+    fn center_when_laid_out(&self, pos: u32) {
+        let list = self.clone();
+        let frames = Cell::new(0);
+        self.0.view.add_tick_callback(move |_, _| {
+            frames.set(frames.get() + 1);
+            // El aviso llega ANTES de colocar lo de este cuadro: en el segundo ya está el anterior.
+            if frames.get() < 3 {
+                return glib::ControlFlow::Continue;
+            }
+            list.center_on(pos);
+            glib::ControlFlow::Break
+        });
     }
 
     /// Centra verticalmente la fila `pos` si ya está armada (si no, no hace nada).

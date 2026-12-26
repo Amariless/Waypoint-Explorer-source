@@ -411,7 +411,32 @@ esc_borrar_carpeta_vacia() {
   tecla 1
 }
 
-todos="borrar_carpeta_vacia panel_dividido pegar_en_panel_derecho arrastrar_a_papelera comprimir_extraer reemplazar_y_deshacer copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual menu_una_marca juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
+# Lo pegado queda seleccionado: Supr justo despues quita la copia, no el original.
+esc_pegado_seleccionado() {
+  preparar
+  $T/vt.sh click 400 221        # a.txt
+  con_ctrl 46; sleep 0.5; con_ctrl 47
+  sleep 2.5
+  tecla 111
+  sleep 2
+  ok "Supr tras pegar quita la copia y deja el original" '[ ! -e "$W/a 1.txt" ] && [ -f "$W/a.txt" ]'
+}
+
+# La carpeta abierta se borra desde fuera: la app pasa a la de arriba (la carpeta nueva sale ahi).
+esc_carpeta_borrada_fuera() {
+  preparar
+  $T/vt.sh dclick 400 183       # entra en carpeta
+  sleep 1.5
+  rm -rf "$W/carpeta"
+  sleep 2.5
+  $T/vt.sh key K 29 1 K 42 1 K 49 1 K 49 0 K 42 0 K 29 0   # Ctrl+Shift+N
+  sleep 2
+  ok "tras borrarla desde fuera se sigue trabajando en la de arriba" '[ -d "$W/Carpeta nueva" ]'
+  $T/vt.sh shot esc/borrada_fuera
+  tecla 1
+}
+
+todos="pegado_seleccionado carpeta_borrada_fuera borrar_carpeta_vacia panel_dividido pegar_en_panel_derecho arrastrar_a_papelera comprimir_extraer reemplazar_y_deshacer copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual menu_una_marca juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
 lista=${*:-$todos}
 for e in $lista; do
   echo "== $e"

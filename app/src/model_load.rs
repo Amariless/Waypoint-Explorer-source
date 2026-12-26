@@ -196,9 +196,10 @@ impl AppModel {
         // los hilos de fondo de esta función.
         {
             let s = sender.clone();
-            let _ = waypoint_core::watch::watch_dir(path.to_string(), move |changed_path| {
+            self.dir_watch = waypoint_core::watch::watch_dir(path.to_string(), move |changed_path| {
                 s.input(AppMsg::ExternalChangeDetected(changed_path));
-            });
+            })
+            .ok();
         }
 
         if std::env::var_os("WAYPOINT_DEBUG_TIMING").is_some() {
@@ -493,7 +494,22 @@ impl AppModel {
                 // ESA gana la carrera (ya hace su propio grab_focus
                 // synchrónico, que GTK respeta al asentar) y este
                 // deselect la pisaría también si corriera igual.
-                if self.pending_rename_after_load.is_none() && self.pending_select_after_load.is_none() && self.pending_select_index_after_load.is_none() {
+                let pasted: Vec<i32> = std::mem::take(&mut self.paste_select)
+                    .iter()
+                    .filter_map(|p| self.groups.iter().position(|g| &g.primary.path == p))
+                    .map(|i| i as i32)
+                    .collect();
+                if let Some(&first) = pasted.first() {
+                    // Lo recién pegado queda seleccionado y a la vista.
+                    let list = match self.view_mode {
+                        ViewMode::List => self.list_widget.clone(),
+                        ViewMode::Grid => self.grid_list.clone(),
+                    };
+                    gtk::glib::idle_add_local_once(move || {
+                        list.select_only(&pasted);
+                        list.focus_index(first);
+                    });
+                } else if self.pending_rename_after_load.is_none() && self.pending_select_after_load.is_none() && self.pending_select_index_after_load.is_none() {
                     let still_there: Vec<i32> = self.groups.iter().enumerate().filter(|(_, g)| kept.contains(&g.primary.path)).map(|(i, _)| i as i32).collect();
                     if still_there.is_empty() {
                         self.deselect_all_deferred();
@@ -751,6 +767,8 @@ impl AppModel {
                     return;
                 }
                 // No hay adonde volver (se abrió directo aquí): la vista vacía lo explica.
+                // Se repinta, o quedaban a la vista las filas de antes.
+                self.smooth_repopulate(true);
                 self.load_failed = Some(e);
                 self.error = Some(msg);
             }

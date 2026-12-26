@@ -517,6 +517,10 @@ struct AppModel {
     // ejemplo) puede disparar varios avisos seguidos del watcher en muy
     // poco tiempo, esto colapsa esa ráfaga en UNA sola recarga real.
     watch_gen: Rc<Cell<u64>>,
+    /// Vigilancia de la carpeta que se ve en ESTA ventana.
+    dir_watch: Option<waypoint_core::watch::DirWatch>,
+    /// Lo que se acaba de pegar en la carpeta actual: queda seleccionado al recargar.
+    paste_select: Vec<String>,
     // true mientras hay una lectura en curso (ver el Spinner al lado de
     // la barra de dirección) — desde que se pide hasta DirLoadDone.
     loading: bool,
@@ -3392,7 +3396,7 @@ impl SimpleComponent for AppModel {
         // DropTarget nuevo en entry_row.rs/grid_entry_row.rs) refresque
         // el listado después de moverlo de verdad.
         // Lista principal virtualizada (vlist.rs).
-        let column_widths: ColumnWidths = Rc::new(Cell::new((uiscale::px(140), uiscale::px(110), uiscale::px(80))));
+        let column_widths: ColumnWidths = Rc::new(Cell::new((uiscale::px(140), uiscale::px(128), uiscale::px(104))));
         let column_visible: std::rc::Rc<std::cell::Cell<(bool, bool, bool)>> = Rc::new(Cell::new((startup_prefs.col_modified_visible, startup_prefs.col_kind_visible, startup_prefs.col_size_visible)));
         let date_size_group = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
         let kind_size_group = gtk::SizeGroup::new(gtk::SizeGroupMode::Horizontal);
@@ -3595,6 +3599,8 @@ impl SimpleComponent for AppModel {
             load_gen: 0,
             zoom_gen: Rc::new(Cell::new(0)),
             watch_gen: Rc::new(Cell::new(0)),
+            dir_watch: None,
+            paste_select: Vec::new(),
             loading: false,
             load_gen_cleared: 0,
             last_batch_render: std::time::Instant::now(),
@@ -4725,7 +4731,7 @@ impl SimpleComponent for AppModel {
                 // esto quedaba vivo observando la última carpeta visitada
                 // mientras se mira la papelera (inofensivo, pero es un
                 // inotify al viento).
-                waypoint_core::watch::unwatch_dir();
+                self.dir_watch = None;
                 // Mismo motivo que navegar a una carpeta distinta (ver
                 // load()) — un filtro que quedó escrito en una carpeta
                 // no debería seguir aplicándose acá, ahora que la
@@ -5146,8 +5152,19 @@ impl SimpleComponent for AppModel {
                     }
                 }
             }
-            AppMsg::RefreshSpace => self.refresh_space(),
+            AppMsg::RefreshSpace => {
+                self.refresh_space();
+                // La carpeta que se ve pudo desaparecer sin avisar (se renombró una de más arriba).
+                if self.mode == Mode::Folder && helpers::surviving_folder(&self.current_path).is_some() {
+                    sender.input(AppMsg::Refresh);
+                }
+            }
             AppMsg::Refresh => {
+                // Borrada o movida desde fuera: se pasa a la carpeta más cercana que sigue ahí.
+                if let Some(up) = (self.mode == Mode::Folder).then(|| helpers::surviving_folder(&self.current_path)).flatten() {
+                    self.load(&up, &sender);
+                    return;
+                }
                 self.refresh_space();
                 let path = self.current_path.clone();
                 self.error = None;
@@ -7199,6 +7216,8 @@ impl SimpleComponent for AppModel {
                     let (s, pairs) = (sender.clone(), pairs.clone());
                     std::thread::spawn(move || s.input(AppMsg::VerifyDone(fs_ops::verify_copies(&pairs))));
                 }
+                let here = std::path::Path::new(&self.current_path);
+                self.paste_select = pairs.iter().map(|(_, to)| to.clone()).filter(|to| std::path::Path::new(to).parent() == Some(here)).collect();
                 // Lo que sí se hizo se puede deshacer, aunque el resto fallara o se cancelara.
                 let made = if pairs.is_empty() {
                     None

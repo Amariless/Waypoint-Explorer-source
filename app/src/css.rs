@@ -589,6 +589,8 @@ pub(crate) const APP_CSS: &str = "
             en la Papelera y en las ventanas con listas salían como bloques. Va en la raíz para todas;
             el paso del ratón y la selección ganan porque sus reglas son más específicas. */
             list > row { background-color: transparent; }
+            /* Las sugerencias al escribir una ruta: su lista traía el fondo oscuro de los campos. */
+            popover.entry-completion treeview.view:not(:selected):not(:hover) { background-color: transparent; }
             /* Pedido real: 'que se muestre un mini fondo gris donde sería
             la caja del archivo al pasar el mouse por encima'. Se pone a
             mano en vez de confiar en el hover que ya trae el tema (Breeze

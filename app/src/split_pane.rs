@@ -44,6 +44,7 @@ pub struct SplitPaneModel {
     // dispara un Refresh por cada evento suelto, solo el último de la
     // ráfaga).
     watch_gen: std::rc::Rc<std::cell::Cell<u64>>,
+    dir_watch: Option<waypoint_core::watch::DirWatch>,
     // Espejo de la vista simple del panel principal — aplica el mismo
     // filtro de "ruido" (NOISE_EXTENSIONS en main.rs) que él. Antes este
     // panel ignoraba la vista simple: con ella prendida, el principal
@@ -98,7 +99,7 @@ pub enum SplitPaneMsg {
     // tenía auto-refresh (algo cambia desde AFUERA de la app y la lista
     // se actualiza sola) — este panel nunca lo tuvo, era el único lugar
     // de la app donde hacía falta apretar Actualizar a mano. Ver
-    // watch::watch_dir_secondary (core) — watcher SEPARADO del panel
+    // vigilancia propia de este panel (core::watch)
     // principal, para que navegar acá no le robe el watcher a ese panel.
     ExternalChangeDetected(String),
     // Menú contextual + operaciones básicas de archivo — ver el
@@ -368,6 +369,7 @@ impl SimpleComponent for SplitPaneModel {
             loading: false,
             pending_history_push: None,
             watch_gen: std::rc::Rc::new(std::cell::Cell::new(0)),
+            dir_watch: None,
             context_popover: gtk::Popover::new(),
             context_idx: None,
             simple_mode: crate::preferences::load().simple_mode,
@@ -488,7 +490,7 @@ impl SimpleComponent for SplitPaneModel {
                 let _ = sender.output(SplitPaneOutput::NewTab(path));
             }
             SplitPaneMsg::Refresh => {
-                let cur = self.current_path.clone();
+                let cur = crate::helpers::surviving_folder(&self.current_path).unwrap_or_else(|| self.current_path.clone());
                 self.load(&cur, &sender);
             }
             SplitPaneMsg::DirLoadBatch(gen, batch) => {
@@ -784,9 +786,10 @@ impl SplitPaneModel {
 
         {
             let s = sender.clone();
-            let _ = waypoint_core::watch::watch_dir_secondary(path.to_string(), move |changed_path| {
+            self.dir_watch = waypoint_core::watch::watch_dir(path.to_string(), move |changed_path| {
                 s.input(SplitPaneMsg::ExternalChangeDetected(changed_path));
-            });
+            })
+            .ok();
         }
 
         let path_owned = path.to_string();
