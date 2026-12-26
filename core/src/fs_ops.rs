@@ -1982,10 +1982,16 @@ pub fn delete_permanently(paths: Vec<String>) -> Result<(), String> {
 /// abre `trash:/`, que KIO expone como una carpeta FUSE falsa
 /// (`/run/user/UID/kio-fuse-XXXX/trash`). Es la MISMA papelera real
 /// (`~/.local/share/Trash`), pero sin archivos de verdad: ahí no se puede borrar
-/// ni restaurar. Estas rutas (y las URL `trash:`) se redirigen a la vista Papelera.
+/// ni restaurar. Estas rutas (y las URL `trash:`) se redirigen a la vista Papelera, igual que la
+/// carpeta `.Trash-UID` que cada disco tiene para la papelera: es la misma, vista por dentro.
 pub fn is_trash_location(p: &str) -> bool {
     let p = p.trim();
     if p.starts_with("trash:") {
+        return true;
+    }
+    // SAFETY: getuid no falla ni toca memoria.
+    let own = format!("/.Trash-{}", unsafe { libc::getuid() });
+    if p.trim_end_matches('/').ends_with(&own) {
         return true;
     }
     let Some(rest) = p.strip_prefix("/run/user/") else { return false };
@@ -3285,6 +3291,10 @@ mod tests {
         assert!(is_trash_location("/run/user/1000/kio-fuse-aiWlWq/trash/0-foo"));
         assert!(!is_trash_location("/run/user/1000/kio-fuse-aiWlWq/sftp"));
         assert!(!is_trash_location("/home/x/trash"));
+        let uid = unsafe { libc::getuid() };
+        assert!(is_trash_location(&format!("/mnt/datos/.Trash-{uid}")));
+        assert!(!is_trash_location(&format!("/mnt/datos/.Trash-{uid}/files")));
+        assert!(!is_trash_location(&format!("/mnt/datos/.Trash-{}", uid + 1)));
         assert_eq!(normalize_location("trash:///"), "Papelera");
         assert_eq!(normalize_location("file:///home/a%20b/%C3%B1"), "/home/a b/ñ");
         assert_eq!(normalize_location("/home/x"), "/home/x");
