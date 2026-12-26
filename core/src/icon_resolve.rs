@@ -1225,54 +1225,148 @@ fn decode_jpeg_rgba_scaled(data: &[u8], fit: Option<u16>) -> Result<(u32, u32, V
     Ok((w, h, rgba))
 }
 
-/// ¿Es una foto (PNG/JPEG) demasiado grande para mostrarla desde el original? GTK la decodifica
-/// entera (15 MB una de 2400x1600) y la conserva, aunque el ícono mida 22 px.
+/// ¿Es una foto (PNG/JPEG) que no se puede mostrar desde el original? Las grandes, porque GTK las
+/// decodifica enteras (15 MB una de 2400x1600) y las conserva aunque el ícono mida 22 px; las
+/// marcadas como giradas (fotos de celular), porque GTK ignora esa marca y salen de lado.
 pub fn raster_needs_thumbnail(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
-    [".png", ".jpg", ".jpeg"].iter().any(|e| lower.ends_with(e)) && imagesize::size(path).is_ok_and(|s| s.width.max(s.height) > 384)
+    [".png", ".jpg", ".jpeg"].iter().any(|e| lower.ends_with(e))
+        && imagesize::size(path).is_ok_and(|s| s.width.max(s.height) > 384 || jpeg_orientation(path) != 1)
+}
+
+/// Marca de giro (EXIF Orientation, 1 a 8) de un JPEG; 1 (derecha) si no la tiene o no se entiende.
+/// Solo lee el encabezado.
+pub fn jpeg_orientation(path: &str) -> u8 {
+    let lower = path.to_ascii_lowercase();
+    if !(lower.ends_with(".jpg") || lower.ends_with(".jpeg")) {
+        return 1;
+    }
+    let Ok(file) = std::fs::File::open(path) else { return 1 };
+    let mut decoder = jpeg_decoder::Decoder::new(std::io::BufReader::new(file));
+    if decoder.read_info().is_err() {
+        return 1;
+    }
+    decoder.exif_data().map_or(1, exif_orientation)
+}
+
+/// Ancho y alto tal como se ve la foto: en las giradas un cuarto de vuelta, al revés de como está
+/// guardada.
+pub fn upright_size<T>(path: &str, width: T, height: T) -> (T, T) {
+    if jpeg_orientation(path) >= 5 {
+        (height, width)
+    } else {
+        (width, height)
+    }
+}
+
+/// Busca la etiqueta 0x0112 en el primer directorio de un bloque EXIF (formato TIFF).
+fn exif_orientation(tiff: &[u8]) -> u8 {
+    let little = match tiff.get(..2) {
+        Some(b"II") => true,
+        Some(b"MM") => false,
+        _ => return 1,
+    };
+    let short = |at: usize| tiff.get(at..at + 2).map(|b| if little { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) });
+    let Some(ifd) = tiff.get(4..8).map(|b| [b[0], b[1], b[2], b[3]]) else { return 1 };
+    let ifd = if little { u32::from_le_bytes(ifd) } else { u32::from_be_bytes(ifd) } as usize;
+    let Some(entries) = short(ifd) else { return 1 };
+    (0..entries as usize)
+        .map(|i| ifd + 2 + i * 12)
+        .find(|&at| short(at) == Some(0x0112))
+        .and_then(|at| short(at + 8))
+        .filter(|v| (1..=8).contains(v))
+        .map_or(1, |v| v as u8)
+}
+
+/// Endereza una imagen RGBA según su marca de giro. En 5 a 8 el ancho y el alto se intercambian.
+fn orient_rgba(rgba: Vec<u8>, w: u32, h: u32, orientation: u8) -> (u32, u32, Vec<u8>) {
+    if orientation <= 1 || orientation > 8 {
+        return (w, h, rgba);
+    }
+    let (dw, dh) = if orientation >= 5 { (h, w) } else { (w, h) };
+    let mut out = vec![0u8; rgba.len()];
+    for y in 0..dh {
+        for x in 0..dw {
+            // Qué píxel del original va en (x, y).
+            let (sx, sy) = match orientation {
+                2 => (w - 1 - x, y),
+                3 => (w - 1 - x, h - 1 - y),
+                4 => (x, h - 1 - y),
+                5 => (y, x),
+                6 => (y, h - 1 - x),
+                7 => (w - 1 - y, h - 1 - x),
+                _ => (w - 1 - y, x),
+            };
+            let from = (sy as usize * w as usize + sx as usize) * 4;
+            let to = (y as usize * dw as usize + x as usize) * 4;
+            out[to..to + 4].copy_from_slice(&rgba[from..from + 4]);
+        }
+    }
+    (dw, dh, out)
+}
+
+/// PNG/JPEG decodificado, achicado a `max` de lado mayor y derecho.
+fn photo_rgba(path: &str, max: u32) -> Result<(u32, u32, Vec<u8>), String> {
+    let lower = path.to_lowercase();
+    let (w, h, rgba) = if lower.ends_with(".png") {
+        decode_png_rgba(path)?
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        decode_jpeg_rgba_scaled(&std::fs::read(path).map_err(|e| e.to_string())?, Some(max as u16))?
+    } else {
+        return Err("formato de portada no soportado para miniatura".to_string());
+    };
+    let (w, h, rgba) = downscale_rgba_nearest(&rgba, w, h, max);
+    Ok(orient_rgba(rgba, w, h, jpeg_orientation(path)))
+}
+
+/// Copias de fotos y portadas. No es la carpeta de las portadas de audio: las que versiones
+/// anteriores guardaron ahí están sin enderezar y no deben volver a usarse.
+const PHOTO_DIR: &str = "waypoint-photo";
+
+/// Dónde va la copia de una foto, y la fecha del original para saber si sigue valiendo.
+fn photo_copy_paths(path: &str, subdir: &str) -> Option<(String, String, String)> {
+    let home = std::env::var("HOME").ok()?;
+    let dir = format!("{home}/.cache/thumbnails/{subdir}");
+    let mtime = std::fs::metadata(path).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs().to_string()).unwrap_or_default();
+    let file = format!("{dir}/{}", uri_thumb_name(path));
+    Some((dir, file, mtime))
+}
+
+fn valid_photo_copy(file: &str, mtime: &str) -> bool {
+    std::path::Path::new(file).is_file() && png_text_chunk(file, "Thumb::MTime").is_none_or(|t| t == mtime)
+}
+
+/// Solo mira la caché (barato): la copia chica de una foto, si existe y sigue vigente.
+pub fn cached_cover_thumbnail(path: &str) -> Option<String> {
+    let (_, file, mtime) = photo_copy_paths(path, PHOTO_DIR)?;
+    valid_photo_copy(&file, &mtime).then_some(file)
+}
+
+/// Para la vista previa: GTK no endereza las fotos marcadas como giradas, así que se le da una
+/// copia derecha. None si la foto no está marcada (se muestra el original).
+pub fn generate_upright_preview(path: &str) -> Option<String> {
+    if jpeg_orientation(path) == 1 {
+        return None;
+    }
+    generate_photo_copy(path, "waypoint-photo-big", 2048).ok()
 }
 
 pub fn generate_cover_thumbnail(path: &str) -> Result<String, String> {
     if !thumbnail_allowed(path) {
         return Err("miniaturas desactivadas".to_string());
     }
-    let home = std::env::var("HOME").map_err(|_| "sin $HOME".to_string())?;
-    let thumb_dir = format!("{home}/.cache/thumbnails/waypoint-cover");
-    std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
+    generate_photo_copy(path, PHOTO_DIR, 256)
+}
 
-    let uri = format!("file://{}", percent_encode_path(path));
-    let hash = format!("{:x}", md5::compute(uri.as_bytes()));
-    let final_path = format!("{thumb_dir}/{hash}.png");
-    // MTime de la portada — se guarda como chunk tEXt en el PNG cacheado
-    // (mismo criterio que Thumb::MTime de la spec) para que editar la
-    // portada no muestre para siempre la miniatura de la versión vieja.
-    let mtime = std::fs::metadata(path)
-        .ok()
-        .and_then(|m| m.modified().ok())
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs().to_string())
-        .unwrap_or_default();
-    if std::path::Path::new(&final_path).is_file() {
-        let valid = match png_text_chunk(&final_path, "Thumb::MTime") {
-            None => true, // cache vieja sin chunk — aceptar tal cual
-            Some(t) => t == mtime,
-        };
-        if valid {
-            return Ok(final_path);
-        }
-        let _ = std::fs::remove_file(&final_path); // portada editada — regenerar
+fn generate_photo_copy(path: &str, subdir: &str, max: u32) -> Result<String, String> {
+    let (thumb_dir, final_path, mtime) = photo_copy_paths(path, subdir).ok_or("sin $HOME")?;
+    // MTime del original como chunk tEXt del PNG (mismo criterio que Thumb::MTime de la spec) para
+    // que editar la foto no muestre para siempre la copia de la versión vieja.
+    if valid_photo_copy(&final_path, &mtime) {
+        return Ok(final_path);
     }
-
-    let lower = path.to_lowercase();
-    let (sw, sh, rgba) = if lower.ends_with(".png") {
-        decode_png_rgba(path)?
-    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
-        decode_jpeg_rgba_scaled(&std::fs::read(path).map_err(|e| e.to_string())?, Some(256))?
-    } else {
-        return Err("formato de portada no soportado para miniatura".to_string());
-    };
-    const MAX_DIM: u32 = 256;
-    let (w, h, rgba) = downscale_rgba_nearest(&rgba, sw, sh, MAX_DIM);
+    std::fs::create_dir_all(&thumb_dir).map_err(|e| e.to_string())?;
+    let (w, h, rgba) = photo_rgba(path, max)?;
 
     let mut png_bytes = Vec::new();
     {
@@ -1286,7 +1380,7 @@ pub fn generate_cover_thumbnail(path: &str) -> Result<String, String> {
         writer.write_image_data(&rgba).map_err(|e| e.to_string())?;
     }
 
-    let tmp_path = format!("{thumb_dir}/.waypoint-tmp-{}-{}.png", std::process::id(), hash);
+    let tmp_path = format!("{thumb_dir}/.waypoint-tmp-{}-{}", std::process::id(), uri_thumb_name(path));
     std::fs::write(&tmp_path, &png_bytes).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
@@ -1696,6 +1790,98 @@ mod resize_tests {
         std::fs::write(dir.join("vacia.jpg"), "").unwrap();
         assert!(!raster_needs_thumbnail(&dir.join("vacia.jpg").to_string_lossy()));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Foto de 32x16 con un color en cada cuarto (rojo, verde / azul, blanco), marcada con `turn`.
+    fn turned_photo(turn: u8, big_endian: bool) -> std::path::PathBuf {
+        let base: &[u8] = include_bytes!("../testdata/cuadrantes.jpg");
+        let mut exif = b"Exif\0\0".to_vec();
+        if big_endian {
+            exif.extend_from_slice(b"MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0");
+            exif.extend_from_slice(&[turn, 0, 0, 0, 0, 0, 0]);
+        } else {
+            exif.extend_from_slice(b"II\x2a\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0");
+            exif.extend_from_slice(&[turn, 0, 0, 0, 0, 0, 0, 0]);
+        }
+        let mut jpeg = base[..2].to_vec();
+        jpeg.extend_from_slice(&[0xff, 0xe1]);
+        jpeg.extend_from_slice(&(exif.len() as u16 + 2).to_be_bytes());
+        jpeg.extend_from_slice(&exif);
+        jpeg.extend_from_slice(&base[2..]);
+        let path = std::env::temp_dir().join(format!("waypoint-giro-{}-{turn}-{big_endian}.jpg", std::process::id()));
+        std::fs::write(&path, jpeg).unwrap();
+        path
+    }
+
+    /// Lee la foto marcada como la lee la app y mira el color de cada esquina (arriba izquierda,
+    /// arriba derecha, abajo izquierda, abajo derecha): R rojo, G verde, B azul, W blanco.
+    fn assert_turn(turn: u8, size: (u32, u32), corners: &str) {
+        let path = turned_photo(turn, false);
+        let name = path.to_string_lossy().into_owned();
+        assert_eq!(jpeg_orientation(&name), turn);
+        assert_eq!(raster_needs_thumbnail(&name), turn != 1, "una foto chica solo pide copia si está girada");
+        let (w, h, px) = photo_rgba(&name, 256).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!((w, h), size);
+        let name = turned_photo(turn, false).to_string_lossy().into_owned();
+        assert_eq!(upright_size(&name, 32, 16), size);
+        std::fs::remove_file(name).unwrap();
+        let at = |x: u32, y: u32| {
+            let p = &px[((y * w + x) * 4) as usize..][..3];
+            match (p[0] > 128, p[1] > 128, p[2] > 128) {
+                (true, false, false) => 'R',
+                (false, true, false) => 'G',
+                (false, false, true) => 'B',
+                (true, true, true) => 'W',
+                _ => '?',
+            }
+        };
+        let found: String = [at(1, 1), at(w - 2, 1), at(1, h - 2), at(w - 2, h - 2)].iter().collect();
+        assert_eq!(found, corners);
+    }
+
+    #[test]
+    fn giro_1_derecha() {
+        assert_turn(1, (32, 16), "RGBW");
+    }
+    #[test]
+    fn giro_2_espejo() {
+        assert_turn(2, (32, 16), "GRWB");
+    }
+    #[test]
+    fn giro_3_cabeza_abajo() {
+        assert_turn(3, (32, 16), "WBGR");
+    }
+    #[test]
+    fn giro_4_espejo_vertical() {
+        assert_turn(4, (32, 16), "BWRG");
+    }
+    #[test]
+    fn giro_5_traspuesta() {
+        assert_turn(5, (16, 32), "RBGW");
+    }
+    #[test]
+    fn giro_6_un_cuarto_a_la_derecha() {
+        assert_turn(6, (16, 32), "BRWG");
+    }
+    #[test]
+    fn giro_7_traspuesta_inversa() {
+        assert_turn(7, (16, 32), "WGBR");
+    }
+    #[test]
+    fn giro_8_un_cuarto_a_la_izquierda() {
+        assert_turn(8, (16, 32), "GWRB");
+    }
+
+    #[test]
+    fn la_marca_de_giro_se_lee_en_los_dos_ordenes_de_bytes() {
+        let path = turned_photo(6, true);
+        assert_eq!(jpeg_orientation(&path.to_string_lossy()), 6);
+        std::fs::remove_file(path).unwrap();
+        // Bloques rotos o cortados: se muestra como está.
+        for broken in [&b""[..], b"II", b"II\x2a\0\xff\xff\xff\xff", b"XX\x2a\0\x08\0\0\0"] {
+            assert_eq!(exif_orientation(broken), 1);
+        }
     }
 }
 

@@ -80,7 +80,8 @@ pub struct ImageDetails {
 
 pub fn get_image_details(path: String) -> Option<ImageDetails> {
     let size = imagesize::size(&path).ok()?;
-    Some(ImageDetails { width: size.width, height: size.height })
+    let (width, height) = crate::icon_resolve::upright_size(&path, size.width, size.height);
+    Some(ImageDetails { width, height })
 }
 
 /// Detalles extra por tipo de archivo, como pares (etiqueta, valor), usando

@@ -261,7 +261,7 @@ fn build_body(entry: &EntryMeta, stopper: &Stopper, page_nav: &PageNav, win: &gt
         let src_path = if needs_tool {
             waypoint_core::icon_resolve::generate_tool_preview(&entry.path).unwrap_or_else(|_| entry.path.clone())
         } else {
-            entry.path.clone()
+            waypoint_core::icon_resolve::generate_upright_preview(&entry.path).unwrap_or_else(|| entry.path.clone())
         };
         let picture = gtk::Picture::for_filename(&src_path);
         picture.set_can_shrink(true);

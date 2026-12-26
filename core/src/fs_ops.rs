@@ -2838,7 +2838,12 @@ pub fn column_extra(kind: &str, path: &str) -> String {
                 None => parent,
             }
         }
-        "dimensions" => imagesize::size(p).map(|d| format!("{}×{}", d.width, d.height)).unwrap_or_default(),
+        "dimensions" => imagesize::size(p)
+            .map(|d| {
+                let (w, h) = crate::icon_resolve::upright_size(path, d.width, d.height);
+                format!("{w}×{h}")
+            })
+            .unwrap_or_default(),
         _ => {
             let Ok(m) = std::fs::symlink_metadata(p) else { return String::new() };
             match kind {

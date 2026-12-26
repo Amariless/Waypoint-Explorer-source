@@ -322,7 +322,7 @@ pub fn show(parent: &gtk::Window, props: Properties, on_changed: impl Fn() + 'st
         Rc::new(move || {
             let entry = fs_ops::entry_for_path(&path);
             let custom = entry.as_ref().is_some_and(|e| e.custom_icon.is_some());
-            let thumbnail = if custom || is_dir { None } else { waypoint_core::icon_resolve::cached_thumbnail(&path) };
+            let thumbnail = if custom || is_dir { None } else { waypoint_core::icon_resolve::cached_thumbnail(&path).or_else(|| waypoint_core::icon_resolve::cached_cover_thumbnail(&path)) };
             match thumbnail.or_else(|| entry.and_then(|e| e.icon_path)) {
                 Some(file) => icon.set_from_file(Some(file)),
                 None => icon.set_icon_name(Some(if is_dir { "folder" } else { "text-x-generic" })),

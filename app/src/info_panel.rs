@@ -96,7 +96,8 @@ impl InfoPanel {
         preview.set_size_request(-1, 170);
         let icon_fallback = |p: &gtk::Picture, e: &EntryMeta| {
             if let Some(path) = &e.icon_path {
-                p.set_filename(Some(path));
+                // La copia chica, si ya está: es derecha aunque la foto esté marcada como girada.
+                p.set_filename(Some(waypoint_core::icon_resolve::cached_cover_thumbnail(path).as_ref().unwrap_or(path)));
             }
         };
         icon_fallback(&preview, e);
@@ -113,7 +114,7 @@ impl InfoPanel {
                         if waypoint_core::icon_resolve::is_tool_image_extension(&ext2) || matches!(ext2.as_str(), "ico" | "gif") {
                             waypoint_core::icon_resolve::generate_tool_preview(&path).unwrap_or(path)
                         } else {
-                            path
+                            waypoint_core::icon_resolve::generate_upright_preview(&path).unwrap_or(path)
                         }
                     },
                     {

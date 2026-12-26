@@ -302,7 +302,7 @@ fn set_picture_file(pic: &gtk::Picture, path: Option<&str>) {
     }
     // Las fotos grandes se muestran desde una copia chica; si todavía no existe se hace aparte.
     if waypoint_core::icon_resolve::raster_needs_thumbnail(path) {
-        match waypoint_core::icon_resolve::cached_audio_cover(path) {
+        match waypoint_core::icon_resolve::cached_cover_thumbnail(path) {
             Some(thumb) => show_file(pic, path, &thumb),
             None => {
                 let generic = waypoint_core::icon_resolve::resolve("image-x-generic", 128);
@@ -1003,6 +1003,7 @@ fn tooltip_card(d: &RowData) -> gtk::Box {
     }
     if !e.is_dir && e.mime.as_deref().is_some_and(|m| m.starts_with("image/")) {
         if let Some((_, w, h)) = gtk::gdk_pixbuf::Pixbuf::file_info(&e.path) {
+            let (w, h) = waypoint_core::icon_resolve::upright_size(&e.path, w, h);
             rows.push(("Dimensiones", format!("{w} × {h} px")));
         }
     }
