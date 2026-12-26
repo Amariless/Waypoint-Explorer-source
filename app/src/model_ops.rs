@@ -87,6 +87,34 @@ impl AppModel {
         self.load(&path, sender);
     }
 
+    /// Con la Papelera a la vista, los atajos no pueden actuar sobre la carpeta que quedó oculta
+    /// (ni sobre una ruta «Papelera» que no existe): Supr y Ctrl+A actúan sobre la papelera y lo
+    /// que solo tiene sentido en una carpeta no hace nada. true = ya está resuelto.
+    pub(crate) fn handled_in_trash(&self, msg: &AppMsg, sender: &ComponentSender<Self>) -> bool {
+        match msg {
+            AppMsg::DeleteSelected | AppMsg::DeleteSelectedPermanent => sender.input(AppMsg::ConfirmDeleteSelectedTrashForever),
+            AppMsg::SelectAll => self.trash_entries.widget().select_all(),
+            AppMsg::InvertSelection
+            | AppMsg::SelectByPatternPrompt
+            | AppMsg::NewFolder
+            | AppMsg::NewFile
+            | AppMsg::NewFolderFromSelection
+            | AppMsg::Paste
+            | AppMsg::CopySelected
+            | AppMsg::CutSelected
+            | AppMsg::CopyPath
+            | AppMsg::RenameSelected
+            | AppMsg::CompressSelected
+            | AppMsg::ExtractSelected
+            | AppMsg::ToOtherPane(_)
+            | AppMsg::BackgroundOpenTerminal
+            | AppMsg::TogglePreview
+            | AppMsg::KeyboardMenu => {}
+            _ => return false,
+        }
+        true
+    }
+
     pub(crate) fn confirm_delete(&self, paths: Vec<String>, sender: &ComponentSender<Self>) {
         let s = sender.clone();
         let n = paths.len();

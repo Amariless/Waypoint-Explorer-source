@@ -4603,6 +4603,9 @@ impl SimpleComponent for AppModel {
     }
 
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>) {
+        if self.mode == Mode::Trash && self.handled_in_trash(&msg, &sender) {
+            return;
+        }
         match msg {
             AppMsg::SelectionChanged => {
                 let idx = match self.view_mode {
