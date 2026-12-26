@@ -2,6 +2,153 @@
 
 Novedades de cada versión / What changes in each version. Older versions: [releases](https://github.com/Amariless/Waypoint-Explorer/releases).
 
+## 1.1.2
+
+### Español
+
+**Papelera**
+
+- Los archivos ya no salen con un fondo oscuro raro.
+- Los atajos actúan sobre lo que ves, no sobre la carpeta de antes.
+- «Eliminar para siempre» ya no congela la ventana con carpetas grandes.
+- La carpeta oculta de papelera de un disco abre la Papelera.
+
+**Panel derecho**
+
+- Sus atajos ya no caen en el panel izquierdo: Shift+Supr pregunta, Ctrl+Shift+N crea en su carpeta y Retroceso sube ahí.
+- Respeta «mostrar ocultos».
+
+**Etiquetas, búsquedas y comprimidos**
+
+- Buscar ya funciona en una etiqueta y dentro de un comprimido.
+- Las pestañas de etiquetas vuelven al reabrir.
+
+**Arreglos**
+
+- El espacio libre de los discos se actualiza solo y con F5.
+- Eliminar una carpeta vacía ya no pregunta.
+- Lo que escribes en la barra de ruta ya no se borra solo.
+- Las imágenes dañadas muestran un ícono y las miniaturas cambian cuando editas la foto.
+- Lo pegado queda seleccionado y a la vista.
+- Con dos ventanas abiertas, las dos se actualizan.
+- Si borran o renombran desde fuera la carpeta que ves, pasas a la de arriba.
+
+### English
+
+**Trash**
+
+- Files no longer show an odd dark background.
+- Shortcuts act on what you see, not on the folder you were in before.
+- "Delete permanently" no longer freezes the window with big folders.
+- The hidden trash folder of a disk opens the Trash.
+
+**Right panel**
+
+- Its shortcuts no longer fall through to the left panel: Shift+Del asks, Ctrl+Shift+N creates in its folder and Backspace goes up there.
+- It follows "show hidden files".
+
+**Tags, searches and compressed files**
+
+- Search now works in a tag view and inside a compressed file.
+- Tag tabs come back when you reopen the app.
+
+**Fixes**
+
+- Free disk space updates on its own and with F5.
+- Deleting an empty folder no longer asks.
+- What you type in the path bar is no longer wiped.
+- Damaged images show an icon, and thumbnails change when you edit the photo.
+- Pasted files stay selected and in view.
+- With two windows open, both of them refresh.
+- If the folder you are viewing is deleted or renamed from outside, you move to the one above.
+
+### Português
+
+**Lixeira**
+
+- Os arquivos não aparecem mais com um fundo escuro estranho.
+- Os atalhos agem sobre o que você vê, não sobre a pasta anterior.
+- "Excluir definitivamente" não trava mais a janela com pastas grandes.
+- A pasta oculta de lixeira de um disco abre a Lixeira.
+
+**Painel direito**
+
+- Seus atalhos não caem mais no painel esquerdo: Shift+Delete pergunta, Ctrl+Shift+N cria na pasta dele e Backspace sobe ali.
+- Respeita "mostrar ocultos".
+
+**Etiquetas, buscas e arquivos compactados**
+
+- A busca agora funciona em uma etiqueta e dentro de um arquivo compactado.
+- As abas de etiquetas voltam ao reabrir.
+
+**Correções**
+
+- O espaço livre dos discos se atualiza sozinho e com F5.
+- Excluir uma pasta vazia não pergunta mais.
+- O que você escreve na barra de caminho não é mais apagado sozinho.
+- Imagens danificadas mostram um ícone e as miniaturas mudam quando você edita a foto.
+- O que foi colado fica selecionado e visível.
+- Com duas janelas abertas, as duas se atualizam.
+- Se a pasta que você vê for excluída ou renomeada por fora, você passa para a de cima.
+
+### Français
+
+**Corbeille**
+
+- Les fichiers n’ont plus un fond sombre étrange.
+- Les raccourcis agissent sur ce que vous voyez, pas sur le dossier précédent.
+- « Supprimer définitivement » ne fige plus la fenêtre avec de gros dossiers.
+- Le dossier caché de corbeille d’un disque ouvre la Corbeille.
+
+**Panneau de droite**
+
+- Ses raccourcis ne retombent plus sur le panneau de gauche : Maj+Suppr demande, Ctrl+Maj+N crée dans son dossier et Retour arrière y remonte.
+- Il suit « afficher les fichiers cachés ».
+
+**Étiquettes, recherches et archives**
+
+- La recherche fonctionne maintenant dans une étiquette et dans une archive.
+- Les onglets d’étiquettes reviennent à la réouverture.
+
+**Corrections**
+
+- L’espace libre des disques se met à jour tout seul et avec F5.
+- Supprimer un dossier vide ne demande plus rien.
+- Ce que vous tapez dans la barre de chemin n’est plus effacé.
+- Les images abîmées affichent une icône et les miniatures changent quand vous modifiez la photo.
+- Ce qui est collé reste sélectionné et visible.
+- Avec deux fenêtres ouvertes, les deux s’actualisent.
+- Si le dossier affiché est supprimé ou renommé ailleurs, vous passez au dossier parent.
+
+### Deutsch
+
+**Papierkorb**
+
+- Dateien haben keinen seltsamen dunklen Hintergrund mehr.
+- Tastenkürzel wirken auf das, was Sie sehen, nicht auf den vorherigen Ordner.
+- „Endgültig löschen“ friert das Fenster bei großen Ordnern nicht mehr ein.
+- Der versteckte Papierkorbordner eines Laufwerks öffnet den Papierkorb.
+
+**Rechtes Fenster**
+
+- Seine Tastenkürzel wirken nicht mehr links: Umschalt+Entf fragt nach, Strg+Umschalt+N legt in seinem Ordner an und die Rücktaste geht dort nach oben.
+- Es folgt „versteckte Dateien anzeigen“.
+
+**Markierungen, Suchen und Archive**
+
+- Die Suche funktioniert jetzt in einer Markierung und in einem Archiv.
+- Markierungs-Tabs kommen beim erneuten Öffnen wieder.
+
+**Fehlerbehebungen**
+
+- Der freie Speicherplatz aktualisiert sich von selbst und mit F5.
+- Das Löschen eines leeren Ordners fragt nicht mehr nach.
+- Was Sie in die Pfadleiste tippen, wird nicht mehr gelöscht.
+- Beschädigte Bilder zeigen ein Symbol, und Vorschaubilder ändern sich, wenn Sie das Foto bearbeiten.
+- Eingefügtes bleibt ausgewählt und sichtbar.
+- Bei zwei offenen Fenstern aktualisieren sich beide.
+- Wird der angezeigte Ordner von außen gelöscht oder umbenannt, wechseln Sie in den darüberliegenden.
+
 ## 1.1.1
 
 ### Español
