@@ -788,6 +788,8 @@ enum AppMsg {
     ContextRevealInFolder,
     ContextDelete,
     Refresh,
+    /// Volver a leer el espacio libre de los discos (cambia sin que la app haga nada).
+    RefreshSpace,
     /// Repoblado puntual sin recargar la carpeta — a diferencia de
     /// Refresh (relee del disco), esto solo rearma las filas de la
     /// factory con self.groups tal cual está. Usado al agarrar una
@@ -813,6 +815,8 @@ enum AppMsg {
     PasteInOtherPane(String),
     /// El lugar no tiene papelera: pide confirmar el borrado definitivo.
     DeleteNoTrash(Vec<String>),
+    /// Borrar carpetas vacías sin preguntar (no se pierde nada).
+    RemoveEmptyDirs(Vec<String>),
     DeleteNoTrashAsk(Vec<String>),
     PerformDeletePermanent(Vec<String>),
     ContextRename,
@@ -3721,7 +3725,19 @@ impl SimpleComponent for AppModel {
             move |w| {
                 if w.is_active() {
                     sender.input(AppMsg::RefreshGit);
+                    sender.input(AppMsg::RefreshSpace);
                 }
+            }
+        });
+        // Y mientras se mira: una descarga u otro programa llenan o liberan el disco.
+        gtk::glib::timeout_add_seconds_local(10, {
+            let (window, sender) = (root.downgrade(), sender.clone());
+            move || {
+                let Some(window) = window.upgrade() else { return gtk::glib::ControlFlow::Break };
+                if window.is_active() {
+                    sender.input(AppMsg::RefreshSpace);
+                }
+                gtk::glib::ControlFlow::Continue
             }
         });
         for w in [entry_list.clone().upcast::<gtk::Widget>(), grid_widget.clone().upcast::<gtk::Widget>()] {
@@ -4805,8 +4821,14 @@ impl SimpleComponent for AppModel {
                 self.sidebar.emit(sidebar::SidebarMsg::Refresh);
             }
             AppMsg::ConfirmDeleteSelectedTrashForever => {
-                let pairs: Vec<(String, String)> = self.trash_entries.widget().selected_rows().into_iter().filter_map(|r| self.trash_entries.get(r.index() as usize).map(|row| (row.entry.name.clone(), row.entry.id.clone()))).collect();
-                if pairs.is_empty() {
+                let selected: Vec<TrashEntry> = self.trash_entries.widget().selected_rows().into_iter().filter_map(|r| self.trash_entries.get(r.index() as usize).map(|row| row.entry.clone())).collect();
+                if selected.is_empty() {
+                    return;
+                }
+                let pairs: Vec<(String, String)> = selected.iter().map(|e| (e.name.clone(), e.id.clone())).collect();
+                // Carpetas vacías: no hay nada que perder. (`size` de una carpeta es cuántos elementos tiene.)
+                if selected.iter().all(|e| e.is_dir && e.size == 0) {
+                    sender.input(AppMsg::PerformDeleteSelectedTrashForever(pairs));
                     return;
                 }
                 let n = pairs.len();
@@ -5124,7 +5146,9 @@ impl SimpleComponent for AppModel {
                     }
                 }
             }
+            AppMsg::RefreshSpace => self.refresh_space(),
             AppMsg::Refresh => {
+                self.refresh_space();
                 let path = self.current_path.clone();
                 self.error = None;
                 self.load(&path, &sender);
@@ -5236,6 +5260,10 @@ impl SimpleComponent for AppModel {
                 }
             }
             AppMsg::DeleteNoTrashAsk(paths) => {
+                if fs_ops::only_empty_dirs(&paths) {
+                    sender.input(AppMsg::RemoveEmptyDirs(paths));
+                    return;
+                }
                 let s = sender.clone();
                 let n = paths.len();
                 let msg = if n == 1 {
@@ -5249,6 +5277,10 @@ impl SimpleComponent for AppModel {
                 });
             }
             AppMsg::DeleteNoTrash(paths) => {
+                if fs_ops::only_empty_dirs(&paths) {
+                    sender.input(AppMsg::RemoveEmptyDirs(paths));
+                    return;
+                }
                 let s = sender.clone();
                 let n = paths.len();
                 let msg = if n == 1 {
@@ -5260,6 +5292,10 @@ impl SimpleComponent for AppModel {
                 dialogs::confirm(&self.window, "Eliminar para siempre", &msg, "Eliminar para siempre", true, move || {
                     s.input(AppMsg::PerformDeletePermanent(paths.clone()));
                 });
+            }
+            AppMsg::RemoveEmptyDirs(paths) => {
+                let s = sender.clone();
+                std::thread::spawn(move || s.input(AppMsg::DeleteDone(fs_ops::remove_empty_dirs(paths), None, Vec::new())));
             }
             AppMsg::PerformDeletePermanent(paths) => {
                 let s = sender.clone();

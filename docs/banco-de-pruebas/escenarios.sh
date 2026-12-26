@@ -394,7 +394,24 @@ esc_borrar_mucho() {
   poner_prefs '{"confirm_delete_mode": "never"}'
 }
 
-todos="panel_dividido pegar_en_panel_derecho arrastrar_a_papelera comprimir_extraer reemplazar_y_deshacer copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual menu_una_marca juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
+# Carpeta vacia: Shift+Supr no pregunta (no se pierde nada). Con contenido si pregunta.
+esc_borrar_carpeta_vacia() {
+  preparar
+  mkdir "$W/vacia"              # queda en la fila 2, debajo de "carpeta"
+  sleep 1.5
+  $T/vt.sh click 400 221        # vacia
+  $T/vt.sh key K 42 1 K 111 1 K 111 0 K 42 0
+  sleep 2
+  ok "la carpeta vacia se elimino sin preguntar" '[ ! -e "$W/vacia" ]'
+  $T/vt.sh click 400 183        # carpeta (tiene x.txt)
+  $T/vt.sh key K 42 1 K 111 1 K 111 0 K 42 0
+  sleep 1.5
+  ok "la que tiene archivos pregunta antes" '[ -f "$W/carpeta/x.txt" ]'
+  $T/vt.sh shot esc/borrar_vacia
+  tecla 1
+}
+
+todos="borrar_carpeta_vacia panel_dividido pegar_en_panel_derecho arrastrar_a_papelera comprimir_extraer reemplazar_y_deshacer copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual menu_una_marca juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
 lista=${*:-$todos}
 for e in $lista; do
   echo "== $e"

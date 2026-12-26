@@ -165,6 +165,11 @@ pub struct SidebarModel {
     /// Vigila la papelera personal para que el contador no quede viejo (ver `watch_trash`).
     _trash_monitor: Option<gtk::gio::FileMonitor>,
     drives: Vec<waypoint_core::fs_ops::DriveInfo>,
+    /// Barra, texto y fila de cada unidad: el espacio libre cambia solo y se repinta ahí mismo,
+    /// sin rearmar el panel (rearmarlo cerraría un menú abierto).
+    usage_widgets: Vec<UsageWidgets>,
+    /// Lecturas de discos en curso: un montaje de red colgado no debe acumular hilos.
+    scanning: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     data_gen: std::rc::Rc<std::cell::Cell<u64>>,
     // Mapa "ruta de la fila → botón" para el resaltado de fila activa
     // INCREMENTAL: cambiar de carpeta solo prende/apaga la clase CSS en
@@ -184,6 +189,17 @@ pub struct SidebarModel {
     /// Posición vertical actual de la barrita (NAN = todavía no se posicionó).
     ind_top: std::rc::Rc<std::cell::Cell<f64>>,
     ind_gen: std::rc::Rc<std::cell::Cell<u32>>,
+}
+
+/// (punto de montaje, barra de uso, texto "libres de", fila).
+type UsageWidgets = (String, gtk::LevelBar, gtk::Label, gtk::Button);
+
+fn usage_text(free: u64, total: u64) -> String {
+    crate::i18n::tr_dyn(&format!("{} libres de {}", human_size(free), human_size(total)))
+}
+
+fn used_fraction(free: u64, total: u64) -> f64 {
+    if total > 0 { 1.0 - (free as f64 / total as f64) } else { 0.0 }
 }
 
 #[derive(Debug, Clone)]
@@ -216,6 +232,8 @@ pub enum SidebarMsg {
     Clicked(String),
     ClickedTrash,
     Refresh,
+    /// Vuelve a mirar discos y papelera sin rearmar el panel si no cambió nada más.
+    RefreshData,
     RemoveBookmark(String),
     RenameBookmark(String, String),
     /// Quitar un favorito (su ruta).
@@ -399,7 +417,7 @@ impl SimpleComponent for SidebarModel {
     fn init(dirs: Self::Init, root: Self::Root, sender: ComponentSender<Self>) -> ComponentParts<Self> {
         let widgets = view_output!();
         let rows_box = widgets.indicator.parent().and_then(|o| o.downcast::<gtk::Overlay>().ok()).and_then(|o| o.child()).and_then(|c| c.downcast::<gtk::Box>().ok()).expect("la caja de filas de la barra lateral");
-        let mut model = SidebarModel { dirs, rows_box, indicator: widgets.indicator.clone(), ind_top: std::rc::Rc::new(std::cell::Cell::new(f64::NAN)), ind_gen: std::rc::Rc::new(std::cell::Cell::new(0)), ind_request: Default::default(), current_path: String::new(), trash_count: 0, _trash_monitor: watch_trash(&sender), drives: Vec::new(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new(), shown_recents: Vec::new(), shown_hidden: crate::preferences::load().sidebar_hidden, collapsed: crate::preferences::load().collapsed_sections.into_iter().collect() };
+        let mut model = SidebarModel { dirs, rows_box, indicator: widgets.indicator.clone(), ind_top: std::rc::Rc::new(std::cell::Cell::new(f64::NAN)), ind_gen: std::rc::Rc::new(std::cell::Cell::new(0)), ind_request: Default::default(), current_path: String::new(), trash_count: 0, _trash_monitor: watch_trash(&sender), drives: Vec::new(), usage_widgets: Vec::new(), scanning: Default::default(), data_gen: std::rc::Rc::new(std::cell::Cell::new(0)), row_buttons: Vec::new(), shown_recents: Vec::new(), shown_hidden: crate::preferences::load().sidebar_hidden, collapsed: crate::preferences::load().collapsed_sections.into_iter().collect() };
         model.refresh_data(&sender);
         model.rebuild(&sender);
         // Conectar o quitar un pendrive/disco actualiza la lista de Unidades sola.
@@ -473,6 +491,7 @@ impl SimpleComponent for SidebarModel {
                 self.refresh_data(&sender);
                 self.rebuild_in_place(&sender);
             }
+            SidebarMsg::RefreshData => self.refresh_data(&sender),
             SidebarMsg::RemoveBookmark(id) => {
                 let _ = waypoint_core::bookmarks::remove_bookmark(id);
                 self.rebuild_in_place(&sender);
@@ -556,7 +575,17 @@ impl SimpleComponent for SidebarModel {
                 self.rebuild_in_place(&sender);
             }
             SidebarMsg::DataReady(gen, trash_count, drives) => {
-                if gen == self.data_gen.get() && (trash_count != self.trash_count || drives != self.drives) {
+                if gen != self.data_gen.get() || (trash_count == self.trash_count && drives == self.drives) {
+                    return;
+                }
+                // Mismas unidades y misma papelera: solo cambió el espacio libre.
+                let same_rows = trash_count == self.trash_count
+                    && drives.len() == self.drives.len()
+                    && drives.iter().zip(&self.drives).all(|(a, b)| a.mount_point == b.mount_point && a.label == b.label && (a.total_bytes > 0) == (b.total_bytes > 0));
+                if same_rows {
+                    self.drives = drives;
+                    self.update_usage();
+                } else {
                     self.trash_count = trash_count;
                     self.drives = drives;
                     self.rebuild_in_place(&sender);
@@ -574,14 +603,31 @@ impl SidebarModel {
     /// hilo de GTK congelaba la ventana un instante en cada rebuild (ver el
     /// comentario en SidebarModel).
     fn refresh_data(&self, sender: &ComponentSender<Self>) {
+        use std::sync::atomic::Ordering::SeqCst;
+        if self.scanning.load(SeqCst) >= 2 {
+            return;
+        }
+        self.scanning.fetch_add(1, SeqCst);
         self.data_gen.set(self.data_gen.get() + 1);
         let gen = self.data_gen.get();
-        let s = sender.clone();
+        let (s, scanning) = (sender.clone(), self.scanning.clone());
         std::thread::spawn(move || {
-            let trash_count = waypoint_core::fs_ops::list_trash().map(|v| v.len()).unwrap_or(0);
+            let trash_count = waypoint_core::fs_ops::trash_count();
             let drives = waypoint_core::fs_ops::list_drives().unwrap_or_default();
+            scanning.fetch_sub(1, SeqCst);
             s.input(SidebarMsg::DataReady(gen, trash_count, drives));
         });
+    }
+
+    /// Repinta barra y texto de cada unidad con los datos nuevos.
+    fn update_usage(&self) {
+        for (mount, bar, label, row) in &self.usage_widgets {
+            let Some(d) = self.drives.iter().find(|d| &d.mount_point == mount) else { continue };
+            let text = usage_text(d.free_bytes, d.total_bytes);
+            bar.set_value(used_fraction(d.free_bytes, d.total_bytes));
+            label.set_label(&text);
+            row.set_tooltip_text(Some(&format!("{mount}\n\n{text}")));
+        }
     }
 
     /// Desliza la barrita de "carpeta activa" hasta la fila actual. Las filas recién
@@ -711,6 +757,7 @@ impl SidebarModel {
         // recibir un drop de OTRO marcador arrastrado encima para
         // reordenar (ver connect_drop más abajo). None para el resto.
         let row_buttons: std::rc::Rc<std::cell::RefCell<Vec<(String, gtk::Button)>>> = Default::default();
+        let usage_widgets: std::rc::Rc<std::cell::RefCell<Vec<UsageWidgets>>> = Default::default();
         let add_row = |label: &str, icon: &str, path: String, usage: Option<(u64, u64)>, bookmark_id: Option<String>| {
             let btn = gtk::Button::builder().css_classes(["flat"]).build();
             btn.add_css_class("sidebar-row");
@@ -722,7 +769,7 @@ impl SidebarModel {
             // nombres cortos como "Proyecto X" o "Datos" no dicen a dónde
             // apuntan de verdad.
             let tooltip = match usage {
-                Some((free, total)) => format!("{path}\n\n{}", crate::i18n::tr_dyn(&format!("{} libres de {}", human_size(free), human_size(total)))),
+                Some((free, total)) => format!("{path}\n\n{}", usage_text(free, total)),
                 None => path.clone(),
             };
             btn.set_tooltip_text(Some(&tooltip));
@@ -749,7 +796,6 @@ impl SidebarModel {
             inner.append(&lbl);
             outer.append(&inner);
             if let Some((free, total)) = usage {
-                let used_frac = if total > 0 { 1.0 - (free as f64 / total as f64) } else { 0.0 };
                 let bar = gtk::LevelBar::new();
                 bar.set_min_value(0.0);
                 bar.set_max_value(1.0);
@@ -761,14 +807,15 @@ impl SidebarModel {
                 bar.add_offset_value("drive-ok", 0.85);
                 bar.add_offset_value("drive-warn", 0.95);
                 bar.add_offset_value("drive-full", 1.0);
-                bar.set_value(used_frac);
+                bar.set_value(used_fraction(free, total));
                 bar.add_css_class("drive-usage-bar");
                 outer.append(&bar);
-                let sub = gtk::Label::new(Some(&crate::i18n::tr_dyn(&format!("{} libres de {}", human_size(free), human_size(total)))));
+                let sub = gtk::Label::new(Some(&usage_text(free, total)));
                 sub.set_halign(gtk::Align::Start);
                 sub.add_css_class("dim-label");
                 sub.add_css_class("caption");
                 outer.append(&sub);
+                usage_widgets.borrow_mut().push((path.clone(), bar, sub, btn.clone()));
             }
             btn.set_child(Some(&outer));
             outer.set_valign(gtk::Align::Center);
@@ -1217,6 +1264,7 @@ impl SidebarModel {
         // SetCurrentPath (B2). El closure `add_row` ya terminó de usarse,
         // por eso el movimiento es válido acá al final.
         self.row_buttons = row_buttons.borrow().clone();
+        self.usage_widgets = usage_widgets.borrow().clone();
         self.update_indicator();
     }
 }

@@ -1,5 +1,10 @@
 use super::*;
 
+thread_local! {
+    /// Espacio libre de la carpeta que se ve: (carpeta, cuándo se leyó, bytes).
+    static FREE_SPACE: std::cell::RefCell<(String, Option<std::time::Instant>, u64)> = const { std::cell::RefCell::new((String::new(), None, 0)) };
+}
+
 impl AppModel {
     /// "Buscar en Documentos" — con el nombre de la carpeta de verdad, sin "…".
     pub(crate) fn search_placeholder(&self) -> String {
@@ -117,7 +122,14 @@ impl AppModel {
         }
     }
 
+    /// El espacio de los discos pudo cambiar: se vuelve a leer (barra lateral y barra de estado).
+    pub(crate) fn refresh_space(&self) {
+        FREE_SPACE.with(|c| c.borrow_mut().1 = None);
+        self.sidebar.emit(sidebar::SidebarMsg::RefreshData);
+    }
+
     pub(crate) fn finish_op_progress(&mut self) {
+        self.refresh_space();
         self.op_progress = None;
         taskbar::set_progress(None);
         self.busy_label = None;
@@ -236,10 +248,7 @@ impl AppModel {
         if self.mode == Mode::Trash || !path.starts_with('/') || waypoint_core::archive::parse_virtual_path(path).is_some() {
             return base;
         }
-        thread_local! {
-            static CACHE: std::cell::RefCell<(String, Option<std::time::Instant>, u64)> = const { std::cell::RefCell::new((String::new(), None, 0)) };
-        }
-        let free = CACHE.with(|c| {
+        let free = FREE_SPACE.with(|c| {
             let mut c = c.borrow_mut();
             let fresh = c.0 == *path && c.1.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(5));
             if !fresh {

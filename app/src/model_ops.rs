@@ -161,7 +161,9 @@ impl AppModel {
                             s.input(AppMsg::DeleteDone(Err("No tienes permiso para eliminar en esta carpeta".to_string()), min_index, undo_items));
                         } else {
                             s.input(AppMsg::DeleteDone(Ok(()), min_index, undo_items));
-                            s.input(AppMsg::DeleteNoTrash(left));
+                            if !left.is_empty() {
+                                s.input(AppMsg::DeleteNoTrash(left));
+                            }
                         }
                         return;
                     }

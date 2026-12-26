@@ -1925,6 +1925,26 @@ pub fn trash_unsupported_error(e: &str) -> bool {
     e.contains("InvalidInput") || e.contains("FileSystem {") || e.contains("CouldNotAccess") || e.contains("Argumento inv")
 }
 
+/// true si todo lo pedido son carpetas vacías: borrarlas no pierde nada.
+pub fn only_empty_dirs(paths: &[String]) -> bool {
+    !paths.is_empty()
+        && paths.iter().all(|p| {
+            std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) && fs::read_dir(p).is_ok_and(|mut d| d.next().is_none())
+        })
+}
+
+/// Borra carpetas vacías. A diferencia de `delete_permanently`, si alguna recibió algo entre la
+/// comprobación y el borrado falla en vez de llevarse el contenido.
+pub fn remove_empty_dirs(paths: Vec<String>) -> Result<(), String> {
+    let mut first_error = None;
+    for p in paths {
+        if let Err(e) = fs::remove_dir(&p) {
+            first_error.get_or_insert(format!("{p}: {e}"));
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
 /// Borrado DEFINITIVO (sin papelera). Solo se llama después de que el usuario
 /// confirmó explícitamente, cuando el lugar no admite papelera.
 pub fn delete_permanently(paths: Vec<String>) -> Result<(), String> {
@@ -2011,6 +2031,11 @@ pub struct TrashEntry {
     // trataba. None si no se pudo resolver nada (fallback genérico en la
     // UI, igual que antes).
     pub icon_path: Option<String>,
+}
+
+/// Cuántos elementos hay en las papeleras, sin leer nada más de cada uno.
+pub fn trash_count() -> usize {
+    trash::os_limited::list().map(|v| v.len()).unwrap_or(0)
 }
 
 pub fn list_trash() -> Result<Vec<TrashEntry>, String> {
@@ -3160,6 +3185,28 @@ pub fn disk_space(path: &str) -> (u64, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn solo_carpetas_vacias_se_borran_sin_preguntar() {
+        let dir = std::env::temp_dir().join(format!("wp-vacias-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("vacia")).unwrap();
+        fs::create_dir_all(dir.join("llena")).unwrap();
+        fs::write(dir.join("llena/a.txt"), b"x").unwrap();
+        std::os::unix::fs::symlink(dir.join("vacia"), dir.join("enlace")).unwrap();
+        let path = |n: &str| dir.join(n).to_string_lossy().to_string();
+        assert!(only_empty_dirs(&[path("vacia")]));
+        assert!(!only_empty_dirs(&[]));
+        assert!(!only_empty_dirs(&[path("vacia"), path("llena")]));
+        assert!(!only_empty_dirs(&[path("llena/a.txt")]));
+        assert!(!only_empty_dirs(&[path("enlace")]));
+        // Si la carpeta dejó de estar vacía, no se toca su contenido.
+        assert!(remove_empty_dirs(vec![path("llena")]).is_err());
+        assert!(dir.join("llena/a.txt").exists());
+        assert!(remove_empty_dirs(vec![path("vacia")]).is_ok());
+        assert!(!dir.join("vacia").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn corregir_nombre_no_utf8() {
