@@ -518,7 +518,23 @@ esc_ruta_escrita_a_mano() {
   tecla 1
 }
 
-todos="teclas_del_panel_derecho vista_de_etiqueta ruta_escrita_a_mano atajos_en_papelera pegado_seleccionado carpeta_borrada_fuera borrar_carpeta_vacia panel_dividido pegar_en_panel_derecho arrastrar_a_papelera comprimir_extraer reemplazar_y_deshacer copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual menu_una_marca juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
+# Una imagen vacia o danada lleva el icono generico, no un hueco.
+esc_imagen_rota() {
+  preparar
+  rm -rf "$W/carpeta" "$W"/?.txt; : > "$W/vacia.png"
+  sleep 2
+  $T/vt.sh move 600 560; $T/vt.sh shot esc/imagen_rota
+  ok "la imagen vacia tiene icono" '[ "$(magick $T/esc/imagen_rota.png -crop 18x18+270+174 -format %k info:)" -gt 3 ]'
+  # La misma ruta con otro contenido: la miniatura se pone al dia sin reabrir.
+  magick -size 64x64 'xc:#ff0000' "$W/vacia.png"; sleep 2
+  $T/vt.sh shot esc/imagen_roja
+  ok "al completarse el archivo sale la imagen" '[ "$(color imagen_roja 279 183)" = "#FF0000" ]'
+  sleep 1; magick -size 64x64 'xc:#00ff00' "$W/vacia.png"; sleep 2
+  $T/vt.sh shot esc/imagen_verde
+  ok "al editarla cambia la miniatura" '[ "$(color imagen_verde 279 183)" = "#00FF00" ]'
+}
+
+todos="imagen_rota teclas_del_panel_derecho vista_de_etiqueta ruta_escrita_a_mano atajos_en_papelera pegado_seleccionado carpeta_borrada_fuera borrar_carpeta_vacia panel_dividido pegar_en_panel_derecho arrastrar_a_papelera comprimir_extraer reemplazar_y_deshacer copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual menu_una_marca juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
 lista=${*:-$todos}
 for e in $lista; do
   echo "== $e"

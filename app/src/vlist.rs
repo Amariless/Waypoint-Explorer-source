@@ -287,6 +287,22 @@ thread_local! {
     /// desplazarse, las filas se reciclan y vuelven a pedir los mismos
     /// archivos una y otra vez.
     static ICON_CACHE: RefCell<HashMap<String, gdk::Paintable>> = RefCell::new(HashMap::new());
+    /// Fecha de cada imagen que se usa como su propio ícono.
+    static SEEN_VERSIONS: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
+}
+
+/// El archivo cambió desde la última vez (se editó la foto, terminó de bajar): lo guardado ya no vale.
+fn forget_if_changed(path: &str, version: String) {
+    let changed = SEEN_VERSIONS.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.len() > 4000 {
+            s.clear();
+        }
+        s.insert(path.to_string(), version.clone()).is_some_and(|old| old != version)
+    });
+    if changed {
+        ICON_CACHE.with(|c| c.borrow_mut().remove(path));
+    }
 }
 
 fn set_picture_file(pic: &gtk::Picture, path: Option<&str>) {
@@ -318,6 +334,15 @@ fn set_picture_file(pic: &gtk::Picture, path: Option<&str>) {
 /// Carga `file` en el widget y lo recuerda bajo la ruta `key`.
 pub(crate) fn show_file(pic: &gtk::Picture, key: &str, file: &str) {
     pic.set_filename(Some(file));
+    // Con una imagen que no se puede leer GTK no deja nada o, desde 4.22, un dibujo en blanco.
+    let svg = file.ends_with(".svg") || file.ends_with(".svgz");
+    let blank = pic.paintable().is_none_or(|p| !svg && p.type_().name() == "GtkSvg");
+    if blank {
+        // Imagen vacía o dañada: el ícono genérico en vez de un hueco.
+        if let Some(generic) = waypoint_core::icon_resolve::resolve("image-x-generic", 128) {
+            pic.set_filename(Some(&generic));
+        }
+    }
     if let Some(p) = pic.paintable() {
         remember_paintable(key, p);
     }
@@ -1107,6 +1132,9 @@ fn apply(state: &RowState, data: Option<&Rc<RowData>>, inner: &Inner) {
     let pic = (icon_size - 10).max(12);
     state.icon.set_size_request(pic, pic);
     let icon_file = e.icon_path.clone().or_else(|| fallback_icon(e.is_dir, grid));
+    if let Some(own) = icon_file.as_deref().filter(|f| *f == e.path || f.contains("/thumbnails/")) {
+        forget_if_changed(own, format!("{}|{}", e.modified, e.size));
+    }
     set_picture_file(&state.icon, icon_file.as_deref());
 
     let is_video_thumb = e.mime.as_deref().is_some_and(|m| m.starts_with("video/")) && icon_file.as_deref().is_some_and(|p| p.contains("/thumbnails/"));
