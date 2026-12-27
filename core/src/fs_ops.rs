@@ -1925,7 +1925,6 @@ pub fn trash_unsupported_error(e: &str) -> bool {
     e.contains("InvalidInput") || e.contains("FileSystem {") || e.contains("CouldNotAccess") || e.contains("Argumento inv")
 }
 
-/// true si todo lo pedido son carpetas vacías: borrarlas no pierde nada.
 /// Una carpeta que se ve vacía (sin los ocultos a la vista) pero no lo está.
 pub fn only_hidden_inside(path: &str) -> bool {
     let Ok(entries) = std::fs::read_dir(path) else { return false };
@@ -1939,6 +1938,7 @@ pub fn only_hidden_inside(path: &str) -> bool {
     any
 }
 
+/// true si todo lo pedido son carpetas vacías: borrarlas no pierde nada.
 pub fn only_empty_dirs(paths: &[String]) -> bool {
     !paths.is_empty()
         && paths.iter().all(|p| {
@@ -2240,10 +2240,18 @@ pub fn purge_trash_older_than(days: u32) -> Result<usize, String> {
     let old: Vec<_> = trash::os_limited::list().map_err(|e| e.to_string())?.into_iter().filter(|it| it.time_deleted < limit).collect();
     let n = old.len();
     if n > 0 {
-        trash::os_limited::purge_all(old).map_err(|e| format!("{e:?}"))?;
+        trash::os_limited::purge_all(old).map_err(purge_error)?;
         prune_trash_directorysizes();
     }
     Ok(n)
+}
+
+/// El fallo al borrar de la papelera en una frase (qué archivo y por qué); se muestra tal cual.
+fn purge_error(e: trash::Error) -> String {
+    match e {
+        trash::Error::FileSystem { path, source } => format!("{}: {source}", path.display()),
+        other => other.to_string(),
+    }
 }
 
 /// "Vaciar papelera" — pedido real (revisión a fondo): no existía ninguna
@@ -2269,14 +2277,14 @@ pub fn delete_trash_items_forever(ids: Vec<String>) -> Result<(), String> {
     if matches.is_empty() {
         return Err("No se encontraron los ítems en la papelera".into());
     }
-    let r = trash::os_limited::purge_all(matches).map_err(|e| format!("{e:?}"));
+    let r = trash::os_limited::purge_all(matches).map_err(purge_error);
     prune_trash_directorysizes();
     r
 }
 
 pub fn empty_trash() -> Result<(), String> {
     let items = trash::os_limited::list().map_err(|e| e.to_string())?;
-    let mut r = if items.is_empty() { Ok(()) } else { trash::os_limited::purge_all(items).map_err(|e| format!("{e:?}")) };
+    let mut r = if items.is_empty() { Ok(()) } else { trash::os_limited::purge_all(items).map_err(purge_error) };
     // Archivos sueltos sin ficha: no se listan pero ocupan espacio dentro de la papelera.
     for root in trash_roots() {
         for orphan in orphans_in(&root) {

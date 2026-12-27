@@ -11,6 +11,7 @@ Novedades de cada versión / What changes in each version. Older versions: [rele
 - Los archivos ya no salen con un fondo oscuro raro.
 - Los atajos actúan sobre lo que ves, no sobre la carpeta de antes.
 - «Eliminar para siempre» ya no congela la ventana con carpetas grandes.
+- Si vaciar o eliminar falla, ahora se ve el aviso.
 - La carpeta oculta de papelera de un disco abre la Papelera.
 
 **Panel derecho**
@@ -27,6 +28,7 @@ Novedades de cada versión / What changes in each version. Older versions: [rele
 
 - El espacio libre de los discos se actualiza solo y con F5.
 - Eliminar una carpeta vacía ya no pregunta.
+- Cerrar la ventana vuelve a preguntar si queda una copia en curso, aunque otra tarea ya haya terminado.
 - Lo que escribes en la barra de ruta ya no se borra solo.
 - Las imágenes dañadas muestran un ícono y las miniaturas cambian cuando editas la foto.
 - Lo pegado queda seleccionado y a la vista.
@@ -40,6 +42,7 @@ Novedades de cada versión / What changes in each version. Older versions: [rele
 - Files no longer show an odd dark background.
 - Shortcuts act on what you see, not on the folder you were in before.
 - "Delete permanently" no longer freezes the window with big folders.
+- If emptying or deleting fails, you now see the message.
 - The hidden trash folder of a disk opens the Trash.
 
 **Right panel**
@@ -56,6 +59,7 @@ Novedades de cada versión / What changes in each version. Older versions: [rele
 
 - Free disk space updates on its own and with F5.
 - Deleting an empty folder no longer asks.
+- Closing the window asks again while a copy is still running, even if another task already finished.
 - What you type in the path bar is no longer wiped.
 - Damaged images show an icon, and thumbnails change when you edit the photo.
 - Pasted files stay selected and in view.
@@ -69,6 +73,7 @@ Novedades de cada versión / What changes in each version. Older versions: [rele
 - Os arquivos não aparecem mais com um fundo escuro estranho.
 - Os atalhos agem sobre o que você vê, não sobre a pasta anterior.
 - "Excluir definitivamente" não trava mais a janela com pastas grandes.
+- Se esvaziar ou excluir falhar, agora o aviso aparece.
 - A pasta oculta de lixeira de um disco abre a Lixeira.
 
 **Painel direito**
@@ -85,6 +90,7 @@ Novedades de cada versión / What changes in each version. Older versions: [rele
 
 - O espaço livre dos discos se atualiza sozinho e com F5.
 - Excluir uma pasta vazia não pergunta mais.
+- Fechar a janela volta a perguntar se ainda há uma cópia em andamento, mesmo que outra tarefa já tenha terminado.
 - O que você escreve na barra de caminho não é mais apagado sozinho.
 - Imagens danificadas mostram um ícone e as miniaturas mudam quando você edita a foto.
 - O que foi colado fica selecionado e visível.
@@ -98,6 +104,7 @@ Novedades de cada versión / What changes in each version. Older versions: [rele
 - Les fichiers n’ont plus un fond sombre étrange.
 - Les raccourcis agissent sur ce que vous voyez, pas sur le dossier précédent.
 - « Supprimer définitivement » ne fige plus la fenêtre avec de gros dossiers.
+- Si vider ou supprimer échoue, le message s’affiche maintenant.
 - Le dossier caché de corbeille d’un disque ouvre la Corbeille.
 
 **Panneau de droite**
@@ -114,6 +121,7 @@ Novedades de cada versión / What changes in each version. Older versions: [rele
 
 - L’espace libre des disques se met à jour tout seul et avec F5.
 - Supprimer un dossier vide ne demande plus rien.
+- Fermer la fenêtre redemande confirmation tant qu’une copie est en cours, même si une autre tâche est déjà finie.
 - Ce que vous tapez dans la barre de chemin n’est plus effacé.
 - Les images abîmées affichent une icône et les miniatures changent quand vous modifiez la photo.
 - Ce qui est collé reste sélectionné et visible.
@@ -127,6 +135,7 @@ Novedades de cada versión / What changes in each version. Older versions: [rele
 - Dateien haben keinen seltsamen dunklen Hintergrund mehr.
 - Tastenkürzel wirken auf das, was Sie sehen, nicht auf den vorherigen Ordner.
 - „Endgültig löschen“ friert das Fenster bei großen Ordnern nicht mehr ein.
+- Schlägt das Leeren oder Löschen fehl, erscheint jetzt die Meldung.
 - Der versteckte Papierkorbordner eines Laufwerks öffnet den Papierkorb.
 
 **Rechtes Fenster**
@@ -143,6 +152,7 @@ Novedades de cada versión / What changes in each version. Older versions: [rele
 
 - Der freie Speicherplatz aktualisiert sich von selbst und mit F5.
 - Das Löschen eines leeren Ordners fragt nicht mehr nach.
+- Beim Schließen des Fensters wird wieder nachgefragt, solange noch kopiert wird, auch wenn eine andere Aufgabe schon fertig ist.
 - Was Sie in die Pfadleiste tippen, wird nicht mehr gelöscht.
 - Beschädigte Bilder zeigen ein Symbol, und Vorschaubilder ändern sich, wenn Sie das Foto bearbeiten.
 - Eingefügtes bleibt ausgewählt und sichtbar.

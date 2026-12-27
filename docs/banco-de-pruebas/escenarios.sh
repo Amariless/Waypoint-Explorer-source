@@ -534,7 +534,25 @@ esc_imagen_rota() {
   ok "al editarla cambia la miniatura" '[ "$(color imagen_verde 279 183)" = "#00FF00" ]'
 }
 
-todos="imagen_rota teclas_del_panel_derecho vista_de_etiqueta ruta_escrita_a_mano atajos_en_papelera pegado_seleccionado carpeta_borrada_fuera borrar_carpeta_vacia panel_dividido pegar_en_panel_derecho arrastrar_a_papelera comprimir_extraer reemplazar_y_deshacer copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual menu_una_marca juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
+# Si borrar para siempre falla, el aviso se ve (antes la recarga de la Papelera lo borraba).
+esc_papelera_fallo_visible() {
+  local tr=$T/xdgdata/Trash
+  [ -d "$tr/files/atascada" ] && chmod -R u+w "$tr/files/atascada"
+  rm -rf "$T/xdgdata/Trash"
+  mkdir -p "$tr/files/atascada/dentro" "$tr/info"; echo x > "$tr/files/atascada/dentro/x"; chmod 500 "$tr/files/atascada/dentro"
+  printf '[Trash Info]\nPath=%s\nDeletionDate=2026-12-26T12:00:00\n' "$T/atascada" > "$tr/info/atascada.trashinfo"
+  preparar
+  $T/vt.sh click 72 392         # Papelera
+  sleep 1.5
+  $T/vt.sh click 400 204; tecla 111; sleep 1
+  $T/vt.sh click 590 353        # Eliminar para siempre
+  sleep 1.5
+  $T/vt.sh shot esc/papelera_fallo
+  ok "el aviso de error se ve" '[ "$(color papelera_fallo 312 567)" = "#F67400" ]'
+  chmod -R u+w "$tr/files/atascada"; rm -rf "$T/xdgdata/Trash"
+}
+
+todos="papelera_fallo_visible imagen_rota teclas_del_panel_derecho vista_de_etiqueta ruta_escrita_a_mano atajos_en_papelera pegado_seleccionado carpeta_borrada_fuera borrar_carpeta_vacia panel_dividido pegar_en_panel_derecho arrastrar_a_papelera comprimir_extraer reemplazar_y_deshacer copiar_pegar arrastrar_enlace arrastrar_a_carpeta renombrar borrar_a_papelera goma_elastica menu_contextual menu_una_marca juntar_en_carpeta pegar_texto copiar_al_otro_panel atajo_cambiado cambiar_extension borrar_mucho"
 lista=${*:-$todos}
 for e in $lista; do
   echo "== $e"

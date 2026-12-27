@@ -10,6 +10,7 @@
 // aviso en vez de inventar contenido.
 mod a11y;
 mod band;
+mod busy;
 mod helpers;
 mod css;
 mod model_load;
@@ -69,6 +70,7 @@ mod utility_dialogs;
 mod vlist;
 
 use band::Band;
+use busy::Task;
 use helpers::*;
 use css::full_css;
 use entry_row::ColumnWidths;
@@ -240,13 +242,7 @@ struct AppModel {
     // cortos de "ya terminó"), esto se queda prendido mientras la
     // operación siga corriendo de verdad — lo apaga el propio handler de
     // *Done cuando el hilo termina, nunca un timer.
-    busy_label: Option<String>,
-    // Mismo estado que busy_label, pero en un Rc<Cell<>> compartido con
-    // el closure de connect_close_request (armado en init(), sin acceso
-    // a &self) — pedido real: "cerrar la ventana a mitad de una copia la
-    // mata en silencio, dejando una copia a medias". Se pisa junto con
-    // busy_label en cada sitio que lo toca.
-    busy_flag: Rc<Cell<bool>>,
+    busy: busy::Busy,
     // Mismo motivo que busy_flag: connect_close_request (armado en
     // init(), sin acceso a &self) necesita leer "cuáles son las pestañas
     // abiertas ahora mismo" para guardarlas al cerrar — pedido real: "las
@@ -3285,7 +3281,8 @@ impl SimpleComponent for AppModel {
         root.set_default_size(win_w, win_h);
         screenfit::watch(root.upcast_ref());
         let startup_maximized = startup_prefs.window_maximized;
-        let busy_flag: Rc<Cell<bool>> = Rc::new(Cell::new(false));
+        let busy = busy::Busy::default();
+        let busy_flag = busy.flag();
         // Carpeta real donde arranca ESTA ventana — si vino un argumento
         // de línea de comandos válido, esa; si no, la carpeta elegida en
         // Preferencias (pedido real: "permite en config elegir en qué
@@ -3351,7 +3348,7 @@ impl SimpleComponent for AppModel {
                 // ventana a mitad de una copia la mata en silencio,
                 // dejando una copia a medias" — sin este chequeo, la
                 // única señal de que algo seguía corriendo era la barra
-                // de estado (ver busy_label/status_text), que nadie mira
+                // de estado (ver busy/status_text), que nadie mira
                 // al apretar la X.
                 if busy_flag.get() && !force_close.get() {
                     let root2 = root_for_close.clone();
@@ -3543,8 +3540,7 @@ impl SimpleComponent for AppModel {
             groups: Vec::new(),
             load_flat_entries: Vec::new(),
             notice: None,
-            busy_label: None,
-            busy_flag,
+            busy,
             open_tabs_snapshot,
             notice_gen: std::rc::Rc::new(std::cell::Cell::new(0)),
             recursive_total_size: None,
@@ -4053,7 +4049,7 @@ impl SimpleComponent for AppModel {
 
         welcome::open_on_first_run(&sender);
         widgets.command_bar_host.append(&model.command_bar.host);
-        widgets.toast_stack.prepend(&update_notice::card(&model.busy_flag));
+        widgets.toast_stack.prepend(&update_notice::card(&model.busy.flag()));
         widgets.toast_stack.prepend(&appimage_menu::offer_card());
         crate::helpers::quiet_while_open(&widgets.view_more_btn);
         crate::helpers::quiet_while_open(&widgets.trash_more_btn);
@@ -4804,22 +4800,24 @@ impl SimpleComponent for AppModel {
                 // Corre en un hilo aparte (revisión a fondo) — vaciar una
                 // papelera de 20 GB era un borrado sincrónico en el hilo de
                 // GTK con la ventana entera congelada y sin ningún indicio de
-                // qué pasaba. busy_label/busy_flag dan el feedback y el freno
+                // qué pasaba. `busy` da el feedback y el freno
                 // de "¿salir igual?" al cerrar la ventana a mitad de vaciado.
-                self.busy_label = Some("Vaciando papelera…".to_string());
-                self.busy_flag.set(true);
+                self.busy.start(Task::EmptyTrash, "Vaciando papelera…");
                 let s = sender.clone();
                 std::thread::spawn(move || {
                     s.input(AppMsg::EmptyTrashDone(fs_ops::empty_trash()));
                 });
             }
             AppMsg::EmptyTrashDone(result) => {
-                self.busy_label = None;
-                self.busy_flag.set(false);
+                self.busy.end(Task::EmptyTrash);
+                self.refresh_space();
+                if self.mode == Mode::Trash {
+                    self.reload_trash();
+                }
+                // Después de recargar: recargar limpia el aviso de error.
                 if let Err(e) = result {
                     self.error = Some(format!("No se pudo vaciar la papelera: {e}"));
                 }
-                self.reload_trash();
                 self.sidebar.emit(sidebar::SidebarMsg::Refresh);
             }
             AppMsg::RestoreSelectedTrash => {
@@ -4841,10 +4839,12 @@ impl SimpleComponent for AppModel {
                 });
             }
             AppMsg::RestoreSelectedTrashDone(had_error) => {
+                if self.mode == Mode::Trash {
+                    self.reload_trash();
+                }
                 if had_error {
                     self.error = Some("No se pudieron restaurar algunos ítems".to_string());
                 }
-                self.reload_trash();
                 self.sidebar.emit(sidebar::SidebarMsg::Refresh);
             }
             AppMsg::ConfirmDeleteSelectedTrashForever => {
@@ -4871,8 +4871,7 @@ impl SimpleComponent for AppModel {
             }
             AppMsg::PerformDeleteSelectedTrashForever(pairs) => {
                 // En un hilo aparte: borrar una carpeta grande congelaba la ventana.
-                self.busy_label = Some("Eliminando…".to_string());
-                self.busy_flag.set(true);
+                self.busy.start(Task::TrashForever, "Eliminando…");
                 let s = sender.clone();
                 std::thread::spawn(move || {
                     let ids = pairs.into_iter().map(|(_, id)| id).collect();
@@ -4880,14 +4879,14 @@ impl SimpleComponent for AppModel {
                 });
             }
             AppMsg::TrashForeverDone(result) => {
-                self.busy_label = None;
-                self.busy_flag.set(false);
-                if let Err(e) = result {
-                    self.error = Some(format!("No se pudo eliminar: {e}"));
-                }
+                self.busy.end(Task::TrashForever);
                 self.refresh_space();
                 if self.mode == Mode::Trash {
                     self.reload_trash();
+                }
+                // Después de recargar: recargar limpia el aviso de error.
+                if let Err(e) = result {
+                    self.error = Some(format!("No se pudo eliminar: {e}"));
                 }
                 self.sidebar.emit(sidebar::SidebarMsg::Refresh);
             }
@@ -7051,8 +7050,7 @@ impl SimpleComponent for AppModel {
                             // comprimidos grandes) — PasteArchiveDone
                             // aplica el resultado ya en el hilo de GTK.
                             let internals: Vec<String> = paths.iter().filter_map(|p| waypoint_core::archive::parse_virtual_path(p)).map(|(_, i)| i).collect();
-                            self.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
-                            self.busy_flag.set(true);
+                            self.busy.start(Task::Archive, if matches!(mode, ClipMode::Cut) { "Moviendo…" } else { "Copiando…" });
                             let s = sender.clone();
                             std::thread::spawn(move || {
                                 let cut = matches!(mode, ClipMode::Cut);
@@ -7073,8 +7071,7 @@ impl SimpleComponent for AppModel {
                         // a la papelera, no un borrado permanente (mismo
                         // criterio "red de seguridad" que Eliminar).
                         (None, Some((dest_archive, dest_internal))) => {
-                            self.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
-                            self.busy_flag.set(true);
+                            self.busy.start(Task::Archive, if matches!(mode, ClipMode::Cut) { "Moviendo…" } else { "Copiando…" });
                             let s = sender.clone();
                             std::thread::spawn(move || {
                                 let mut clear_clipboard = false;
@@ -7104,8 +7101,7 @@ impl SimpleComponent for AppModel {
                         // como una copia disfrazada.
                         (Some((archive_path, _)), None) => {
                             let internals: Vec<String> = paths.iter().filter_map(|p| waypoint_core::archive::parse_virtual_path(p)).map(|(_, internal)| internal).collect();
-                            self.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
-                            self.busy_flag.set(true);
+                            self.busy.start(Task::Archive, if matches!(mode, ClipMode::Cut) { "Moviendo…" } else { "Copiando…" });
                             let s = sender.clone();
                             let dest = dest.clone();
                             std::thread::spawn(move || {
@@ -7198,8 +7194,7 @@ impl SimpleComponent for AppModel {
                     .filter(|target| std::fs::symlink_metadata(target).is_ok())
                     .map(|target| target.to_string_lossy().to_string())
                     .collect();
-                me.busy_label = Some(if matches!(mode, ClipMode::Cut) { "Moviendo…".to_string() } else { "Copiando…".to_string() });
-                me.busy_flag.set(true);
+                me.busy.start(Task::Progress, if matches!(mode, ClipMode::Cut) { "Moviendo…" } else { "Copiando…" });
                 let progress = std::sync::Arc::new(fs_ops::OpProgress::default());
                 me.op_progress = Some(progress.clone());
                 // Repinta la barra ~7 veces por segundo mientras dure.
@@ -7235,8 +7230,7 @@ impl SimpleComponent for AppModel {
                     let what = if matches!(mode, ClipMode::Cut) { "Se terminó de mover" } else { "Se terminó de copiar" };
                     taskbar::notify("Waypoint Explorer", what);
                 }
-                self.busy_label = None;
-                self.busy_flag.set(false);
+                self.busy.end(Task::Progress);
                 self.next_queued();
                 if matches!(mode, ClipMode::Cut) && from_clipboard && !(pairs.is_empty() && error.is_some()) {
                     // Lo que no se llegó a mover sigue cortado, para volver a pegarlo.
@@ -7284,8 +7278,7 @@ impl SimpleComponent for AppModel {
                 Err(e) => self.error = Some(e),
             },
             AppMsg::PasteArchiveDone(result, clear_clipboard) => {
-                self.busy_label = None;
-                self.busy_flag.set(false);
+                self.busy.end(Task::Archive);
                 if let Err(e) = result {
                     self.error = Some(e);
                 }

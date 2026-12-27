@@ -88,9 +88,8 @@ impl AppModel {
     /// Prende la barra de progreso de abajo para una operación en segundo plano
     /// (comprimir/extraer) y repinta ~7 veces por segundo mientras dure. Hay que
     /// llamar a `finish_op_progress` al terminar.
-    pub(crate) fn start_op_progress(&mut self, sender: &ComponentSender<Self>, verb: &str, name: &str) -> std::sync::Arc<fs_ops::OpProgress> {
-        self.busy_label = Some(verb.to_string());
-        self.busy_flag.set(true);
+    pub(crate) fn start_op_progress(&mut self, sender: &ComponentSender<Self>, verb: &'static str, name: &str) -> std::sync::Arc<fs_ops::OpProgress> {
+        self.busy.start(Task::Progress, verb);
         let progress = std::sync::Arc::new(fs_ops::OpProgress::default());
         if let Ok(mut cur) = progress.current.lock() {
             *cur = std::path::Path::new(name).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -164,8 +163,7 @@ impl AppModel {
         self.refresh_space();
         self.op_progress = None;
         taskbar::set_progress(None);
-        self.busy_label = None;
-        self.busy_flag.set(false);
+        self.busy.end(Task::Progress);
     }
 
     pub(crate) fn start_extract(&mut self, archive_path: String, sender: &ComponentSender<Self>) {
@@ -183,7 +181,7 @@ impl AppModel {
         let Some(p) = &self.op_progress else { return String::new() };
         let done = p.done.load(std::sync::atomic::Ordering::Relaxed);
         let total = p.total.load(std::sync::atomic::Ordering::Relaxed);
-        let mut verb = crate::i18n::tr_dyn(&self.busy_label.clone().unwrap_or_else(|| "Trabajando…".to_string()));
+        let mut verb = crate::i18n::tr_dyn(self.busy.label_of(Task::Progress).unwrap_or("Trabajando…"));
         if p.is_paused() {
             verb = format!("{verb} ({})", crate::i18n::tr("en pausa"));
         }
@@ -246,13 +244,13 @@ impl AppModel {
         crate::i18n::trf("No hay resultados para «{}»", &[self.search_query.trim()])
     }
 
-    /// Ofrecer buscar en todo el equipo: hay índice de plocate y todavía no se está buscando ahí.
     /// Se está en una carpeta (no en una etiqueta ni dentro de un comprimido): solo ahí tienen
     /// sentido guardar la búsqueda o ampliarla a todo el equipo.
     pub(crate) fn in_real_folder(&self) -> bool {
         matches!(gate::View::of(self.mode == Mode::Trash, &self.current_path, ""), gate::View::Folder)
     }
 
+    /// Ofrecer buscar en todo el equipo: hay índice de plocate y todavía no se está buscando ahí.
     pub(crate) fn can_search_global(&self) -> bool {
         static HAS_INDEX: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         !self.search_global && self.in_real_folder() && *HAS_INDEX.get_or_init(|| waypoint_core::fs_ops::plocate_age_secs().is_some())
@@ -313,7 +311,7 @@ impl AppModel {
                 .map(|row| row.entry.size)
                 .sum();
             let base = format!("{n} elemento{} en la papelera · {}", if n == 1 { "" } else { "s" }, crate::format::human_size(total));
-            return match &self.busy_label {
+            return match self.busy.label() {
                 Some(label) => format!("{label} · {base}"),
                 None => base,
             };
@@ -344,7 +342,7 @@ impl AppModel {
         // ninguna señal mientras corre en segundo plano" — se antepone
         // acá, en la misma barra de estado que ya existía, en vez de
         // sumar otro indicador nuevo aparte.
-        match &self.busy_label {
+        match self.busy.label() {
             Some(label) => format!("{label} · {base}"),
             None => base,
         }
